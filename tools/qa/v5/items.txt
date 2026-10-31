@@ -1,0 +1,117 @@
+1. Adicione Depth of Field, Volumetric Lights e Flashlight Beams ao tabuleiro para deixar mai
+2. Nas abas de classe, permita ao mestre importar, trocar, abaixar, aumentar e customizar os 
+3. Ajuste a posição dos tokens dentro do carro, suas cabeças saem para fora do vidro muita
+4. Quando um veículo bate, ele demora muito pra poder fazer a ré. Corrija isso.
+5. Conserte a direção do barulho do incêndio. É meio bugado no fone de ouvido.
+6. Não limite a área do terreno, isso me impede de pintar ou de fazer cidades maiores.
+7. Permita gerar mapas personalizados. Podendo selecionar o número de estabelecimentos, tama
+8. Alguns objetos no cenário como veículos e bushes emitem uns borrões rosa ou de outras c
+9. Permita que todos os menus suspensos sejam móveis, permitindo ao mestre e aos players mov
+10. A opção de Oclusão Ambiente(GTAO) faz com que os contornos em preto atravessem os token
+11. Os reflexos em espaço de tela (SSR) não funcionam direito nos tokens, onde nos reflexos 
+12. Na água, se eu abaixo a câmera e olho ela na horizontal, fica claro que é só um tapete
+13. Faça o efeito do tempo ser bem mais suave e gradual, ao invés de pular frames. As sombra
+14. Melhore o sistema de turnos. Faça aparecer uma animação da hora de Início de combate e
+15. Ajeitar animação de escalada. Os tokens cruzam os braços. Faça com que abram os braço
+16. Definir laser do Mamute Pré-Histórico para atirar onde o cursor do player que está mont
+17. Melhorar o modo de terceira pessoa, pra que, quando um player entrar no modo de terceira p
+18. Preciso que todos os itens do ambiente tenham uma aba para que eu possa pegá-los. Por exe
+19. Permita controlar a embriaguez do token ao selecionar ele com o botão direito. Permita qu
+20. O mapa de vila aleatoriamente emite uns brilhos verdes, umas bolas, como se fossem vagalum
+21. Não permita que os players tenham acesso as ferramentas do mestre, a menos que o mestre l
+22. Todas as configurações de mapa e de itens devem ficar disponibilizadas nos menus do mest
+23. Comer comida, beber água e doce devem diminuir a embriaguez.
+24. A escalada não pode atravessar paredes ou telhados.
+25. Acrescentar um sistema onde a medida que o tempo passar o token/personagem sente fome ou s
+26. Permita que a visão de cada player seja um slider disponível para o mestre nos menus de 
+27. Melhorar as animações quando o token estiver sentado. Toda vez que um token senta ele co
+28. Substitua o modo de subir e descer escadas para que o player considere como se fosse um te
+29. Melhorar modelo do Mamute Pré-Histórico, o FPS abaixa muito.
+30. Melhore os modelos universais das montarias. Estão muito feios e sem realismo.
+31. As escolas muitas vezes colocam quadros atrás das cadeiras e mesas dos alunos. Isso NUNCA
+32. Faça com que as armas do menu de armas fiquem NAS MÃOS dos Tokens/Personagens. Elas fica
+33. Incline a lanterna para que a ponta dela fique para frente. Ela está inclinada para cima.
+34. Crie uma ficha automática com status, aleatoriamente, para cada inimigo, aliado e montari
+35. Quando as montarias de animais morrerem, faça com que ele caia no chão e tenha poças de
+36. Animais mortos estão deixando Prompts ativos para montar neles mesmo quando mortos. Impe�
+37. Armas com players mortos ainda podem ser usadas. Impeça que um player morto atire ou use 
+38. Quando a lanterna é dropada a bateria dela zera. Conserte isso.
+39. Permita que itens na biblioteca e armas possam ser arrastadas para o mapa e deixados no ch
+40. Para todo novo Token/Personagem criado, crie uma ficha aleatória com atributos de ficha a
+41. Para as armas Japonesas, acrescente um efeito de rastro de tinta preta nos ataques, como e
+42. Permita que todos os sons presentes no tabuleiro, tanto de objetos quanto de cenário, pos
+43. Permita que a Hud de Combate do Token, no canto inferior esquerdo, seja ajustável ou faç
+44. Permita que o mixer de volume volte a ficar disponível e seja ajustável de jogador por j
+45. Chuva e Neve estão entrando nas casas. Respeite telhados, paredes e janelas. Impeça que 
+46. Permita controlar a quantidade e nível da grama nos mapas gerados inclusive. As gramas qu
+47. Caso grama, árvore ou vegetação seja incendiada, faça o fogo se espalhar, e quanto mai
+48. Permitir que o mestre possa entrar num modo de edição universal para editar e mover todo
+49. Permita que o mestre edite ABSOLUTAMENTE TUDO DO TABLETOP.
+50. Ao começar a escalar travar o token enquanto o dado rola, pois se não é possível escal
+51. Caso um player falhe num teste de escalada, ou se sua stamina acabar, num lugar muito alto
+52. Faça com que o slider de vento MOVA MAIS as flores, árvores e plantas. Permita também u
+53. Permita que todos os letreiros, incluindo de edifícios, sejam editáveis pelo mestre.
+54. Melhore o áudio do fogo, ele tá invertido e bugado no áudio 3D.(permita um slider para 
+55. Ao clicar em sacudir ou bater nas árvores, permita cair flores ou frutas, dependendo da �
+56. TODOS os veículos precisam ser utilizáveis. Remova dos cenários gerados e da lista de o
+57. Todo mapa de cidade grande gerado, deve contar com 1 hospital, 1 escola, 1 biblioteca, 1 a
+58. Crie formatos diversos para as cidades e vilas. Deixe mais aleatório, mas mantenha os edi
+59. Crie animações para todos os tokens quando conversam com outro token ou em grupo, ao cli
+60. Crie o estabelecimento Igreja.
+61. Permita criar vilas de terror, com cemitérios, igrejas, masmorras, e lugares macabros, ao
+62. Crie masmorras com puzzles interativos e editáveis/escolhíveis pelo mestre.
+63. Na aba de criação de personagens, permita mais opções de raças. TODAS as raças prese
+64. Coloque todos os equipamentos de D&D, como armaduras, armas e capacetes na aba de criaçã
+65. Acrescente monstros com Billboard na aba de criação de personagens e permita criar inimi
+66. Crie acampamentos medievais de monstros. Estruturas espinhosas como acampamentos goblins.
+67. Crie mapas de cidades grandes medievais. Com muralhas, castelo grande no centro(com andare
+68. Permita que as estandes de livros possam pegar livros de fato. Permita que o mestre import
+69. Crie um sistema de calendário para quests, datas de entrega de livros alugados ou qualque
+70. Crie um sistema de bexiga. Quando um player bebe algo, o sistema se inicia. E vai subindo 
+71. Permita dar descarga no vaso.
+72. Permita jogar itens no vaso e dar descarga.
+73. Dependendo do tamanho do item, o vaso vai entupir.
+74. Faça tamanhos proporcionais para cada item e permita que o mestre também possa definir t
+75. Se o vaso entupir, faça com que saia água dele e se espalhe pelo ambiente, respeitando p
+76. Crie um desentupidor para desentupir o vaso.
+77. Se o vaso for destruído(por qualquer motivo que seja), a água vai vazar para cima.
+78. Crie hidrantes com mecânica de vazamento de água e mecânica de mangueira. Crie também 
+79. Faça com que torneiras possam ser ligadas e saiam água. Nas torneiras que saem água per
+80. Impeça que personagens mortos possam interagir com ambiente, como abrir porta de carro, s
+81. A animação de embriaguez para os players exceto o mestre, quando o token cai no chão, n
+82. Acrescente animações de morte para diferentes cenários. Por exemplo, um player morto de
+83. Nas animações de morte, crie um leve ragdoll que colida com o ambiente, para, por exempl
+84. Nas animações de ataque de armas brancas ou armas de fogo, faça espirrar sangue realist
+85. Quando chover na Terra ou na Grama, inclua sujeira de Barro. Fazendo os pés e canelas dos
+86. Faça com que chuveiros saiam água e permita que players tomem banho para se limpar. Impl
+87. Acrescente também mecânicas de cansaço. Players precisam dormir e descansar. Permita ao
+88. Inclua fontes termais na temática Japonesa. Faça animação para players entrando em fon
+89. Crie uma opção onde players podem examinar objetos. E quando eu digo examinar objetos, s
+90. Crie uma ferramenta para criar notas, com vários tipos de papel diferentes: papel amassad
+91. Melhore os detalhes dos objetos. Crie objetos diversos com paródias de marcas reais, de r
+92. Crie sistema de frio na neve. Que requer que o token tenha roupas quentes, agasalhos ou es
+93. Acrescente fogueiras e lareiras.
+94. Permita ao mestre definir quais roupas são quentes e quão forte é a fonte de calor(raio
+95. Crie animações para tokens tremendo de frio e perdendo e cor da pele, por causa do frio.
+96. Permita que o mestre possa desmembrar qualquer parte do corpo de qualquer token, clicando 
+97. Nas animações de sentar no chão, permita animações como as de Ragnarok Online, onde c
+98. Crie animações de encostar na parede, esperar encostado na parede de braços cruzados e 
+99. Crie animações de andar diferente, como no The Sims, permitindo que seja selecionável p
+100. Dentro das casas, faça o som de chuva externa ficar abafado.
+101. Acrescente animações de dança.
+102. Acrescente boates nos mapas modernos e Cyberpunk.
+103. Acrescente show de luzes nas boates, luzes piscantes, coloridas, balada pesada
+104. Acrescente opção de colocar música em lugares específicos, permitindo ao mestre delimi
+105. Corrija o brilho nos vidros e em certos elementos, como nos carros, que faz uma bola de lu
+106. Melhore os materiais dos pinheiros e das bushes. Eles são muito feios e sem detalhes em c
+107. Acrescente os objetos Ar Condicionado e Aquecedores, que podem ser ligados ou desligados. 
+108. Crie um sistema de temperatura e crie animações para quando os players sentirem frio ou 
+109. Crie categorias para bebidas geladas, sorvetes, etc. Consumíveis gelados que dão um buff
+110. Crie sorveterias como lojas e lojas de shopping. Capriche nos objetos e modelos 3D.
+111. Crie cafeterias como lojas e lojas de shopping. Capriche nos objetos e modelos 3D.
+112. Permita que o mestre defina qualquer estado ao animação para um player. Como por exemplo
+113. Acrescente dinheiro ao inventário dos NPCs para caso um player queira vender algum item.
+114. Defina e diferencie itens por valor. Itens simples até itens raros, joias, etc. Crie pre�
+115. Permita ao mestre, e somente o mestre, criar monstros, do mesmo jeito que se cria personag
+116. Sistema de portas trancadas com chaves que só podem ser colocadas no cenário pelo mestre
+117. Aproveite a mecânica de desmembramento e, em combate, quando um player fizer um alvo ter 

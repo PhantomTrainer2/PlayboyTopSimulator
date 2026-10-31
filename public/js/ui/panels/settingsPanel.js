@@ -1,0 +1,102 @@
+// Configurações: gráficos (qualidade, pós-processamento), usuário (nome, cor, dados 3D) e mesa.
+import { h, clear, buildForm } from '../dom.js';
+import { QUALITY_PRESETS } from '../../engine/renderer.js';
+import { listDiceThemes } from '../../engine/dice/dice3d.js';
+import { download } from './systemsPanel.js';
+import { renderVoiceSettings } from './playersPanel.js';
+
+const GFX_FIELDS = [
+  { path: 'preset', label: 'Qualidade', type: 'select', options: [['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta'], ['ultra', 'Ultra'], ['custom', 'Personalizada']] },
+  { path: 'pixelRatio', label: 'Escala de resolução', type: 'range', min: 0.5, max: 2, step: 0.05 },
+  { path: 'shadows', label: 'Sombras dinâmicas', type: 'checkbox' },
+  { path: 'shadowType', label: 'Tipo de sombra', type: 'select', options: [['pcfsoft', 'PCF suave'], ['vsm', 'VSM (mais suave)']] },
+  { path: 'ssao', label: 'Oclusão ambiente (GTAO)', type: 'checkbox' },
+  { path: 'ssaoIntensity', label: 'Intensidade da oclusão', type: 'range', min: 0, max: 2, show: g => g.ssao },
+  { path: 'ssr', label: 'Reflexos em espaço de tela (SSR)', type: 'checkbox', hint: 'Afeta pisos polidos, metais e água' },
+  { path: 'bloom', label: 'Bloom cinematográfico', type: 'checkbox' },
+  { path: 'bloomStrength', label: 'Força do bloom', type: 'range', min: 0, max: 2, show: g => g.bloom },
+  { path: 'bloomThreshold', label: 'Limiar do bloom', type: 'range', min: 0.5, max: 4, show: g => g.bloom },
+  { path: 'vignette', label: 'Vinheta', type: 'checkbox' },
+  { path: 'vignetteDarkness', label: 'Escuridão da vinheta', type: 'range', min: 0, max: 2, show: g => g.vignette },
+  // V5 (1, 41): efeitos por jogador/mestre (cada um no seu computador)
+  { path: 'dof', label: 'Profundidade de campo (DoF)', type: 'checkbox', hint: 'Foco no token seguido (3ª pessoa) ou no centro da tela' },
+  { path: 'dofStrength', label: 'Intensidade do desfoque', type: 'range', min: 0, max: 1, step: 0.05, show: g => g.dof },
+  { path: 'dofRange', label: 'Faixa em foco', type: 'range', min: 0, max: 1, step: 0.05, show: g => g.dof },
+  { path: 'volumetric', label: 'Luz volumétrica (sol nas janelas, tochas, postes)', type: 'checkbox' },
+  { path: 'volumetricStrength', label: 'Intensidade da luz volumétrica', type: 'range', min: 0, max: 2, step: 0.05, show: g => g.volumetric },
+  { path: 'lightBeams', label: 'Fachos de lanterna e faróis', type: 'checkbox' },
+  { path: 'lightBeamsStrength', label: 'Intensidade dos fachos', type: 'range', min: 0, max: 2, step: 0.05, show: g => g.lightBeams },
+  { path: 'inkTrails', label: 'Rastro de tinta nas armas japonesas', type: 'checkbox' },
+  { path: 'msaa', label: 'Antisserrilhado (MSAA)', type: 'select', numeric: true, options: [[0, 'Desligado'], [2, '2×'], [4, '4×'], [8, '8×']] },
+  { path: 'exposure', label: 'Exposição (ACES)', type: 'range', min: 0.2, max: 2.5 },
+  { path: 'fov', label: 'Campo de visão', type: 'range', min: 25, max: 90, step: 1 },
+  { path: 'fowRes', label: 'Resolução da névoa de guerra', type: 'select', numeric: true, options: [[512, '512'], [1024, '1024'], [2048, '2048']] },
+  { path: 'particles', label: 'Densidade de partículas', type: 'range', min: 0, max: 1 },
+];
+
+export function renderSettingsPanel(app, el) {
+  const st = app.store;
+  function draw() {
+    clear(el);
+    const g = { ...app.engine.settings };
+    const gform = buildForm(g, GFX_FIELDS, (path, value) => {
+      if (path === 'preset' && QUALITY_PRESETS[value]) Object.assign(g, QUALITY_PRESETS[value], { preset: value });
+      else { g[path] = value; g.preset = 'custom'; }
+      app.applyGraphics(g);
+      if (path === 'preset') draw(); else gform.refresh();
+    });
+    const user = { name: st.user.name, color: st.user.color, diceTheme: st.user.diceTheme || 'classic', dice3d: app.settings.dice3d !== false, showHelpers: app.scenes.showHelpers, showFps: !!app.settings.showFps };
+    const uform = buildForm(user, [
+      { path: 'name', label: 'Seu nome' },
+      { path: 'color', label: 'Sua cor', type: 'color' },
+      { path: 'diceTheme', label: 'Tema dos dados', type: 'select', options: listDiceThemes().map(t => [t.id, t.label]) },
+      { path: 'dice3d', label: 'Dados 3D com física', type: 'checkbox' },
+      ...(st.isGM ? [{ path: 'showHelpers', label: 'Mostrar ícones do mestre (luzes, sons, zonas)', type: 'checkbox' }] : []),
+      { path: 'showFps', label: 'Mostrar FPS', type: 'checkbox' },
+    ], (path, value) => {
+      if (['name', 'color', 'diceTheme'].includes(path)) app.socket.request('user.update', { changes: { [path]: value } });
+      if (path === 'diceTheme') app.dice?.play && app.previewDice(value);
+      if (path === 'dice3d') { app.settings.dice3d = value; app.saveSettings(); }
+      if (path === 'showHelpers') app.scenes.setHelpersVisible(value);
+      if (path === 'showFps') { app.settings.showFps = value; app.saveSettings(); document.body.classList.toggle('show-fps', value); }
+    });
+    el.append(h('div.form-section', '👤 Você'), uform, h('div.form-section', '🖥️ Gráficos'), gform);
+    // atalhos configuráveis (pular, agachar, interagir, veículos...) e seções de módulos
+    if (app.keys) el.append(h('details.keys-box', h('summary', '⌨️ Atalhos de teclado'), app.keys.renderSettings(h)));
+    // voz: o jogador com a interface enxuta não tem a aba Jogadores
+    { const box = h('details.mod-settings', h('summary', '🎙️ Voz e microfone')); const inner = h('div'); box.append(inner); renderVoiceSettings(app, inner); el.append(box); }
+    for (const s of app.settingsSections || []) { if (s.gm && !st.isGM) continue; const box = h('details.mod-settings', h('summary', s.title)); try { s.render(box); } catch (err) { console.warn(err); } el.append(box); }
+    if (st.isGM) {
+      const s = st.state.settings;
+      const room = { name: st.state.name, allowPlayerUploads: s.allowPlayerUploads !== false, allowPlayerActors: s.allowPlayerActors !== false, allowPlayerTokens: s.allowPlayerTokens !== false, playersApplyDamage: s.playersApplyDamage !== false, playersApplyEffects: s.playersApplyEffects !== false, playerCustomize: s.playerCustomize !== false, playersFullUI: s.playersFullUI === true, playerPassword: '' };
+      const rform = buildForm(room, [
+        { path: 'name', label: 'Nome da mesa' },
+        { path: 'allowPlayerUploads', label: 'Jogadores podem enviar arquivos', type: 'checkbox' },
+        { path: 'allowPlayerActors', label: 'Jogadores podem criar fichas', type: 'checkbox' },
+        { path: 'allowPlayerTokens', label: 'Jogadores podem colocar seus tokens', type: 'checkbox' },
+        { path: 'playersApplyDamage', label: 'Jogadores aplicam dano/cura em alvos', type: 'checkbox' },
+        { path: 'playersApplyEffects', label: 'Jogadores aplicam condições em alvos', type: 'checkbox' },
+        { path: 'playerCustomize', label: 'Jogadores podem personalizar seus tokens (imagem, personagem, tamanho)', type: 'checkbox' },
+        { path: 'playerPassword', label: 'Nova senha da mesa (vazio = sem senha)' },
+      ], (path, value) => {
+        if (path === 'name') app.socket.request('room.settings', { name: value });
+        else if (path === 'playerPassword') app.socket.request('room.settings', { playerPassword: value });
+        else app.socket.request('room.settings', { changes: { [path]: value } });
+      });
+      el.append(h('div.form-section', '🎲 Mesa'), rform, h('div.panel-toolbar',
+        h('button', { onclick: () => window.open(`/api/rooms/${st.state.id}/export?session=${encodeURIComponent(app.session)}`, '_blank') }, '💾 Exportar mesa (backup JSON)'),
+      ));
+    }
+    el.append(h('div.form-section', '⌨️ Atalhos'), h('div.shortcuts', SHORTCUTS.map(([k, d]) => h('div', h('kbd', k), ' ', d))));
+  }
+  draw();
+}
+
+const SHORTCUTS = [
+  ['Botão direito + arrastar', 'girar câmera'], ['Botão do meio', 'mover câmera'], ['Roda', 'zoom'], ['W A S D / setas', 'mover câmera (ou token em 3ª pessoa)'], ['Q / E', 'girar câmera'],
+  ['1 2 3 4', 'modos de câmera (tática, isométrica, 3ª pessoa, livre)'], ['V', 'selecionar'], ['M', 'régua'], ['X', 'área de efeito'], ['P / Alt+clique', 'ping (Shift = centralizar todos)'],
+  ['T (sobre um token)', 'marcar/desmarcar alvo'], ['G / R / B', 'gizmo mover / girar / escalar'], ['H', 'ocultar/mostrar (mestre)'], ['Del', 'excluir seleção'], ['Ctrl+D', 'duplicar'],
+  ['Alt ao arrastar', 'atravessar paredes (mestre)'], ['Shift ao soltar', 'sem encaixe na grade'], ['Duplo clique', 'abrir ficha / interagir'], ['Esc', 'cancelar ferramenta'],
+];
+
+export { download };

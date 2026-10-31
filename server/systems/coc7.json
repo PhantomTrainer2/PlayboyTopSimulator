@@ -1,0 +1,1560 @@
+{
+  "id": "coc7",
+  "name": "Chamado de Cthulhu 7ª Ed.",
+  "version": "1.0.0",
+  "author": "VTT Engine (fan-made)",
+  "description": "Horror cósmico investigativo: características percentuais, testes de 1d100 com sucesso Normal / Difícil (½) / Extremo (⅕), Sanidade e Sorte.",
+  "theme": "coc",
+  "defaultActorType": "investigador",
+  "actorTypes": {
+    "investigador": {
+      "label": "Investigador",
+      "data": {
+        "ocupacao": "Professor",
+        "idade": 35,
+        "residencia": "Arkham, MA",
+        "nascimento": "",
+        "caracteristicas": {
+          "FOR": 50,
+          "CON": 50,
+          "TAM": 50,
+          "DES": 50,
+          "APA": 50,
+          "INT": 50,
+          "POD": 50,
+          "EDU": 50
+        },
+        "sorte": 50,
+        "pv": {
+          "value": 10,
+          "max": 10
+        },
+        "pm": {
+          "value": 10,
+          "max": 10
+        },
+        "san": {
+          "value": 50,
+          "max": 99
+        },
+        "sanInicial": 50,
+        "bonusDano": "0",
+        "pericias": {
+          "antropologia": {
+            "valor": 1,
+            "marcado": false
+          },
+          "arqueologia": {
+            "valor": 1,
+            "marcado": false
+          },
+          "armas_de_fogo_pistolas": {
+            "valor": 20,
+            "marcado": false
+          },
+          "armas_de_fogo_rifles_espingardas": {
+            "valor": 25,
+            "marcado": false
+          },
+          "arremessar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "arte_oficio": {
+            "valor": 5,
+            "marcado": false
+          },
+          "avaliacao": {
+            "valor": 5,
+            "marcado": false
+          },
+          "charme": {
+            "valor": 15,
+            "marcado": false
+          },
+          "chaveiro": {
+            "valor": 1,
+            "marcado": false
+          },
+          "ciencia": {
+            "valor": 1,
+            "marcado": false
+          },
+          "consertos_eletricos": {
+            "valor": 10,
+            "marcado": false
+          },
+          "consertos_mecanicos": {
+            "valor": 10,
+            "marcado": false
+          },
+          "contabilidade": {
+            "valor": 5,
+            "marcado": false
+          },
+          "direito": {
+            "valor": 5,
+            "marcado": false
+          },
+          "dirigir_automoveis": {
+            "valor": 20,
+            "marcado": false
+          },
+          "disfarce": {
+            "valor": 5,
+            "marcado": false
+          },
+          "encontrar": {
+            "valor": 25,
+            "marcado": false
+          },
+          "escalar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "escutar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "esquivar": {
+            "valor": 25,
+            "marcado": false
+          },
+          "furtividade": {
+            "valor": 20,
+            "marcado": false
+          },
+          "historia": {
+            "valor": 5,
+            "marcado": false
+          },
+          "intimidacao": {
+            "valor": 15,
+            "marcado": false
+          },
+          "labia": {
+            "valor": 5,
+            "marcado": false
+          },
+          "lingua_nativa": {
+            "valor": 50,
+            "marcado": false
+          },
+          "lingua_outra": {
+            "valor": 1,
+            "marcado": false
+          },
+          "lutar_briga": {
+            "valor": 25,
+            "marcado": false
+          },
+          "medicina": {
+            "valor": 1,
+            "marcado": false
+          },
+          "mitos": {
+            "valor": 0,
+            "marcado": false
+          },
+          "natacao": {
+            "valor": 20,
+            "marcado": false
+          },
+          "navegacao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "nivel_de_credito": {
+            "valor": 0,
+            "marcado": false
+          },
+          "ocultismo": {
+            "valor": 5,
+            "marcado": false
+          },
+          "operar_maquinario_pesado": {
+            "valor": 1,
+            "marcado": false
+          },
+          "persuasao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "pilotar": {
+            "valor": 1,
+            "marcado": false
+          },
+          "prestidigitacao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "primeiros_socorros": {
+            "valor": 30,
+            "marcado": false
+          },
+          "psicanalise": {
+            "valor": 1,
+            "marcado": false
+          },
+          "psicologia": {
+            "valor": 10,
+            "marcado": false
+          },
+          "rastrear": {
+            "valor": 10,
+            "marcado": false
+          },
+          "saltar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "sobrevivencia": {
+            "valor": 10,
+            "marcado": false
+          },
+          "usar_bibliotecas": {
+            "valor": 20,
+            "marcado": false
+          }
+        },
+        "armas": [],
+        "inventario": [],
+        "historico": "",
+        "notas": ""
+      },
+      "derived": {
+        "pv.max": "floor((@caracteristicas.CON + @caracteristicas.TAM) / 10)",
+        "pm.max": "floor(@caracteristicas.POD / 5)",
+        "san.max": "99 - @pericias.mitos.valor",
+        "corpo": "if(@caracteristicas.FOR + @caracteristicas.TAM < 65, -2, if(@caracteristicas.FOR + @caracteristicas.TAM < 85, -1, if(@caracteristicas.FOR + @caracteristicas.TAM < 125, 0, if(@caracteristicas.FOR + @caracteristicas.TAM < 165, 1, 2 + floor((@caracteristicas.FOR + @caracteristicas.TAM - 165) / 80)))))",
+        "mov": "if(@caracteristicas.DES < @caracteristicas.TAM && @caracteristicas.FOR < @caracteristicas.TAM, 7, if(@caracteristicas.DES > @caracteristicas.TAM && @caracteristicas.FOR > @caracteristicas.TAM, 9, 8)) - if(@idade >= 40, min(5, floor((@idade - 30) / 10)), 0)"
+      },
+      "layout": [
+        {
+          "type": "text",
+          "variant": "title",
+          "text": "Investigador — Anos 1920"
+        },
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "ocupacao",
+                  "label": "Ocupação",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "idade",
+                  "label": "Idade",
+                  "kind": "number",
+                  "width": "70px"
+                },
+                {
+                  "type": "field",
+                  "path": "residencia",
+                  "label": "Residência",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nascimento",
+                  "label": "Local de nascimento",
+                  "flex": 1
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "coc-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "Sorte",
+                  "path": "sorte",
+                  "roll": "1d100",
+                  "target": "@value",
+                  "rollFlavor": "Teste de Sorte"
+                },
+                {
+                  "type": "stat",
+                  "label": "Movimento",
+                  "path": "mov"
+                },
+                {
+                  "type": "stat",
+                  "label": "Corpo",
+                  "path": "corpo",
+                  "signed": true
+                },
+                {
+                  "type": "field",
+                  "path": "bonusDano",
+                  "label": "Bônus de dano",
+                  "width": "110px"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 3,
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "Pontos de Vida",
+              "color": "#8b1e1e"
+            },
+            {
+              "type": "resource",
+              "path": "pm",
+              "label": "Pontos de Magia",
+              "color": "#3b5ba5"
+            },
+            {
+              "type": "resource",
+              "path": "san",
+              "label": "Sanidade",
+              "color": "#2e6b4f"
+            }
+          ]
+        },
+        {
+          "type": "tabs",
+          "id": "coc-main",
+          "tabs": [
+            {
+              "label": "Características",
+              "icon": "📋",
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "caracteristicas.FOR"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "caracteristicas.CON"
+                    },
+                    {
+                      "key": "TAM",
+                      "label": "Tamanho",
+                      "path": "caracteristicas.TAM"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "caracteristicas.DES"
+                    },
+                    {
+                      "key": "APA",
+                      "label": "Aparência",
+                      "path": "caracteristicas.APA"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "caracteristicas.INT"
+                    },
+                    {
+                      "key": "POD",
+                      "label": "Poder",
+                      "path": "caracteristicas.POD"
+                    },
+                    {
+                      "key": "EDU",
+                      "label": "Educação",
+                      "path": "caracteristicas.EDU"
+                    }
+                  ],
+                  "secondary": [
+                    {
+                      "label": "½",
+                      "formula": "floor(@value / 2)"
+                    },
+                    {
+                      "label": "⅕",
+                      "formula": "floor(@value / 5)"
+                    }
+                  ],
+                  "roll": "1d100",
+                  "target": "@value",
+                  "flavor": "Teste de {label} ({value})"
+                },
+                {
+                  "type": "rollButton",
+                  "label": "Teste de Sanidade (1d100)",
+                  "formula": "1d100",
+                  "flavor": "Teste de Sanidade"
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "label": "Perícias",
+              "icon": "🔎",
+              "children": [
+                {
+                  "type": "skills",
+                  "path": "pericias",
+                  "list": [
+                    {
+                      "key": "antropologia",
+                      "label": "Antropologia",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "arqueologia",
+                      "label": "Arqueologia",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "armas_de_fogo_pistolas",
+                      "label": "Armas de Fogo (Pistolas)",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "armas_de_fogo_rifles_espingardas",
+                      "label": "Armas de Fogo (Rifles/Espingardas)",
+                      "defaults": {
+                        "valor": 25
+                      }
+                    },
+                    {
+                      "key": "arremessar",
+                      "label": "Arremessar",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "arte_oficio",
+                      "label": "Arte/Ofício",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "avaliacao",
+                      "label": "Avaliação",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "charme",
+                      "label": "Charme",
+                      "defaults": {
+                        "valor": 15
+                      }
+                    },
+                    {
+                      "key": "chaveiro",
+                      "label": "Chaveiro",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "ciencia",
+                      "label": "Ciência",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "consertos_eletricos",
+                      "label": "Consertos Elétricos",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "consertos_mecanicos",
+                      "label": "Consertos Mecânicos",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "contabilidade",
+                      "label": "Contabilidade",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "direito",
+                      "label": "Direito",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "dirigir_automoveis",
+                      "label": "Dirigir Automóveis",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "disfarce",
+                      "label": "Disfarce",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "encontrar",
+                      "label": "Encontrar",
+                      "defaults": {
+                        "valor": 25
+                      }
+                    },
+                    {
+                      "key": "escalar",
+                      "label": "Escalar",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "escutar",
+                      "label": "Escutar",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "esquivar",
+                      "label": "Esquivar",
+                      "defaults": {
+                        "valor": 25
+                      }
+                    },
+                    {
+                      "key": "furtividade",
+                      "label": "Furtividade",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "historia",
+                      "label": "História",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "intimidacao",
+                      "label": "Intimidação",
+                      "defaults": {
+                        "valor": 15
+                      }
+                    },
+                    {
+                      "key": "labia",
+                      "label": "Lábia",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "lingua_nativa",
+                      "label": "Língua Nativa",
+                      "defaults": {
+                        "valor": 50
+                      }
+                    },
+                    {
+                      "key": "lingua_outra",
+                      "label": "Língua (Outra)",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "lutar_briga",
+                      "label": "Lutar (Briga)",
+                      "defaults": {
+                        "valor": 25
+                      }
+                    },
+                    {
+                      "key": "medicina",
+                      "label": "Medicina",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "mitos",
+                      "label": "Mitos de Cthulhu",
+                      "defaults": {
+                        "valor": 0
+                      }
+                    },
+                    {
+                      "key": "natacao",
+                      "label": "Natação",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "navegacao",
+                      "label": "Navegação",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "nivel_de_credito",
+                      "label": "Nível de Crédito",
+                      "defaults": {
+                        "valor": 0
+                      }
+                    },
+                    {
+                      "key": "ocultismo",
+                      "label": "Ocultismo",
+                      "defaults": {
+                        "valor": 5
+                      }
+                    },
+                    {
+                      "key": "operar_maquinario_pesado",
+                      "label": "Operar Maquinário Pesado",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "persuasao",
+                      "label": "Persuasão",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "pilotar",
+                      "label": "Pilotar",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "prestidigitacao",
+                      "label": "Prestidigitação",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "primeiros_socorros",
+                      "label": "Primeiros Socorros",
+                      "defaults": {
+                        "valor": 30
+                      }
+                    },
+                    {
+                      "key": "psicanalise",
+                      "label": "Psicanálise",
+                      "defaults": {
+                        "valor": 1
+                      }
+                    },
+                    {
+                      "key": "psicologia",
+                      "label": "Psicologia",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "rastrear",
+                      "label": "Rastrear",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "saltar",
+                      "label": "Saltar",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    },
+                    {
+                      "key": "sobrevivencia",
+                      "label": "Sobrevivência",
+                      "defaults": {
+                        "valor": 10
+                      }
+                    },
+                    {
+                      "key": "usar_bibliotecas",
+                      "label": "Usar Bibliotecas",
+                      "defaults": {
+                        "valor": 20
+                      }
+                    }
+                  ],
+                  "display": "percentile",
+                  "signed": false,
+                  "showAttr": false,
+                  "columns": [
+                    {
+                      "key": "valor",
+                      "kind": "number",
+                      "label": "Valor (%)",
+                      "width": "62px"
+                    },
+                    {
+                      "key": "marcado",
+                      "kind": "checkbox",
+                      "label": "Marcar para evolução"
+                    }
+                  ],
+                  "total": "@valor",
+                  "roll": "1d100",
+                  "target": "@total",
+                  "flavor": "{label}",
+                  "trainedIf": "@marcado"
+                }
+              ]
+            },
+            {
+              "label": "Combate",
+              "icon": "🔫",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "armas",
+                  "addLabel": "Nova arma",
+                  "showElement": false,
+                  "emptyText": "Nenhuma arma.",
+                  "defaults": {
+                    "name": "Arma",
+                    "icon": "🔫",
+                    "formula": "1d10",
+                    "damage": true,
+                    "actionLabel": "Dano",
+                    "description": "Perícia: Armas de Fogo (Pistolas) · Alcance 15 m · 1 (3) disparos"
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Pertences",
+              "icon": "🧳",
+              "children": [
+                {
+                  "type": "items",
+                  "path": "inventario",
+                  "columns": [
+                    {
+                      "key": "name",
+                      "label": "Item",
+                      "kind": "text"
+                    },
+                    {
+                      "key": "qtd",
+                      "label": "Qtd",
+                      "kind": "number",
+                      "width": "56px"
+                    }
+                  ],
+                  "defaults": {
+                    "name": "Novo item",
+                    "qtd": 1
+                  }
+                }
+              ]
+            },
+            {
+              "label": "História",
+              "icon": "📜",
+              "children": [
+                {
+                  "type": "notes",
+                  "path": "historico",
+                  "label": "Descrição, ideologia, pessoas importantes, locais significativos",
+                  "rows": 8
+                },
+                {
+                  "type": "notes",
+                  "path": "notas",
+                  "label": "Encontros com entidades estranhas / tomos lidos",
+                  "rows": 6
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "220px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#8b1e1e"
+                    },
+                    {
+                      "path": "san",
+                      "label": "SAN",
+                      "color": "#2e6b4f"
+                    },
+                    {
+                      "path": "pm",
+                      "label": "PM",
+                      "color": "#3b5ba5"
+                    }
+                  ],
+                  "showName": true
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "caracteristicas.FOR"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "caracteristicas.CON"
+                    },
+                    {
+                      "key": "TAM",
+                      "label": "Tamanho",
+                      "path": "caracteristicas.TAM"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "caracteristicas.DES"
+                    },
+                    {
+                      "key": "APA",
+                      "label": "Aparência",
+                      "path": "caracteristicas.APA"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "caracteristicas.INT"
+                    },
+                    {
+                      "key": "POD",
+                      "label": "Poder",
+                      "path": "caracteristicas.POD"
+                    },
+                    {
+                      "key": "EDU",
+                      "label": "Educação",
+                      "path": "caracteristicas.EDU"
+                    }
+                  ],
+                  "secondary": [
+                    {
+                      "label": "½",
+                      "formula": "floor(@value / 2)"
+                    },
+                    {
+                      "label": "⅕",
+                      "formula": "floor(@value / 5)"
+                    }
+                  ],
+                  "roll": "1d100",
+                  "target": "@value",
+                  "flavor": "Teste de {label} ({value})",
+                  "class": "hud-attrs"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "armas",
+                  "addLabel": "Nova arma",
+                  "showElement": false,
+                  "emptyText": "Nenhuma arma.",
+                  "defaults": {
+                    "name": "Arma",
+                    "icon": "🔫",
+                    "formula": "1d10",
+                    "damage": true,
+                    "actionLabel": "Dano",
+                    "description": "Perícia: Armas de Fogo (Pistolas) · Alcance 15 m · 1 (3) disparos"
+                  },
+                  "compact": true
+                },
+                {
+                  "type": "stat",
+                  "label": "Sorte",
+                  "path": "sorte",
+                  "roll": "1d100",
+                  "target": "@value",
+                  "rollFlavor": "Teste de Sorte"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "npc": {
+      "label": "PdM / Criatura",
+      "data": {
+        "descricao": "",
+        "sorte": 50,
+        "caracteristicas": {
+          "FOR": 50,
+          "CON": 50,
+          "TAM": 50,
+          "DES": 50,
+          "INT": 50,
+          "POD": 50
+        },
+        "pv": {
+          "value": 10,
+          "max": 10
+        },
+        "pm": {
+          "value": 10,
+          "max": 10
+        },
+        "armadura": 0,
+        "perdaSanidade": "0/1d6",
+        "pericias": {
+          "esquivar": {
+            "valor": 25
+          },
+          "lutar_briga": {
+            "valor": 25
+          }
+        },
+        "ataques": [],
+        "notas": ""
+      },
+      "derived": {
+        "pv.max": "floor((@caracteristicas.CON + @caracteristicas.TAM) / 10)",
+        "pm.max": "floor(@caracteristicas.POD / 5)"
+      },
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "field",
+              "path": "descricao",
+              "label": "Descrição"
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "armadura",
+                  "label": "Armadura",
+                  "kind": "number",
+                  "width": "90px"
+                },
+                {
+                  "type": "field",
+                  "path": "perdaSanidade",
+                  "label": "Perda de Sanidade (sucesso/falha)",
+                  "width": "190px"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "PV",
+              "color": "#8b1e1e"
+            },
+            {
+              "type": "resource",
+              "path": "pm",
+              "label": "PM",
+              "color": "#3b5ba5"
+            }
+          ]
+        },
+        {
+          "type": "attributeBoxes",
+          "attributes": [
+            {
+              "key": "FOR",
+              "label": "Força",
+              "path": "caracteristicas.FOR"
+            },
+            {
+              "key": "CON",
+              "label": "Constituição",
+              "path": "caracteristicas.CON"
+            },
+            {
+              "key": "TAM",
+              "label": "Tamanho",
+              "path": "caracteristicas.TAM"
+            },
+            {
+              "key": "DES",
+              "label": "Destreza",
+              "path": "caracteristicas.DES"
+            },
+            {
+              "key": "INT",
+              "label": "Inteligência",
+              "path": "caracteristicas.INT"
+            },
+            {
+              "key": "POD",
+              "label": "Poder",
+              "path": "caracteristicas.POD"
+            }
+          ],
+          "secondary": [
+            {
+              "label": "½",
+              "formula": "floor(@value / 2)"
+            },
+            {
+              "label": "⅕",
+              "formula": "floor(@value / 5)"
+            }
+          ],
+          "roll": "1d100",
+          "target": "@value",
+          "flavor": "Teste de {label} ({value})"
+        },
+        {
+          "type": "skills",
+          "path": "pericias",
+          "list": [
+            {
+              "key": "esquivar",
+              "label": "Esquivar",
+              "defaults": {
+                "valor": 25
+              }
+            },
+            {
+              "key": "lutar_briga",
+              "label": "Lutar (Briga)",
+              "defaults": {
+                "valor": 25
+              }
+            }
+          ],
+          "display": "percentile",
+          "signed": false,
+          "showAttr": false,
+          "columns": [
+            {
+              "key": "valor",
+              "kind": "number",
+              "label": "Valor (%)",
+              "width": "62px"
+            }
+          ],
+          "total": "@valor",
+          "roll": "1d100",
+          "target": "@total",
+          "flavor": "{label}",
+          "search": false
+        },
+        {
+          "type": "section",
+          "title": "Ataques",
+          "children": [
+            {
+              "type": "cards",
+              "path": "ataques",
+              "addLabel": "Nova arma",
+              "showElement": false,
+              "emptyText": "Nenhuma arma.",
+              "defaults": {
+                "name": "Ataque",
+                "icon": "🦷",
+                "formula": "1d6",
+                "damage": true,
+                "actionLabel": "Dano"
+              }
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        },
+        {
+          "type": "notes",
+          "path": "notas",
+          "label": "Notas do Guardião",
+          "rows": 4
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "portrait",
+              "layout": "side",
+              "size": "sm",
+              "bars": [
+                {
+                  "path": "pv",
+                  "label": "PV",
+                  "color": "#8b1e1e"
+                }
+              ],
+              "showName": true
+            },
+            {
+              "type": "cards",
+              "path": "ataques",
+              "compact": true,
+              "showElement": false
+            },
+            {
+              "type": "conditions"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "conditions": [
+    {
+      "id": "ferimento_grave",
+      "label": "Ferimento Grave",
+      "icon": "🩸",
+      "color": "#8b1e1e",
+      "description": "Sofreu dano ≥ metade dos PV máximos em um golpe. Teste de CON ou cai inconsciente."
+    },
+    {
+      "id": "morrendo",
+      "label": "Morrendo",
+      "icon": "☠️",
+      "color": "#5a0000",
+      "description": "PV a 0 com ferimento grave: teste de CON a cada rodada ou morre."
+    },
+    {
+      "id": "inconsciente",
+      "label": "Inconsciente",
+      "icon": "😵",
+      "color": "#34495e",
+      "description": "Não pode agir."
+    },
+    {
+      "id": "insanidade_temporaria",
+      "label": "Insanidade Temporária",
+      "icon": "🌀",
+      "color": "#6c3483",
+      "description": "Perdeu 5+ de Sanidade em uma única rolagem e falhou em INT: 1d10 horas de surto."
+    },
+    {
+      "id": "insanidade_indefinida",
+      "label": "Insanidade Indefinida",
+      "icon": "🧠",
+      "color": "#4a235a",
+      "description": "Perdeu 1/5 da Sanidade em um dia."
+    },
+    {
+      "id": "surto",
+      "label": "Surto de Loucura",
+      "icon": "😱",
+      "color": "#e67e22",
+      "description": "Acesso de loucura (role na tabela de surtos)."
+    },
+    {
+      "id": "fobia",
+      "label": "Fobia",
+      "icon": "😨",
+      "color": "#c9a227",
+      "description": "Medo irracional ativo."
+    },
+    {
+      "id": "mania",
+      "label": "Mania",
+      "icon": "🤪",
+      "color": "#d35d9b",
+      "description": "Compulsão ativa."
+    },
+    {
+      "id": "caido",
+      "label": "Caído",
+      "icon": "⬇️",
+      "color": "#95a5a6",
+      "description": "No chão."
+    },
+    {
+      "id": "envenenado",
+      "label": "Envenenado",
+      "icon": "🤢",
+      "color": "#27ae60",
+      "description": "Sofre o efeito do veneno."
+    },
+    {
+      "id": "atordoado",
+      "label": "Atordoado",
+      "icon": "💫",
+      "color": "#f1c40f",
+      "description": "Não pode agir nesta rodada."
+    }
+  ],
+  "initiative": "@caracteristicas.DES",
+  "tokenBars": [
+    {
+      "path": "pv",
+      "label": "PV",
+      "color": "#8b1e1e"
+    },
+    {
+      "path": "san",
+      "label": "SAN",
+      "color": "#2e6b4f"
+    },
+    {
+      "path": "pm",
+      "label": "PM",
+      "color": "#3b5ba5"
+    }
+  ],
+  "damageResource": "pv",
+  "resources": [
+    {
+      "path": "pm",
+      "label": "PM"
+    },
+    {
+      "path": "san",
+      "label": "SAN"
+    },
+    {
+      "path": "pv",
+      "label": "PV"
+    }
+  ],
+  "saves": [
+    {
+      "id": "esquivar",
+      "label": "Esquivar",
+      "formula": "1d100",
+      "target": "@pericias.esquivar.valor"
+    },
+    {
+      "id": "con",
+      "label": "CON",
+      "formula": "1d100",
+      "target": "@caracteristicas.CON"
+    },
+    {
+      "id": "pod",
+      "label": "POD",
+      "formula": "1d100",
+      "target": "@caracteristicas.POD"
+    },
+    {
+      "id": "sorte",
+      "label": "Sorte",
+      "formula": "1d100",
+      "target": "@sorte"
+    }
+  ],
+  "sampleActors": [
+    {
+      "name": "Dr. Samuel Whitmore",
+      "type": "investigador",
+      "data": {
+        "ocupacao": "Professor de Antropologia",
+        "idade": 42,
+        "residencia": "Arkham, MA",
+        "nascimento": "Boston, MA",
+        "caracteristicas": {
+          "FOR": 45,
+          "CON": 55,
+          "TAM": 60,
+          "DES": 50,
+          "APA": 55,
+          "INT": 80,
+          "POD": 65,
+          "EDU": 85
+        },
+        "sorte": 45,
+        "pv": {
+          "value": 11,
+          "max": 11
+        },
+        "pm": {
+          "value": 13,
+          "max": 13
+        },
+        "san": {
+          "value": 65,
+          "max": 99
+        },
+        "sanInicial": 65,
+        "pericias": {
+          "antropologia": {
+            "valor": 61,
+            "marcado": false
+          },
+          "arqueologia": {
+            "valor": 1,
+            "marcado": false
+          },
+          "armas_de_fogo_pistolas": {
+            "valor": 20,
+            "marcado": false
+          },
+          "armas_de_fogo_rifles_espingardas": {
+            "valor": 25,
+            "marcado": false
+          },
+          "arremessar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "arte_oficio": {
+            "valor": 5,
+            "marcado": false
+          },
+          "avaliacao": {
+            "valor": 5,
+            "marcado": false
+          },
+          "charme": {
+            "valor": 15,
+            "marcado": false
+          },
+          "chaveiro": {
+            "valor": 1,
+            "marcado": false
+          },
+          "ciencia": {
+            "valor": 1,
+            "marcado": false
+          },
+          "consertos_eletricos": {
+            "valor": 10,
+            "marcado": false
+          },
+          "consertos_mecanicos": {
+            "valor": 10,
+            "marcado": false
+          },
+          "contabilidade": {
+            "valor": 5,
+            "marcado": false
+          },
+          "direito": {
+            "valor": 5,
+            "marcado": false
+          },
+          "dirigir_automoveis": {
+            "valor": 20,
+            "marcado": false
+          },
+          "disfarce": {
+            "valor": 5,
+            "marcado": false
+          },
+          "encontrar": {
+            "valor": 50,
+            "marcado": false
+          },
+          "escalar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "escutar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "esquivar": {
+            "valor": 25,
+            "marcado": false
+          },
+          "furtividade": {
+            "valor": 20,
+            "marcado": false
+          },
+          "historia": {
+            "valor": 45,
+            "marcado": false
+          },
+          "intimidacao": {
+            "valor": 15,
+            "marcado": false
+          },
+          "labia": {
+            "valor": 5,
+            "marcado": false
+          },
+          "lingua_nativa": {
+            "valor": 85,
+            "marcado": false
+          },
+          "lingua_outra": {
+            "valor": 1,
+            "marcado": false
+          },
+          "lutar_briga": {
+            "valor": 25,
+            "marcado": false
+          },
+          "medicina": {
+            "valor": 1,
+            "marcado": false
+          },
+          "mitos": {
+            "valor": 0,
+            "marcado": false
+          },
+          "natacao": {
+            "valor": 20,
+            "marcado": false
+          },
+          "navegacao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "nivel_de_credito": {
+            "valor": 0,
+            "marcado": false
+          },
+          "ocultismo": {
+            "valor": 35,
+            "marcado": false
+          },
+          "operar_maquinario_pesado": {
+            "valor": 1,
+            "marcado": false
+          },
+          "persuasao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "pilotar": {
+            "valor": 1,
+            "marcado": false
+          },
+          "prestidigitacao": {
+            "valor": 10,
+            "marcado": false
+          },
+          "primeiros_socorros": {
+            "valor": 30,
+            "marcado": false
+          },
+          "psicanalise": {
+            "valor": 1,
+            "marcado": false
+          },
+          "psicologia": {
+            "valor": 40,
+            "marcado": false
+          },
+          "rastrear": {
+            "valor": 10,
+            "marcado": false
+          },
+          "saltar": {
+            "valor": 20,
+            "marcado": false
+          },
+          "sobrevivencia": {
+            "valor": 10,
+            "marcado": false
+          },
+          "usar_bibliotecas": {
+            "valor": 70,
+            "marcado": false
+          }
+        },
+        "armas": [
+          {
+            "id": "w-revolver",
+            "name": "Revólver .38",
+            "icon": "🔫",
+            "formula": "1d10",
+            "damage": true,
+            "actionLabel": "Dano",
+            "description": "Armas de Fogo (Pistolas) 20% · Alcance 15 m · 1 (3) disparos · 6 balas"
+          }
+        ],
+        "inventario": [
+          {
+            "id": "i1",
+            "name": "Lanterna",
+            "qtd": 1
+          },
+          {
+            "id": "i2",
+            "name": "Caderno de anotações",
+            "qtd": 1
+          }
+        ],
+        "historico": "Estudioso de cultos pré-colombianos na Universidade Miskatonic."
+      }
+    }
+  ]
+}

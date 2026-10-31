@@ -1,0 +1,22 @@
+{
+  "name": "vtt-engine",
+  "version": "1.0.0",
+  "description": "Virtual Tabletop 3D no navegador (Three.js) com multiplayer, fichas multi-sistema, dados 3D com física e áudio espacial.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "share": "node tools/share.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "express": "^5.3.0",
+    "js-yaml": "^5.4.3",
+    "three": "^0.186.1",
+    "ws": "^8.22.0"
+  }
+}

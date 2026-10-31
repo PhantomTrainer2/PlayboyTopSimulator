@@ -1,0 +1,474 @@
+// Mídia de token 'doll': o personagem é pintado no próprio cliente a partir da receita
+// (media = { type:'doll', recipe }). Escolhe direção (8 lados), animação (estado do token, pose,
+// modo de andar, velocidade, pulo/queda/aterrissagem, escalada, bebedeira, ataques), expressão
+// (auras/override), nível de detalhe pela distância e atualiza a CanvasTexture só quando o quadro muda.
+import * as THREE from 'three';
+import { FRAME, armedKind, limbsKey, flashKey } from './painter.js';
+import { FrameService, LODS, lodSize, DIR_THETA } from './frames.js';
+import { ANIMS, resolveAnim, frameData, sitAnimFor, styledGait, floorSitAnim } from './anims.js';
+import { solve } from './rig.js';
+import { handLocalFromJoints } from '../engine/handAnchor.js';
+import { normalize, applyOutfit } from './catalog.js';
+import { hashStr } from './paint/util.js';
+import { horrorAnimFor } from './horrorAnims.js'; // V5 (W, 115): animações do monstro de terror
+
+export const DOLL_POSES = ['crouch', 'sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry'];
+const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', cast: 'cast', hit: 'hurt', 'hit-heavy': 'hurt', dodge: 'dodge', victory: 'cheer', jump: 'jump', fear: 'hurt', bow: 'wave' };
+/** Animações de locomoção/estado que o próprio boneco escolhe (não são "de uma vez"). */
+const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
+const _v = new THREE.Vector3();
+
+/** Preferências locais (qualidade/memória) — por navegador. */
+export const prefs = (() => {
+  let p = { quality: 'high', budgetMB: 256 };
+  try { p = { ...p, ...JSON.parse(localStorage.getItem('vtt:dolls') || '{}') }; } catch { }
+  return p;
+})();
+export function savePrefs() { try { localStorage.setItem('vtt:dolls', JSON.stringify(prefs)); } catch { } }
+export const QUALITY_MAX = { low: 256, medium: 448, high: 768 };
+
+let _service = null;
+export function service() {
+  if (!_service) _service = new FrameService({ budgetMB: prefs.budgetMB });
+  return _service;
+}
+
+export class DollController {
+  constructor(app, view, media) {
+    this.app = app;
+    this.view = view;
+    this.svc = service();
+    this.lod = 0;
+    this.lodWant = 0; this.lodT = 0;
+    this.canvas = null; this.tex = null;
+    this.drawnKey = '';
+    this.speed = 0; this.vy = 0;
+    this.lastPos = null;
+    this.lie = 0;
+    this.clock = 0; this.curAnim = 'idle';
+    this.local = null;
+    this.air = null;
+    this.seenTracks = new WeakSet();
+    this.phase = (hashStr(view.e.id || 'x') % 1000) / 1000 * 4;
+    this.offsets = new Map();
+    this.limbs = ''; this.flash = '';
+    this.setMedia(media);
+    this._makeTexture(LODS[1]);
+  }
+
+  get isDoll() { return true; }
+  get poses() { return DOLL_POSES; }
+  handlesPose(p) { return DOLL_POSES.includes(p); }
+
+  setMedia(media) {
+    this.media = media;
+    this.base = normalize(media.recipe || {});
+    this.dirty = true;
+  }
+  markDirty() { this.dirty = true; }
+
+  _refreshRecipe() {
+    const e = this.view.e;
+    const outfit = e.outfit;
+    let r = this.base;
+    if (outfit && (typeof outfit === 'string' || typeof outfit === 'object')) r = applyOutfit(r, outfit);
+    this.recipe = r;
+    this.rk = this.svc.register(r);
+    this.prep = this.svc.prep(this.rk);
+    const eq = e.equipped;
+    this.noWeapons = !!eq?.weaponId;
+    let armed = null;
+    if (eq?.weaponId && eq.drawn !== false) {
+      try {
+        const def = this.app.arms?.resolve?.(eq.weaponId) || this._resolveWeapon(eq.weaponId);
+        const k = def?.kind;
+        armed = k === 'firearm' ? ((def.automatic || (def.range || 0) > 50 || /fuzil|rifle|escopeta|shotgun|sub/i.test(def.name || '')) ? 'gun2' : 'gun') : k === 'bow' ? 'bow' : k === 'magic' ? 'pole' : 'blade';
+      } catch { armed = 'blade'; }
+    }
+    this.armed = armed || armedKind(r);
+    // membros perdidos (pacote E) e lanterna (pacote I) entram na chave do quadro
+    this.limbs = limbsKey(e.limbs);
+    this.flash = flashKey(e.gear?.flashlight);
+    this.flags = (this.noWeapons ? 'w' : '') + (this.armed || '-') + (this.limbs ? '|L' + this.limbs : '') + (this.flash ? '|F' + this.flash : '');
+    this.offsets.clear();
+    this._handCache?.clear();
+    this.dirty = false;
+    this.drawnKey = '';
+  }
+  _resolveWeapon(id) {
+    if (!this._rw) import('../engine/weapons.js').then(m => { this._rw = m.resolveWeapon; this.dirty = true; }).catch(() => { this._rw = () => null; });
+    return this._rw ? this._rw(this.app, id) : null;
+  }
+
+  _makeTexture(H) {
+    const { W } = lodSize(H);
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(W, H);
+    cv.width = W; cv.height = H;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    const old = this.tex;
+    const oldCanvas = this.canvas;
+    this.canvas = cv; this.ctx2d = cv.getContext('2d', { willReadFrequently: true }); this.tex = tex; this.lod = H;
+    // mantém a imagem atual (escalada) até o quadro certo chegar
+    if (oldCanvas) { try { this.ctx2d.drawImage(oldCanvas, 0, 0, W, H); tex.needsUpdate = true; } catch { } }
+    this.drawnKey = '';
+    const mesh = this.view.mesh;
+    if (mesh && old) {
+      const mat = mesh.material;
+      if (mat.map === old) mat.map = tex;
+      if (mat.emissiveMap === old) mat.emissiveMap = tex;
+      if (mesh.customDepthMaterial?.map === old) mesh.customDepthMaterial.map = tex;
+      if (mesh.customDistanceMaterial?.map === old) mesh.customDistanceMaterial.map = tex;
+      if (this.view.tex === old) this.view.tex = tex;
+      old.dispose();
+    }
+    return tex;
+  }
+
+  /** Animação local de uma vez (ex.: a partir das animações de combate). */
+  play(name, opts = {}) {
+    const n = resolveAnim(name);
+    this.local = { anim: n, t: 0, dur: ANIMS[n].frames / ANIMS[n].fps, hold: opts.hold ?? !!ANIMS[n].hold, rate: opts.rate || 1, src: opts.src || 'local', name };
+  }
+
+  /** Fim de uma animação de uma vez vinda do token (anim sincronizada): libera o estado da vista. */
+  _endViewShot() {
+    const v = this.view;
+    if (v.oneShot) { v.oneShot = false; v.animState = 'idle'; v.animTime = 0; }
+  }
+
+  // ---------------------------------------------------------------- pulo / queda / aterrissagem
+  /**
+   * Máquina de estados do ar: impulso ("jump" do início) → no ar (subindo: último quadro do "jump";
+   * caindo: "fall") → toca o chão → "land" curto → volta ao normal (parado/andar/correr).
+   * Dispara pela anim sincronizada "jump" (pacote B), pela velocidade vertical ou pelo complemento de poses.
+   */
+  _airState(dt, trigger) {
+    const v = this.view;
+    const st = v.animState;
+    const addonAir = !v.oneShot && (st === 'jump' || st === 'fall');
+    // subindo/descendo escada (V5, 28): o degrau muda a altura de repente, mas é andar — não pulo nem queda
+    const stairs = !v.fall && !!this.app.levels?.onStairs?.(v.displayPos.x, v.displayPos.y, v.displayPos.z);
+    const rising = this.vy > 1.0 && !stairs, falling = (this.vy < -1.5 && !stairs) || !!v.fall;
+    const y = v.displayPos?.y ?? 0;
+    if (!this.air && (trigger || rising || falling || addonAir)) {
+      this.air = { t: 0, still: 0, takeoff: trigger || rising || st === 'jump', y0: y, fell: false };
+      this.local = null;
+    }
+    const A = this.air;
+    if (!A) return null;
+    A.t += dt;
+    if (this.vy < -0.8 || falling) A.fell = true;
+    const airborne = rising || falling || addonAir || Math.abs(this.vy) > 0.6;
+    if (airborne) A.still = 0; else A.still += dt;
+    const takeoffDur = ANIMS.jump.frames / ANIMS.jump.fps * 0.45;
+    // tocou o chão: parou DEPOIS de cair (o topo do salto também tem velocidade ~0, mas não conta),
+    // ou nem saiu do chão (anim sem subida); ou passou do tempo → aterrissa e volta ao normal
+    const grounded = A.still > 0.09 && A.t > takeoffDur + 0.06 && (A.fell || y <= A.y0 + 0.05);
+    if (A.t > 3.5 || grounded) {
+      this.air = null;
+      if (v.animState === 'jump' || v.animState === 'fall') this._endViewShot();
+      const fast = this.speed > 1.2;
+      this.play('land', { rate: fast ? 1.7 : 1, src: 'land' });
+      return { anim: 'land', t: 0 };
+    }
+    if (A.takeoff && A.t < takeoffDur) return { anim: 'jump', t: A.t };
+    if (falling || st === 'fall' || A.fell) return { anim: 'fall' };
+    return { anim: 'jump', t: 99 }; // último quadro (subindo)
+  }
+
+  // ---------------------------------------------------------------- escolha da animação
+  _chooseAnim(dt) {
+    const v = this.view, e = v.e;
+    const pose = e.pose || '';
+    const moving = this.speed > 0.25 || (v.dragging && this.speed > 0.05);
+    // combate (TokenAnimator): toca o equivalente no boneco
+    const st = this.app.arms?.animator?.state?.get?.(e.id);
+    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = TRACK_MAP[tr.name]; if (m && m !== 'jump') this.play(m); }
+    const animatorDown = !!st?.down && st.down.target === 1;
+    // uma vez (contrato: view.oneShot + view.animState = token.anim)
+    let jumpTrigger = false;
+    if (v.oneShot && v.animState && !['death', 'idle', 'walk'].includes(v.animState)) {
+      let n = resolveAnim(v.animState);
+      if (n === 'sit' && e.furniture?.id && !e.vehicleId) n = sitAnimFor(this.app.store.entity(e.furniture.id), e); // V5 (27/98)
+      else if (n === 'sit_floor') n = floorSitAnim(e); // V5 (97): jeito de sentar no chão (classe/escolha)
+      if (n === 'jump') { jumpTrigger = !this.air; this._endViewShot(); }
+      else if (n === 'land') this._endViewShot();
+      else if (!this.local || this.local.src !== 'view' || this.local.name !== v.animState) this.local = { anim: n, t: 0, dur: ANIMS[n].frames / ANIMS[n].fps, src: 'view', name: v.animState, hold: !!ANIMS[n].hold, rate: 1 };
+    }
+    if (this.local) {
+      const L = this.local;
+      L.t += dt * (L.rate || 1);
+      if (L.t >= L.dur) {
+        let end = !L.hold;
+        // poses que terminam "presas" (cair bêbado, pulo antigo…): soltam quando o token anda, muda de pose ou passa o tempo
+        if (L.hold) end = moving || L.t > L.dur + (ANIMS[L.anim].holdMax ?? (L.anim === 'death' ? Infinity : 6)) || (pose && pose !== 'stand');
+        if (end && L.anim === 'drunk_fall' && (e.drunk || 0) >= 0.95 && !pose) end = false; // caído de bêbado: fica no chão (V5)
+        if (end) {
+          if (L.src === 'view') this._endViewShot();
+          const after = ANIMS[L.anim].falls && L.hold && !pose ? 'get_up' : null;
+          this.local = null;
+          if (after) this.play(after, { src: 'auto' });
+        }
+      }
+    }
+    const dead = v.animState === 'death' || pose === 'dead' || animatorDown;
+    if (dead) {
+      this.air = null;
+      // morre caindo e fica no chão — V5 (82, pacote R): sentado/no veículo morre sentado; de bruços; boiando
+      const da = this.app.deathAnims?.(v) || null, dA = da?.death || 'death', dD = da?.dead || 'dead';
+      if (this.curAnim !== dA && this.curAnim !== dD) return { anim: dA, fresh: true, down: animatorDown };
+      if (this.curAnim === dA && this.clock < ANIMS[dA].frames / ANIMS[dA].fps) return { anim: dA, down: animatorDown };
+      return { anim: dD, down: animatorDown };
+    }
+    // pulo/queda (só em pé; sentado/deitado/veículo não)
+    if ((!pose || pose === 'stand' || pose === 'crouch') && !e.vehicleId && !e.mountId && !e.climbing) {
+      const a = this._airState(dt, jumpTrigger);
+      if (a) return a;
+    } else this.air = null;
+    if (this.local) return { anim: this.local.anim, t: this.local.t };
+    // escalada (pacote B): parede à frente do token
+    // escalada: o pacote B marca v.act.climbMove enquanto sobe/desce/anda na parede (velocidade vertical)
+    if (e.climbing) return { anim: e.climbing.hang ? 'hang' : (moving || (v.act?.climbMove > 0)) ? 'climb' : 'climb_idle' };
+    switch (pose) {
+      case 'crouch': return { anim: moving ? 'crouch_walk' : 'crouch' };
+      case 'sit': return { anim: e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit' };
+      case 'sit_floor': return { anim: floorSitAnim(e) }; // V5 (97)
+      case 'lie': case 'sleep': case 'swim': case 'ride': case 'drive': return { anim: pose };
+      case 'carry': { const mode = e.carry?.mode || e.carry?.style; return { anim: mode === 'shoulder' ? 'carry_shoulder' : mode === 'back' ? 'carry_back' : 'carry' }; }
+      default: break;
+    }
+    // V5 (pacote K): dançando, encostado, conversando (parado; andar encerra)
+    if (!moving) { const so = this.app.social?.animFor?.(v, e); if (so) return so; }
+    const want = v.animState;
+    const rw = want ? resolveAnim(want) : null;
+    if (rw && want !== 'idle' && want !== 'walk' && want !== 'run' && rw !== 'idle' && !(moving && LOCOMOTION.has(rw))) return { anim: rw };
+    const drunk = (e.drunk || 0) > 0.35;
+    if (moving) {
+      if (drunk) return { anim: 'drunk' };
+      const gait = e.gait || '';
+      if (gait === 'sneak') return { anim: 'sneak' };
+      if (gait === 'run' || v.dragRun || this.speed > 3.0 || want === 'run') return { anim: styledGait('run', e) }; // V5 (99): estilo de andar
+      return { anim: styledGait('walk', e) };
+    }
+    return { anim: drunk ? 'drunk_idle' : 'idle' };
+  }
+
+  _offsets(anim) {
+    let o = this.offsets.get(anim);
+    if (o) return o;
+    const def = ANIMS[anim];
+    o = { seat: 0, anchor: 0 };
+    if (this.prep && def) {
+      // topo da cabeça em TODA animação (agachado, pulando…): a placa do nome acompanha a pose
+      const J = solve(this.prep.D, frameData(anim, def.loop ? 0 : def.frames - 1, { armed: this.armed, D: this.prep.D }).pose);
+      if (def.seat) o.seat = Math.max(0, J.P0[1] - (def.seatH ?? 0.055)); // V5 (97): altura do quadril própria da pose
+      if (def.anchor === 'chest') o.anchor = J.levels[3].c[1];
+      o.top = Math.max(J.head[1] + this.prep.D.headH * 0.6, def.loop ? 0 : solve(this.prep.D, frameData(anim, 0, { armed: this.armed, D: this.prep.D }).pose).head[1] + this.prep.D.headH * 0.6);
+      // chapéus altos e bandeira nas costas: a placa do nome sobe para não ficar atrás deles
+      const r = this.recipe;
+      const tall = { wizard: 0.12, witch: 0.13, tophat: 0.08, kabuto: 0.07, helmet_viking: 0.05, crown: 0.03, jingasa: 0.02 }[r?.acc?.hat?.id] || 0;
+      o.top += Math.max(tall, r?.acc?.back?.id === 'sashimono' ? 0.3 : 0);
+    }
+    this.offsets.set(anim, o);
+    return o;
+  }
+
+  // ---------------------------------------------------------------- por quadro
+  tick(view, dt, t, camera) {
+    if (this.dirty) this._refreshRecipe();
+    const mesh = view.mesh;
+    if (!mesh) return;
+    dt = Math.min(0.1, Math.max(0, dt));
+    // velocidade (suavizada)
+    const p = view.displayPos;
+    if (this.lastPos && dt > 0) {
+      const dx = p.x - this.lastPos.x, dz = p.z - this.lastPos.z, dy = p.y - this.lastPos.y;
+      const sp = Math.hypot(dx, dz) / dt;
+      this.speed += (Math.min(sp, 20) - this.speed) * Math.min(1, dt * 8);
+      this.vy += (dy / dt - this.vy) * Math.min(1, dt * 10);
+    } else this.lastPos = new THREE.Vector3();
+    this.lastPos.copy(p);
+    // animação
+    const ch = this._chooseAnim(dt);
+    if (this.recipe?.horror) ch.anim = horrorAnimFor(this.recipe.horror, ch.anim); // V5 (W): andar quebrado, rastejar, flutuar…
+    if (this.app.condAnim) ch.anim = this.app.condAnim(view, ch.anim); // V5 (112): mancar/tremer/braço ferido… compostos sobre a animação
+    if (ch.anim !== this.curAnim) { this.curAnim = ch.anim; this.clock = 0; }
+    const def = ANIMS[this.curAnim];
+    // ritmo da passada acompanha a velocidade (pés não deslizam); escala pela altura do corpo
+    const nat = def.speed ? def.speed * ((this.recipe?.body?.height || 1.76) / 1.76) : 0;
+    const rate = nat ? Math.max(0.6, Math.min(1.7, this.speed / nat)) : 1;
+    this.clock += dt * rate;
+    const at = ch.t != null ? ch.t : this.clock;
+    let frame;
+    if (def.loop) frame = Math.floor((at + (def.phase || this.curAnim === 'idle' || this.curAnim === 'sit' || this.curAnim === 'sit_arms' || this.curAnim === 'crouch' || this.curAnim === 'drunk_idle' ? this.phase : 0)) * def.fps) % def.frames;
+    else frame = Math.min(def.frames - 1, Math.floor(at * def.fps));
+    // muito longe: metade dos quadros nos ciclos longos (ninguém percebe a 100 px, economiza pintura)
+    if (this.lod <= LODS[0] && def.loop && def.frames >= 12) frame -= frame % 2;
+    // direção relativa câmera × para onde o token olha
+    camera.getWorldPosition(_v);
+    const f = view.e.facing || 0;
+    const pose = view.e.pose || '';
+    const lyingAnim = (!!def.lying && (pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
+    let dir = 0, flip = false;
+    if (def.lying && def.prone) dir = 4; // V5 (82): de bruços — vista de costas no plano deitado
+    else if (!def.lying) {
+      const a = Math.atan2(_v.z - p.z, _v.x - p.x) - f;
+      let th = -a;
+      while (th > Math.PI) th -= Math.PI * 2;
+      while (th < -Math.PI) th += Math.PI * 2;
+      dir = ((Math.round(th / (Math.PI / 4)) % 8) + 8) % 8;
+      if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha
+    }
+    // expressão: override (auras) > token > bêbado > receita
+    const expr = view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
+    // nível de detalhe pela altura na tela
+    const lod = this._chooseLod(view, camera, dt);
+    if (lod !== this.lod) this._makeTexture(lod);
+    // quadro
+    // quadro atual (V5, 32: a arma fica na mão pintada — handLocal)
+    const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false });
+    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip;
+    const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, this.flags);
+    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash };
+    const fullKey = key + (flip ? '|f' : '');
+    if (fullKey !== this.drawnKey) {
+      let e = this.svc.get(key);
+      if (!e) {
+        this.svc.request(job, 0);
+        // primeiríssimo quadro: pinta já em baixa resolução (o token nunca nasce invisível)
+        if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], this.flags) }; e = this.svc.paintNow(small); }
+      }
+      if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey = e.w === lodSize(this.lod).W ? null : e; this.drawnKey = e.w === lodSize(this.lod).W ? fullKey : ''; this.everDrawn = true; }
+      else this._fallback(dir, frame, expr, flip);
+    }
+    // pré-carrega os próximos quadros
+    if (def.frames > 1) for (let k = 1; k <= 2; k++) {
+      const nf = def.loop ? (frame + k) % def.frames : Math.min(def.frames - 1, frame + k);
+      const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, this.flags);
+      if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, k);
+    }
+    if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
+  }
+
+  /**
+   * Mão do quadro pintado agora (V5, 32), no plano do token em unidades do corpo: { p (palma), grip (eixo do polegar),
+   * bone (punho → dedos), units, ground } — x = direita da tela, y = cima, z = para a câmera. null se ainda não pintou.
+   */
+  handLocal(side = 'R') {
+    const H = this._hf;
+    if (!H || !this.prep || !ANIMS[H.anim]) return null;
+    const ck = H.anim + '|' + H.frame + '|' + side;
+    this._handCache ||= new Map();
+    let J = this._handCache.get(ck);
+    if (!J) {
+      const S = solve(this.prep.D, frameData(H.anim, H.frame, { armed: this.armed, D: this.prep.D }).pose)[side === 'L' ? 'armL' : 'armR'];
+      J = { W: S.W, T: S.T, Rw: S.Rw };
+      if (this._handCache.size > 400) this._handCache.clear();
+      this._handCache.set(ck, J);
+    }
+    return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, FRAME.ground, this._hl || (this._hl = {}));
+  }
+
+  _fallback(dir, frame, expr, flip) {
+    // enquanto o quadro certo não chega: o vizinho mais próximo da mesma animação, depois outro nível de detalhe
+    const def = ANIMS[this.curAnim];
+    const n = def.frames;
+    const tries = [];
+    for (const d of [-1, -2, 1, -3, 2, -4]) { const f = def.loop ? ((frame + d) % n + n) % n : frame + d; if (f >= 0 && f < n) tries.push([f, this.lod]); }
+    for (const L of LODS) if (L !== this.lod) tries.push([frame, L]);
+    for (const [f, L] of tries) {
+      const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, this.flags);
+      const e = this.svc.cache.get(k);
+      if (e) { if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; return; }
+    }
+  }
+
+  _draw(e, flip) {
+    const c = this.ctx2d, W = this.canvas.width, H = this.canvas.height;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, W, H);
+    if (flip) { c.translate(W, 0); c.scale(-1, 1); }
+    c.drawImage(e.img, 0, 0, W, H);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.tex.needsUpdate = true;
+  }
+
+  _chooseLod(view, camera, dt) {
+    const h = view.e.size?.[1] || 2.2;
+    const r = this.app.engine?.renderer;
+    const vh = r?.domElement?.height || 900;
+    let px;
+    if (camera.isPerspectiveCamera) {
+      const d = Math.max(0.3, camera.position.distanceTo(view.displayPos));
+      px = h / (2 * d * Math.tan(camera.fov * Math.PI / 360)) * vh;
+    } else px = h * (camera.zoom || 1) * vh / Math.max(0.01, (camera.top - camera.bottom));
+    const cap = QUALITY_MAX[prefs.quality] || 768;
+    let want = LODS[LODS.length - 1];
+    for (const L of LODS) if (L >= px * 1.05) { want = L; break; }
+    want = Math.min(want, cap);
+    if (want > this.lod) return want; // sobe na hora
+    if (want < this.lod) {
+      if (this.lodWant !== want) { this.lodWant = want; this.lodT = 0; }
+      this.lodT += dt;
+      if (this.lodT > 0.8) return want; // desce com atraso (evita pisca-pisca)
+    } else this.lodT = 0;
+    return this.lod;
+  }
+
+  _placeMesh(view, mesh, def, lying, facing, dt) {
+    const h = view.e.size?.[1] || 2.2;
+    const bodyM = h / FRAME.units;
+    const groundOff = FRAME.ground / FRAME.units * h;
+    const target = lying ? 1 : 0;
+    this.lie += (target - this.lie) * Math.min(1, dt * (target ? 3.5 : 5));
+    if (Math.abs(target - this.lie) < 0.002) this.lie = target;
+    const o = this._offsets(this.curAnim);
+    // sentar: o pacote B deixa o token no piso e informa a altura do assento (e.furniture.h);
+    // sem móvel, o boneco fica com os pés no chão (assento "invisível" na altura do joelho).
+    // sentar no chão / montar / dirigir / assento de veículo: o quadril fica na altura do token.
+    let y = -groundOff;
+    if ((this.curAnim === 'sit' || this.curAnim === 'sit_arms' || def.chair) && !view.e.vehicleId) { const fh = view.e.furniture?.h; if (Number.isFinite(fh)) y += fh - o.seat * bodyM; }
+    else y -= o.seat * bodyM; // veículos/montarias (pacote C): o token já está no assento
+    // nado: o pacote D já afunda o token (nível − 0,74·altura do quadro); sobe um pouco p/ a água ficar no peito
+    if (this.curAnim === 'swim') y += (0.74 * h - 0.8 * bodyM);
+    if (this.lie > 0.001) {
+      // deitado: o plano vira o "chão" (cabeça para trás de onde o token olha), centrado no token
+      const k = this.lie;
+      const ease = k * k * (3 - 2 * k);
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.y = Math.PI / 2 - facing;
+      mesh.rotation.x = -Math.PI / 2 * ease;
+      const half = (groundOff + bodyM * 0.5) * ease;
+      mesh.position.set(Math.cos(facing) * half, y * (1 - ease) + 0.04 * ease, Math.sin(facing) * half);
+    } else {
+      if (mesh.rotation.x !== 0) mesh.rotation.x = 0;
+      mesh.position.set(0, y, 0);
+    }
+    // placa do nome logo acima da cabeça (o addon reaplica depois dos outros pacotes)
+    this.plateTop = (this.lie > 0.5 ? 0.45 : (o.top != null ? o.top * bodyM + y + groundOff : bodyM * 1.03 + y + groundOff)) + 0.12;
+    this.applyPlate(view);
+  }
+
+  /** Posiciona a placa do nome acima da cabeça (soma o deslocamento do grupo de poses do pacote B). */
+  applyPlate(view) {
+    if (!view.plate || this.plateTop == null) return;
+    if (view.baseRing && !view.baseRing.visible) return; // sendo carregado (o pacote B empilha as placas)
+    const gy = view.act?.group?.position?.y || 0;
+    view.plate.position.y = gy + this.plateTop;
+    const s = 2 * Math.max(0.8, Math.min(1.1, (view.e.size?.[1] || 2.2) / FRAME.units / 1.6));
+    view.plate.scale.set(s, s * 0.375, 1);
+  }
+
+  dispose() { this.tex?.dispose(); this.tex = null; this.canvas = null; }
+}
+
+/** Tamanho do token (m) para uma receita: [largura, altura] do quadro. */
+export function dollTokenSize(recipe) {
+  const r = normalize(recipe || {});
+  const H = +(r.body.height * FRAME.units).toFixed(3);
+  return [+(H * FRAME.aspect).toFixed(3), H];
+}

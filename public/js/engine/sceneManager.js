@@ -1,0 +1,1261 @@
+// Gerenciador da cena 3D: sincroniza o estado (store) com as views, mantém segmentos de
+// colisão/visão, luzes, sondas de reflexo, água, clima e oferece picking/superfícies.
+import * as THREE from 'three';
+import { Emitter } from '../core/events.js';
+import { getPath, logLimited } from '../core/util.js';
+import { cellMeters, createEntity } from '../shared/entities.js';
+import { TokenView } from './entities/tokenView.js';
+import { WallView, DoorView, WindowView } from './entities/structureViews.js';
+import { PropView, ModelView } from './entities/propView.js';
+import { LightView, SoundView, ReverbView, NoteView, ZoneView, EmitterView, TemplateView, WaterView, MirrorView, ProbeView } from './entities/miscViews.js';
+import { effectiveRadius } from './entities/lightUtil.js';
+import { TerrainView } from './terrain.js';
+import { InstanceBatcher } from './batcher.js';
+import { getPrimitive } from './primitives.js';
+import { computeDerived, getBars as sheetBars } from '../ui/sheet.js';
+
+const VIEW_CLASSES = {
+  token: TokenView, wall: WallView, door: DoorView, window: WindowView, prop: PropView, model: ModelView,
+  light: LightView, sound: SoundView, reverb: ReverbView, note: NoteView, zone: ZoneView, emitter: EmitterView,
+  template: TemplateView, water: WaterView, mirror: MirrorView, probe: ProbeView, terrain: TerrainView,
+};
+/** Módulos podem registrar novos tipos de entidade com sua view. */
+export function registerViewClass(kind, C) { VIEW_CLASSES[kind] = C; }
+const STRUCTURAL = new Set(['wall', 'door', 'window', 'prop', 'model']);
+const OPENING_KINDS = new Set(['door', 'window', 'wall']);
+const DEAD_IDS = new Set(['dead', 'morto', 'morta', 'morte', 'unconscious-dead']);
+const MAX_SHADOW_LIGHTS = 4;
+const SHADOW_REFRESH = 12; // quadros entre redesenhos "de garantia" das sombras de luzes pontuais paradas
+
+const GridShader = {
+  uniforms: {
+    cell: { value: 1.5 }, color: { value: new THREE.Color(1, 1, 1) }, opacity: { value: 0.22 },
+    fadeCenter: { value: new THREE.Vector3() }, fadeDist: { value: 60 },
+  },
+  vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: `
+    uniform float cell; uniform vec3 color; uniform float opacity; uniform vec3 fadeCenter; uniform float fadeDist; varying vec3 vW;
+    void main(){
+      vec2 c = vW.xz / cell;
+      vec2 g = abs(fract(c - 0.5) - 0.5) / fwidth(c);
+      float line = 1.0 - min(min(g.x, g.y), 1.0);
+      float fade = 1.0 - smoothstep(fadeDist * 0.6, fadeDist, distance(vW.xz, fadeCenter.xz));
+      float a = line * opacity * fade;
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(color, a);
+    }`,
+};
+
+export class SceneManager extends Emitter {
+  constructor({ engine, store, assets, audio, weather, vfx, environment, notify }) {
+    super();
+    this.engine = engine;
+    this.store = store;
+    this.assets = assets;
+    this.audio = audio;
+    this.weather = weather;
+    this.vfx = vfx;
+    this.environment = environment;
+    this.notify = notify || (() => { });
+    this.views = new Map();
+    this._kindCache = new Map(); // kind -> views (invalidado ao criar/remover/limpar)
+    this.root = new THREE.Group();
+    this.root.name = 'entities';
+    engine.scene.add(this.root);
+    this.segments = [];
+    this.lights = new Set();
+    this.showHelpers = true;
+    this.sceneData = null;
+    this._segDirty = true;
+    this._barsCache = new Map();
+    this.raycaster = new THREE.Raycaster();
+    this.raycaster.layers.enableAll();
+    this.raycaster.layers.disable(30); // V5 (T1): camada do LOD de construções (mods/cityLod.js) — escondido não é clicável
+
+    this._buildGround();
+    this._buildCtx();
+    this._bindStore();
+
+    engine.onUpdate((dt, t) => this._tick(dt, t), 10);
+    engine.preRender.push((dt, t) => this._preRender(dt, t));
+    this._depthRT = null;
+  }
+
+  // ---------------------------------------------------------------- chão, mapa e grade
+  _buildGround() {
+    const g = new THREE.PlaneGeometry(1, 1);
+    g.rotateX(-Math.PI / 2);
+    this.groundMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.95, metalness: 0 });
+    this.ground = new THREE.Mesh(g, this.groundMat);
+    this.ground.receiveShadow = true;
+    this.ground.userData.ground = true;
+    this.ground.scale.set(400, 1, 400);
+    this.ground.position.y = -0.004;
+    this.engine.scene.add(this.ground);
+
+    this.mapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
+    this.surfaceHooks = []; // (x, y, z, atual) → 'snow' | 'water' | ... (neve acumulada, terreno etc.)
+    this.stepHandlers = []; // ({ view, position, surface }) → true se tocou o som do passo
+    this.heightHooks = [];  // (x, z, fromY, y, excludeId) → altura corrigida (V5, 28: degraus das escadas, engine/levels.js)
+    this.batcher = null; // criado junto com this.root (instanciamento de peças estáticas iguais)
+    this.mapPlane = new THREE.Mesh(g.clone(), this.mapMat);
+    this.mapPlane.position.y = 0.001;
+    this.mapPlane.receiveShadow = true;
+    this.mapPlane.userData.ground = true;
+    this.mapPlane.visible = false;
+    this.engine.scene.add(this.mapPlane);
+
+    this.gridMat = new THREE.ShaderMaterial({ ...GridShader, uniforms: THREE.UniformsUtils.clone(GridShader.uniforms), transparent: true, depthWrite: false, extensions: {} });
+    this.grid = new THREE.Mesh(g.clone(), this.gridMat);
+    this.grid.position.y = 0.006;
+    this.grid.scale.set(400, 1, 400);
+    this.grid.renderOrder = 1;
+    this.grid.userData.noAO = true;
+    this.engine.scene.add(this.grid);
+  }
+
+  async applySceneSettings(sc) {
+    this.sceneData = sc;
+    const bg = sc.background || {};
+    this.groundMat.color.set(bg.color || '#3b3d40');
+    const size = Math.max(100, (sc.bounds?.size || 100) * 2);
+    this.ground.scale.set(size, 1, size);
+    this.grid.scale.set(size, 1, size);
+    if (bg.image) {
+      const tex = await this.assets.loadTexture(bg.image);
+      if (tex && this.sceneData === sc) {
+        this.mapMat.map = tex;
+        this.mapMat.needsUpdate = true;
+        this.mapPlane.scale.set(bg.width || 30, 1, bg.height || 30);
+        this.mapPlane.position.set(bg.offsetX || 0, 0.001, bg.offsetZ || 0);
+        this.mapPlane.visible = true;
+      }
+    } else {
+      this.mapPlane.visible = false;
+    }
+    const gr = sc.grid || {};
+    this.grid.visible = gr.type !== 'none' && gr.show !== false;
+    this.gridMat.uniforms.cell.value = cellMeters(sc);
+    this.gridBase = new THREE.Color(gr.color || '#ffffff');
+    this.gridMat.uniforms.color.value.copy(this.gridBase);
+    this.gridMat.uniforms.opacity.value = gr.opacity ?? 0.22;
+    this.grid.position.x = (gr.offsetX || 0);
+    this.grid.position.z = (gr.offsetZ || 0);
+    this.environment.apply(sc.environment || {}, sc.id);
+    this.engine.postfx.setGrade(sc.grade || {});
+    this.environment.wind = sc.weather?.wind || [0.5, 0.2];
+    this.weather?.setWeather({ ...(sc.weather || { type: 'none' }), intensity: (sc.weather?.intensity ?? 0.5) * (this.engine.settings.particles ?? 1) });
+    this.emit('scene.settings', sc);
+  }
+
+  // ---------------------------------------------------------------- contexto das views
+  _buildCtx() {
+    const self = this;
+    this.ctx = {
+      engine: this.engine,
+      warmObject: obj => this.warmObject(obj),
+      assets: this.assets,
+      store: this.store,
+      get audio() { return self.audio; },
+      get weather() { return self.weather; },
+      get vfx() { return self.vfx; },
+      isGM: () => this.store.isGM,
+      helpersVisible: () => this.store.isGM && this.showHelpers,
+      notify: (m, t) => this.notify(m, t),
+      getBars: e => this.getBars(e),
+      getEffects: e => this.getEffects(e),
+      isDead: e => this.isDead(e),
+      isPlayerOwned: e => this.isPlayerOwned(e),
+      ownerColor: e => this.ownerColor(e),
+      registerLight: l => { this.lights.add(l); this._lightsDirty = true; },
+      unregisterLight: l => { this.lights.delete(l); this._lightsDirty = true; },
+      onSegmentsChanged: () => { this._segDirty = true; },
+      onReverbChanged: () => { this._reverbDirty = true; },
+      onWaterChanged: () => { this._waterDirty = true; this._reflectDirty = true; }, // a água entra na lista do SSR
+      // objeto novo sem material refletivo/água e cena sem sondas: nada a recapturar nem reatribuir
+      onReflectiveChanged: v => {
+        if (v?.content && !this.viewsOf('probe').length) {
+          let refl = false;
+          v.content.traverse(o => { if (!refl && (o.userData.isWater || [].concat(o.material || []).some(m => m?.userData?.reflective))) refl = true; });
+          if (!refl) return;
+        }
+        this._reflectDirty = true;
+      },
+      envFor: p => this.envFor(p),
+      openingsFor: w => (this._wallOpenings?.get(w.id) && !this._wallsDirty ? this._wallOpenings.get(w.id) : this.openingsFor(w)),
+      batcher: () => (this.batcher ||= new InstanceBatcher(this.root)),
+      surfaceHeightAt: (x, z, fromY) => this.surfaceHeightAt(x, z, fromY),
+      hostWallFor: e => this.hostWallFor(e),
+      onMediaReady: v => this.emit('token.media', v),
+      onLand: v => this.playStep(v.e.position, v),
+      onStep: v => this.playStep([v.displayPos.x, v.displayPos.y, v.displayPos.z], v),
+      onModelLoaded: v => this.emit('model.loaded', v),
+    };
+    // gráficos mudaram (sombras, qualidade): os programas do token-modelo são outros — pré-compila de novo
+    this.engine.on?.('graphics', () => { if (this._tokTemplate) this._warmTokenTemplate(); });
+  }
+
+  // ---------------------------------------------------------------- sincronização com o store
+  _bindStore() {
+    const s = this.store;
+    s.on('load', () => this.loadScene());
+    s.on('view.scene', () => this.loadScene());
+    s.on('entity.created', (sid, e) => { if (sid === s.viewSceneId) this.addEntity(e); });
+    s.on('entity.updated', (sid, e, changes, msg) => { if (sid === s.viewSceneId) this.updateEntity(e, changes, msg); });
+    s.on('entity.deleted', (sid, ids) => { if (sid === s.viewSceneId) for (const id of ids) this.removeEntity(id); });
+    s.on('scene.updated', (id) => { if (id === s.viewSceneId) this.applySceneSettings(s.scene); });
+    s.on('actor.updated', a => {
+      for (const v of this.views.values()) if (v.e?.kind === 'token' && v.e.actorId === a.id) { this._barsCache.delete(v.e.id); v.drawPlate(); }
+    });
+    s.on('systems', () => { this._barsCache.clear(); for (const v of this.views.values()) if (v.drawPlate) { v._plateKey = ''; v.drawPlate(); } });
+    s.on('users', () => { this.refreshTargets(); for (const v of this.tokens()) v.update(v.e, {}); });
+  }
+
+  loadScene() {
+    const sc = this.store.scene;
+    this.clear();
+    if (!sc) return;
+    this.applySceneSettings(sc);
+    for (const e of Object.values(sc.entities)) this.addEntity(e);
+    this._segDirty = true;
+    this._reverbDirty = true;
+    this.emit('loaded', sc);
+    this._warmTokenTemplate();
+  }
+
+  /**
+   * Tokens aparecem na hora (o jogo precisa responder) e não passam pelo warmObject. Sem isto, o 1º token da
+   * sessão compilava dezenas de shaders de uma vez no 1º desenho (cena vazia: ~1,2 s em alta, ~2,7 s em ultra de
+   * tela parada para todos). Um token-modelo fica guardado FORA da cena e é pré-compilado em segundo plano quando
+   * a cena carrega e quando os gráficos mudam. Ele não é descartado: descartar os materiais liberaria os
+   * programas que ele acabou de compilar.
+   */
+  _warmTokenTemplate() {
+    clearTimeout(this._tokWarmT);
+    this._tokWarmT = setTimeout(async () => {
+      let v = this._tokTemplate;
+      if (!v) {
+        try { v = this._tokTemplate = new TokenView(this.ctx, createEntity('token', { id: '__warm_token__', name: 'Token', position: [0, -500, 0] })); }
+        catch (err) { logLimited('warn', '[cena] token-modelo', err); return; }
+        await new Promise(r => setTimeout(r, 600)); // a mídia do token é montada de forma assíncrona
+      }
+      v.root.updateMatrixWorld(true);
+      try { await this.warmObject(v.root); } catch (err) { logLimited('warn', '[cena] token-modelo', err); }
+    }, 1200);
+  }
+
+  clear() {
+    for (const v of this.views.values()) v.dispose();
+    this.views.clear();
+    this._kindCache.clear();
+    this.batcher?.clear();
+    this.lights.clear();
+    this._barsCache.clear();
+    this.segments = [];
+    this.weather?.setWeather({ type: 'none' });
+    this.audio?.clearSpots?.();
+  }
+
+  addEntity(e) {
+    if (this.views.has(e.id)) return this.updateEntity(e, null);
+    const C = VIEW_CLASSES[e.kind];
+    if (!C) return;
+    let v;
+    try { v = new C(this.ctx, e); } catch (err) { console.error('[cena] falha ao criar', e.kind, err); return; }
+    this.views.set(e.id, v);
+    // V5 (T1): a lista em cache do tipo cresce no lugar (antes era refeita varrendo TODAS as vistas a cada objeto
+    // criado — O(N²) ao abrir uma cena grande, quando alguém pergunta viewsOf durante a carga)
+    const kc = this._kindCache.get(e.kind);
+    if (kc) kc.push(v);
+    this.root.add(v.root);
+    if (v.helper) v.helper.visible = this.ctx.helpersVisible();
+    if (e.kind !== 'prop' && e.kind !== 'token') this._hideUntilWarm(v.root);
+    if (STRUCTURAL.has(e.kind)) this._segDirty = true;
+    if (OPENING_KINDS.has(e.kind)) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
+    if (e.kind === 'probe') this._reflectDirty = true;
+    // objetos se pré-compilam sozinhos (warmObject antes de aparecer); o resto passa pela compilação geral
+    if (e.kind !== 'prop') this._warmAt = performance.now() + 900;
+    this.emit('entity.added', e, v);
+  }
+
+  updateEntity(e, changes, msg) {
+    const v = this.views.get(e.id);
+    if (!v) return this.addEntity(e);
+    this._barsCache.delete(e.id);
+    // arrasto local do próprio usuário: não sobrescreve posição exibida
+    if (v.dragging && changes && 'position' in changes && msg?.by === this.store.user.id) {
+      v.e = e;
+    } else {
+      v.update(e, changes);
+    }
+    if (e.kind === 'token' && msg?.moved && changes?.position) {
+      // gravidade: se veio de cima, cai suavemente
+      // V5 (28): cai a partir de onde o token ESTÁ na tela — quem já o viu descer (andando/arrastado pela escada, ao vivo)
+      // não o vê "teleportar" de volta para cima e cair de novo
+      if (e.gravity !== false && msg.from && msg.from[1] > e.position[1] + 0.3 && !v.dragging && v.displayPos.y > e.position[1] + 0.3) v.startFall(Math.min(msg.from[1], v.displayPos.y));
+    }
+    if (STRUCTURAL.has(e.kind)) this._segDirty = true;
+    if (OPENING_KINDS.has(e.kind) && (!changes || Object.keys(changes).some(k => /^(a|b|height|sill|thickness|bottom)$/.test(k.split('.')[0])))) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
+    if (e.kind === 'probe') this._reflectDirty = true;
+    this.emit('entity.changed', e, changes, msg);
+  }
+
+  removeEntity(id) {
+    const v = this.views.get(id);
+    if (!v) return;
+    const kind = v.e?.kind;
+    v.dispose();
+    this.views.delete(id);
+    const kc = this._kindCache.get(kind);
+    if (kc) { const i = kc.indexOf(v); if (i >= 0) kc.splice(i, 1); else this._kindCache.delete(kind); }
+    this._barsCache.delete(id);
+    if (STRUCTURAL.has(kind)) this._segDirty = true;
+    if (OPENING_KINDS.has(kind)) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
+    this.emit('entity.removed', id, kind);
+  }
+
+  /**
+   * V5 (T1): paredes, portas, janelas, terreno, água… (tudo que não é objeto nem token) só entram no desenho depois
+   * de os shaders estarem prontos (compileAsync em paralelo). Antes, o 1º quadro com eles parava a página esperando a
+   * placa compilar — e, como a fila do driver é uma só, esperava TAMBÉM tudo o que os objetos tinham pedido antes
+   * (a entrada da jogadora numa vila levava ~50 s parada em onFirstUse). Esconde pela camada da câmera (não mexe em
+   * visible/material de ninguém); o que já está compilado volta no microtask seguinte.
+   */
+  _hideUntilWarm(root) {
+    if (!root || !this.engine.renderer.compileAsync) return;
+    const HIDE = 1 << 29, list = [];
+    root.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.layers.mask !== HIDE) { list.push(o, o.layers.mask); o.layers.mask = HIDE; } });
+    if (!list.length) return;
+    const show = () => { for (let i = 0; i < list.length; i += 2) if (list[i].layers.mask === HIDE) list[i].layers.mask = list[i + 1]; };
+    // passa na frente dos objetos na fila de compilação; no máximo ~2,5 s escondido (aparece mesmo se não aquecer)
+    Promise.race([this.warmObject(root, { priority: true }), new Promise(r => setTimeout(r, 2500))]).then(show, show);
+  }
+  /** Malhas instanciadas novas do batcher (janelas/portas iguais) também esperam o shader antes de aparecer. */
+  _warmBatches() {
+    if (!this.batcher?.groups) return;
+    for (const g of this.batcher.groups.values()) {
+      const m = g.mesh;
+      if (!m || m.userData._warmReq) continue;
+      m.userData._warmReq = true;
+      this._hideUntilWarm(m);
+    }
+  }
+
+  view(id) { return this.views.get(id); }
+  tokens() { return this.viewsOf('token'); }
+  // cópia de uma lista em cache (quem chama pode ordenar/alterar à vontade)
+  viewsOf(kind) {
+    let a = this._kindCache.get(kind);
+    if (!a) { a = []; for (const v of this.views.values()) if (v.e?.kind === kind) a.push(v); this._kindCache.set(kind, a); }
+    return a.slice();
+  }
+
+  setHelpersVisible(on) {
+    this.showHelpers = on;
+    for (const v of this.views.values()) if (v.helper) v.helper.visible = this.ctx.helpersVisible();
+  }
+
+  // ---------------------------------------------------------------- dados das fichas para os tokens
+  getActorData(actor) {
+    if (!actor || actor.stub) return null;
+    const sys = this.store.system(actor.systemId);
+    try { return computeDerived(actor, sys); } catch { return actor.data; }
+  }
+
+  getBars(e) {
+    if (this._barsCache.has(e.id)) return this._barsCache.get(e.id);
+    let bars = [];
+    const actor = this.store.actor(e.actorId);
+    const canSee = this.store.isGM || this.store.ownsEntity(e) || (actor && !actor.stub && actor.visibility === 'all');
+    if (actor && !actor.stub && canSee && e.bars !== false) {
+      const sys = this.store.system(actor.systemId);
+      try {
+        bars = sheetBars(actor, sys, this.getActorData(actor)).filter(b => b.max > 0 || b.value).map(b => ({ label: b.label, value: b.value, max: b.max, color: b.color }));
+      } catch (err) { console.warn('[barras]', err); }
+    } else if (e.stats?.hp && canSee !== false && (this.store.isGM || this.store.ownsEntity(e))) {
+      bars.push({ label: 'PV', value: e.stats.hp.value, max: e.stats.hp.max, color: '#c0392b' });
+    }
+    this._barsCache.set(e.id, bars);
+    return bars;
+  }
+
+  getEffects(e) {
+    const actor = this.store.actor(e.actorId);
+    const list = (actor ? actor.effects : e.effects) || [];
+    const sys = this.store.system(actor?.systemId);
+    return list.map(f => {
+      const c = sys?.conditions?.find(x => x.id === f.conditionId);
+      return { ...f, icon: f.icon || c?.icon || '❗', label: f.label || c?.label || f.conditionId };
+    });
+  }
+
+  isDead(e) {
+    const effects = (this.store.actor(e.actorId)?.effects || e.effects || []);
+    if (effects.some(f => DEAD_IDS.has(String(f.conditionId).toLowerCase()))) return true;
+    if (e.disposition === 'hostile') {
+      const b = this.getBars(e)[0];
+      if (b && b.max > 0 && b.value <= 0) return true;
+    }
+    return false;
+  }
+
+  isPlayerOwned(e) {
+    const users = this.store.state?.users || {};
+    const owners = [...(e.ownerIds || []), ...(this.store.actor(e.actorId)?.ownerIds || [])];
+    return owners.some(id => users[id] && users[id].role === 'player');
+  }
+
+  /** Cor do primeiro jogador dono do token (anel da base). */
+  ownerColor(e) {
+    const users = this.store.state?.users || {};
+    const owners = [...(e.ownerIds || []), ...(this.store.actor(e.actorId)?.ownerIds || [])];
+    const u = owners.map(id => users[id]).find(x => x && x.role === 'player');
+    return u ? u.color : null;
+  }
+
+  refreshTargets() {
+    const users = this.store.state?.users || {};
+    const map = new Map();
+    for (const u of Object.values(users)) for (const id of u.targets || []) {
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(u.id);
+    }
+    for (const v of this.tokens()) v.targetedBy = map.get(v.e.id) || [];
+  }
+
+  // ---------------------------------------------------------------- segmentos (paredes etc.)
+  rebuildSegments() {
+    const segs = [];
+    for (const v of this.views.values()) if (v.segments && STRUCTURAL.has(v.e?.kind)) {
+      try { segs.push(...v.segments()); } catch (err) { console.warn(err); }
+    }
+    this.segments = segs;
+    this._segDirty = false;
+    this.emit('segments', segs);
+  }
+
+  /** Luzes para a máscara de iluminação da névoa de guerra. */
+  visionLights() {
+    const out = [];
+    for (const v of this.views.values()) {
+      const e = v.e;
+      if (!e) continue;
+      if (e.kind === 'light' && e.type !== 'directional' && (e.intensity || 0) > 0 && !e.off) {
+        const p = v.root.getWorldPosition(new THREE.Vector3());
+        const item = { x: p.x, z: p.z, radius: effectiveRadius(e), intensity: Math.min(1, (v.light?.intensity ?? 1) / Math.max(1e-3, v.light?.userData.baseIntensity || 1)) };
+        if (e.type === 'spot') {
+          const t = e.target || [e.position[0], 0, e.position[2]];
+          const dx = t[0] - p.x, dz = t[2] - p.z;
+          if (Math.hypot(dx, dz) > 0.2) { item.dir = [dx, dz]; item.angle = (e.angle ?? 0.6) * 1.15; }
+        }
+        out.push(item);
+      } else if (e.kind === 'token' && e.light && e.light.intensity > 0) {
+        out.push({ x: v.displayPos.x, z: v.displayPos.z, radius: effectiveRadius({ type: 'point', ...e.light }), intensity: 1, token: e.id });
+      }
+    }
+    // luzes de módulos (faróis de veículo, lanternas...) marcadas com userData.reveals clareiam a névoa
+    const wp = new THREE.Vector3(), tp = new THREE.Vector3();
+    for (const l of this.lights) {
+      if (!l.userData?.reveals || !l.visible || l.intensity <= 0.05 || !this.isVisibleObject(l)) continue;
+      l.getWorldPosition(wp);
+      const item = { x: wp.x, z: wp.z, radius: Math.max(3, l.distance || 20), intensity: 1 };
+      if (l.isSpotLight && l.target) {
+        l.target.getWorldPosition(tp);
+        const dx = tp.x - wp.x, dz = tp.z - wp.z;
+        if (Math.hypot(dx, dz) > 0.2) { item.dir = [dx, dz]; item.angle = l.angle * 2 * 1.15; }
+      }
+      out.push(item);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- aberturas em paredes
+  /** Portas/janelas alinhadas sobre a parede → [{ t0, t1, bottom, top, id, kind }] (metros ao longo de a→b). */
+  /** Índice espacial (grade XZ) das portas/janelas — evita varrer a cena inteira por parede. */
+  _openingIndex() {
+    if (this._opIdx) return this._opIdx;
+    const cell = 4, grid = new Map();
+    for (const v of this.views.values()) {
+      const e = v.e;
+      if (!e || (e.kind !== 'door' && e.kind !== 'window') || !e.a || !e.b) continue;
+      const x0 = Math.floor(Math.min(e.a[0], e.b[0]) / cell), x1 = Math.floor(Math.max(e.a[0], e.b[0]) / cell);
+      const z0 = Math.floor(Math.min(e.a[1], e.b[1]) / cell), z1 = Math.floor(Math.max(e.a[1], e.b[1]) / cell);
+      for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+        const k = cx + ',' + cz;
+        let list = grid.get(k);
+        if (!list) grid.set(k, list = []);
+        list.push(e);
+      }
+    }
+    return (this._opIdx = { cell, grid });
+  }
+
+  /** Vãos (portas/janelas) sobre uma parede — em altura ABSOLUTA, só os do mesmo andar. */
+  openingsFor(wall) {
+    const ax = wall.a[0], az = wall.a[1];
+    const len = Math.hypot(wall.b[0] - ax, wall.b[1] - az);
+    if (len < 0.05) return [];
+    const ux = (wall.b[0] - ax) / len, uz = (wall.b[1] - az) / len;
+    const tol = Math.max(0.15, (wall.thickness ?? 0.2) / 2 + 0.1);
+    const wb = wall.bottom || 0, wt = wb + (wall.height ?? 3);
+    const { cell, grid } = this._openingIndex();
+    const x0 = Math.floor((Math.min(ax, wall.b[0]) - tol) / cell), x1 = Math.floor((Math.max(ax, wall.b[0]) + tol) / cell);
+    const z0 = Math.floor((Math.min(az, wall.b[1]) - tol) / cell), z1 = Math.floor((Math.max(az, wall.b[1]) + tol) / cell);
+    const seen = new Set();
+    const out = [];
+    const perp = p => (p[0] - ax) * -uz + (p[1] - az) * ux;
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+      for (const e of grid.get(cx + ',' + cz) || []) {
+        if (seen.has(e.id)) continue;
+        seen.add(e.id);
+        if (Math.abs(perp(e.a)) > tol || Math.abs(perp(e.b)) > tol) continue;
+        const eb = e.bottom || 0;
+        const bottom = e.kind === 'door' ? eb : eb + (e.sill ?? 0.9);
+        const top = e.kind === 'door' ? eb + (e.height ?? 2.2) + 0.08 : eb + (e.sill ?? 0.9) + (e.height ?? 1.2);
+        if (bottom >= wt - 0.05 || top <= wb + 0.05) continue; // outro andar
+        let t0 = (e.a[0] - ax) * ux + (e.a[1] - az) * uz;
+        let t1 = (e.b[0] - ax) * ux + (e.b[1] - az) * uz;
+        if (t0 > t1) [t0, t1] = [t1, t0];
+        t0 = Math.max(0, t0); t1 = Math.min(len, t1);
+        if (t1 - t0 < 0.05) continue;
+        out.push({ t0: +t0.toFixed(3), t1: +t1.toFixed(3), bottom: +bottom.toFixed(3), top: +top.toFixed(3), id: e.id, kind: e.kind });
+      }
+    }
+    return out.sort((p, q) => p.t0 - q.t0);
+  }
+
+  /** Parede onde uma porta/janela está encaixada (ou null) — via cache montado em _rebuildWalls. */
+  hostWallFor(e) {
+    if (!this._hostMap) this._buildHostMap();
+    const id = this._hostMap.get(e.id);
+    return id ? this.views.get(id)?.e || null : null;
+  }
+
+  _buildHostMap() {
+    this._hostMap = new Map();
+    this._wallOpenings = new Map();
+    for (const v of this.views.values()) {
+      if (v.e?.kind !== 'wall') continue;
+      const ops = this.openingsFor(v.e);
+      this._wallOpenings.set(v.e.id, ops);
+      for (const o of ops) if (!this._hostMap.has(o.id)) this._hostMap.set(o.id, v.e.id);
+    }
+  }
+
+  _rebuildWalls() {
+    this._wallsDirty = false;
+    this._opIdx = null;
+    this._buildHostMap();
+    for (const v of this.views.values()) {
+      const k = v.e?.kind;
+      if (k === 'wall') {
+        const key = JSON.stringify(this._wallOpenings.get(v.e.id) || []);
+        if (key !== v._openKey) { v.update(v.e); this._segDirty = true; }
+      } else if (k === 'door' || k === 'window') {
+        const host = this.hostWallFor(v.e);
+        const hk = host ? host.id + ':' + host.thickness : '';
+        if (hk !== v._hostKey) { v._hostKey = hk; v.update(v.e); }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- reflexos (sondas)
+  envFor(pos) {
+    let best = null, bd = Infinity;
+    for (const v of this.views.values()) {
+      if (v.e?.kind !== 'probe') continue;
+      const d = Math.hypot(v.e.position[0] - pos[0], v.e.position[2] - pos[2]);
+      if (d < (v.e.radius || 10) && d < bd) { bd = d; best = v; }
+    }
+    return best ? best.texture : null;
+  }
+
+  captureProbes(force = false) {
+    for (const v of this.views.values()) if (v.e?.kind === 'probe' && (v.dirty || force)) v.capture(this.engine.renderer, this.engine.scene);
+    // reatribui envMaps aos materiais refletivos
+    const ssr = [];
+    this.engine.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      let refl = false;
+      for (const m of mats) if (m?.userData?.reflective) {
+        refl = true;
+        const p = o.getWorldPosition(new THREE.Vector3());
+        const env = this.envFor([p.x, p.y, p.z]);
+        if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
+      }
+      if (refl || o.userData.isWater) ssr.push(o);
+    });
+    this.engine.postfx.setSSRSelects(ssr);
+  }
+
+  // ---------------------------------------------------------------- picking
+  pickables() {
+    const list = [];
+    for (const v of this.views.values()) {
+      if (!v.root.visible || v._shadowOnly) continue; // telhado/andar escondido (só sombra) não recebe clique
+      for (const p of v.pickables || []) if (p) list.push(p);
+    }
+    if (this.batcher) list.push(...this.batcher.meshes());
+    return list;
+  }
+
+  /** Alfa do pixel atingido num sprite/billboard (0..1) — ou 1 se não dá para ler. */
+  _alphaAt(hit) {
+    const m = hit.object.material, tex = m?.map, img = tex?.image;
+    if (!hit.uv || !img || !(img.width > 0) || m.userData?.noAlphaPick) return 1;
+    let c = this._alphaCanvases?.get(img);
+    if (c === undefined) {
+      this._alphaCanvases ||= new WeakMap();
+      try {
+        const w = Math.min(512, img.width), hh = Math.max(1, Math.round(img.height * w / img.width));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, w, hh);
+        c = { g, w, h: hh };
+      } catch { c = null; }
+      this._alphaCanvases.set(img, c);
+    }
+    if (!c) return 1;
+    const u = hit.uv.x * tex.repeat.x + tex.offset.x, v = hit.uv.y * tex.repeat.y + tex.offset.y;
+    const x = Math.min(c.w - 1, Math.max(0, Math.floor((u - Math.floor(u)) * c.w)));
+    const y = Math.min(c.h - 1, Math.max(0, Math.floor((tex.flipY !== false ? 1 - (v - Math.floor(v)) : v - Math.floor(v)) * c.h)));
+    try { return c.g.getImageData(x, y, 1, 1).data[3] / 255; } catch { return 1; }
+  }
+
+  /** Objeto sob o cursor (NDC) → { id, point, object } */
+  pick(ndc, filter = null) {
+    this.raycaster.setFromCamera(ndc, this.engine.camera);
+    const hits = this.raycaster.intersectObjects(this.pickables(), true);
+    for (const h of hits) {
+      let o = h.object, id = null;
+      if (o.isInstancedMesh && o.userData.batch) id = o.userData.batch.owners[h.instanceId] || null;
+      while (o && !id) { id = o.userData.entityId; o = o.parent; }
+      if (!id) continue;
+      if (!this.isVisibleObject(h.object)) continue;
+      // billboard de token: área transparente da imagem não conta como clique no token
+      if (h.object.userData.billboard && this._alphaAt(h) < 0.25) continue;
+      const v = this.views.get(id);
+      if (!v || (filter && !filter(v.e))) continue;
+      return { id, point: h.point, object: h.object, entity: v.e, view: v, distance: h.distance };
+    }
+    return null;
+  }
+
+  isVisibleObject(o) {
+    while (o) { if (!o.visible) return false; o = o.parent; }
+    return true;
+  }
+
+  /** Superfícies "caminháveis" (chão, mapa, props, modelos). */
+  surfaces(excludeId = null) {
+    const list = [this.ground];
+    if (this.mapPlane.visible) list.push(this.mapPlane);
+    for (const v of this.views.values()) {
+      const k = v.e?.kind;
+      // V5 (28): escada é chão (sobe/desce andando); os degraus também valem pelo gancho de altura (levels.js)
+      if ((k === 'prop' || k === 'model' || k === 'terrain') && v.e.id !== excludeId && v.content && v.root.visible && !v._shadowOnly) list.push(v.content);
+    }
+    return list;
+  }
+
+  /** Ponto no chão/superfície sob o cursor. */
+  groundPoint(ndc, excludeId = null) {
+    this.raycaster.setFromCamera(ndc, this.engine.camera);
+    const hits = this.raycaster.intersectObjects(this.surfaces(excludeId), true);
+    for (const h of hits) if (this.isVisibleObject(h.object) || h.object === this.ground) return { point: h.point, normal: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0), object: h.object };
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const p = new THREE.Vector3();
+    if (this.raycaster.ray.intersectPlane(plane, p)) return { point: p, normal: new THREE.Vector3(0, 1, 0) };
+    return null;
+  }
+
+  /** Qualquer superfície (inclui paredes) — usado para fixar notas em paredes. */
+  anySurfacePoint(ndc) {
+    this.raycaster.setFromCamera(ndc, this.engine.camera);
+    const objs = [...this.surfaces(), ...this.viewsOf('wall').map(v => v.root), ...this.viewsOf('door').map(v => v.root)];
+    const hits = this.raycaster.intersectObjects(objs, true);
+    for (const h of hits) if (h.face) return { point: h.point, normal: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() };
+    return this.groundPoint(ndc);
+  }
+
+  /**
+   * Tipo de superfície sob um ponto (para sons de passos e rastros): água > objeto/terreno/piso
+   * (userData.surface do material, campo "surface" da entidade, terreno pintado) > ganchos > chão da cena.
+   */
+  surfaceTypeAt(x, y, z) {
+    for (const v of this.viewsOf('water')) {
+      const e = v.e;
+      if (v.containsPoint) { if (v.containsPoint(x, y, z)) return 'water'; continue; }
+      const [w, d] = e.size || [10, 10];
+      const a = -(e.rotation?.[1] || 0);
+      const lx = (x - e.position[0]) * Math.cos(a) - (z - e.position[2]) * Math.sin(a);
+      const lz = (x - e.position[0]) * Math.sin(a) + (z - e.position[2]) * Math.cos(a);
+      if (Math.abs(lx) <= w / 2 && Math.abs(lz) <= d / 2 && Math.abs(y - e.position[1]) < 1.2) return 'water';
+    }
+    let surface = null;
+    const rc = this._surfRc || (this._surfRc = new THREE.Raycaster());
+    rc.set(new THREE.Vector3(x, y + 0.6, z), new THREE.Vector3(0, -1, 0));
+    rc.far = 2.5;
+    const hits = rc.intersectObjects(this.surfaces(), true);
+    for (const h of hits) {
+      if (h.object !== this.ground && !this.isVisibleObject(h.object)) continue;
+      if (h.object === this.ground || h.object === this.mapPlane) break;
+      let o = h.object, id = null, onTerrain = false;
+      while (o && !surface) {
+        const m = Array.isArray(o.material) ? o.material[0] : o.material;
+        surface = o.userData?.surface || m?.userData?.surface || null;
+        id ||= o.userData?.entityId;
+        onTerrain ||= !!o.userData?.terrain;
+        o = o.parent;
+      }
+      if (onTerrain && !surface) for (const tv of this.viewsOf('terrain')) { surface = tv.surfaceTypeAt?.(x, z) || null; if (surface) break; }
+      const v = id && this.views.get(id);
+      // a superfície da entidade vence só se o mestre escolheu: o catálogo copia o padrão da primitiva
+      // (ex.: "Piso / laje" = madeira) e isso não pode anular o material escolhido (metal, carpete…)
+      if (v?.e?.surface && (!surface || v.e.surface !== getPrimitive(v.e.primitive)?.surface)) surface = v.e.surface;
+      if (!surface && v?.surfaceTypeAt) surface = v.surfaceTypeAt(x, z);
+      if (!surface && v?.e?.kind === 'prop') surface = /wood|madeira|tabua|plank|crate|caixa|table|mesa|bridge|ponte|floor-wood/i.test(`${v.e.primitive} ${v.e.name}`) ? 'wood' : 'stone';
+      break;
+    }
+    for (const hook of this.surfaceHooks || []) {
+      try { const r = hook(x, y, z, surface); if (r) { surface = r; break; } } catch { }
+    }
+    if (!surface) {
+      const sc = this.store.scene;
+      surface = sc?.environment?.groundSurface || (sc?.weather?.type === 'snow' && (sc.weather.intensity ?? 0.5) > 0.3 ? 'snow' : null) || 'stone';
+    }
+    return surface;
+  }
+
+  /** Toca um passo no ponto (com a superfície certa) e avisa ouvintes (rastros na neve etc.). */
+  playStep(pos, view = null) {
+    const surface = this.surfaceTypeAt(pos[0], pos[1], pos[2]);
+    // módulos podem tocar o próprio som de passo (variações, molhado, passos calmos): true = já tratado
+    let handled = false;
+    for (const h of this.stepHandlers) { try { if (h({ view, position: pos, surface })) { handled = true; break; } } catch (err) { console.warn('[passo]', err); } }
+    if (!handled) this.audio?.playFootstep(pos, { surface });
+    this.emit('token.step', { view, position: pos, surface });
+    return surface;
+  }
+
+  /** Altura da superfície mais alta abaixo de (x, yTop, z). */
+  surfaceHeightAt(x, z, fromY = 50, excludeId = null) {
+    const rc = new THREE.Raycaster(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0), 0, fromY + 10);
+    const hits = rc.intersectObjects(this.surfaces(excludeId), true);
+    let y = 0;
+    for (const h of hits) if (h.object === this.ground || this.isVisibleObject(h.object)) { y = h.point.y; break; }
+    for (const fn of this.heightHooks) { try { const r = fn(x, z, fromY, y, excludeId); if (Number.isFinite(r)) y = r; } catch { /* gancho com erro não derruba o movimento */ } }
+    return y;
+  }
+
+  // ---------------------------------------------------------------- quadro a quadro
+  /**
+   * Transparente + dupla face = o three desenha em 2 passes trocando material.side e marcando
+   * needsUpdate (2× por objeto por quadro) → reavalia o programa de todos. Um passe só basta aqui.
+   */
+  _singlePassSweep() {
+    this.engine.scene.traverse(o => {
+      const mats = o.material;
+      if (!mats) return;
+      for (const m of Array.isArray(mats) ? mats : [mats]) if (m && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;
+    });
+  }
+
+  /**
+   * Compila de uma vez (em paralelo, se o navegador deixar) os shaders de tudo o que entrou na cena,
+   * inclusive o que está fora da tela: senão o 1º quadro em que a câmera vê um material novo trava
+   * (≈1 s numa cidade gerada).
+   */
+  /**
+   * Compila os shaders de um objeto novo em paralelo (KHR_parallel_shader_compile) ANTES de ele entrar na
+   * cena — senão o 1º quadro em que ele aparece compila na hora e trava todos os clientes.
+   */
+  async warmObject(obj, { priority = false } = {}) {
+    const r = this.engine.renderer;
+    if (!r.compileAsync || !obj) return;
+    // Cada par (malha, material) vira um "fantasma" (Object.create: herda geometria, instâncias, ossos)
+    // com o material a compilar. Também entram as variantes do passe de SOMBRA (profundidade para sol/
+    // spots, distância para luzes pontuais), que o compileAsync não cobre e que senão compilam no 1º
+    // quadro em que o objeto projeta sombra. Compila em lotes pequenos e cede a vez sempre que a tarefa passa
+    // de ~6 ms: nenhum quadro longo (antes ~90 ms de uma vez num carro com vários materiais), e o que já está
+    // em cache não atrasa o objeto.
+    const sh = this._shadowKindsCached();
+    // V5 (T1): pares (material, variante) já compilados neste estado de sombras/luzes não passam de novo pelo
+    // compileAsync — cada chamada dele varre a cena inteira atrás das luzes, e numa cidade gerada (milhares de
+    // objetos com os mesmos materiais) isso virava O(N²): ~13 ms por objeto e minutos para criar/abrir a cena.
+    const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${r.shadowMap.enabled ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${this.engine.settings?.maxLights ?? ''}`;
+    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); }
+    const done = this._warmed;
+    const jobs = [], seen = new Set();
+    const sig = o => (o.isInstancedMesh ? 'i' + (o.instanceColor ? 'c' : '') : '') + (o.isSkinnedMesh ? 's' : '') + (o.morphTargetInfluences ? 'm' : '') + (o.geometry?.attributes?.uv1 ? 'u' : '') + (o.isMesh ? '' : o.type);
+    obj.traverse(o => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.isBatchedMesh) return;
+      for (const m of [].concat(o.material || [])) {
+        if (!m) continue;
+        // mesma regra da varredura (_singlePassSweep), já antes de compilar: senão o three desenha em 2 passadas
+        // alternando o lado e compila variantes que só existem até a varredura pegar o material
+        if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;
+        const k = m.uuid + sig(o) + (m.transparent ? 't' : '') + m.side;
+        if (!seen.has(k)) { seen.add(k); if (!done.has(k)) jobs.push([o, m, 0, null, k]); }
+        if (!o.castShadow || !o.isMesh || !m.visible) continue;
+        for (const dist of [false, true]) {
+          if (!(dist ? sh.dist : sh.depth)) continue;
+          const custom = dist ? o.customDistanceMaterial : o.customDepthMaterial;
+          const ks = (custom ? custom.uuid : (dist ? 'D' : 'd') + m.uuid) + sig(o) + m.side;
+          if (!seen.has(ks)) { seen.add(ks); if (!done.has(ks)) jobs.push(custom ? [o, custom, 3, m, ks] : [o, m, dist ? 2 : 1, null, ks]); }
+        }
+      }
+    });
+    if (!jobs.length) return;
+    const yieldTask = () => new Promise(res => setTimeout(res, 0));
+    let slice = performance.now();
+    // texturas novas sobem para a GPU uma por tarefa (senão o 1º quadro envia todas de uma vez: modelos
+    // com várias texturas 2K travam centenas de ms)
+    if (r.initTexture) {
+      const texs = new Set();
+      for (const [, m] of jobs) for (const k in m) { const t = m[k]; if (t?.isTexture && !t.isRenderTargetTexture && t.version > 0 && t.image && t.image.complete !== false && !r.properties.get(t).__webglInit) texs.add(t); }
+      for (const t of texs) { try { r.initTexture(t); } catch { } if (performance.now() - slice > 6) { await yieldTask(); slice = performance.now(); } }
+    }
+    this._warmRT ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const waits = [];
+    for (let i = 0; i < jobs.length; i += 2) {
+      if (performance.now() - slice > 6) { await yieldTask(); slice = performance.now(); } // só cede a vez quando a tarefa pesou (lotes já em cache saem de graça)
+      const batch = jobs.slice(i, i + 2);
+      // V5 (T1): poucos lotes na placa de cada vez (fila de compilação curta). Com centenas de pedidos de uma vez, o 1º
+      // shader que alguém usasse sem pré-aquecer (névoa, céu, sombra…) esperava a fila TODA — dezenas de segundos parados
+      waits.push(this._compileGate(priority, () => {
+        const g = new THREE.Group();
+        const temps = [];
+        for (const [o, m, kind, src] of batch) {
+          const p = Object.create(o);
+          p.children = [];
+          // material de sombra próprio do objeto: o passe de sombra também copia lado/mapa/alphaTest para ele
+          if (kind === 3) { this._shadowState(m, src); p.material = m; }
+          else p.material = kind ? this._shadowMirror(m, kind === 2, temps.length) : m;
+          if (kind === 1 || kind === 2) temps.push(p.material);
+          g.children.push(p);
+        }
+        const prev = r.getRenderTarget();
+        r.setRenderTarget(this._warmRT); // variante do alvo HDR (cor linear, sem tonemapping), a que a cena usa
+        let pr;
+        try { pr = Promise.resolve(r.compileAsync(g, this.engine.camera, this._lightProxy())).catch(() => { }); } catch { pr = Promise.resolve(); }
+        r.setRenderTarget(prev);
+        // o espelho de sombra é reaproveitado: não segura texturas do objeto
+        for (const t of temps) { t.map = t.alphaMap = t.displacementMap = null; t.clippingPlanes = null; }
+        return pr;
+      }));
+    }
+    await Promise.all(waits);
+    if (this._warmEpoch === epoch) for (const j of jobs) done.add(j[4]);
+  }
+
+  /**
+   * V5 (T1): "cena" para o compile do three só com as luzes (cache de 1 s), herdando névoa/ambiente da cena real. O
+   * compile percorre a cena-alvo inteira atrás das luzes a CADA chamada; com milhares de objetos e um lote por vez,
+   * isso somava minutos ao criar uma cidade.
+   */
+  _lightProxy() {
+    const sc = this.engine.scene, now = performance.now();
+    let L = this._lp;
+    if (!L || L.scene !== sc) {
+      const proxy = Object.create(sc);
+      L = this._lp = { proxy, scene: sc, lights: [], t: -1e9 };
+      proxy.traverseVisible = cb => { for (const l of L.lights) cb(l); };
+    }
+    if (now - L.t > 1000) { const list = []; sc.traverseVisible(o => { if (o.isLight) list.push(o); }); L.lights = list; L.t = now; }
+    return L.proxy;
+  }
+
+  /** No máximo 2 lotes de compilação pendentes de cada vez (os outros esperam a vez, em ordem). */
+  _compileGate(priority, fn) {
+    const q = (this._cq ||= { busy: 0, wait: [] });
+    const run = () => {
+      q.busy++;
+      let p;
+      try { p = fn(); } catch { p = null; }
+      return Promise.resolve(p).finally(() => { q.busy--; const n = q.wait.shift(); if (n) n(); });
+    };
+    if (q.busy < 2) return run();
+    return new Promise(res => { const go = () => res(run()); if (priority) q.wait.unshift(go); else q.wait.push(go); });
+  }
+
+  /** _shadowKinds com validade curta (varre a cena; warmObject roda uma vez por objeto criado). */
+  _shadowKindsCached() {
+    const now = performance.now();
+    if (!this._shKinds || now - this._shKindsT > 250) { this._shKinds = this._shadowKinds(); this._shKindsT = now; }
+    return this._shKinds;
+  }
+
+  /** Que passes de sombra existem agora (os enchimentos de _padLights garantem o mesmo nº sempre). */
+  _shadowKinds() {
+    const out = { depth: false, dist: false };
+    if (!this.engine.renderer.shadowMap.enabled) return out;
+    this.engine.scene.traverseVisible(o => {
+      if (!o.isLight || !o.castShadow) return;
+      if (o.isPointLight) out.dist = true; else out.depth = true;
+    });
+    return out;
+  }
+
+  /** Material de profundidade/distância com o mesmo estado que o WebGLShadowMap montaria para `m`. */
+  _shadowMirror(m, dist, slot) {
+    const mats = (this._shadowMirrors ||= new Map());
+    // poucos materiais reaproveitados (um por vaga do lote): o programa sai das propriedades, não da instância
+    const key = (dist ? 'D' : 'd') + slot;
+    let t = mats.get(key);
+    if (!t) { t = dist ? new THREE.MeshDistanceMaterial() : new THREE.MeshDepthMaterial(); mats.set(key, t); }
+    return this._shadowState(t, m);
+  }
+
+  /** Copia para `t` o estado que o WebGLShadowMap aplica ao material de sombra de quem usa `m`. */
+  _shadowState(t, m) {
+    const flip = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+    t.visible = m.visible;
+    t.wireframe = m.wireframe;
+    t.side = m.shadowSide ?? flip[m.side];
+    t.alphaMap = m.alphaMap;
+    t.alphaTest = m.alphaToCoverage === true ? 0.5 : m.alphaTest;
+    t.map = m.map;
+    t.clipShadows = m.clipShadows;
+    t.clippingPlanes = m.clippingPlanes;
+    t.clipIntersection = m.clipIntersection;
+    t.displacementMap = m.displacementMap;
+    t.displacementScale = m.displacementScale;
+    t.displacementBias = m.displacementBias;
+    return t;
+  }
+
+  _warmShaders() {
+    const r = this.engine.renderer;
+    // a cena é desenhada num alvo HDR (cor linear, sem tonemapping): compila ESSA variante, não a da tela
+    this._warmRT ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this._warmRT);
+    try { (r.compileAsync ? r.compileAsync(this.engine.scene, this.engine.camera) : Promise.resolve(r.compile(this.engine.scene, this.engine.camera))).catch(() => { }); } catch { }
+    r.setRenderTarget(prev);
+  }
+
+  _tick(dt, t) {
+    if ((this._sweepT = (this._sweepT || 0) + dt) > 1) { this._sweepT = 0; this._singlePassSweep(); }
+    if (this._warmAt && performance.now() > this._warmAt) { this._warmAt = 0; this._singlePassSweep(); this._warmShaders(); }
+    if (this._wallsDirty) this._rebuildWalls();
+    if (this._segDirty) this.rebuildSegments();
+    this._warmBatches();
+    const cam = this.engine.camera;
+    for (const v of this.views.values()) {
+      if (v.tick && !v._lodSleep) { // _lodSleep: NPC dentro de construção escondida pelo LOD (mods/cityLod.js)
+        try { v.tick(dt, t, cam); } catch (err) { logLimited('error', '[tick] ' + (v.e?.kind || ''), err); }
+      }
+    }
+    // luzes presas a tokens
+    for (const v of this.viewsOf('light')) {
+      const att = v.e.attachTo && this.views.get(v.e.attachTo);
+      if (att) v.root.position.copy(att.displayPos).add(new THREE.Vector3(0, 1.5, 0));
+    }
+    // chão padrão some quando há um mapa 3D importado (evita z-fighting); continua servindo para raycast
+    const hasMap = this.viewsOf('model').some(v => v.content);
+    this.groundMat.visible = !hasMap;
+    if (this._reverbDirty) {
+      this._reverbDirty = false;
+      this.audio?.setReverbZones(this.viewsOf('reverb').map(v => v.zone()));
+    }
+    if (this._reflectDirty) {
+      this._reflectDirty = false;
+      setTimeout(() => this.captureProbes(true), 400);
+    }
+    this._updateShadowBudget();
+    this._throttlePointShadows();
+    // grade acompanha a luz do dia e o foco da câmera
+    if (this.gridBase) this.gridMat.uniforms.color.value.copy(this.gridBase).multiplyScalar(0.3 + 0.7 * (this.environment.daylight ?? 1));
+    this.gridMat.uniforms.fadeCenter.value.copy(this.focus || new THREE.Vector3());
+    this.gridMat.uniforms.fadeDist.value = Math.max(40, cam.position.distanceTo(this.focus || new THREE.Vector3()) * 2.5);
+  }
+
+  /** Limita luzes pontuais/spot com sombra às N mais próximas do foco (estável para evitar recompilar). */
+  _updateShadowBudget() {
+    this._budgetT = (this._budgetT || 0) + 1;
+    if (this._budgetT % 15 !== 0 && !this._lightsDirty) return;
+    this._lightsDirty = false;
+    const shadowsOn = this.engine.settings.shadows;
+    const focus = this.focus || new THREE.Vector3();
+    this._applyLightBudget(focus);
+    // luz desligada (intensidade base 0: disjuntor, entulho) não disputa sombra — o enchimento completa a contagem
+    const wants = [...this.lights].filter(l => l.visible && l.userData.wantsShadow && !l.isDirectionalLight && (l.userData.baseIntensity ?? l.intensity) > 0);
+    // histerese: quem já projeta sombra leva vantagem (evita luzes "piscando" a sombra ao mover a câmera)
+    const score = l => l.getWorldPosition(new THREE.Vector3()).distanceTo(focus) * (l.castShadow ? 0.7 : 1);
+    wants.sort((a, b) => score(a) - score(b));
+    // cada sombra de luz pontual ocupa uma unidade de textura em TODO material iluminado (limite: 16);
+    // muitas sombras + materiais com várias texturas (terreno) estouram o limite e o shader não compila.
+    // Pontuais e spots têm orçamentos separados para o nº de cada tipo ficar fixo (ver _padLights).
+    const { point: budget, spot: budgetS } = this._shadowBudgets();
+    let nP = 0, nS = 0;
+    for (const l of wants) l.castShadow = l.isSpotLight ? nS++ < budgetS : nP++ < budget;
+    // direcionais de entidade (o sol do ambiente fica fora desta lista): no máximo 1 com sombra — cada sombra ocupa
+    // uma unidade de textura em TODO material e o limite da GPU é 16 (estourar = shader que não liga)
+    let nD = 0;
+    for (const l of this.lights) if (!l.userData.wantsShadow || l.isDirectionalLight) l.castShadow = shadowsOn && !!l.userData.wantsShadow && (!l.isDirectionalLight || nD++ < 1);
+  }
+
+  _shadowBudgets() {
+    if (!this.engine.settings.shadows) return { point: 0, spot: 0 };
+    const p = Math.min(MAX_SHADOW_LIGHTS, this.engine.settings.maxShadowLights ?? 2);
+    return { point: p, spot: Math.min(1, p) };
+  }
+
+  /**
+   * Nº de luzes do shader SEMPRE constante: cada material compila com o número de luzes pontuais, spots e
+   * sombras da cena — se ele muda (o mestre cria uma tocha, uma luz some pela visão/andar), TODOS os
+   * materiais recompilam e todo mundo trava segundos. Completa com luzes "vazias" (intensidade 0, longe)
+   * até o orçamento da qualidade. Roda logo antes de desenhar, depois de tudo que mexe em visibilidade.
+   */
+  _padLights() {
+    const st = this.engine.settings;
+    const maxP = st.maxLights ?? 12, maxS = Math.max(2, Math.round(maxP / 3));
+    const { point: shP, spot: shS } = this._shadowBudgets();
+    let rP = 0, rS = 0, rPsh = 0, rSsh = 0;
+    for (const l of this.lights) {
+      if (!l.visible || !(l.isPointLight || l.isSpotLight)) continue;
+      let on = !!l.parent;
+      for (let p = l.parent; p; p = p.parent) if (!p.visible) { on = false; break; }
+      if (!on) continue;
+      if (l.isSpotLight) { rS++; if (l.castShadow && st.shadows) rSsh++; } else { rP++; if (l.castShadow && st.shadows) rPsh++; }
+    }
+    const pool = (key, n, make) => {
+      const arr = (this._pads ||= {})[key] ||= [];
+      while (arr.length < n) { const l = make(); l.userData._pad = true; this.engine.scene.add(l); if (l.target) this.engine.scene.add(l.target); arr.push(l); }
+      return arr;
+    };
+    const mkP = shadow => () => {
+      const l = new THREE.PointLight(0xffffff, 0, 0.01, 2);
+      l.position.set(0, -9999, 0);
+      l.castShadow = shadow;
+      if (shadow) { l.shadow.mapSize.set(16, 16); l.shadow.camera.far = 0.02; l.shadow.autoUpdate = false; l.shadow.needsUpdate = true; }
+      return l;
+    };
+    const mkS = shadow => () => {
+      const l = new THREE.SpotLight(0xffffff, 0, 0.01, 0.3, 0, 2);
+      l.position.set(0, -9999, 0); l.target.position.set(0, -10000, 0);
+      l.castShadow = shadow;
+      if (shadow) { l.shadow.mapSize.set(16, 16); l.shadow.camera.far = 0.02; l.shadow.autoUpdate = false; l.shadow.needsUpdate = true; }
+      return l;
+    };
+    // sombras primeiro (também contam como luzes do tipo), depois as comuns até o total fixo
+    const fill = (key, need, max, make) => { const arr = pool(key, max, make); arr.forEach((l, i) => { l.visible = i < need; }); return Math.max(0, Math.min(need, max)); };
+    const padPsh = fill('psh', Math.max(0, shP - rPsh), shP, mkP(true));
+    const padSsh = fill('ssh', Math.max(0, shS - rSsh), shS, mkS(true));
+    fill('p', Math.max(0, maxP + shP - rP - padPsh), maxP + shP, mkP(false));
+    fill('s', Math.max(0, maxS + shS - rS - padSsh), maxS + shS, mkS(false));
+  }
+
+  /**
+   * Sombra de luz pontual = a cena desenhada 6 vezes (cubo). Tochas e lâmpadas quase nunca se mexem,
+   * então o cubo só é redesenhado quando algo muda no alcance da luz: a própria luz, um token/veículo
+   * (ou a câmera, se há token perto — o billboard gira com ela), uma porta/janela abrindo; e, por
+   * garantia, a cada SHADOW_REFRESH quadros (animações de objetos).
+   */
+  _throttlePointShadows() {
+    const f = (this._shF = (this._shF || 0) + 1);
+    const lp = (this._shLp ||= new THREE.Vector3()), tp = (this._shTp ||= new THREE.Vector3());
+    const cam = this.engine.camera.position;
+    let due = null;
+    for (const l of this.lights) {
+      if (l.isDirectionalLight || l.isHemisphereLight || !l.shadow) continue;
+      const sh = l.shadow, u = l.userData;
+      sh.autoUpdate = false;
+      if (!l.castShadow) { u._shSig = null; continue; }
+      l.getWorldPosition(lp);
+      const r = (l.distance || 15) + 1.5, r2 = r * r;
+      let sig = lp.x * 7.13 + lp.y * 13.37 + lp.z * 3.71 + sh.mapSize.x, near = false;
+      for (const v of this.views.values()) {
+        const tok = v.e?.kind === 'token';
+        if (!tok && !v.tick) continue;
+        v.root.getWorldPosition(tp);
+        if (tp.distanceToSquared(lp) > r2 || !v.root.visible) continue;
+        sig += tp.x * 1.31 + tp.y * 2.93 + tp.z * 5.17 + v.root.rotation.y * 0.71 + (v.openT ?? v.angle ?? 0) * 17.3 + (v.e?.facing || 0) * 0.37;
+        if (tok) near = true;
+      }
+      if (near) sig += cam.x * 0.37 + cam.y * 0.91 + cam.z * 0.53;
+      if (sig !== u._shSig) {
+        u._shSig = sig; u._shF = f;
+        sh.needsUpdate = true;
+      } else if (f - (u._shF || 0) >= SHADOW_REFRESH && (!due || u._shF < due.userData._shF)) due = l;
+    }
+    // atualização "por garantia": uma luz por quadro (a mais antiga) — antes todas venciam juntas e aquele
+    // quadro desenhava vários cubos de sombra de uma vez (um soluço a cada 12 quadros)
+    if (due) { due.userData._shF = f; due.shadow.needsUpdate = true; }
+  }
+
+  /**
+   * Sombra do sol = a cena inteira desenhada de cima a cada quadro (numa cidade, ~15% do quadro). Agora só é
+   * redesenhada quando muda algo que a afeta — direção do sol, foco/alcance da sombra, algo que se move no
+   * alcance (tokens, veículos, portas) ou a câmera, se há token perto (os billboards giram com ela) — e, por
+   * garantia, a cada 2 quadros com tokens/vento (animações, árvores balançando) ou a cada 8 com tudo parado.
+   */
+  _throttleSunShadow() {
+    const sun = this.environment?.sun;
+    if (!sun?.shadow) return;
+    const sh = sun.shadow;
+    sh.autoUpdate = false;
+    if (!sun.castShadow || !sun.visible || !this.engine.renderer.shadowMap.enabled) return;
+    const f = (this._sunF = (this._sunF || 0) + 1);
+    const sp = sun.position, tp = sun.target.position, sc = sh.camera;
+    // direção quantizada: o sol andando com o relógio não refaz a cada quadro. Com o relógio correndo
+    // (environment.timeRunning) os passos são 4× menores (sombra desliza em vez de pular), mas o sol sozinho
+    // redesenha no máximo a cada 3 quadros — o custo cresce com a velocidade do tempo, não com o FPS
+    const run = !!this.environment.timeRunning, qk = run ? 2000 : 500;
+    const q = v => Math.round(v * qk) / qk;
+    const dl = Math.hypot(sp.x - tp.x, sp.y - tp.y, sp.z - tp.z) || 1;
+    const sunSig = q((sp.x - tp.x) / dl) * 7.1 + q((sp.y - tp.y) / dl) * 13.3 + q((sp.z - tp.z) / dl) * 3.7 + tp.x * 1.9 + tp.z * 5.3;
+    let sig = sc.right * 11.7;
+    const r2 = (sc.right * 1.2) ** 2, w = (this._sunW ||= new THREE.Vector3());
+    let movers = false, trees = false;
+    for (const v of this.views.values()) {
+      const tok = v.e?.kind === 'token';
+      if (!tok && !v.tick) {
+        // árvores balançam com o vento também na sombra
+        if (!trees && v.e?.primitive === 'tree' && (v.e.position[0] - tp.x) ** 2 + (v.e.position[2] - tp.z) ** 2 <= r2) trees = true;
+        continue;
+      }
+      if (!v.root.visible) continue;
+      v.root.getWorldPosition(w);
+      if ((w.x - tp.x) ** 2 + (w.z - tp.z) ** 2 > r2) continue;
+      sig += w.x * 1.31 + w.y * 2.93 + w.z * 5.17 + v.root.rotation.y * 0.71 + (v.openT ?? v.angle ?? 0) * 17.3 + (v.e?.facing || 0) * 0.37;
+      if (tok) movers = true;
+    }
+    if (movers) { const c = this.engine.camera; sig += c.position.x * 0.37 + c.position.y * 0.91 + c.position.z * 0.53 + c.rotation.y * 3.3; }
+    const wind = this.environment.wind;
+    const period = movers || (trees && wind && Math.hypot(wind[0] || 0, wind[1] || 0) > 0.05) ? 2 : 8;
+    const gap = f - (this._sunLast || 0);
+    if (sig !== this._sunSig || (sunSig !== this._sunDirSig && (!run || gap >= 3)) || gap >= period) {
+      this._sunSig = sig; this._sunDirSig = sunSig; this._sunLast = f;
+      sh.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Orçamento de luzes: só as N luzes pontuais (e M spots) mais relevantes para a câmera ficam
+   * acesas no shader. O número de luzes visíveis fica CONSTANTE (troca-se quais), então os
+   * shaders não recompilam ao andar pelo mapa — e cada pixel calcula no máximo N luzes.
+   */
+  _applyLightBudget(focus) {
+    const maxP = this.engine.settings.maxLights ?? 12;
+    const maxS = Math.max(2, Math.round(maxP / 3));
+    const pts = [], spots = [];
+    const wp = new THREE.Vector3();
+    for (const l of this.lights) {
+      if (l.isDirectionalLight || l.isHemisphereLight || l.isAmbientLight) continue;
+      let on = true;
+      for (let p = l.parent; p; p = p.parent) if (!p.visible) { on = false; break; }
+      if (!on) continue;
+      (l.isSpotLight ? spots : pts).push(l);
+    }
+    const pick = (list, n) => {
+      if (list.length <= n) { for (const l of list) { l.visible = true; l.userData.budgetDimT = 1; } return; }
+      const score = l => {
+        const d = l.getWorldPosition(wp).distanceTo(focus);
+        const reach = Math.max(2, l.distance || 12);
+        const off = (l.userData.baseIntensity ?? l.intensity) <= 0 ? 1000 : 0; // desligadas por último
+        return off + d / reach * (l.visible ? 0.85 : 1); // histerese
+      };
+      for (const l of list) l.userData._bs = score(l);
+      list.sort((a, b) => a.userData._bs - b.userData._bs);
+      // luzes perto do limite do orçamento ficam mais fracas: quando uma troca de lugar com outra,
+      // as duas estão quase apagadas — nada de "pontos de luz piscando" ao mover a câmera
+      const next = list[n].userData._bs;
+      list.forEach((l, i) => {
+        const was = l.visible;
+        l.visible = i < n;
+        const m = Math.max(0, Math.min(1, (next - l.userData._bs) / 0.35));
+        l.userData.budgetDimT = l.visible ? m * m * (3 - 2 * m) : 0;
+        if (l.visible && !was) l.userData.budgetDim = 0; // entra apagada e acende aos poucos
+      });
+    };
+    pick(pts, maxP);
+    pick(spots, maxS);
+  }
+
+  /** Pré-passe de profundidade (sem água/partículas) para espuma e cáusticas da água. */
+  _preRender() {
+    this._padLights();
+    this._throttleSunShadow();
+    const cam = this.engine.camera;
+    // só com água NA TELA: o pré-passe redesenha a cena inteira (era ~1/4 do quadro com um lago fora de vista)
+    const fr = (this._wFr ||= new THREE.Frustum());
+    fr.setFromProjectionMatrix((this._wPm ||= new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const waters = this.viewsOf('water').filter(v => v.water && v.root.visible && (v.water.shape === 'ocean' || !v.water.geometry?.boundingSphere || fr.intersectsObject(v.water)));
+    if (!waters.length) return;
+    // com GTAO ligado, o g-buffer dele (profundidade sem água/partículas) já serve à água: desenhado agora e
+    // reaproveitado pelo GTAO — um desenho da cena inteira a menos por quadro. Ele não tem os billboards dos tokens
+    // (noAO), então com alguém DENTRO d'água (espuma em volta, parte submersa) usa o pré-passe completo abaixo.
+    const wading = this.tokens().some(t => t.root.visible && waters.some(v => v.containsPoint?.(t.displayPos.x, t.displayPos.y + 0.1, t.displayPos.z)));
+    const gb = wading ? null : this.engine.postfx?.renderAOGBufferEarly?.();
+    if (gb) {
+      for (const v of waters) v.water.setSceneDepth?.(gb.depthTexture, cam, gb.width, gb.height);
+      return;
+    }
+    const r = this.engine.renderer;
+    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    const w = Math.max(1, Math.floor(size.x / 2)), h = Math.max(1, Math.floor(size.y / 2));
+    if (!this._depthRT) {
+      const dt = new THREE.DepthTexture(w, h);
+      dt.type = THREE.UnsignedIntType;
+      this._depthRT = new THREE.WebGLRenderTarget(w, h, { depthTexture: dt, depthBuffer: true });
+      this._depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+    }
+    if (this._depthRT.width !== w || this._depthRT.height !== h) this._depthRT.setSize(w, h);
+    const hidden = [];
+    this.engine.scene.traverse(o => {
+      if (o.visible && (o.userData.isWater || o.userData.isSky || o.isPoints || o.isSprite || o.userData.helper || o.userData.noDepth)) { o.visible = false; hidden.push(o); }
+    });
+    // malhas com recorte por alfa (tokens, folhagem): fora do passe com material único e desenhadas
+    // depois com um material de profundidade que respeita o alfa da textura
+    const alpha = [];
+    this.engine.scene.traverseVisible(o => {
+      const m = o.material;
+      if (o.isMesh && m && !Array.isArray(m) && m.alphaTest > 0 && m.map) { alpha.push(o); o.visible = false; }
+    });
+    const prevOverride = this.engine.scene.overrideMaterial;
+    const prevBg = this.engine.scene.background;
+    // os mapas de sombra são do passe principal: este pré-passe nunca os redesenha
+    const shNeeds = r.shadowMap.needsUpdate;
+    r.shadowMap.needsUpdate = false;
+    this.engine.scene.overrideMaterial = this._depthMat;
+    this.engine.scene.background = null;
+    // try/finally: um erro no meio do render não pode deixar a cena escondida ou com o material de profundidade
+    try {
+      r.setRenderTarget(this._depthRT);
+      r.clear();
+      r.render(this.engine.scene, cam);
+      this.engine.scene.overrideMaterial = prevOverride;
+      if (alpha.length) {
+        // todas numa chamada só (antes: um render() por malha — centenas numa floresta). Os "fantasmas"
+        // (Object.create: mesma geometria, matrizes e instâncias) ficam num grupo próprio, com estado de render
+        // próprio: a cena principal não perde as luzes nem troca de versão (senão todo material reavaliaria o shader)
+        this._alphaDepth ||= new WeakMap();
+        const g = (this._alphaGroup ||= Object.assign(new THREE.Group(), { matrixWorldAutoUpdate: false }));
+        g.children.length = 0;
+        for (const o of alpha) {
+          const src = o.material;
+          let dm = this._alphaDepth.get(src);
+          if (!dm) { dm = new THREE.MeshBasicMaterial({ colorWrite: false, side: src.side }); this._alphaDepth.set(src, dm); }
+          dm.map = src.map; dm.alphaTest = src.alphaTest;
+          const p = Object.create(o);
+          p.material = dm; p.visible = true; p.children = [];
+          g.children.push(p);
+        }
+        const auto = r.autoClear;
+        r.autoClear = false;
+        try { r.render(g, cam); } finally { r.autoClear = auto; g.children.length = 0; }
+      }
+    } finally {
+      this.engine.scene.overrideMaterial = prevOverride;
+      for (const o of alpha) o.visible = true;
+      r.shadowMap.needsUpdate = shNeeds;
+      r.setRenderTarget(null);
+      this.engine.scene.background = prevBg;
+      for (const o of hidden) o.visible = true;
+    }
+    for (const v of waters) v.water.setSceneDepth?.(this._depthRT.depthTexture, this.engine.camera, w, h);
+  }
+}

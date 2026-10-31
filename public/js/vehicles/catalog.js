@@ -1,0 +1,81 @@
+// Catálogo: registra veículos ('veh:*'), montarias ('mount:*') e objetos de combustível como
+// primitivas do catálogo de objetos (categorias "Veículos", "Montarias", "Posto e combustível").
+import { registerPrimitive, getPrimitive } from '../engine/primitives.js';
+import { buildCar, CAR_SPECS } from './cars.js';
+import { bicycle, helicopter, airplane, speedboat, ship, carriage, cart, fuelPump, gasStation, jerrycan, ramp } from './models.js';
+import { motorcycle } from './moto.js';
+import { buildTruck } from './trucks.js';
+import { buildFireTruck } from '../firewater/firetruck.js';
+import { skateboard } from './skate.js';
+import { psychicElephant } from './psychic.js';
+import { buildMount } from './mounts.js';
+import { M } from './kit.js';
+
+/** Vidros ficam separados (cada janela quebra sozinha): não entram na junção estática do PropView. */
+function tagGlass(root) {
+  const glass = M.glass(), dark = M.glassDark();
+  root.traverse(o => { if (o.isMesh && (o.material === glass || o.material === dark)) { o.userData.noMerge = true; o.userData.glass = true; } });
+}
+
+export const VEHICLES = new Map(); // id → { id, label, icon, build(params) → { root, parts, meta } }
+
+function def(id, label, icon, build, { category = 'Veículos', defaults = {}, collider = 'box', surface = 'metal', hp = 100 } = {}) {
+  // o colisor dos veículos é calculado pelo gerenciador (caixas do meta, acompanhando o movimento)
+  VEHICLES.set(id, { id, label, icon, build });
+  registerPrimitive(id, {
+    label, category, icon, defaults, collider, surface,
+    interact: { type: 'vehicle', state: 'closed', hp, maxHp: hp },
+    build(params, ctx) {
+      const res = build(params || {}, ctx);
+      const root = res.root;
+      tagGlass(root);
+      root.userData.animated = true;
+      root.userData.veh = { id, parts: res.parts, meta: res.meta, entityId: ctx?.entity?.id };
+      return root;
+    },
+  });
+}
+
+export const isVehiclePrim = id => typeof id === 'string' && VEHICLES.has(id);
+
+export function registerAll() {
+  if (VEHICLES.size) return;
+  const cars = [
+    ['sedan', 'Sedã', '🚗'], ['hatch', 'Hatch', '🚙'], ['sports', 'Esportivo', '🏎️'], ['suv', 'SUV', '🚙'],
+    ['pickup', 'Picape', '🛻'], ['van', 'Van', '🚐'], ['police', 'Viatura policial', '🚓'], ['taxi', 'Táxi', '🚕'],
+  ];
+  for (const [k, label, icon] of cars) def('veh:' + k, label, icon, p => buildCar(k, p), { defaults: { color: CAR_SPECS[k].color }, hp: ['suv', 'pickup', 'van'].includes(k) ? 160 : 120 });
+  def('veh:motorcycle', 'Moto', '🏍️', motorcycle, { defaults: { color: '#b3151d' }, hp: 60 });
+  def('veh:truck', 'Caminhão baú', '🚚', p => buildTruck('box', p), { defaults: { color: '#f2f2ee' }, hp: 320 });
+  def('veh:dump-truck', 'Caminhão caçamba (basculante)', '🚛', p => buildTruck('dump', p), { defaults: { color: '#e9a21a' }, hp: 340 });
+  def('veh:flatbed', 'Caminhão carroceria', '🚛', p => buildTruck('flatbed', p), { defaults: { color: '#2a5d8f' }, hp: 300 });
+  def('veh:firetruck', 'Caminhão de bombeiros', '🚒', p => buildFireTruck(p), { defaults: { color: '#c3171b' }, hp: 360 }); // V5 (Q2)
+  def('veh:skate', 'Skate', '🛹', skateboard, { defaults: { color: '#d8432b' }, hp: 15, surface: 'wood', collider: 'none' });
+  def('veh:bicycle', 'Bicicleta', '🚲', bicycle, { defaults: { color: '#1f7a46' }, hp: 25 });
+  def('veh:helicopter', 'Helicóptero', '🚁', helicopter, { defaults: { color: '#c8202a' }, hp: 150 });
+  def('veh:plane', 'Avião monomotor', '🛩️', airplane, { defaults: { color: '#f2f2ee', stripe: '#1d4f9a' }, hp: 140 });
+  def('veh:speedboat', 'Lancha', '🚤', speedboat, { defaults: { color: '#f3f3f0', stripe: '#173f7a' }, hp: 100 });
+  def('veh:ship', 'Navio a vela', '⛵', ship, { defaults: { sail: '#efe6d0' }, surface: 'wood', hp: 450 });
+  def('veh:carriage', 'Carruagem', '🐎', carriage, { defaults: { color: '#1c2a22', coat: 'baio' }, surface: 'wood', hp: 130 });
+  def('veh:cart', 'Carroça', '🛒', cart, { defaults: { animal: 'donkey' }, surface: 'wood', hp: 80 });
+
+  const mounts = [
+    ['horse', 'Cavalo', '🐎', { coat: 'baio', tack: 'medieval' }], ['warhorse', 'Cavalo de guerra', '🛡️', { coat: 'preto', tack: 'guerra' }, 'horse'],
+    ['horse-modern', 'Cavalo (sela moderna)', '🏇', { coat: 'tordilho', tack: 'moderna' }, 'horse'], ['pinto', 'Cavalo malhado', '🐴', { coat: 'malhado', tack: 'moderna' }, 'horse'],
+    ['donkey', 'Mula', '🫏', { tack: 'medieval' }], ['camel', 'Camelo', '🐪', { tack: 'moderna' }], ['wolf', 'Lobo gigante', '🐺', { tack: 'moderna' }], ['elephant', 'Elefante com liteira', '🐘', {}],
+    ['bear', 'Urso de guerra', '🐻', { tack: 'guerra', coat: 'urso' }], // V5 (30)
+  ];
+  def('mount:psychic-elephant', 'Elefante psíquico de guerra', '🔮', psychicElephant, { category: 'Montarias', defaults: { glow: '#ff4fd8', coat: 'mamute' }, surface: 'dirt', hp: 340 });
+  for (const [id, label, icon, defaults, species] of mounts) {
+    const sp = species || id;
+    def('mount:' + id, label, icon, p => buildMount(sp, p), { category: 'Montarias', defaults, surface: 'dirt', hp: sp === 'elephant' ? 220 : sp === 'bear' ? 110 : sp === 'wolf' || sp === 'camel' ? 70 : 60 });
+  }
+
+  const C = 'Posto e combustível';
+  registerPrimitive('veh:gas-station', { label: 'Posto de gasolina (completo)', category: C, icon: '⛽', collider: 'markers', surface: 'stone', defaults: { color: '#d11f2a' }, interact: { type: 'fuel-pump', state: 'closed', range: 14 }, light: { color: '#eef3ff', intensity: 9, distance: 22, offset: [0, 4.6, -1], kelvin: 5600 }, build: p => gasStation(p) });
+  registerPrimitive('veh:fuel-pump', { label: 'Bomba de combustível', category: C, icon: '⛽', collider: 'box', surface: 'stone', defaults: { color: '#d11f2a' }, interact: { type: 'fuel-pump', state: 'closed', range: 9 }, build: p => fuelPump(p) });
+  registerPrimitive('veh:jerrycan', { label: 'Galão de gasolina', category: C, icon: '🛢️', collider: 'none', surface: 'metal', defaults: { color: '#c4161c' }, interact: { type: 'jerrycan', state: 'closed', fuel: 20, capacity: 20 }, build: p => jerrycan(p) });
+  registerPrimitive('veh:ramp', { label: 'Rampa de salto', category: 'Veículos', icon: '📐', collider: 'none', surface: 'metal', defaults: { length: 4, height: 1, width: 2.6 }, build: p => ramp(p) });
+}
+
+export { getPrimitive };

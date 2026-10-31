@@ -1,0 +1,1861 @@
+{
+  "id": "dnd5e",
+  "name": "D&D 5ª Edição",
+  "version": "1.0.0",
+  "author": "VTT Engine (SRD 5.1)",
+  "description": "Dungeons & Dragons 5e (SRD): atributos, salvaguardas, perícias com proficiência/especialização, magias com espaços por nível.",
+  "theme": "dnd",
+  "defaultActorType": "personagem",
+  "actorTypes": {
+    "personagem": {
+      "label": "Personagem",
+      "data": {
+        "classe": "Guerreiro",
+        "raca": "Humano",
+        "antecedente": "",
+        "alinhamento": "Neutro",
+        "nivel": 1,
+        "xp": 0,
+        "atributos": {
+          "for": 10,
+          "des": 10,
+          "con": 10,
+          "int": 10,
+          "sab": 10,
+          "car": 10
+        },
+        "pv": {
+          "value": 10,
+          "max": 10,
+          "temp": 0
+        },
+        "dadosVida": "1d10",
+        "ca": 10,
+        "deslocamento": 9,
+        "iniciativaBonus": 0,
+        "inspiracao": false,
+        "atributoMagia": "int",
+        "salvaguardas": {
+          "for": {
+            "prof": false
+          },
+          "des": {
+            "prof": false
+          },
+          "con": {
+            "prof": false
+          },
+          "int": {
+            "prof": false
+          },
+          "sab": {
+            "prof": false
+          },
+          "car": {
+            "prof": false
+          }
+        },
+        "pericias": {
+          "acrobacia": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "adestrar_animais": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "arcanismo": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "atletismo": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "atuacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "enganacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "furtividade": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "historia": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "intimidacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "intuicao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "investigacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "medicina": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "natureza": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "percepcao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "persuasao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "prestidigitacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "religiao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "sobrevivencia": {
+            "prof": 0,
+            "bonus": 0
+          }
+        },
+        "espacos": {
+          "n1": {
+            "value": 0,
+            "max": 0
+          },
+          "n2": {
+            "value": 0,
+            "max": 0
+          },
+          "n3": {
+            "value": 0,
+            "max": 0
+          },
+          "n4": {
+            "value": 0,
+            "max": 0
+          },
+          "n5": {
+            "value": 0,
+            "max": 0
+          },
+          "n6": {
+            "value": 0,
+            "max": 0
+          },
+          "n7": {
+            "value": 0,
+            "max": 0
+          },
+          "n8": {
+            "value": 0,
+            "max": 0
+          },
+          "n9": {
+            "value": 0,
+            "max": 0
+          }
+        },
+        "ataques": [],
+        "magias": [],
+        "inventario": [],
+        "moedas": {
+          "pc": 0,
+          "pp": 0,
+          "pe": 0,
+          "po": 0,
+          "pl": 0
+        },
+        "tracos": "",
+        "idiomas": "Comum",
+        "notas": ""
+      },
+      "derived": {
+        "mod.for": "floor((@atributos.for - 10) / 2)",
+        "mod.des": "floor((@atributos.des - 10) / 2)",
+        "mod.con": "floor((@atributos.con - 10) / 2)",
+        "mod.int": "floor((@atributos.int - 10) / 2)",
+        "mod.sab": "floor((@atributos.sab - 10) / 2)",
+        "mod.car": "floor((@atributos.car - 10) / 2)",
+        "proficiencia": "ceil(@nivel / 4) + 1",
+        "iniciativa": "@mod.des + @iniciativaBonus",
+        "percepcaoPassiva": "10 + @mod.sab + @proficiencia * @pericias.percepcao.prof + @pericias.percepcao.bonus",
+        "magia.mod": "if(@atributoMagia == \"sab\", @mod.sab, if(@atributoMagia == \"car\", @mod.car, @mod.int))",
+        "magia.cd": "8 + @proficiencia + @magia.mod",
+        "magia.ataque": "@proficiencia + @magia.mod"
+      },
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "classe",
+                  "label": "Classe",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nivel",
+                  "label": "Nível",
+                  "kind": "number",
+                  "min": 1,
+                  "max": 20,
+                  "width": "70px"
+                },
+                {
+                  "type": "field",
+                  "path": "raca",
+                  "label": "Raça",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "antecedente",
+                  "label": "Antecedente",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "alinhamento",
+                  "label": "Alinhamento",
+                  "flex": 1
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "dnd-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "Classe de Armadura",
+                  "path": "ca"
+                },
+                {
+                  "type": "stat",
+                  "label": "Iniciativa",
+                  "path": "iniciativa",
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "rollFlavor": "Iniciativa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Deslocamento",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                },
+                {
+                  "type": "stat",
+                  "label": "Proficiência",
+                  "path": "proficiencia",
+                  "signed": true
+                },
+                {
+                  "type": "stat",
+                  "label": "Percepção passiva",
+                  "path": "percepcaoPassiva"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "Pontos de Vida",
+              "color": "#a61b1b",
+              "flex": 2
+            },
+            {
+              "type": "field",
+              "path": "pv.temp",
+              "label": "PV temp.",
+              "kind": "number",
+              "width": "90px"
+            },
+            {
+              "type": "field",
+              "path": "dadosVida",
+              "label": "Dados de vida",
+              "width": "110px",
+              "rollValue": true,
+              "rollFlavor": "Dado de vida"
+            },
+            {
+              "type": "field",
+              "path": "inspiracao",
+              "label": "Inspiração",
+              "kind": "checkbox"
+            }
+          ]
+        },
+        {
+          "type": "tabs",
+          "id": "dnd-main",
+          "tabs": [
+            {
+              "label": "Atributos",
+              "icon": "💪",
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "for",
+                      "label": "Força",
+                      "path": "atributos.for"
+                    },
+                    {
+                      "key": "des",
+                      "label": "Destreza",
+                      "path": "atributos.des"
+                    },
+                    {
+                      "key": "con",
+                      "label": "Constituição",
+                      "path": "atributos.con"
+                    },
+                    {
+                      "key": "int",
+                      "label": "Inteligência",
+                      "path": "atributos.int"
+                    },
+                    {
+                      "key": "sab",
+                      "label": "Sabedoria",
+                      "path": "atributos.sab"
+                    },
+                    {
+                      "key": "car",
+                      "label": "Carisma",
+                      "path": "atributos.car"
+                    }
+                  ],
+                  "mod": "floor((@value - 10) / 2)",
+                  "roll": "1d20 + @mod",
+                  "flavor": "Teste de {label}"
+                },
+                {
+                  "type": "row",
+                  "children": [
+                    {
+                      "type": "skills",
+                      "title": "Salvaguardas",
+                      "path": "salvaguardas",
+                      "attrPath": "atributos",
+                      "search": false,
+                      "showAttr": false,
+                      "list": [
+                        {
+                          "key": "for",
+                          "label": "Força",
+                          "attr": "for"
+                        },
+                        {
+                          "key": "des",
+                          "label": "Destreza",
+                          "attr": "des"
+                        },
+                        {
+                          "key": "con",
+                          "label": "Constituição",
+                          "attr": "con"
+                        },
+                        {
+                          "key": "int",
+                          "label": "Inteligência",
+                          "attr": "int"
+                        },
+                        {
+                          "key": "sab",
+                          "label": "Sabedoria",
+                          "attr": "sab"
+                        },
+                        {
+                          "key": "car",
+                          "label": "Carisma",
+                          "attr": "car"
+                        }
+                      ],
+                      "columns": [
+                        {
+                          "key": "prof",
+                          "kind": "checkbox",
+                          "label": "Proficiente"
+                        }
+                      ],
+                      "total": "floor((@attr - 10) / 2) + @proficiencia * @prof",
+                      "roll": "1d20 + @total",
+                      "flavor": "Salvaguarda de {label}",
+                      "trainedIf": "@prof",
+                      "flex": 1
+                    },
+                    {
+                      "type": "conditions",
+                      "flex": 1
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Perícias",
+              "icon": "🎯",
+              "children": [
+                {
+                  "type": "skills",
+                  "title": "Perícias",
+                  "path": "pericias",
+                  "attrPath": "atributos",
+                  "list": [
+                    {
+                      "key": "acrobacia",
+                      "label": "Acrobacia",
+                      "attr": "des"
+                    },
+                    {
+                      "key": "adestrar_animais",
+                      "label": "Adestrar Animais",
+                      "attr": "sab"
+                    },
+                    {
+                      "key": "arcanismo",
+                      "label": "Arcanismo",
+                      "attr": "int"
+                    },
+                    {
+                      "key": "atletismo",
+                      "label": "Atletismo",
+                      "attr": "for"
+                    },
+                    {
+                      "key": "atuacao",
+                      "label": "Atuação",
+                      "attr": "car"
+                    },
+                    {
+                      "key": "enganacao",
+                      "label": "Enganação",
+                      "attr": "car"
+                    },
+                    {
+                      "key": "furtividade",
+                      "label": "Furtividade",
+                      "attr": "des"
+                    },
+                    {
+                      "key": "historia",
+                      "label": "História",
+                      "attr": "int"
+                    },
+                    {
+                      "key": "intimidacao",
+                      "label": "Intimidação",
+                      "attr": "car"
+                    },
+                    {
+                      "key": "intuicao",
+                      "label": "Intuição",
+                      "attr": "sab"
+                    },
+                    {
+                      "key": "investigacao",
+                      "label": "Investigação",
+                      "attr": "int"
+                    },
+                    {
+                      "key": "medicina",
+                      "label": "Medicina",
+                      "attr": "sab"
+                    },
+                    {
+                      "key": "natureza",
+                      "label": "Natureza",
+                      "attr": "int"
+                    },
+                    {
+                      "key": "percepcao",
+                      "label": "Percepção",
+                      "attr": "sab"
+                    },
+                    {
+                      "key": "persuasao",
+                      "label": "Persuasão",
+                      "attr": "car"
+                    },
+                    {
+                      "key": "prestidigitacao",
+                      "label": "Prestidigitação",
+                      "attr": "des"
+                    },
+                    {
+                      "key": "religiao",
+                      "label": "Religião",
+                      "attr": "int"
+                    },
+                    {
+                      "key": "sobrevivencia",
+                      "label": "Sobrevivência",
+                      "attr": "sab"
+                    }
+                  ],
+                  "columns": [
+                    {
+                      "key": "prof",
+                      "kind": "select",
+                      "label": "Proficiência",
+                      "options": [
+                        {
+                          "value": 0,
+                          "label": "—"
+                        },
+                        {
+                          "value": 1,
+                          "label": "Proficiente"
+                        },
+                        {
+                          "value": 2,
+                          "label": "Especialista"
+                        }
+                      ],
+                      "width": "110px"
+                    },
+                    {
+                      "key": "bonus",
+                      "kind": "number",
+                      "label": "Outros",
+                      "width": "52px"
+                    }
+                  ],
+                  "total": "floor((@attr - 10) / 2) + @proficiencia * @prof + @bonus",
+                  "roll": "1d20 + @total",
+                  "flavor": "Teste de {label}",
+                  "trainedIf": "@prof > 0"
+                }
+              ]
+            },
+            {
+              "label": "Ataques",
+              "icon": "⚔️",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "emptyText": "Nenhum ataque.",
+                  "showElement": false,
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + @mod.for + @proficiencia",
+                    "actionLabel": "Atacar"
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Magias",
+              "icon": "✨",
+              "children": [
+                {
+                  "type": "row",
+                  "class": "dnd-stats",
+                  "children": [
+                    {
+                      "type": "field",
+                      "path": "atributoMagia",
+                      "label": "Atributo de conjuração",
+                      "kind": "select",
+                      "options": [
+                        {
+                          "value": "int",
+                          "label": "Inteligência"
+                        },
+                        {
+                          "value": "sab",
+                          "label": "Sabedoria"
+                        },
+                        {
+                          "value": "car",
+                          "label": "Carisma"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "stat",
+                      "label": "CD de magia",
+                      "path": "magia.cd"
+                    },
+                    {
+                      "type": "stat",
+                      "label": "Ataque mágico",
+                      "path": "magia.ataque",
+                      "signed": true,
+                      "roll": "1d20 + @value",
+                      "rollFlavor": "Ataque mágico"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "title": "Espaços de magia",
+                  "collapsible": true,
+                  "children": [
+                    {
+                      "type": "grid",
+                      "columns": 3,
+                      "children": [
+                        {
+                          "type": "resource",
+                          "path": "espacos.n1",
+                          "label": "1º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n2",
+                          "label": "2º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n3",
+                          "label": "3º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n4",
+                          "label": "4º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n5",
+                          "label": "5º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n6",
+                          "label": "6º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n7",
+                          "label": "7º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n8",
+                          "label": "8º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        },
+                        {
+                          "type": "resource",
+                          "path": "espacos.n9",
+                          "label": "9º círculo",
+                          "color": "#5b3fa8",
+                          "compact": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "cards",
+                  "path": "magias",
+                  "elements": {
+                    "Abjuração": {
+                      "color": "#3b82c4",
+                      "icon": "🛡️"
+                    },
+                    "Adivinhação": {
+                      "color": "#9aa7b8",
+                      "icon": "🔮"
+                    },
+                    "Conjuração": {
+                      "color": "#d4a017",
+                      "icon": "✨"
+                    },
+                    "Encantamento": {
+                      "color": "#d35d9b",
+                      "icon": "💫"
+                    },
+                    "Evocação": {
+                      "color": "#d9480f",
+                      "icon": "🔥"
+                    },
+                    "Ilusão": {
+                      "color": "#8e44ad",
+                      "icon": "🎭"
+                    },
+                    "Necromancia": {
+                      "color": "#3c3c3c",
+                      "icon": "💀"
+                    },
+                    "Transmutação": {
+                      "color": "#2f9e44",
+                      "icon": "⚗️"
+                    }
+                  },
+                  "addLabel": "Nova magia",
+                  "emptyText": "Nenhuma magia preparada.",
+                  "costLabel": "espaço",
+                  "defaults": {
+                    "name": "Nova magia",
+                    "element": "Evocação",
+                    "cost": 1,
+                    "costResource": "espacos.n1",
+                    "formula": "",
+                    "description": ""
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Inventário",
+              "icon": "🎒",
+              "children": [
+                {
+                  "type": "items",
+                  "path": "inventario",
+                  "columns": [
+                    {
+                      "key": "name",
+                      "label": "Item",
+                      "kind": "text"
+                    },
+                    {
+                      "key": "qtd",
+                      "label": "Qtd",
+                      "kind": "number",
+                      "width": "56px"
+                    },
+                    {
+                      "key": "peso",
+                      "label": "Peso (kg)",
+                      "kind": "number",
+                      "width": "72px"
+                    },
+                    {
+                      "key": "formula",
+                      "label": "Dano",
+                      "kind": "formula",
+                      "width": "100px"
+                    }
+                  ],
+                  "defaults": {
+                    "name": "Novo item",
+                    "qtd": 1,
+                    "peso": 0
+                  },
+                  "total": {
+                    "key": "peso",
+                    "multiplyBy": "qtd",
+                    "label": "Peso total (kg)",
+                    "max": "@atributos.for * 7.5"
+                  }
+                },
+                {
+                  "type": "row",
+                  "class": "dnd-coins",
+                  "children": [
+                    {
+                      "type": "field",
+                      "path": "moedas.pc",
+                      "label": "PC",
+                      "kind": "number",
+                      "width": "80px"
+                    },
+                    {
+                      "type": "field",
+                      "path": "moedas.pp",
+                      "label": "PP",
+                      "kind": "number",
+                      "width": "80px"
+                    },
+                    {
+                      "type": "field",
+                      "path": "moedas.pe",
+                      "label": "PE",
+                      "kind": "number",
+                      "width": "80px"
+                    },
+                    {
+                      "type": "field",
+                      "path": "moedas.po",
+                      "label": "PO",
+                      "kind": "number",
+                      "width": "80px"
+                    },
+                    {
+                      "type": "field",
+                      "path": "moedas.pl",
+                      "label": "PL",
+                      "kind": "number",
+                      "width": "80px"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Notas",
+              "icon": "📝",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "idiomas",
+                  "label": "Idiomas e proficiências",
+                  "kind": "textarea",
+                  "rows": 2
+                },
+                {
+                  "type": "notes",
+                  "path": "tracos",
+                  "label": "Traços, ideais, vínculos e defeitos",
+                  "rows": 5
+                },
+                {
+                  "type": "notes",
+                  "path": "notas",
+                  "label": "Anotações",
+                  "rows": 8
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "class": "dnd-hud",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "210px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#a61b1b"
+                    }
+                  ],
+                  "showName": true
+                },
+                {
+                  "type": "row",
+                  "class": "dnd-stats",
+                  "children": [
+                    {
+                      "type": "stat",
+                      "label": "CA",
+                      "path": "ca"
+                    },
+                    {
+                      "type": "stat",
+                      "label": "Inic.",
+                      "path": "iniciativa",
+                      "signed": true,
+                      "roll": "1d20 + @value",
+                      "rollFlavor": "Iniciativa"
+                    },
+                    {
+                      "type": "stat",
+                      "label": "CD",
+                      "path": "magia.cd"
+                    }
+                  ]
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "for",
+                      "label": "Força",
+                      "path": "atributos.for"
+                    },
+                    {
+                      "key": "des",
+                      "label": "Destreza",
+                      "path": "atributos.des"
+                    },
+                    {
+                      "key": "con",
+                      "label": "Constituição",
+                      "path": "atributos.con"
+                    },
+                    {
+                      "key": "int",
+                      "label": "Inteligência",
+                      "path": "atributos.int"
+                    },
+                    {
+                      "key": "sab",
+                      "label": "Sabedoria",
+                      "path": "atributos.sab"
+                    },
+                    {
+                      "key": "car",
+                      "label": "Carisma",
+                      "path": "atributos.car"
+                    }
+                  ],
+                  "mod": "floor((@value - 10) / 2)",
+                  "roll": "1d20 + @mod",
+                  "flavor": "Teste de {label}",
+                  "class": "hud-attrs"
+                },
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "emptyText": "Nenhum ataque.",
+                  "showElement": false,
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + @mod.for + @proficiencia",
+                    "actionLabel": "Atacar"
+                  },
+                  "compact": true
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "magias",
+                  "elements": {
+                    "Abjuração": {
+                      "color": "#3b82c4",
+                      "icon": "🛡️"
+                    },
+                    "Adivinhação": {
+                      "color": "#9aa7b8",
+                      "icon": "🔮"
+                    },
+                    "Conjuração": {
+                      "color": "#d4a017",
+                      "icon": "✨"
+                    },
+                    "Encantamento": {
+                      "color": "#d35d9b",
+                      "icon": "💫"
+                    },
+                    "Evocação": {
+                      "color": "#d9480f",
+                      "icon": "🔥"
+                    },
+                    "Ilusão": {
+                      "color": "#8e44ad",
+                      "icon": "🎭"
+                    },
+                    "Necromancia": {
+                      "color": "#3c3c3c",
+                      "icon": "💀"
+                    },
+                    "Transmutação": {
+                      "color": "#2f9e44",
+                      "icon": "⚗️"
+                    }
+                  },
+                  "addLabel": "Nova magia",
+                  "emptyText": "Nenhuma magia preparada.",
+                  "costLabel": "espaço",
+                  "defaults": {
+                    "name": "Nova magia",
+                    "element": "Evocação",
+                    "cost": 1,
+                    "costResource": "espacos.n1",
+                    "formula": "",
+                    "description": ""
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "monstro": {
+      "label": "Monstro / PdM",
+      "data": {
+        "nd": 1,
+        "tipo": "Humanoide",
+        "tamanho": "Médio",
+        "alinhamento": "Neutro",
+        "atributos": {
+          "for": 10,
+          "des": 10,
+          "con": 10,
+          "int": 10,
+          "sab": 10,
+          "car": 10
+        },
+        "pv": {
+          "value": 11,
+          "max": 11
+        },
+        "ca": 12,
+        "deslocamento": 9,
+        "iniciativaBonus": 0,
+        "salvaguardas": {
+          "for": {
+            "prof": false
+          },
+          "des": {
+            "prof": false
+          },
+          "con": {
+            "prof": false
+          },
+          "int": {
+            "prof": false
+          },
+          "sab": {
+            "prof": false
+          },
+          "car": {
+            "prof": false
+          }
+        },
+        "sentidos": "Percepção passiva 10",
+        "idiomas": "",
+        "resistencias": "",
+        "ataques": [],
+        "acoes": [],
+        "notas": ""
+      },
+      "derived": {
+        "mod.for": "floor((@atributos.for - 10) / 2)",
+        "mod.des": "floor((@atributos.des - 10) / 2)",
+        "mod.con": "floor((@atributos.con - 10) / 2)",
+        "mod.int": "floor((@atributos.int - 10) / 2)",
+        "mod.sab": "floor((@atributos.sab - 10) / 2)",
+        "mod.car": "floor((@atributos.car - 10) / 2)",
+        "proficiencia": "max(2, ceil(@nd / 4) + 1)",
+        "iniciativa": "@mod.des + @iniciativaBonus"
+      },
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "tamanho",
+                  "label": "Tamanho",
+                  "kind": "select",
+                  "options": [
+                    "Miúdo",
+                    "Pequeno",
+                    "Médio",
+                    "Grande",
+                    "Enorme",
+                    "Imenso"
+                  ],
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "tipo",
+                  "label": "Tipo",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "alinhamento",
+                  "label": "Alinhamento",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nd",
+                  "label": "ND",
+                  "kind": "number",
+                  "width": "70px",
+                  "step": 0.125
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "dnd-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "CA",
+                  "path": "ca"
+                },
+                {
+                  "type": "stat",
+                  "label": "Iniciativa",
+                  "path": "iniciativa",
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "rollFlavor": "Iniciativa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Deslocamento",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                },
+                {
+                  "type": "stat",
+                  "label": "Proficiência",
+                  "path": "proficiencia",
+                  "signed": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "resource",
+          "path": "pv",
+          "label": "Pontos de Vida",
+          "color": "#a61b1b"
+        },
+        {
+          "type": "attributeBoxes",
+          "attributes": [
+            {
+              "key": "for",
+              "label": "Força",
+              "path": "atributos.for"
+            },
+            {
+              "key": "des",
+              "label": "Destreza",
+              "path": "atributos.des"
+            },
+            {
+              "key": "con",
+              "label": "Constituição",
+              "path": "atributos.con"
+            },
+            {
+              "key": "int",
+              "label": "Inteligência",
+              "path": "atributos.int"
+            },
+            {
+              "key": "sab",
+              "label": "Sabedoria",
+              "path": "atributos.sab"
+            },
+            {
+              "key": "car",
+              "label": "Carisma",
+              "path": "atributos.car"
+            }
+          ],
+          "mod": "floor((@value - 10) / 2)",
+          "roll": "1d20 + @mod",
+          "flavor": "Teste de {label}"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "skills",
+              "title": "Salvaguardas",
+              "path": "salvaguardas",
+              "attrPath": "atributos",
+              "search": false,
+              "showAttr": false,
+              "list": [
+                {
+                  "key": "for",
+                  "label": "Força",
+                  "attr": "for"
+                },
+                {
+                  "key": "des",
+                  "label": "Destreza",
+                  "attr": "des"
+                },
+                {
+                  "key": "con",
+                  "label": "Constituição",
+                  "attr": "con"
+                },
+                {
+                  "key": "int",
+                  "label": "Inteligência",
+                  "attr": "int"
+                },
+                {
+                  "key": "sab",
+                  "label": "Sabedoria",
+                  "attr": "sab"
+                },
+                {
+                  "key": "car",
+                  "label": "Carisma",
+                  "attr": "car"
+                }
+              ],
+              "columns": [
+                {
+                  "key": "prof",
+                  "kind": "checkbox",
+                  "label": "Proficiente"
+                }
+              ],
+              "total": "floor((@attr - 10) / 2) + @proficiencia * @prof",
+              "roll": "1d20 + @total",
+              "flavor": "Salvaguarda de {label}",
+              "trainedIf": "@prof",
+              "flex": 1
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "field",
+                  "path": "sentidos",
+                  "label": "Sentidos"
+                },
+                {
+                  "type": "field",
+                  "path": "idiomas",
+                  "label": "Idiomas"
+                },
+                {
+                  "type": "field",
+                  "path": "resistencias",
+                  "label": "Resistências / imunidades"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Ataques",
+          "children": [
+            {
+              "type": "cards",
+              "path": "ataques",
+              "addLabel": "Novo ataque",
+              "emptyText": "Nenhum ataque.",
+              "showElement": false,
+              "defaults": {
+                "name": "Ataque",
+                "icon": "⚔️",
+                "formula": "1d20 + @mod.for + @proficiencia",
+                "actionLabel": "Atacar"
+              }
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Ações e habilidades",
+          "children": [
+            {
+              "type": "cards",
+              "path": "acoes",
+              "addLabel": "Nova ação",
+              "showElement": false,
+              "defaults": {
+                "name": "Ação",
+                "description": ""
+              }
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        },
+        {
+          "type": "notes",
+          "path": "notas",
+          "label": "Notas do mestre",
+          "rows": 4
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "210px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#a61b1b"
+                    }
+                  ],
+                  "showName": true
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "for",
+                      "label": "Força",
+                      "path": "atributos.for"
+                    },
+                    {
+                      "key": "des",
+                      "label": "Destreza",
+                      "path": "atributos.des"
+                    },
+                    {
+                      "key": "con",
+                      "label": "Constituição",
+                      "path": "atributos.con"
+                    },
+                    {
+                      "key": "int",
+                      "label": "Inteligência",
+                      "path": "atributos.int"
+                    },
+                    {
+                      "key": "sab",
+                      "label": "Sabedoria",
+                      "path": "atributos.sab"
+                    },
+                    {
+                      "key": "car",
+                      "label": "Carisma",
+                      "path": "atributos.car"
+                    }
+                  ],
+                  "mod": "floor((@value - 10) / 2)",
+                  "roll": "1d20 + @mod",
+                  "flavor": "Teste de {label}",
+                  "class": "hud-attrs"
+                },
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "emptyText": "Nenhum ataque.",
+                  "showElement": false,
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + @mod.for + @proficiencia",
+                    "actionLabel": "Atacar"
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "conditions": [
+    {
+      "id": "agarrado",
+      "label": "Agarrado",
+      "icon": "🤼",
+      "color": "#a0522d",
+      "description": "Deslocamento 0."
+    },
+    {
+      "id": "amedrontado",
+      "label": "Amedrontado",
+      "icon": "😱",
+      "color": "#e67e22",
+      "description": "Desvantagem em testes e ataques enquanto puder ver a fonte do medo; não pode se aproximar dela."
+    },
+    {
+      "id": "atordoado",
+      "label": "Atordoado",
+      "icon": "💫",
+      "color": "#f1c40f",
+      "description": "Incapacitado, não pode se mover; falha em salvaguardas de FOR e DES; ataques contra têm vantagem."
+    },
+    {
+      "id": "caido",
+      "label": "Caído",
+      "icon": "⬇️",
+      "color": "#95a5a6",
+      "description": "Só pode rastejar; desvantagem em ataques; ataques corpo a corpo contra têm vantagem."
+    },
+    {
+      "id": "cego",
+      "label": "Cego",
+      "icon": "🙈",
+      "color": "#7f8c8d",
+      "description": "Falha em testes que dependem de visão; ataques contra têm vantagem e os seus têm desvantagem."
+    },
+    {
+      "id": "concentrando",
+      "label": "Concentrando",
+      "icon": "🎯",
+      "color": "#3498db",
+      "description": "Mantendo concentração em uma magia. Dano exige salvaguarda de CON (CD 10 ou metade do dano)."
+    },
+    {
+      "id": "contido",
+      "label": "Contido",
+      "icon": "⛓️",
+      "color": "#7e7e5e",
+      "description": "Deslocamento 0; desvantagem em ataques e em salvaguardas de DES."
+    },
+    {
+      "id": "enfeiticado",
+      "label": "Enfeitiçado",
+      "icon": "💘",
+      "color": "#d35d9b",
+      "description": "Não pode atacar quem o enfeitiçou; essa criatura tem vantagem em testes sociais contra você."
+    },
+    {
+      "id": "envenenado",
+      "label": "Envenenado",
+      "icon": "🤢",
+      "color": "#27ae60",
+      "description": "Desvantagem em jogadas de ataque e testes de habilidade."
+    },
+    {
+      "id": "exaustao",
+      "label": "Exaustão",
+      "icon": "😩",
+      "color": "#a39e93",
+      "description": "Níveis cumulativos de exaustão (1 a 6)."
+    },
+    {
+      "id": "incapacitado",
+      "label": "Incapacitado",
+      "icon": "🚫",
+      "color": "#636e72",
+      "description": "Não pode realizar ações nem reações."
+    },
+    {
+      "id": "inconsciente",
+      "label": "Inconsciente",
+      "icon": "😵",
+      "color": "#34495e",
+      "description": "Incapacitado, cai e larga o que segura; falha em salvaguardas de FOR e DES."
+    },
+    {
+      "id": "invisivel",
+      "label": "Invisível",
+      "icon": "👻",
+      "color": "#bdc3c7",
+      "description": "Ataques contra têm desvantagem; os seus têm vantagem."
+    },
+    {
+      "id": "paralisado",
+      "label": "Paralisado",
+      "icon": "🧊",
+      "color": "#5dade2",
+      "description": "Incapacitado; acertos corpo a corpo a até 1,5 m são críticos."
+    },
+    {
+      "id": "petrificado",
+      "label": "Petrificado",
+      "icon": "🗿",
+      "color": "#7f8c8d",
+      "description": "Transformado em pedra; resistência a todo dano."
+    },
+    {
+      "id": "surdo",
+      "label": "Surdo",
+      "icon": "🙉",
+      "color": "#95a5a6",
+      "description": "Falha em testes que dependem de audição."
+    },
+    {
+      "id": "abencoado",
+      "label": "Abençoado",
+      "icon": "✨",
+      "color": "#f9e79f",
+      "description": "+1d4 em ataques e salvaguardas (Bênção)."
+    }
+  ],
+  "initiative": "1d20 + @iniciativa",
+  "tokenBars": [
+    {
+      "path": "pv",
+      "label": "PV",
+      "color": "#a61b1b"
+    }
+  ],
+  "damageResource": "pv",
+  "resources": [
+    {
+      "path": "pv",
+      "label": "PV"
+    },
+    {
+      "path": "espacos.n1",
+      "label": "Espaço 1º"
+    },
+    {
+      "path": "espacos.n2",
+      "label": "Espaço 2º"
+    },
+    {
+      "path": "espacos.n3",
+      "label": "Espaço 3º"
+    },
+    {
+      "path": "espacos.n4",
+      "label": "Espaço 4º"
+    },
+    {
+      "path": "espacos.n5",
+      "label": "Espaço 5º"
+    },
+    {
+      "path": "espacos.n6",
+      "label": "Espaço 6º"
+    },
+    {
+      "path": "espacos.n7",
+      "label": "Espaço 7º"
+    },
+    {
+      "path": "espacos.n8",
+      "label": "Espaço 8º"
+    },
+    {
+      "path": "espacos.n9",
+      "label": "Espaço 9º"
+    }
+  ],
+  "saves": [
+    {
+      "id": "for",
+      "label": "Força",
+      "formula": "1d20 + @mod.for + @proficiencia * @salvaguardas.for.prof"
+    },
+    {
+      "id": "des",
+      "label": "Destreza",
+      "formula": "1d20 + @mod.des + @proficiencia * @salvaguardas.des.prof"
+    },
+    {
+      "id": "con",
+      "label": "Constituição",
+      "formula": "1d20 + @mod.con + @proficiencia * @salvaguardas.con.prof"
+    },
+    {
+      "id": "int",
+      "label": "Inteligência",
+      "formula": "1d20 + @mod.int + @proficiencia * @salvaguardas.int.prof"
+    },
+    {
+      "id": "sab",
+      "label": "Sabedoria",
+      "formula": "1d20 + @mod.sab + @proficiencia * @salvaguardas.sab.prof"
+    },
+    {
+      "id": "car",
+      "label": "Carisma",
+      "formula": "1d20 + @mod.car + @proficiencia * @salvaguardas.car.prof"
+    }
+  ],
+  "sampleActors": [
+    {
+      "name": "Thorin Pedraferro",
+      "type": "personagem",
+      "data": {
+        "classe": "Guerreiro",
+        "raca": "Anão da Montanha",
+        "antecedente": "Soldado",
+        "alinhamento": "Leal e Bom",
+        "nivel": 3,
+        "atributos": {
+          "for": 16,
+          "des": 12,
+          "con": 15,
+          "int": 10,
+          "sab": 13,
+          "car": 8
+        },
+        "pv": {
+          "value": 28,
+          "max": 28,
+          "temp": 0
+        },
+        "dadosVida": "3d10",
+        "ca": 18,
+        "deslocamento": 7.5,
+        "salvaguardas": {
+          "for": {
+            "prof": true
+          },
+          "des": {
+            "prof": false
+          },
+          "con": {
+            "prof": true
+          },
+          "int": {
+            "prof": false
+          },
+          "sab": {
+            "prof": false
+          },
+          "car": {
+            "prof": false
+          }
+        },
+        "pericias": {
+          "acrobacia": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "adestrar_animais": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "arcanismo": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "atletismo": {
+            "prof": 1,
+            "bonus": 0
+          },
+          "atuacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "enganacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "furtividade": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "historia": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "intimidacao": {
+            "prof": 1,
+            "bonus": 0
+          },
+          "intuicao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "investigacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "medicina": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "natureza": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "percepcao": {
+            "prof": 1,
+            "bonus": 0
+          },
+          "persuasao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "prestidigitacao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "religiao": {
+            "prof": 0,
+            "bonus": 0
+          },
+          "sobrevivencia": {
+            "prof": 0,
+            "bonus": 0
+          }
+        },
+        "ataques": [
+          {
+            "id": "atk-machado",
+            "name": "Machado de batalha (ataque)",
+            "icon": "🪓",
+            "formula": "1d20 + @mod.for + @proficiencia",
+            "actionLabel": "Atacar",
+            "description": "Corpo a corpo, alcance 1,5 m."
+          },
+          {
+            "id": "dmg-machado",
+            "name": "Machado de batalha (dano)",
+            "icon": "🩸",
+            "formula": "1d8 + @mod.for",
+            "damage": true,
+            "actionLabel": "Dano",
+            "description": "Dano cortante (1d10 com duas mãos)."
+          },
+          {
+            "id": "atk-retomar",
+            "name": "Retomar o fôlego",
+            "icon": "💚",
+            "formula": "1d10 + @nivel",
+            "heal": true,
+            "actionLabel": "Usar",
+            "description": "Ação bônus, 1x por descanso curto."
+          }
+        ],
+        "inventario": [
+          {
+            "id": "i1",
+            "name": "Cota de malha",
+            "qtd": 1,
+            "peso": 27
+          },
+          {
+            "id": "i2",
+            "name": "Escudo",
+            "qtd": 1,
+            "peso": 3
+          },
+          {
+            "id": "i3",
+            "name": "Machado de batalha",
+            "qtd": 1,
+            "peso": 2,
+            "formula": "1d8 + @mod.for"
+          }
+        ],
+        "moedas": {
+          "pc": 0,
+          "pp": 12,
+          "pe": 0,
+          "po": 35,
+          "pl": 0
+        }
+      }
+    },
+    {
+      "name": "Goblin",
+      "type": "monstro",
+      "data": {
+        "nd": 0.25,
+        "tipo": "Humanoide (goblinoide)",
+        "tamanho": "Pequeno",
+        "alinhamento": "Neutro e Mau",
+        "atributos": {
+          "for": 8,
+          "des": 14,
+          "con": 10,
+          "int": 10,
+          "sab": 8,
+          "car": 8
+        },
+        "pv": {
+          "value": 7,
+          "max": 7
+        },
+        "ca": 15,
+        "deslocamento": 9,
+        "sentidos": "Visão no escuro 18 m, Percepção passiva 9",
+        "idiomas": "Comum, Goblin",
+        "ataques": [
+          {
+            "id": "g-cimitarra",
+            "name": "Cimitarra",
+            "icon": "🗡️",
+            "formula": "1d20 + 4",
+            "actionLabel": "Atacar",
+            "description": "+4 para acertar, 1,5 m."
+          },
+          {
+            "id": "g-dano",
+            "name": "Cimitarra (dano)",
+            "icon": "🩸",
+            "formula": "1d6 + 2",
+            "damage": true,
+            "actionLabel": "Dano"
+          }
+        ],
+        "acoes": [
+          {
+            "id": "g-fuga",
+            "name": "Fuga Ágil",
+            "description": "Pode Desengajar ou Esconder-se como ação bônus."
+          }
+        ]
+      }
+    }
+  ]
+}

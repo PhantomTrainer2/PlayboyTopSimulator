@@ -1,0 +1,1711 @@
+{
+  "id": "tormenta20",
+  "name": "Tormenta20",
+  "version": "1.0.0",
+  "author": "VTT Engine (fan-made)",
+  "description": "Tormenta20 (Jogo do Ano): atributos como modificadores, perícias com treino por patamar, PV/PM por classe, magias com custo em PM.",
+  "theme": "t20",
+  "defaultActorType": "personagem",
+  "actorTypes": {
+    "personagem": {
+      "label": "Personagem",
+      "data": {
+        "raca": "Humano",
+        "origem": "",
+        "classe": "Guerreiro",
+        "divindade": "",
+        "nivel": 1,
+        "deslocamento": 9,
+        "atributos": {
+          "FOR": 0,
+          "DES": 0,
+          "CON": 0,
+          "INT": 0,
+          "SAB": 0,
+          "CAR": 0
+        },
+        "pv": {
+          "value": 20,
+          "max": 20
+        },
+        "pm": {
+          "value": 3,
+          "max": 3
+        },
+        "pvInicial": 20,
+        "pvPorNivel": 5,
+        "pmPorNivel": 3,
+        "pvBonus": 0,
+        "pmBonus": 0,
+        "defesaArmadura": 0,
+        "defesaEscudo": 0,
+        "defesaOutros": 0,
+        "penalidadeArmadura": 0,
+        "pericias": {
+          "acrobacia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "adestramento": {
+            "treinado": false,
+            "outros": 0
+          },
+          "atletismo": {
+            "treinado": false,
+            "outros": 0
+          },
+          "atuacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "cavalgar": {
+            "treinado": false,
+            "outros": 0
+          },
+          "conhecimento": {
+            "treinado": false,
+            "outros": 0
+          },
+          "cura": {
+            "treinado": false,
+            "outros": 0
+          },
+          "diplomacia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "enganacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "fortitude": {
+            "treinado": false,
+            "outros": 0
+          },
+          "furtividade": {
+            "treinado": false,
+            "outros": 0
+          },
+          "guerra": {
+            "treinado": false,
+            "outros": 0
+          },
+          "iniciativa": {
+            "treinado": false,
+            "outros": 0
+          },
+          "intimidacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "intuicao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "investigacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "jogatina": {
+            "treinado": false,
+            "outros": 0
+          },
+          "ladinagem": {
+            "treinado": false,
+            "outros": 0
+          },
+          "luta": {
+            "treinado": false,
+            "outros": 0
+          },
+          "misticismo": {
+            "treinado": false,
+            "outros": 0
+          },
+          "nobreza": {
+            "treinado": false,
+            "outros": 0
+          },
+          "oficio": {
+            "treinado": false,
+            "outros": 0
+          },
+          "percepcao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "pilotagem": {
+            "treinado": false,
+            "outros": 0
+          },
+          "pontaria": {
+            "treinado": false,
+            "outros": 0
+          },
+          "reflexos": {
+            "treinado": false,
+            "outros": 0
+          },
+          "religiao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "sobrevivencia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "vontade": {
+            "treinado": false,
+            "outros": 0
+          }
+        },
+        "ataques": [],
+        "magias": [],
+        "poderes": [],
+        "inventario": [],
+        "tibares": 0,
+        "notas": ""
+      },
+      "derived": {
+        "treino": "if(@nivel >= 15, 6, if(@nivel >= 7, 4, 2))",
+        "meioNivel": "floor(@nivel / 2)",
+        "pv.max": "@pvInicial + @atributos.CON + (@nivel - 1) * (@pvPorNivel + @atributos.CON) + @pvBonus",
+        "pm.max": "@pmPorNivel * @nivel + @pmBonus",
+        "defesa": "10 + @atributos.DES + @defesaArmadura + @defesaEscudo + @defesaOutros"
+      },
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "raca",
+                  "label": "Raça",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "origem",
+                  "label": "Origem",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "classe",
+                  "label": "Classe",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nivel",
+                  "label": "Nível",
+                  "kind": "number",
+                  "min": 1,
+                  "max": 20,
+                  "width": "70px"
+                },
+                {
+                  "type": "field",
+                  "path": "divindade",
+                  "label": "Divindade",
+                  "flex": 1
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "t20-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "Defesa",
+                  "path": "defesa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Deslocamento",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                },
+                {
+                  "type": "stat",
+                  "label": "Iniciativa",
+                  "formula": "floor(@nivel / 2) + @atributos.DES + if(@pericias.iniciativa.treinado, @treino, 0) + @pericias.iniciativa.outros",
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "rollFlavor": "Iniciativa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Bônus de treino",
+                  "path": "treino",
+                  "signed": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "Pontos de Vida",
+              "color": "#b3121b"
+            },
+            {
+              "type": "resource",
+              "path": "pm",
+              "label": "Pontos de Mana",
+              "color": "#2a5bd7"
+            }
+          ]
+        },
+        {
+          "type": "tabs",
+          "id": "t20-main",
+          "tabs": [
+            {
+              "label": "Atributos",
+              "icon": "💪",
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "atributos.DES"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "atributos.CON"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "SAB",
+                      "label": "Sabedoria",
+                      "path": "atributos.SAB"
+                    },
+                    {
+                      "key": "CAR",
+                      "label": "Carisma",
+                      "path": "atributos.CAR"
+                    }
+                  ],
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "flavor": "Teste de {label}"
+                },
+                {
+                  "type": "conditions"
+                },
+                {
+                  "type": "section",
+                  "title": "Progressão da classe",
+                  "collapsible": true,
+                  "collapsed": true,
+                  "children": [
+                    {
+                      "type": "row",
+                      "children": [
+                        {
+                          "type": "field",
+                          "path": "pvInicial",
+                          "label": "PV iniciais",
+                          "kind": "number",
+                          "width": "100px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "pvPorNivel",
+                          "label": "PV por nível",
+                          "kind": "number",
+                          "width": "100px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "pmPorNivel",
+                          "label": "PM por nível",
+                          "kind": "number",
+                          "width": "100px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "pvBonus",
+                          "label": "Bônus PV",
+                          "kind": "number",
+                          "width": "100px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "pmBonus",
+                          "label": "Bônus PM",
+                          "kind": "number",
+                          "width": "100px"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "row",
+                      "children": [
+                        {
+                          "type": "field",
+                          "path": "defesaArmadura",
+                          "label": "Defesa: armadura",
+                          "kind": "number",
+                          "width": "120px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "defesaEscudo",
+                          "label": "Defesa: escudo",
+                          "kind": "number",
+                          "width": "120px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "defesaOutros",
+                          "label": "Defesa: outros",
+                          "kind": "number",
+                          "width": "120px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "penalidadeArmadura",
+                          "label": "Penalidade de armadura",
+                          "kind": "number",
+                          "width": "150px"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Perícias",
+              "icon": "🎯",
+              "children": [
+                {
+                  "type": "skills",
+                  "path": "pericias",
+                  "attrPath": "atributos",
+                  "list": [
+                    {
+                      "key": "acrobacia",
+                      "label": "Acrobacia",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "adestramento",
+                      "label": "Adestramento",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "atletismo",
+                      "label": "Atletismo",
+                      "attr": "FOR"
+                    },
+                    {
+                      "key": "atuacao",
+                      "label": "Atuação",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "cavalgar",
+                      "label": "Cavalgar",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "conhecimento",
+                      "label": "Conhecimento",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "cura",
+                      "label": "Cura",
+                      "attr": "SAB"
+                    },
+                    {
+                      "key": "diplomacia",
+                      "label": "Diplomacia",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "enganacao",
+                      "label": "Enganação",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "fortitude",
+                      "label": "Fortitude",
+                      "attr": "CON"
+                    },
+                    {
+                      "key": "furtividade",
+                      "label": "Furtividade",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "guerra",
+                      "label": "Guerra",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "iniciativa",
+                      "label": "Iniciativa",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "intimidacao",
+                      "label": "Intimidação",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "intuicao",
+                      "label": "Intuição",
+                      "attr": "SAB"
+                    },
+                    {
+                      "key": "investigacao",
+                      "label": "Investigação",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "jogatina",
+                      "label": "Jogatina",
+                      "attr": "CAR"
+                    },
+                    {
+                      "key": "ladinagem",
+                      "label": "Ladinagem",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "luta",
+                      "label": "Luta",
+                      "attr": "FOR"
+                    },
+                    {
+                      "key": "misticismo",
+                      "label": "Misticismo",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "nobreza",
+                      "label": "Nobreza",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "oficio",
+                      "label": "Ofício",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "percepcao",
+                      "label": "Percepção",
+                      "attr": "SAB"
+                    },
+                    {
+                      "key": "pilotagem",
+                      "label": "Pilotagem",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "pontaria",
+                      "label": "Pontaria",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "reflexos",
+                      "label": "Reflexos",
+                      "attr": "DES"
+                    },
+                    {
+                      "key": "religiao",
+                      "label": "Religião",
+                      "attr": "SAB"
+                    },
+                    {
+                      "key": "sobrevivencia",
+                      "label": "Sobrevivência",
+                      "attr": "SAB"
+                    },
+                    {
+                      "key": "vontade",
+                      "label": "Vontade",
+                      "attr": "SAB"
+                    }
+                  ],
+                  "columns": [
+                    {
+                      "key": "treinado",
+                      "kind": "checkbox",
+                      "label": "Treinado"
+                    },
+                    {
+                      "key": "outros",
+                      "kind": "number",
+                      "label": "Outros",
+                      "width": "56px"
+                    }
+                  ],
+                  "total": "floor(@nivel / 2) + @attr + if(@treinado, @treino, 0) + @outros",
+                  "roll": "1d20 + @total",
+                  "flavor": "Teste de {label}",
+                  "trainedIf": "@treinado"
+                }
+              ]
+            },
+            {
+              "label": "Combate",
+              "icon": "⚔️",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "showElement": false,
+                  "emptyText": "Nenhum ataque.",
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + floor(@nivel / 2) + @atributos.FOR + if(@pericias.luta.treinado, @treino, 0)",
+                    "actionLabel": "Atacar"
+                  }
+                },
+                {
+                  "type": "section",
+                  "title": "Poderes",
+                  "children": [
+                    {
+                      "type": "cards",
+                      "path": "poderes",
+                      "costLabel": "PM",
+                      "addLabel": "Novo poder",
+                      "showElement": false,
+                      "emptyText": "Nenhum poder.",
+                      "defaults": {
+                        "name": "Novo poder",
+                        "cost": 0,
+                        "costResource": "pm",
+                        "description": ""
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Magias",
+              "icon": "✨",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "magias",
+                  "elements": {
+                    "Abjuração": {
+                      "color": "#3b82c4",
+                      "icon": "🛡️"
+                    },
+                    "Adivinhação": {
+                      "color": "#9aa7b8",
+                      "icon": "🔮"
+                    },
+                    "Convocação": {
+                      "color": "#d4a017",
+                      "icon": "✨"
+                    },
+                    "Encantamento": {
+                      "color": "#d35d9b",
+                      "icon": "💫"
+                    },
+                    "Evocação": {
+                      "color": "#d9480f",
+                      "icon": "🔥"
+                    },
+                    "Ilusão": {
+                      "color": "#8e44ad",
+                      "icon": "🎭"
+                    },
+                    "Necromancia": {
+                      "color": "#3c3c3c",
+                      "icon": "💀"
+                    },
+                    "Transmutação": {
+                      "color": "#2f9e44",
+                      "icon": "⚗️"
+                    }
+                  },
+                  "costLabel": "PM",
+                  "addLabel": "Nova magia",
+                  "emptyText": "Nenhuma magia.",
+                  "defaults": {
+                    "name": "Nova magia",
+                    "element": "Evocação",
+                    "cost": 1,
+                    "costResource": "pm",
+                    "formula": "",
+                    "description": ""
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Inventário",
+              "icon": "🎒",
+              "children": [
+                {
+                  "type": "items",
+                  "path": "inventario",
+                  "columns": [
+                    {
+                      "key": "name",
+                      "label": "Item",
+                      "kind": "text"
+                    },
+                    {
+                      "key": "qtd",
+                      "label": "Qtd",
+                      "kind": "number",
+                      "width": "56px"
+                    },
+                    {
+                      "key": "espacos",
+                      "label": "Esp.",
+                      "kind": "number",
+                      "width": "56px"
+                    },
+                    {
+                      "key": "formula",
+                      "label": "Dano",
+                      "kind": "formula",
+                      "width": "100px"
+                    }
+                  ],
+                  "defaults": {
+                    "name": "Novo item",
+                    "qtd": 1,
+                    "espacos": 1
+                  },
+                  "total": {
+                    "key": "espacos",
+                    "multiplyBy": "qtd",
+                    "label": "Carga (espaços)",
+                    "max": "10 + 2 * @atributos.FOR"
+                  }
+                },
+                {
+                  "type": "field",
+                  "path": "tibares",
+                  "label": "Tibares (T$)",
+                  "kind": "number",
+                  "width": "140px"
+                }
+              ]
+            },
+            {
+              "label": "Notas",
+              "icon": "📝",
+              "children": [
+                {
+                  "type": "notes",
+                  "path": "notas",
+                  "label": "Anotações",
+                  "rows": 12
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "210px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#b3121b"
+                    },
+                    {
+                      "path": "pm",
+                      "label": "PM",
+                      "color": "#2a5bd7"
+                    }
+                  ],
+                  "showName": true
+                },
+                {
+                  "type": "row",
+                  "class": "t20-stats",
+                  "children": [
+                    {
+                      "type": "stat",
+                      "label": "Defesa",
+                      "path": "defesa"
+                    },
+                    {
+                      "type": "stat",
+                      "label": "Desloc.",
+                      "path": "deslocamento",
+                      "suffix": "m"
+                    }
+                  ]
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "atributos.DES"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "atributos.CON"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "SAB",
+                      "label": "Sabedoria",
+                      "path": "atributos.SAB"
+                    },
+                    {
+                      "key": "CAR",
+                      "label": "Carisma",
+                      "path": "atributos.CAR"
+                    }
+                  ],
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "flavor": "Teste de {label}",
+                  "class": "hud-attrs"
+                },
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "showElement": false,
+                  "emptyText": "Nenhum ataque.",
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + floor(@nivel / 2) + @atributos.FOR + if(@pericias.luta.treinado, @treino, 0)",
+                    "actionLabel": "Atacar"
+                  },
+                  "compact": true
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "magias",
+                  "elements": {
+                    "Abjuração": {
+                      "color": "#3b82c4",
+                      "icon": "🛡️"
+                    },
+                    "Adivinhação": {
+                      "color": "#9aa7b8",
+                      "icon": "🔮"
+                    },
+                    "Convocação": {
+                      "color": "#d4a017",
+                      "icon": "✨"
+                    },
+                    "Encantamento": {
+                      "color": "#d35d9b",
+                      "icon": "💫"
+                    },
+                    "Evocação": {
+                      "color": "#d9480f",
+                      "icon": "🔥"
+                    },
+                    "Ilusão": {
+                      "color": "#8e44ad",
+                      "icon": "🎭"
+                    },
+                    "Necromancia": {
+                      "color": "#3c3c3c",
+                      "icon": "💀"
+                    },
+                    "Transmutação": {
+                      "color": "#2f9e44",
+                      "icon": "⚗️"
+                    }
+                  },
+                  "costLabel": "PM",
+                  "addLabel": "Nova magia",
+                  "emptyText": "Nenhuma magia.",
+                  "defaults": {
+                    "name": "Nova magia",
+                    "element": "Evocação",
+                    "cost": 1,
+                    "costResource": "pm",
+                    "formula": "",
+                    "description": ""
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "ameaca": {
+      "label": "Ameaça",
+      "tokenBars": [
+        {
+          "path": "pv",
+          "label": "PV",
+          "color": "#b3121b"
+        }
+      ],
+      "data": {
+        "nd": 1,
+        "tipo": "Humanoide",
+        "tamanho": "Médio",
+        "deslocamento": 9,
+        "nivel": 2,
+        "atributos": {
+          "FOR": 1,
+          "DES": 1,
+          "CON": 1,
+          "INT": 0,
+          "SAB": 0,
+          "CAR": 0
+        },
+        "pv": {
+          "value": 20,
+          "max": 20
+        },
+        "pm": {
+          "value": 0,
+          "max": 0
+        },
+        "defesa": 15,
+        "pericias": {
+          "iniciativa": {
+            "treinado": false,
+            "outros": 0
+          },
+          "fortitude": {
+            "treinado": true,
+            "outros": 0
+          },
+          "reflexos": {
+            "treinado": false,
+            "outros": 0
+          },
+          "vontade": {
+            "treinado": false,
+            "outros": 0
+          },
+          "percepcao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "luta": {
+            "treinado": true,
+            "outros": 0
+          }
+        },
+        "sentidos": "",
+        "resistencias": "",
+        "ataques": [],
+        "poderes": [],
+        "notas": ""
+      },
+      "derived": {
+        "treino": "if(@nivel >= 15, 6, if(@nivel >= 7, 4, 2))"
+      },
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "tipo",
+                  "label": "Tipo",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "tamanho",
+                  "label": "Tamanho",
+                  "kind": "select",
+                  "options": [
+                    "Minúsculo",
+                    "Pequeno",
+                    "Médio",
+                    "Grande",
+                    "Enorme",
+                    "Colossal"
+                  ],
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nd",
+                  "label": "ND",
+                  "kind": "number",
+                  "width": "70px"
+                },
+                {
+                  "type": "field",
+                  "path": "nivel",
+                  "label": "Nível efetivo",
+                  "kind": "number",
+                  "width": "100px"
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "t20-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "Defesa",
+                  "path": "defesa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Deslocamento",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "PV",
+              "color": "#b3121b"
+            },
+            {
+              "type": "resource",
+              "path": "pm",
+              "label": "PM",
+              "color": "#2a5bd7"
+            }
+          ]
+        },
+        {
+          "type": "attributeBoxes",
+          "attributes": [
+            {
+              "key": "FOR",
+              "label": "Força",
+              "path": "atributos.FOR"
+            },
+            {
+              "key": "DES",
+              "label": "Destreza",
+              "path": "atributos.DES"
+            },
+            {
+              "key": "CON",
+              "label": "Constituição",
+              "path": "atributos.CON"
+            },
+            {
+              "key": "INT",
+              "label": "Inteligência",
+              "path": "atributos.INT"
+            },
+            {
+              "key": "SAB",
+              "label": "Sabedoria",
+              "path": "atributos.SAB"
+            },
+            {
+              "key": "CAR",
+              "label": "Carisma",
+              "path": "atributos.CAR"
+            }
+          ],
+          "signed": true,
+          "roll": "1d20 + @value",
+          "flavor": "Teste de {label}"
+        },
+        {
+          "type": "skills",
+          "path": "pericias",
+          "attrPath": "atributos",
+          "title": "Perícias principais",
+          "list": [
+            {
+              "key": "iniciativa",
+              "label": "Iniciativa",
+              "attr": "DES"
+            },
+            {
+              "key": "fortitude",
+              "label": "Fortitude",
+              "attr": "CON"
+            },
+            {
+              "key": "reflexos",
+              "label": "Reflexos",
+              "attr": "DES"
+            },
+            {
+              "key": "vontade",
+              "label": "Vontade",
+              "attr": "SAB"
+            },
+            {
+              "key": "percepcao",
+              "label": "Percepção",
+              "attr": "SAB"
+            },
+            {
+              "key": "luta",
+              "label": "Luta",
+              "attr": "FOR"
+            }
+          ],
+          "columns": [
+            {
+              "key": "treinado",
+              "kind": "checkbox",
+              "label": "Treinado"
+            },
+            {
+              "key": "outros",
+              "kind": "number",
+              "label": "Outros",
+              "width": "56px"
+            }
+          ],
+          "total": "floor(@nivel / 2) + @attr + if(@treinado, @treino, 0) + @outros",
+          "roll": "1d20 + @total",
+          "flavor": "Teste de {label}"
+        },
+        {
+          "type": "section",
+          "title": "Ataques",
+          "children": [
+            {
+              "type": "cards",
+              "path": "ataques",
+              "addLabel": "Novo ataque",
+              "showElement": false,
+              "emptyText": "Nenhum ataque.",
+              "defaults": {
+                "name": "Ataque",
+                "icon": "⚔️",
+                "formula": "1d20 + floor(@nivel / 2) + @atributos.FOR + if(@pericias.luta.treinado, @treino, 0)",
+                "actionLabel": "Atacar"
+              }
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Habilidades",
+          "children": [
+            {
+              "type": "cards",
+              "path": "poderes",
+              "costLabel": "PM",
+              "addLabel": "Novo poder",
+              "showElement": false,
+              "emptyText": "Nenhum poder.",
+              "defaults": {
+                "name": "Novo poder",
+                "cost": 0,
+                "costResource": "pm",
+                "description": ""
+              }
+            }
+          ]
+        },
+        {
+          "type": "field",
+          "path": "sentidos",
+          "label": "Sentidos"
+        },
+        {
+          "type": "field",
+          "path": "resistencias",
+          "label": "Resistências / imunidades"
+        },
+        {
+          "type": "conditions"
+        },
+        {
+          "type": "notes",
+          "path": "notas",
+          "label": "Notas do mestre",
+          "rows": 4
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "210px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#b3121b"
+                    }
+                  ],
+                  "showName": true
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "atributos.DES"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "atributos.CON"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "SAB",
+                      "label": "Sabedoria",
+                      "path": "atributos.SAB"
+                    },
+                    {
+                      "key": "CAR",
+                      "label": "Carisma",
+                      "path": "atributos.CAR"
+                    }
+                  ],
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "flavor": "Teste de {label}",
+                  "class": "hud-attrs"
+                },
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "addLabel": "Novo ataque",
+                  "showElement": false,
+                  "emptyText": "Nenhum ataque.",
+                  "defaults": {
+                    "name": "Ataque",
+                    "icon": "⚔️",
+                    "formula": "1d20 + floor(@nivel / 2) + @atributos.FOR + if(@pericias.luta.treinado, @treino, 0)",
+                    "actionLabel": "Atacar"
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "conditions": [
+    {
+      "id": "abalado",
+      "label": "Abalado",
+      "icon": "😨",
+      "color": "#c9a227",
+      "description": "–2 em testes de perícia. Se ficar abalado novamente, fica apavorado."
+    },
+    {
+      "id": "agarrado",
+      "label": "Agarrado",
+      "icon": "🤼",
+      "color": "#a0522d",
+      "description": "Desprevenido e imóvel; –2 em ataques; só pode usar armas leves."
+    },
+    {
+      "id": "alquebrado",
+      "label": "Alquebrado",
+      "icon": "💔",
+      "color": "#7f8c8d",
+      "description": "Custo em PM de habilidades e magias aumenta em +1."
+    },
+    {
+      "id": "apavorado",
+      "label": "Apavorado",
+      "icon": "😱",
+      "color": "#e67e22",
+      "description": "–5 em testes de perícia; deve fugir da fonte do medo."
+    },
+    {
+      "id": "atordoado",
+      "label": "Atordoado",
+      "icon": "💫",
+      "color": "#f1c40f",
+      "description": "Desprevenido e não pode fazer ações."
+    },
+    {
+      "id": "caido",
+      "label": "Caído",
+      "icon": "⬇️",
+      "color": "#95a5a6",
+      "description": "–5 em ataques corpo a corpo; deslocamento 1,5 m; –5 na Defesa contra corpo a corpo."
+    },
+    {
+      "id": "cego",
+      "label": "Cego",
+      "icon": "🙈",
+      "color": "#7f8c8d",
+      "description": "Desprevenido e lento; 50% de chance de falha em ataques."
+    },
+    {
+      "id": "confuso",
+      "label": "Confuso",
+      "icon": "🌀",
+      "color": "#9b59b6",
+      "description": "Comporta-se de modo aleatório."
+    },
+    {
+      "id": "desprevenido",
+      "label": "Desprevenido",
+      "icon": "😶",
+      "color": "#bdc3c7",
+      "description": "–5 na Defesa e em Reflexos.",
+      "changes": {
+        "defesa": -5
+      }
+    },
+    {
+      "id": "enjoado",
+      "label": "Enjoado",
+      "icon": "🤮",
+      "color": "#7dcea0",
+      "description": "Só pode realizar uma ação padrão ou de movimento por rodada."
+    },
+    {
+      "id": "enredado",
+      "label": "Enredado",
+      "icon": "🕸️",
+      "color": "#7e7e5e",
+      "description": "Lento, vulnerável e –2 em ataques."
+    },
+    {
+      "id": "envenenado",
+      "label": "Envenenado",
+      "icon": "🤢",
+      "color": "#27ae60",
+      "description": "Sofre o efeito do veneno."
+    },
+    {
+      "id": "esmorecido",
+      "label": "Esmorecido",
+      "icon": "😞",
+      "color": "#7f8c8d",
+      "description": "–5 em testes de atributos mentais e perícias baseadas neles."
+    },
+    {
+      "id": "exausto",
+      "label": "Exausto",
+      "icon": "😩",
+      "color": "#a39e93",
+      "description": "Debilitado, lento e vulnerável."
+    },
+    {
+      "id": "fatigado",
+      "label": "Fatigado",
+      "icon": "😓",
+      "color": "#a39e93",
+      "description": "Fraco e vulnerável."
+    },
+    {
+      "id": "fraco",
+      "label": "Fraco",
+      "icon": "🥀",
+      "color": "#a0522d",
+      "description": "–2 em testes de atributos físicos e perícias baseadas neles."
+    },
+    {
+      "id": "inconsciente",
+      "label": "Inconsciente",
+      "icon": "😵",
+      "color": "#34495e",
+      "description": "Indefeso; não pode fazer ações."
+    },
+    {
+      "id": "lento",
+      "label": "Lento",
+      "icon": "🐌",
+      "color": "#5d6d7e",
+      "description": "Deslocamento reduzido à metade."
+    },
+    {
+      "id": "paralisado",
+      "label": "Paralisado",
+      "icon": "🧊",
+      "color": "#5dade2",
+      "description": "Imóvel e indefeso."
+    },
+    {
+      "id": "sangrando",
+      "label": "Sangrando",
+      "icon": "🩸",
+      "color": "#c0392b",
+      "description": "No início do turno, teste de Constituição (CD 15); se falhar, perde 1d6 PV."
+    },
+    {
+      "id": "surpreendido",
+      "label": "Surpreendido",
+      "icon": "😲",
+      "color": "#f39c12",
+      "description": "Desprevenido e não pode fazer ações."
+    },
+    {
+      "id": "vulneravel",
+      "label": "Vulnerável",
+      "icon": "🎯",
+      "color": "#e74c3c",
+      "description": "–2 na Defesa.",
+      "changes": {
+        "defesa": -2
+      }
+    }
+  ],
+  "initiative": "1d20 + floor(@nivel / 2) + @atributos.DES + if(@pericias.iniciativa.treinado, @treino, 0) + @pericias.iniciativa.outros",
+  "tokenBars": [
+    {
+      "path": "pv",
+      "label": "PV",
+      "color": "#b3121b"
+    },
+    {
+      "path": "pm",
+      "label": "PM",
+      "color": "#2a5bd7"
+    }
+  ],
+  "damageResource": "pv",
+  "resources": [
+    {
+      "path": "pm",
+      "label": "PM"
+    },
+    {
+      "path": "pv",
+      "label": "PV"
+    }
+  ],
+  "saves": [
+    {
+      "id": "fortitude",
+      "label": "Fortitude (CON)",
+      "formula": "1d20 + floor(@nivel / 2) + @atributos.CON + if(@pericias.fortitude.treinado, @treino, 0) + @pericias.fortitude.outros"
+    },
+    {
+      "id": "reflexos",
+      "label": "Reflexos (DES)",
+      "formula": "1d20 + floor(@nivel / 2) + @atributos.DES + if(@pericias.reflexos.treinado, @treino, 0) + @pericias.reflexos.outros"
+    },
+    {
+      "id": "vontade",
+      "label": "Vontade (SAB)",
+      "formula": "1d20 + floor(@nivel / 2) + @atributos.SAB + if(@pericias.vontade.treinado, @treino, 0) + @pericias.vontade.outros"
+    }
+  ],
+  "sampleActors": [
+    {
+      "name": "Kaya Ventonegro",
+      "type": "personagem",
+      "data": {
+        "raca": "Elfa",
+        "origem": "Acólito",
+        "classe": "Arcanista (Bruxa)",
+        "divindade": "Wynna",
+        "nivel": 5,
+        "atributos": {
+          "FOR": -1,
+          "DES": 2,
+          "CON": 1,
+          "INT": 4,
+          "SAB": 1,
+          "CAR": 1
+        },
+        "pvInicial": 8,
+        "pvPorNivel": 2,
+        "pmPorNivel": 6,
+        "pv": {
+          "value": 21,
+          "max": 21
+        },
+        "pm": {
+          "value": 30,
+          "max": 30
+        },
+        "pericias": {
+          "acrobacia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "adestramento": {
+            "treinado": false,
+            "outros": 0
+          },
+          "atletismo": {
+            "treinado": false,
+            "outros": 0
+          },
+          "atuacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "cavalgar": {
+            "treinado": false,
+            "outros": 0
+          },
+          "conhecimento": {
+            "treinado": true,
+            "outros": 0
+          },
+          "cura": {
+            "treinado": false,
+            "outros": 0
+          },
+          "diplomacia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "enganacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "fortitude": {
+            "treinado": false,
+            "outros": 0
+          },
+          "furtividade": {
+            "treinado": false,
+            "outros": 0
+          },
+          "guerra": {
+            "treinado": false,
+            "outros": 0
+          },
+          "iniciativa": {
+            "treinado": true,
+            "outros": 0
+          },
+          "intimidacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "intuicao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "investigacao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "jogatina": {
+            "treinado": false,
+            "outros": 0
+          },
+          "ladinagem": {
+            "treinado": false,
+            "outros": 0
+          },
+          "luta": {
+            "treinado": false,
+            "outros": 0
+          },
+          "misticismo": {
+            "treinado": true,
+            "outros": 0
+          },
+          "nobreza": {
+            "treinado": false,
+            "outros": 0
+          },
+          "oficio": {
+            "treinado": false,
+            "outros": 0
+          },
+          "percepcao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "pilotagem": {
+            "treinado": false,
+            "outros": 0
+          },
+          "pontaria": {
+            "treinado": false,
+            "outros": 0
+          },
+          "reflexos": {
+            "treinado": false,
+            "outros": 0
+          },
+          "religiao": {
+            "treinado": false,
+            "outros": 0
+          },
+          "sobrevivencia": {
+            "treinado": false,
+            "outros": 0
+          },
+          "vontade": {
+            "treinado": true,
+            "outros": 0
+          }
+        },
+        "magias": [
+          {
+            "id": "m-seta",
+            "name": "Seta Infalível de Talude",
+            "element": "Evocação",
+            "cost": 1,
+            "costResource": "pm",
+            "formula": "2d4 + 2",
+            "damage": true,
+            "actionLabel": "Conjurar",
+            "description": "Dispara setas de energia que acertam automaticamente."
+          },
+          {
+            "id": "m-bola",
+            "name": "Bola de Fogo",
+            "element": "Evocação",
+            "cost": 6,
+            "costResource": "pm",
+            "formula": "6d6",
+            "damage": true,
+            "area": {
+              "shape": "sphere",
+              "size": 6
+            },
+            "save": {
+              "id": "reflexos",
+              "dc": 17
+            },
+            "actionLabel": "Conjurar",
+            "description": "Explosão de chamas em uma esfera de 6 m de raio. Reflexos reduz à metade."
+          },
+          {
+            "id": "m-sono",
+            "name": "Sono",
+            "element": "Encantamento",
+            "cost": 1,
+            "costResource": "pm",
+            "condition": {
+              "id": "inconsciente",
+              "rounds": null
+            },
+            "save": {
+              "id": "vontade",
+              "dc": 17
+            },
+            "actionLabel": "Conjurar",
+            "description": "O alvo cai em sono mágico."
+          }
+        ],
+        "ataques": [
+          {
+            "id": "a-cajado",
+            "name": "Cajado",
+            "icon": "🪄",
+            "formula": "1d6 - 1",
+            "damage": true,
+            "actionLabel": "Dano"
+          }
+        ],
+        "tibares": 120
+      }
+    }
+  ]
+}

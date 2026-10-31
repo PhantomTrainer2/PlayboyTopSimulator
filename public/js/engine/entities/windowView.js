@@ -1,0 +1,216 @@
+// Janela (entidade 'window'): moldura, folhas com dobradiça, vidro (instanciado quando fechada), cortinas.
+// Estados de destruição (pacote E): vidro rachado (glassHp < máximo), 'broken' (sem vidro, moldura de pé)
+// e 'destroyed' (moldura caiu: vão livre na parede — também quando a parede hospedeira é destruída).
+import * as THREE from 'three';
+import { windowMaxHp } from '../../destruction/rules.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { sharedGeometry, sharedMaterial, boxesGeometry, disposeObject } from '../optimize.js';
+import { segFrame, tagPick } from './structureUtil.js';
+import { windowGlassMaterial } from '../materials.js';
+
+// ------------------------------------------------------------------ vidro rachado (compartilhado)
+let _crackTex = null;
+function crackTexture() {
+  if (_crackTex) return _crackTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  let seed = 7;
+  const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.lineCap = 'round';
+  for (const [cx, cy] of [[90, 110], [180, 170]]) {
+    for (let k = 0; k < 11; k++) {
+      let x = cx, y = cy, a = (k / 11) * Math.PI * 2 + R() * 0.4;
+      g.beginPath(); g.moveTo(x, y);
+      const n = 6 + (R() * 6 | 0);
+      for (let i = 0; i < n; i++) { a += (R() - 0.5) * 0.7; const l = 8 + R() * 22; x += Math.cos(a) * l; y += Math.sin(a) * l; g.lineTo(x, y); }
+      g.strokeStyle = `rgba(255,255,255,${0.55 + R() * 0.35})`; g.lineWidth = 0.8 + R() * 1.4; g.stroke();
+    }
+    for (let r = 10; r < 60; r += 14 + R() * 10) {
+      g.beginPath();
+      for (let k = 0; k <= 14; k++) { const a = (k / 14) * 6.283, rr = r * (0.8 + R() * 0.4); if (k) g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); else g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 0.8; g.stroke();
+    }
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 14); gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(cx - 14, cy - 14, 28, 28);
+  }
+  _crackTex = new THREE.CanvasTexture(c);
+  _crackTex.colorSpace = THREE.SRGBColorSpace;
+  return _crackTex;
+}
+/** Material das rachaduras do vidro (exportado para a pré-compilação de shaders do pacote E). */
+export const windowCrackMaterial = () => sharedMaterial('wcrack', () => new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, opacity: 0.9 }));
+
+// ------------------------------------------------------------------ janela
+export class WindowView {
+  constructor(ctx, e) {
+    this.ctx = ctx;
+    this.root = new THREE.Group();
+    this.root.userData.entityId = e.id;
+    this.openT = e.open ? 1 : 0;
+    this.update(e);
+  }
+  get pickables() { return this.meshes || []; }
+  update(e) {
+    const pos = [(e.a[0] + e.b[0]) / 2, (e.bottom || 0) + (e.sill ?? 0.9) + 0.5, (e.a[1] + e.b[1]) / 2];
+    if (this._open !== undefined && this._open !== !!e.open) this.ctx.audio?.playOneShot(e.open ? 'door-open' : 'door-close', { position: pos, volume: 0.5, sid: e.open ? 'janela.abrir' : 'janela.fechar' });
+    const destroyed = e.state === 'destroyed';
+    const broken = destroyed || e.state === 'broken';
+    if (this._broken !== undefined && !this._broken && broken) {
+      // vidro estilhaçando: cacos caem dos dois lados
+      this.ctx.vfx?.spawn('glass-shatter', { position: pos, scale: 1 });
+      this.ctx.audio?.playOneShot('glass', { position: pos, sid: 'janela.quebrar' });
+    }
+    if (this._destroyed !== undefined && !this._destroyed && destroyed) {
+      this.ctx.vfx?.spawn('wood-splinters', { position: pos, scale: 1.2, color: e.color || '#5b4a3a' });
+      this.ctx.audio?.playOneShot('wood-break', { position: pos, volume: 0.8 });
+    }
+    this._open = !!e.open;
+    this._broken = broken;
+    this._destroyed = destroyed;
+    const cracked = !broken && typeof e.glassHp === 'number' && e.glassHp < windowMaxHp(e);
+    const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness]);
+    this.e = e;
+    // nada que mude o desenho (ex.: só os PV da moldura baixaram): mantém as malhas/instâncias
+    if (key === this._key && !this._articulated && this.meshes) return;
+    this._key = key;
+    // geometria/material são compartilhados entre janelas iguais (cache): nada a descartar aqui
+    this.root.clear();
+    for (const hd of this._handles || []) hd.remove();
+    this._handles = [];
+    this._bVis = true;
+    if (destroyed) {
+      // moldura caiu: vão livre na parede (os pedaços voam pelo efeito do pacote E)
+      const fr = segFrame(e.a, e.b);
+      this.root.position.set(fr.mx, e.bottom || 0, fr.mz);
+      this.root.rotation.set(0, -fr.angle, 0);
+      this.root.updateMatrix(); this.root.matrixAutoUpdate = false;
+      this.sashes = [];
+      this.meshes = [];
+      this._articulated = false;
+      return;
+    }
+    const { len, angle, mx, mz } = segFrame(e.a, e.b);
+    this.root.position.set(mx, e.bottom || 0, mz);
+    this.root.rotation.set(0, -angle, 0);
+    this.root.updateMatrix(); this.root.matrixAutoUpdate = false;
+    const sill = e.sill ?? 0.9, h = e.height ?? 1.2;
+    const host = this.ctx.hostWallFor?.(e);
+    const fd = Math.max(0.16, (host?.thickness ?? 0) + 0.04); // moldura cobre a espessura da parede
+    const r = n => Math.round(n * 100) / 100;
+    const fm = sharedMaterial('wframe|' + (e.color || '#5b4a3a'), () => new THREE.MeshStandardMaterial({ color: new THREE.Color(e.color || '#5b4a3a'), roughness: 0.8 }));
+    const glassMat = sharedMaterial('wglass', () => windowGlassMaterial());
+    const meshes = [];
+    // janelas não projetam sombra (a moldura fina quase não aparece e economiza um draw por janela no passe de sombra)
+    const mk = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = false; m.receiveShadow = true; m.userData.entityId = e.id; parent.add(m); meshes.push(m); return m; };
+    // moldura (4 peças numa geometria só)
+    mk(this.root, sharedGeometry(`wf|${r(len)}|${r(h)}|${r(fd)}|${r(sill)}`, () => boxesGeometry([
+      [len + 0.08, 0.08, fd + 0.04, 0, sill, 0],
+      [len + 0.08, 0.08, fd, 0, sill + h, 0],
+      [0.08, h, fd, -len / 2, sill + h / 2, 0],
+      [0.08, h, fd, len / 2, sill + h / 2, 0],
+    ])), fm);
+    // duas folhas com dobradiças nas laterais — abrem para fora (+z)
+    this.sashes = [];
+    const w = len / 2;
+    this._articulated = !!e.open || this.openT > 0.001;
+    // fechada + instanciamento disponível: moldura/folhas/vidro viram instâncias compartilhadas por
+    // TODAS as janelas iguais do mapa (1 draw call para todas)
+    const batcher = !this._articulated && this.ctx.batcher?.();
+    const inst = (geo, mat, flags = {}) => this._handles.push(batcher.add(geo, mat, this.root.matrix, { entityId: e.id, receiveShadow: true, ...flags }));
+    if (batcher) {
+      for (const m of meshes.splice(0)) { m.removeFromParent(); inst(m.geometry, m.material); }
+    }
+    if (!this._articulated) {
+      // fechada (o caso comum): moldura das folhas + vidro em 2 malhas, sem dobradiças
+      (batcher ? (p, geo, mat) => inst(geo, mat) : mk)(this.root, sharedGeometry(`wsc|${r(len)}|${r(h)}|${r(sill)}`, () => {
+        const boxes = [];
+        for (const side of [-1, 1]) {
+          const hx = side * len / 2, sx = -side * w / 2;
+          for (const [bw, bh, bd, x, y] of [[w, 0.05, 0.05, sx, h / 2 - 0.025], [w, 0.05, 0.05, sx, -h / 2 + 0.025], [0.05, h, 0.05, sx + side * (w / 2 - 0.025), 0], [0.035, h, 0.05, -side * (w - 0.02), 0], [w, 0.03, 0.04, sx, 0]]) boxes.push([bw, bh, bd, hx + x, sill + h / 2 + y, 0]);
+        }
+        return boxesGeometry(boxes);
+      }), fm);
+      if (!broken) {
+        const gGeo = sharedGeometry(`wgc|${r(len)}|${r(h)}|${r(sill)}`, () => {
+          const parts = [-1, 1].map(side => { const g = new THREE.PlaneGeometry(w - 0.06, h - 0.06); g.translate(side * len / 2 - side * w / 2, sill + h / 2, 0); return g; });
+          const g = mergeGeometries(parts, false); parts.forEach(x => x.dispose()); return g;
+        });
+        if (batcher) inst(gGeo, glassMat, { noAO: true, glass: true });
+        else { const glass = mk(this.root, gGeo, glassMat); glass.userData.noAO = true; glass.userData.glass = true; }
+        if (cracked) {
+          const cGeo = sharedGeometry(`wck|${r(len)}|${r(h)}|${r(sill)}`, () => {
+            const parts = [-1, 1].map(side => { const g = new THREE.PlaneGeometry(w - 0.06, h - 0.06); g.translate(side * len / 2 - side * w / 2, sill + h / 2, 0.004); return g; });
+            const g = mergeGeometries(parts, false); parts.forEach(x => x.dispose()); return g;
+          });
+          if (batcher) inst(cGeo, windowCrackMaterial(), { noAO: true });
+          else { const ck = mk(this.root, cGeo, windowCrackMaterial()); ck.userData.noAO = true; }
+        }
+      }
+    }
+    for (const side of (this._articulated ? [-1, 1] : [])) {
+      const hinge = new THREE.Group();
+      hinge.position.set(side * len / 2, sill + h / 2, 0);
+      hinge.userData.side = side;
+      this.root.add(hinge);
+      const sx = -side * w / 2; // centro da folha relativo à dobradiça
+      mk(hinge, sharedGeometry(`ws|${r(w)}|${r(h)}|${side}`, () => boxesGeometry([
+        [w, 0.05, 0.05, sx, h / 2 - 0.025, 0],
+        [w, 0.05, 0.05, sx, -h / 2 + 0.025, 0],
+        [0.05, h, 0.05, sx + side * (w / 2 - 0.025), 0, 0],
+        [0.035, h, 0.05, -side * (w - 0.02), 0, 0],
+        [w, 0.03, 0.04, sx, 0, 0],
+      ])), fm);
+      if (!broken) {
+        const glass = mk(hinge, sharedGeometry(`wg|${r(w)}|${r(h)}|${side}`, () => { const g = new THREE.PlaneGeometry(w - 0.06, h - 0.06); g.translate(sx, 0, 0); return g; }), glassMat);
+        glass.userData.noAO = true;
+        glass.userData.glass = true;
+      }
+      this.sashes.push(hinge);
+    }
+    this._applyOpen();
+    // cortinas (as duas metades numa geometria)
+    if (e.curtains) {
+      const cm = sharedMaterial('wcurtain', () => new THREE.MeshStandardMaterial({ color: 0x6d1f2a, roughness: 0.95, side: THREE.DoubleSide }));
+      (batcher ? (p, geo, mat) => inst(geo, mat) : mk)(this.root, sharedGeometry(`wc|${r(len)}|${r(h)}|${r(fd)}|${r(sill)}`, () => {
+        const parts = [-1, 1].map(s => {
+          const g = new THREE.PlaneGeometry(len / 2 + 0.1, h + 0.2, 12, 1);
+          const p = g.attributes.position;
+          for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 18) * 0.03);
+          g.translate(s * len / 4, sill + h / 2, fd / 2 + 0.04);
+          return g;
+        });
+        const g = mergeGeometries(parts, false); parts.forEach(x => x.dispose()); g.computeVertexNormals(); return g;
+      }), cm);
+    }
+    this.meshes = meshes;
+  }
+  _applyOpen() {
+    for (const s of this.sashes || []) s.rotation.y = s.userData.side * this.openT * (Math.PI * 0.55);
+  }
+  tick(dt) {
+    // andar oculto (telhado/andares) ou entidade oculta: as instâncias acompanham a visibilidade da raiz
+    if (this._handles?.length) {
+      let vis = true;
+      for (let p = this.root; p; p = p.parent) if (!p.visible) { vis = false; break; }
+      if (vis !== this._bVis) { this._bVis = vis; for (const hd of this._handles) hd.setVisible(vis); }
+    }
+    const target = this.e?.open ? 1 : 0;
+    if (Math.abs(this.openT - target) < 0.001) {
+      // terminou de fechar: volta para a versão estática (2 malhas)
+      if (target === 0 && this._articulated) { this.openT = 0; this._key = null; this.update(this.e); }
+      return;
+    }
+    if (this._destroyed) { this.openT = target; return; }
+    if (!this._articulated) { this.openT = Math.max(this.openT, 0.002); this._key = null; this.update(this.e); }
+    this.openT += (target - this.openT) * Math.min(1, dt * 4);
+    if (Math.abs(this.openT - target) < 0.002) this.openT = target;
+    this._applyOpen();
+  }
+  segments() {
+    const e = this.e;
+    const b0 = e.bottom || 0;
+    const gone = e.state === 'destroyed';
+    return [{ id: e.id, window: true, broken: e.state === 'broken' || gone, destroyed: gone, a: e.a, b: e.b, bottom: b0, top: b0 + (e.sill ?? 0.9) + (e.height ?? 1.2), thickness: this.ctx.hostWallFor?.(e)?.thickness ?? 0.16, move: e.state !== 'broken' && !gone, vision: !!e.curtains && !gone, light: !!e.curtains && !gone, sound: !gone }];
+  }
+  dispose() { for (const hd of this._handles || []) hd.remove(); this._handles = []; disposeObject(this.root); this.root.removeFromParent(); }
+}

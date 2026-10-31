@@ -1,0 +1,7 @@
+{
+  "name": "vtt-qa",
+  "private": true,
+  "description": "Testes no navegador (Edge headless via patchright). Não faz parte do jogo.",
+  "type": "module",
+  "dependencies": { "patchright": "1.52.5" }
+}

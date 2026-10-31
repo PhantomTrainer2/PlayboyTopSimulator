@@ -1,0 +1,28 @@
+Mude o título do projeto para PlayboyTop Simulator
+Algumas estruturas como computadores por exemplo, estão nascendo duplicados, 1 dentro do outro, piorando a performance. Checar tudo!
+Água do mar está sendo renderizada por cima da terra, e vida marítima está sendo renderizada por baixo da terra, gastando processamento a toa, pois são ambientes inacessíveis de forma natrual.
+Grama está sendo renderizada por cima da água também, gastando processamento e isso não deveria acontecer.
+Frio está subindo extremamente devagar, favor duplicar a velocidade.
+Quando estiver num ambiente com neve no máximo, permitir água em geral, tanto do mar quanto de outras fontes fique congelada e dê para andar por cima deslizando e caindo.
+Ponte está quebrada, jogador fica atravessando ela e quicando na água.
+Corrigir importação de tokens 2D, que estão funcionando perfeitamente de frente e de costas, mas todos os outros ângulos estão quebrados.
+Impedir que atalhos de navegador como Ctrl W sobreponham os comandos, para evitar fechar a aba sem querer.
+Aumentar levemente a altura do pulo, para que seja possível pular por cima de cercas e para cima de carros.
+Tornar mais intuitivo a atitude de guardar itens pegos do cenário no inventário.
+Ajeitar layout padrão das escolas, que spawna lockers no meio do corredor as vezes.
+Criar animações dos npcs conversarem sentados que ainda não tem.
+Ajeitar dado de 10 lados, que o lado 10 está escrito apenas 0.
+Permitir animações de finalização quando um ataque for letal, permitindo o atacante escolher nocautear, matar, desarmar, desmembrar ou decaptar o oponente, no caso de um npc finalizando, o mestre deve escolher a finalização.
+Ajustar layout das vilas, que as vezes geram tochas flutuando nos parques.
+Ajustar intensidade do desfoque que mesmo em níveis baixos como 15% está desfocando demais.
+Ajustar animação de banho em banheira, que no momento usa a mesma do chuveiro.
+Buscar em todos os assets, polígonos extras que estejam custando performance e não deveriam, no caso assets duplicados por exemplo.
+Ajustar interação através das paredes, não deve ser possível sentar/abrir armários que estejam do outro lado de uma parede.
+Corrigir modelo dos cavalos que está bugado.
+Corrigir transparência em alguns modelos de terror, que ficam com linhas pretas cruzando seu corpo.
+Ao entrar e sair no modo criativo o movimento do mouse buga e fica muito lento, até entrar em um personagem.
+Não permitir que personagens/corpos mortos se movam, a não ser pelo mestre.
+Melhorar qualidade dos mapas temáticos, como japão, Tóquio e Cyberpunk, que não estão no padrão dos mapas básicos.
+Adicionar npcs easter eggs, de séries populares, por exemplo, Patrick Jane, Lisbon, Rigsby, Van Pelt e Cho de Mentalist, Dr House, Cuddy, Wilson, Foreman, Chase e Cameron de House, Sherlock Holmes e Watson de Sherlock e Lucifer Morningstar e Cloe Decker de Lucifer, Ezio Auditore, Connor Kenway, Edward Kenway, Altair, Arno, Jacob e Eevie de Assassin's Creed. Faça com que sejam raros, spawnando no máximo 1 de cada variedade por mapa, por exemplo só pode ter 1 Patrick Jane, 1 Dr House, 1 Lisbon, em um dado mapa. E para serem raros faça com que a chance de um npc aleatório que spawnar seja um desses personagens de série isolado seja de 1 a cada 100 npcs, e também uma chance de ao spawnar um grupo de npcs, por exemplo, pessoas conversando no parque, ou uma família em casa, tenha a chance de 1 em 100 de spawnar o grupo inteiro da determinada série, por exemplo, se for nascer uma família e caia nessa chance de 1 em 100, nasça todos os npcs de uma série como membros desse grupo.
+Adicione uma ferramenta para o mestre definir uma área no mapa com "paredes invisíveis one way" onde após os jogadores entrarem nessa área, não seja possível que saiam, para o mestre poder fazer certas áreas focadas para história. Obviamente essas paredes não devem ser escaláveis pelos players.
+Adicione também para o mestre uma opção de criar uma Área de teleporte, que pode ser linkada em qualquer outra área de teleporte definida, inclusive permitindo teletransporte entre cenas, para o mestre poder fazer cenas linkadas, em relação a para qual Área cada teletransporte move, ao ser criada por exemplo, chame a primeira de ATP1 (area teleporte 1) a segunda ATP2, assim por diante, e adicione nelas uma tela de propriedades, que tem a opção de definir entre todas as outras criadas para qual deseja que o destino seja, logicamente só o mestre terá acesso a essa aba de propriedades. Não force 2 teleportes a se linkarem, por exemplo o ATP1 pode levar para ATP2, mas não obrigatoriamente o ATP2 devolve para o ATP1, deixe o mestre definir.

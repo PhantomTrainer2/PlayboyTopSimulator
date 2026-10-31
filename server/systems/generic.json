@@ -1,0 +1,461 @@
+{
+  "id": "generic",
+  "name": "Genérico",
+  "version": "1.0.0",
+  "author": "VTT Engine",
+  "description": "Modelo mínimo e editável (d20). Use como base para sistemas autorais: duplique e edite no editor de sistemas.",
+  "theme": "generic",
+  "defaultActorType": "personagem",
+  "actorTypes": {
+    "personagem": {
+      "label": "Personagem",
+      "data": {
+        "conceito": "",
+        "nivel": 1,
+        "atributos": {
+          "FOR": 0,
+          "DES": 0,
+          "CON": 0,
+          "INT": 0,
+          "SAB": 0,
+          "CAR": 0
+        },
+        "pv": {
+          "value": 10,
+          "max": 10
+        },
+        "pm": {
+          "value": 5,
+          "max": 5
+        },
+        "defesa": 10,
+        "deslocamento": 9,
+        "habilidades": [],
+        "inventario": [],
+        "notas": ""
+      },
+      "derived": {},
+      "layout": [
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "conceito",
+                  "label": "Conceito",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nivel",
+                  "label": "Nível",
+                  "kind": "number",
+                  "width": "70px"
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "Defesa",
+                  "path": "defesa"
+                },
+                {
+                  "type": "stat",
+                  "label": "Deslocamento",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                },
+                {
+                  "type": "stat",
+                  "label": "Iniciativa",
+                  "path": "atributos.DES",
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "rollFlavor": "Iniciativa"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "children": [
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "Pontos de Vida",
+              "color": "#c0392b"
+            },
+            {
+              "type": "resource",
+              "path": "pm",
+              "label": "Pontos de Mana",
+              "color": "#2980b9"
+            }
+          ]
+        },
+        {
+          "type": "attributeBoxes",
+          "attributes": [
+            {
+              "key": "FOR",
+              "label": "Força",
+              "path": "atributos.FOR"
+            },
+            {
+              "key": "DES",
+              "label": "Destreza",
+              "path": "atributos.DES"
+            },
+            {
+              "key": "CON",
+              "label": "Constituição",
+              "path": "atributos.CON"
+            },
+            {
+              "key": "INT",
+              "label": "Inteligência",
+              "path": "atributos.INT"
+            },
+            {
+              "key": "SAB",
+              "label": "Sabedoria",
+              "path": "atributos.SAB"
+            },
+            {
+              "key": "CAR",
+              "label": "Carisma",
+              "path": "atributos.CAR"
+            }
+          ],
+          "signed": true,
+          "roll": "1d20 + @value",
+          "flavor": "Teste de {label}"
+        },
+        {
+          "type": "section",
+          "title": "Habilidades",
+          "children": [
+            {
+              "type": "cards",
+              "path": "habilidades",
+              "addLabel": "Nova habilidade",
+              "showElement": false,
+              "costLabel": "PM",
+              "defaults": {
+                "name": "Nova habilidade",
+                "cost": 0,
+                "costResource": "pm",
+                "formula": "",
+                "description": ""
+              }
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Inventário",
+          "collapsible": true,
+          "children": [
+            {
+              "type": "items",
+              "path": "inventario",
+              "columns": [
+                {
+                  "key": "name",
+                  "label": "Item",
+                  "kind": "text"
+                },
+                {
+                  "key": "qtd",
+                  "label": "Qtd",
+                  "kind": "number",
+                  "width": "56px"
+                },
+                {
+                  "key": "formula",
+                  "label": "Fórmula",
+                  "kind": "formula",
+                  "width": "110px"
+                }
+              ],
+              "defaults": {
+                "name": "Novo item",
+                "qtd": 1
+              }
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        },
+        {
+          "type": "notes",
+          "path": "notas",
+          "label": "Notas",
+          "rows": 6
+        }
+      ],
+      "hud": [
+        {
+          "type": "row",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "minWidth": "210px",
+              "children": [
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": true,
+                  "showName": true
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "attributeBoxes",
+                  "attributes": [
+                    {
+                      "key": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    },
+                    {
+                      "key": "DES",
+                      "label": "Destreza",
+                      "path": "atributos.DES"
+                    },
+                    {
+                      "key": "CON",
+                      "label": "Constituição",
+                      "path": "atributos.CON"
+                    },
+                    {
+                      "key": "INT",
+                      "label": "Inteligência",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "SAB",
+                      "label": "Sabedoria",
+                      "path": "atributos.SAB"
+                    },
+                    {
+                      "key": "CAR",
+                      "label": "Carisma",
+                      "path": "atributos.CAR"
+                    }
+                  ],
+                  "signed": true,
+                  "roll": "1d20 + @value",
+                  "flavor": "Teste de {label}",
+                  "class": "hud-attrs"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "flex": 1,
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "habilidades",
+                  "addLabel": "Nova habilidade",
+                  "showElement": false,
+                  "costLabel": "PM",
+                  "defaults": {
+                    "name": "Nova habilidade",
+                    "cost": 0,
+                    "costResource": "pm",
+                    "formula": "",
+                    "description": ""
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "conditions": [
+    {
+      "id": "atordoado",
+      "label": "Atordoado",
+      "icon": "💫",
+      "color": "#f1c40f",
+      "description": "Não pode agir."
+    },
+    {
+      "id": "caido",
+      "label": "Caído",
+      "icon": "⬇️",
+      "color": "#95a5a6",
+      "description": "No chão."
+    },
+    {
+      "id": "cego",
+      "label": "Cego",
+      "icon": "🙈",
+      "color": "#7f8c8d",
+      "description": "Não enxerga."
+    },
+    {
+      "id": "envenenado",
+      "label": "Envenenado",
+      "icon": "🤢",
+      "color": "#27ae60",
+      "description": "Sofre o efeito do veneno."
+    },
+    {
+      "id": "sangrando",
+      "label": "Sangrando",
+      "icon": "🩸",
+      "color": "#c0392b",
+      "description": "Perde PV a cada rodada."
+    },
+    {
+      "id": "amedrontado",
+      "label": "Amedrontado",
+      "icon": "😱",
+      "color": "#e67e22",
+      "description": "Penalidade em testes."
+    },
+    {
+      "id": "paralisado",
+      "label": "Paralisado",
+      "icon": "🧊",
+      "color": "#5dade2",
+      "description": "Não pode se mover."
+    },
+    {
+      "id": "inconsciente",
+      "label": "Inconsciente",
+      "icon": "😵",
+      "color": "#34495e",
+      "description": "Indefeso."
+    },
+    {
+      "id": "abencoado",
+      "label": "Abençoado",
+      "icon": "✨",
+      "color": "#f9e79f",
+      "description": "Bônus em testes."
+    },
+    {
+      "id": "protegido",
+      "label": "Protegido",
+      "icon": "🛡️",
+      "color": "#3498db",
+      "description": "+2 na Defesa.",
+      "changes": {
+        "defesa": 2
+      }
+    }
+  ],
+  "initiative": "1d20 + @atributos.DES",
+  "tokenBars": [
+    {
+      "path": "pv",
+      "label": "PV",
+      "color": "#c0392b"
+    },
+    {
+      "path": "pm",
+      "label": "PM",
+      "color": "#2980b9"
+    }
+  ],
+  "damageResource": "pv",
+  "resources": [
+    {
+      "path": "pm",
+      "label": "PM"
+    },
+    {
+      "path": "pv",
+      "label": "PV"
+    }
+  ],
+  "saves": [
+    {
+      "id": "fortitude",
+      "label": "Fortitude (CON)",
+      "formula": "1d20 + @atributos.CON"
+    },
+    {
+      "id": "reflexos",
+      "label": "Reflexos (DES)",
+      "formula": "1d20 + @atributos.DES"
+    },
+    {
+      "id": "vontade",
+      "label": "Vontade (SAB)",
+      "formula": "1d20 + @atributos.SAB"
+    }
+  ],
+  "sampleActors": [
+    {
+      "name": "Aventureira",
+      "type": "personagem",
+      "data": {
+        "conceito": "Exploradora de ruínas",
+        "nivel": 3,
+        "atributos": {
+          "FOR": 1,
+          "DES": 3,
+          "CON": 1,
+          "INT": 2,
+          "SAB": 0,
+          "CAR": 1
+        },
+        "pv": {
+          "value": 18,
+          "max": 18
+        },
+        "pm": {
+          "value": 6,
+          "max": 6
+        },
+        "defesa": 14,
+        "habilidades": [
+          {
+            "id": "h1",
+            "name": "Disparo preciso",
+            "icon": "🏹",
+            "formula": "1d20 + @atributos.DES + 2",
+            "actionLabel": "Atacar"
+          },
+          {
+            "id": "h2",
+            "name": "Flecha de fogo",
+            "icon": "🔥",
+            "cost": 2,
+            "costResource": "pm",
+            "formula": "2d6",
+            "damage": true,
+            "description": "Incendeia a flecha."
+          }
+        ]
+      }
+    }
+  ]
+}

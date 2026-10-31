@@ -1,0 +1,478 @@
+// V5 (pacote P) — geradores: sorveteria (110) e cafeteria (111) como loja de rua e loja de shopping, boate moderna
+// e cyberpunk (102) com o show de luzes (103) e NPCs dançando, e fonte termal japonesa (88). Dados puros (sem THREE):
+// tipos de cômodo (registerRoomType), tipos de mapa / ferramenta 🏠 (registerEstablishment), construções extras para
+// a cidade (EXTRA_BUILDINGS.nightclub/cafe/icecream) e lojas do shopping (MALL_STORES). Os produtos-paródia (91)
+// entram nas lojas existentes (farmácia, armazém, mercado) e no conteúdo dos móveis (places/products.js).
+import {
+  registerRoomType, makeRng, snapTo, clamp, r3, bySize, Builder, buildFromPlan, PACK_FOOTPRINTS as PACK, registerFootprints,
+  EXTRA_BUILDINGS, FOOD, POWERED, terrainEntity, Occupancy, generateMap, ROOM_TYPES, circlePts,
+} from '../engine/generators.js';
+import { assemble, MALL_STORES, registerEstablishment } from '../build/establishments.js';
+import '../build/themes.js'; // konbini/cyberpunk registrados antes (prateleiras de produtos e boate no cyberpunk)
+import { SHOPS } from '../build/catalog.js';
+import { createEntity } from '../shared/entities.js';
+import { uid } from '../core/util.js';
+import { iceCreamMenu, cafeMenu, clubBarMenu, onsenMenu, shopProducts, PRODUCT_LIST } from './products.js';
+import { seatsOf, SEAT_H } from './onsenData.js';
+import { DEFAULT_CLUB } from './showCfg.js';
+
+// ------------------------------------------------------------------ tamanhos (gerador + validação)
+registerFootprints({
+  'product-shelf': [1.2, 0.4, 1, 'Prateleira de produtos'], 'bottle-wall': [2.4, 0.36, 1, 'Estante de bebidas'], product: [0.12, 0.12, 0, 'Produto', 'none'],
+  'gelato-case': [1.94, 0.95, 0, 'Balcão de sorvetes'], 'icecream-sign': [1.6, 0.06, 0, 'Letreiro de sorveteria', 'none'], 'topping-bar': [1.24, 0.6, 0, 'Bancada de coberturas'],
+  'bistro-table': [0.75, 0.75, 0, 'Mesinha bistrô'], 'bistro-chair': [0.45, 0.45, 0, 'Cadeira bistrô', 'none'], 'icecream-cart': [1.4, 0.75, 0, 'Carrinho de sorvete'],
+  'espresso-machine': [0.8, 0.52, 0, 'Máquina de espresso', 'none'], 'coffee-grinder': [0.22, 0.26, 0, 'Moedor de café', 'none'], 'pastry-case': [1.24, 0.64, 0, 'Vitrine de doces'],
+  'cafe-counter': [2.46, 0.76, 0, 'Balcão da cafeteria'], 'coffee-sacks': [1.1, 0.8, 0, 'Sacas de café'], 'pendant-lamp': [0.35, 0.35, 0, 'Luminária pendente', 'none'],
+  'dance-floor': [6, 5, 0, 'Pista de dança', 'none'], 'dj-booth': [2.3, 0.9, 0, 'Cabine do DJ'], 'club-speaker': [0.72, 0.62, 1, 'Caixa de som'],
+  'moving-head': [0.35, 0.35, 0, 'Moving head', 'none'], 'laser-fx': [0.3, 0.25, 0, 'Laser', 'none'], 'mirror-ball': [0.5, 0.5, 0, 'Globo espelhado', 'none'],
+  'strobe-light': [0.4, 0.2, 0, 'Estrobo', 'none'], 'led-bar': [4, 0.05, 0, 'Fita de LED', 'none'], truss: [6, 0.3, 0, 'Treliça de luzes', 'none'], 'velvet-rope': [2, 0.3, 0, 'Corda VIP', 'none'],
+  'onsen-pool': [4.4, 3.4, 0, 'Fonte termal'], 'bamboo-fence': [4, 0.12, 1, 'Cerca de bambu'], 'wash-station': [0.9, 0.62, 0, 'Estação de banho'], 'basket-shelf': [1.4, 0.42, 1, 'Prateleira de cestos'],
+  'onsen-sign': [1.3, 0.1, 0, 'Noren do onsen', 'none'],
+});
+for (const id of ['gelato-case', 'espresso-machine', 'pastry-case', 'cafe-counter']) POWERED.add(id);
+/** Comidas servidas (mods/food.js lê FOOD pelo id; porções/bebida/vapor). */
+export const PLACE_FOODS = {
+  'food-icecream-cone': { label: 'Casquinha de sorvete', portions: 3 }, 'food-icecream-cup': { label: 'Copinho de sorvete', portions: 4 }, 'food-sundae': { label: 'Taça de sorvete', portions: 5 },
+  'food-milkshake': { label: 'Milkshake', portions: 3, drink: true }, 'food-acai-bowl': { label: 'Açaí na tigela', portions: 5 }, 'food-popsicle': { label: 'Picolé', portions: 2 },
+  'food-coffee-espresso': { label: 'Café espresso', portions: 1, drink: true, steam: true }, 'food-coffee-cappuccino': { label: 'Cappuccino', portions: 2, drink: true, steam: true },
+  'food-coffee-latte': { label: 'Café latte', portions: 3, drink: true, steam: true }, 'food-coffee-cocoa': { label: 'Chocolate quente', portions: 2, drink: true, steam: true },
+  'food-coffee-iced': { label: 'Café gelado', portions: 3, drink: true }, 'food-croissant': { label: 'Croissant', portions: 3 }, 'food-cocktail': { label: 'Drinque', portions: 3, drink: true, alcohol: true },
+};
+for (const [id, f] of Object.entries(PLACE_FOODS)) { FOOD[id] ||= f; PACK[id] ||= [0.2, 0.2, 0, f.label, 'none']; }
+
+// ------------------------------------------------------------------ produtos-paródia nas lojas que já existem (91)
+const addItems = (list, items) => { for (const x of items) if (!list.some(y => y.id === x.id)) list.push(x); };
+addItems(SHOPS.market.modern, shopProducts(['koka-2l', 'guarana-2l', 'brahmosa-lata', 'heinekao', 'dorinhos', 'orelo', 'miojinho', 'tiojoca', 'pilantra', 'nescacau', 'parmalada', 'omo', 'colgato']));
+addItems(SHOPS.pharmacy.modern, shopProducts(['dorflexo', 'neosaudina', 'tylenou', 'engove', 'benegripe', 'vique', 'enho', 'pombo', 'rexonha', 'pumpers']));
+addItems(SHOPS.snacks.modern, shopProducts(['koka-lata', 'fantasma-lata', 'redboi', 'kitkot', 'chitos'], 1.4));
+addItems(SHOPS.general.modern, shopProducts(['raide', 'ipe', 'bombrilho', 'pilantra', 'johnny', 'smirnova', 'pinga52']));
+// prateleiras com produtos nas lojas que já existiam (farmácia, armazém, konbini): o furnish original roda antes
+const wrapFurnish = (type, extra) => { const prev = ROOM_TYPES[type]?.furnish; if (!prev || prev.__pp) return; const fn = ctx => { prev(ctx); try { extra(ctx); } catch (err) { console.warn('[places] ' + type, err); } }; fn.__pp = true; registerRoomType(type, { furnish: fn }); };
+wrapFurnish('pharmacy', ctx => { if (!ctx.modern) return; ctx.F.wallItem('product-shelf', { params: { group: 'meds', color: '#eef1f3' } }); ctx.F.wallItem('product-shelf', { params: { group: 'hygiene', color: '#eef1f3' } }); });
+wrapFurnish('store-general', ctx => { if (!ctx.modern) return; ctx.F.wallItem('product-shelf', { params: { group: 'pantry' } }); ctx.F.wallItem('product-shelf', { params: { group: 'hygiene' } }); });
+wrapFurnish('konbini', ctx => { ctx.F.wallItem('product-shelf', { params: { group: 'japan', color: '#e8e8e8' } }); });
+SHOPS.icecream = { label: 'Sorveteria', icon: '🍦', npc: 'Sorveteiro(a)', modern: iceCreamMenu() };
+SHOPS.cafe = { label: 'Cafeteria', icon: '☕', npc: 'Barista', modern: cafeMenu() };
+
+// ------------------------------------------------------------------ utilidades
+const NAMES = ['Ana', 'Bia', 'Caio', 'Davi', 'Eva', 'Gil', 'Iara', 'Léo', 'Mara', 'Rui', 'Téo', 'Zeca', 'Lu', 'Nina', 'Otto', 'Paula'];
+function npc(ctx, x, z, rot, name, role, shop = null, extra = {}) {
+  const { B, L, by } = ctx;
+  const [X, Z] = B.P(x, z);
+  const dx = Math.sin(rot), dz = Math.cos(rot);
+  const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+  const era = ctx.o?.theme === 'cyber' || ctx.plan?.cyber ? 'cyberpunk' : null;
+  return B.push(createEntity('token', {
+    name, position: [r3(X), r3((by || 0) + B.baseY + (L === 0 ? 0.02 : 0)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level: L || 0, groupId: B.groupId,
+    npc: { role, seed: Math.floor(ctx.R.next() * 1e9), ...(era ? { era } : {}) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, ...(shop ? { shop } : {}), ...extra,
+  }));
+}
+const fwd = rot => [Math.sin(rot), Math.cos(rot)];   // frente (+Z local) do objeto girado, no plano do cômodo
+const side = rot => [Math.cos(rot), -Math.sin(rot)]; // eixo X local do objeto girado
+/**
+ * Balcão encostado numa parede com espaço para o atendente atrás. sides = paredes preferidas.
+ * Retorna { c (registro), nx, nz (atendente), rot, wall:[x,z] (ponto da parede atrás) } ou null.
+ */
+function counterAt(ctx, id, opts = {}, sides = ['back', 'left', 'right']) {
+  const { F, R } = ctx;
+  const i = F.inner;
+  const len = (PACK[id] || [2])[0], gap = opts.gap ?? 1.35;
+  const cand = [];
+  for (const s of sides) {
+    if (s === 'back') for (let t = i.x0 + len / 2 + 0.2; t <= i.x1 - len / 2 - 0.2 + 1e-6; t += 0.5) cand.push({ x: t, z: i.z0 + gap, rot: 0, nx: t, nz: i.z0 + 0.55, wall: [t, i.z0 + 0.02], behind: { x0: t - len / 2, x1: t + len / 2, z0: i.z0, z1: i.z0 + gap - 0.4 }, pri: Math.abs(t - (i.x0 + i.x1) / 2) });
+    if (s === 'left') for (let t = i.z0 + len / 2 + 0.2; t <= i.z1 - len / 2 - 1.2 + 1e-6; t += 0.5) cand.push({ x: i.x0 + gap, z: t, rot: Math.PI / 2, nx: i.x0 + 0.55, nz: t, wall: [i.x0 + 0.02, t], behind: { x0: i.x0, x1: i.x0 + gap - 0.4, z0: t - len / 2, z1: t + len / 2 }, pri: 10 + Math.abs(t - (i.z0 + i.z1) / 2) });
+    if (s === 'right') for (let t = i.z0 + len / 2 + 0.2; t <= i.z1 - len / 2 - 1.2 + 1e-6; t += 0.5) cand.push({ x: i.x1 - gap, z: t, rot: -Math.PI / 2, nx: i.x1 - 0.55, nz: t, wall: [i.x1 - 0.02, t], behind: { x0: i.x1 - gap + 0.4, x1: i.x1, z0: t - len / 2, z1: t + len / 2 }, pri: 10.2 + Math.abs(t - (i.z0 + i.z1) / 2) });
+  }
+  cand.sort((a, b) => a.pri - b.pri + (R.next() - 0.5) * 0.4);
+  for (const k of cand) {
+    if (!F.fits(k.behind)) continue;
+    const c = F.place(id, k.x, k.z, k.rot, opts);
+    if (!c) continue;
+    F.reserve(k.behind);
+    return { c, nx: k.nx, nz: k.nz, rot: k.rot, wall: k.wall, side: k.rot === 0 ? 'back' : k.rot > 0 ? 'left' : 'right' };
+  }
+  return null;
+}
+/** Mesinhas com cadeiras no espaço livre (retângulo r), até max. */
+function bistroTables(ctx, r, { max = 6, color = '#f8c8dc', chair = '#f8c8dc', food = [] } = {}) {
+  const { F } = ctx;
+  let n = 0;
+  const nx = Math.max(1, Math.floor((r.x1 - r.x0) / 1.9)), nz = Math.max(1, Math.floor((r.z1 - r.z0) / 1.9));
+  for (let a = 0; a < nx && n < max; a++) for (let b = 0; b < nz && n < max; b++) {
+    const x = r.x0 + (a + 0.5) * (r.x1 - r.x0) / nx, z = r.z0 + (b + 0.5) * (r.z1 - r.z0) / nz;
+    const box = { x0: x - 0.6, x1: x + 0.6, z0: z - 0.95, z1: z + 0.95 };
+    if (!F.fits(box)) continue;
+    F.reserve(box);
+    const rot90 = (a + b) % 2 === 1;
+    if (F.tableSet('bistro-table', 'bistro-chair', 2, { x, z, rot: rot90 ? Math.PI / 2 : 0, rot90 }, { tableParams: { color }, seatParams: { color: chair }, food: n < food.length ? [food[n]] : [], tableTop: 0.75 })) n++;
+  }
+  return n;
+}
+function warm(ctx, n = 1, o = {}) {
+  const { B, L, by, rect: r, circuit } = ctx;
+  const w = r.x1 - r.x0, d = r.z1 - r.z0, long = w >= d;
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const f = (k + 0.5) / n;
+    const x = long ? r.x0 + w * f : (r.x0 + r.x1) / 2, z = long ? (r.z0 + r.z1) / 2 : r.z0 + d * f;
+    out.push(B.light(x, by + (o.y ?? 2.55), z, { kelvin: o.kelvin ?? 3000, color: o.color, intensity: o.intensity ?? 4, distance: o.distance ?? 9, level: L, name: o.name || 'Luz', circuit, animation: o.animation, animSpeed: o.animSpeed, animStrength: o.animStrength }));
+  }
+  return out;
+}
+const T = (type, def) => registerRoomType(type, def);
+const pickName = (R, list) => R.pick(list);
+
+// ------------------------------------------------------------------ sorveteria (110)
+const PASTELS = [['#f8c8dc', '#ff4f8b'], ['#bde0fe', '#3a86ff'], ['#cdeac0', '#2a9d8f'], ['#fff1b6', '#f4a261'], ['#e2c8f8', '#9b5cff']];
+function furnishIceCream(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner;
+  const [pastel, strong] = R.pick(PASTELS);
+  const name = ctx.plan?.shopName || ctx.plan?.title || pickName(R, ['Sorveteria Polo Norte', 'Gelateria Bella', 'Sorvetes da Praça', 'Pinguim Gelado']);
+  const shop = { kind: 'icecream', name, style: 'modern', items: iceCreamMenu() };
+  const p = counterAt(ctx, 'gelato-case', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Balcão de sorvetes', params: { color: pastel } });
+  if (p) {
+    npc(ctx, p.nx, p.nz, p.rot, `Sorveteiro(a) ${R.pick(NAMES)}`, 'vendor', shop);
+    F.deco('icecream-sign', p.wall[0], p.wall[1], p.rot, { params: { text: name.toUpperCase().slice(0, 18), color: strong, y: 2.35 } });
+    const [sx, sz] = side(p.rot);
+    F.place('topping-bar', p.c.x + sx * 1.65, p.c.z + sz * 1.65, p.rot, { pad: 0.05 }) || F.place('topping-bar', p.c.x - sx * 1.65, p.c.z - sz * 1.65, p.rot, { pad: 0.05 });
+  }
+  if (R.chance(0.7)) F.wallItem('freezer-chest', { sides: ['left', 'right', 'front'] });
+  const m = F.wallSpot(1.2, 0.05, false, ['left', 'right']);
+  if (m) F.deco('menu-board', m.x, m.z, m.rot, { params: { title: 'Sorvetes', text: 'Casquinha  R$ 9\nCopinho  R$ 11\nSundae  R$ 18\nMilkshake  R$ 16', color: strong } });
+  const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
+  bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: 6, color: pastel, chair: R.chance(0.5) ? pastel : '#ffffff', food: ['food-icecream-cup', 'food-icecream-cone'] });
+  F.wallItem('potted-plant'); if (ctx.area > 30) F.wallItem('trash-can');
+}
+function iceCreamLights(ctx) {
+  const { F, rect: r } = ctx;
+  const i = F.inner, w = i.x1 - i.x0, d = i.z1 - i.z0;
+  const nx = clamp(Math.round(w / 2.5), 1, 4), nz = clamp(Math.round(d / 2.5), 1, 3);
+  for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) F.deco('pendant-lamp', i.x0 + (a + 0.5) * w / nx, i.z0 + (b + 0.5) * d / nz, 0, { params: { color: R2(a + b) } });
+  warm(ctx, (r.x1 - r.x0) * (r.z1 - r.z0) > 45 ? 2 : 1, { kelvin: 3600, intensity: 4.5, name: 'Luz da sorveteria' });
+}
+const R2 = k => ['#ff4f8b', '#3a86ff', '#2a9d8f', '#f4a261'][k % 4];
+T('icecream-floor', { label: 'Sorveteria', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishIceCream, lights: iceCreamLights });
+T('store-icecream', { label: 'Sorveteria (shopping)', vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishIceCream, lights: iceCreamLights });
+
+// ------------------------------------------------------------------ cafeteria (111)
+function furnishCafe(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner;
+  const name = ctx.plan?.shopName || ctx.plan?.title || pickName(R, ['Café Grão Nobre', 'Cafeteria Aroma', 'Coffee & Prosa', 'Café do Largo']);
+  const shop = { kind: 'cafe', name, style: 'modern', items: cafeMenu() };
+  const p = counterAt(ctx, 'cafe-counter', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Balcão da cafeteria' });
+  if (p) {
+    npc(ctx, p.nx, p.nz, p.rot, `Barista ${R.pick(NAMES)}`, 'vendor', shop);
+    const [sx, sz] = side(p.rot), [fx, fz] = fwd(p.rot);
+    F.place('espresso-machine', p.c.x - sx * 0.25 - fx * 0.05, p.c.z - sz * 0.25 - fz * 0.05, p.rot, { y: 1.025, force: true, noBlock: true, name: 'Máquina de espresso' });
+    F.place('coffee-grinder', p.c.x + sx * 0.42 + fx * 0.14, p.c.z + sz * 0.42 + fz * 0.14, p.rot, { y: 1.025, force: true, noBlock: true });
+    F.deco('menu-board', p.wall[0], p.wall[1], p.rot, { params: { title: 'Cafés', text: 'Espresso  R$ 6\nCappuccino  R$ 11\nLatte  R$ 12\nChocolate  R$ 12', color: '#e8c66a' } });
+    F.place('pastry-case', p.c.x + sx * 1.9, p.c.z + sz * 1.9, p.rot, { pad: 0.02 }) || F.place('pastry-case', p.c.x - sx * 1.9, p.c.z - sz * 1.9, p.rot, { pad: 0.02 });
+  }
+  F.wallItem('product-shelf', { sides: ['left', 'right'], params: { group: 'coffee', color: '#5a3a24' } });
+  F.wallItem('coffee-sacks', { sides: ['left', 'right', 'front'] });
+  // cantinho do sofá (salas maiores)
+  if (ctx.area > 34) {
+    const s = F.wallItem('sofa', { sides: ['front', 'left', 'right'], params: { color: '#6b3a2a' } });
+    if (s) { const [fx, fz] = fwd(s.rot); F.place('coffee-table', s.x + fx * 1.0, s.z + fz * 1.0, s.rot, { pad: 0.05 }); const [sx, sz] = side(s.rot); F.place('armchair', s.x + sx * 1.6 + fx * 0.9, s.z + sz * 1.6 + fz * 0.9, s.rot - Math.PI / 2, { pad: 0.02 }); }
+  }
+  const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
+  bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: 6, color: '#6b4a2e', chair: '#2b2b2b', food: ['food-coffee-cappuccino', 'food-croissant', 'food-coffee-latte'] });
+  F.wallItem('potted-plant');
+}
+function cafeLights(ctx) {
+  const { F, rect: r } = ctx;
+  const i = F.inner, w = i.x1 - i.x0, d = i.z1 - i.z0;
+  const nx = clamp(Math.round(w / 2.2), 1, 5), nz = clamp(Math.round(d / 2.6), 1, 3);
+  for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) F.deco('pendant-lamp', i.x0 + (a + 0.5) * w / nx, i.z0 + (b + 0.5) * d / nz, 0, { params: { color: '#1d1d1d' } });
+  warm(ctx, (r.x1 - r.x0) * (r.z1 - r.z0) > 45 ? 2 : 1, { kelvin: 2700, intensity: 4.2, name: 'Luz da cafeteria' });
+}
+T('cafe-floor', { label: 'Cafeteria', hub: true, vitrine: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish: furnishCafe, lights: cafeLights });
+T('store-cafe', { label: 'Cafeteria (shopping)', vitrine: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish: furnishCafe, lights: cafeLights });
+MALL_STORES.push('store-icecream', 'store-cafe');
+
+// ------------------------------------------------------------------ boate (102/103)
+const DANCES = ['club', 'club', 'disco', 'groove', 'samba', 'robot'];
+const NEONS = ['#ff2fb0', '#00e5ff', '#b6ff00', '#9b5cff', '#ffd23f'];
+function furnishClub(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner, w = i.x1 - i.x0, d = i.z1 - i.z0;
+  const cyber = ctx.o?.theme === 'cyber' || !!ctx.plan?.cyber;
+  const title = ctx.plan?.clubName || ctx.plan?.title || 'Boate';
+  // DJ no fundo (de frente para a pista), caixas de som dos lados, neon em cima
+  let djAt = null;
+  for (const off of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) if ((djAt = F.place('dj-booth', (i.x0 + i.x1) / 2 + off, i.z0 + 0.47, 0, { pad: 0.02 }))) break;
+  const dj = djAt ? { ...djAt, ents: djAt.ents } : (F.wallItem('dj-booth', { sides: ['back'] }) || F.wallItem('dj-booth', { sides: ['left', 'right', 'front'] }));
+  let fcx = (i.x0 + i.x1) / 2, fcz = (i.z0 + i.z1) / 2, fw = clamp(w - 4.2, 2.5, 8), fd = clamp(d - 4.4, 2.5, 7);
+  if (dj) {
+    const [sx, sz] = side(dj.rot), [fx, fz] = fwd(dj.rot);
+    for (const s of [-1, 1]) F.place('club-speaker', dj.x + sx * s * 1.65, dj.z + sz * s * 1.65, dj.rot, { pad: 0.02 });
+    F.deco('neon-anim', dj.x - fx * 0.3, dj.z - fz * 0.3, dj.rot, { params: { text: title.toUpperCase().slice(0, 14), color: R.pick(NEONS), mode: R.pick(['cycle', 'flicker']), w: 2.6, y: 2.45 } });
+    for (const s of [-1, 1]) F.deco('laser-fx', dj.x + sx * s * 1.1 - fx * 0.1, dj.z + sz * s * 1.1 - fz * 0.1, dj.rot, { params: { y: 2.9 } });
+    const along = Math.abs(sx) > 0.5; // DJ na parede de trás/frente → a pista se estende em z
+    if (along) { fd = clamp(d - 1.4 - 2.6, 2.5, 7); fcz = dj.z + fz * (0.75 + fd / 2 + 0.45); fcx = clamp(dj.x, i.x0 + fw / 2 + 0.3, i.x1 - fw / 2 - 0.3); } else { fw = clamp(w - 1.4 - 2.6, 2.5, 8); fcx = dj.x + fx * (0.75 + fw / 2 + 0.45); }
+  }
+  // pista (reserva o chão; tamanho cabe no que sobrou)
+  let floor = null;
+  for (let k = 0; k < 6 && !floor; k++) {
+    const box = { x0: fcx - fw / 2, x1: fcx + fw / 2, z0: fcz - fd / 2, z1: fcz + fd / 2 };
+    if (F.fits(box)) { F.reserve(box); floor = { ...box }; } else { fw = Math.max(2, fw - 0.6); fd = Math.max(2, fd - 0.5); }
+  }
+  if (floor) {
+    F.deco('dance-floor', fcx, fcz, 0, { params: { w: r3(fw), d: r3(fd) }, name: 'Pista de dança' });
+    // treliças com moving heads e estrobos; globo no meio
+    for (const s of [-1, 1]) {
+      const tz = fcz + s * fd * 0.3;
+      F.deco('truss', fcx, tz, 0, { params: { l: r3(fw), y: 2.88 } });
+      for (const xs of [-0.33, 0.33]) F.deco('moving-head', fcx + xs * fw, tz, 0, { params: { y: 2.66 } });
+      F.deco('strobe-light', fcx + s * fw * 0.48, tz, 0, { params: { y: 2.66 } });
+    }
+    F.deco('mirror-ball', fcx, fcz, 0, { params: { y: 2.62, r: r3(clamp(Math.max(fw, fd) * 0.75, 3, 7)) } });
+  }
+  // fitas de LED nas paredes laterais
+  for (const [x, rot] of [[i.x0 + 0.03, Math.PI / 2], [i.x1 - 0.03, -Math.PI / 2]]) F.deco('led-bar', x, (i.z0 + i.z1) / 2, rot, { params: { l: r3(d - 0.6), y: 2.92 } });
+  // bar com bartender e estante de bebidas
+  const barShop = { kind: 'restaurant', name: 'Bar — ' + title, style: 'modern', items: clubBarMenu(cyber) };
+  const bar = counterAt(ctx, 'bar-counter', { extra: { interact: { type: 'shop', state: 'closed', shop: barShop } }, name: 'Bar' }, ['left', 'right']);
+  if (bar) {
+    F.place('bottle-wall', bar.wall[0] + fwd(bar.rot)[0] * 0.2, bar.wall[1] + fwd(bar.rot)[1] * 0.2, bar.rot, { force: true, params: { led: R.pick(NEONS) } });
+    npc(ctx, bar.nx + fwd(bar.rot)[0] * 0.15, bar.nz + fwd(bar.rot)[1] * 0.15, bar.rot, `Bartender ${R.pick(NAMES)}`, 'waiter', barShop);
+    const [sx, sz] = side(bar.rot), [fx, fz] = fwd(bar.rot);
+    for (let k = -1.5; k <= 1.5; k++) F.place('stool', bar.c.x + sx * k * 0.6 + fx * 0.75, bar.c.z + sz * k * 0.6 + fz * 0.75, bar.rot, {});
+  }
+  // área VIP: sofás na parede do outro lado, mesinha com espumante e a corda
+  const vipSide = bar?.side === 'left' ? ['right'] : bar?.side === 'right' ? ['left'] : ['left', 'right'];
+  const sofa = F.wallItem('sofa', { sides: vipSide, params: { color: cyber ? '#2b1d3a' : '#5a0b1a' } });
+  if (sofa) {
+    const [fx, fz] = fwd(sofa.rot), [sx, sz] = side(sofa.rot);
+    const t = F.place('coffee-table', sofa.x + fx * 1.0, sofa.z + fz * 1.0, sofa.rot, { pad: 0.02 });
+    if (t) for (const k of [-0.25, 0.25]) F.deco('food-wine', t.x + sx * k, t.z + sz * k, 0, { y: 0.45 });
+    F.wallItem('sofa', { sides: vipSide, params: { color: cyber ? '#2b1d3a' : '#5a0b1a' } });
+    F.deco('velvet-rope', sofa.x + fx * 1.9, sofa.z + fz * 1.9, sofa.rot, { params: { l: 2.6 } });
+  }
+  // gente dançando na pista (dança do pacote K pelo estado `social`)
+  if (floor && ctx.o?.npcs !== false) {
+    const n = clamp(Math.round((fw * fd) / 4), 3, 9);
+    for (let k = 0; k < n; k++) {
+      const x = floor.x0 + 0.5 + R.next() * (fw - 1), z = floor.z0 + 0.5 + R.next() * (fd - 1);
+      const face = dj ? Math.atan2(dj.x - x, dj.z - z) : R.range(0, 6.28);
+      const e = npc(ctx, x, z, face, `${R.pick(['Dançarino(a)', 'Clubber', 'Frequentador(a)'])} ${R.pick(NAMES)}`, 'dancer');
+      e.social = { k: 'dance', s: R.pick(DANCES), t: 0, p: e.position.slice() };
+    }
+  }
+  ensureMin(ctx);
+}
+function ensureMin(ctx) { if (ctx.F.items.length < 3) ctx.F.wallItem('potted-plant'); }
+function clubLights(ctx) {
+  const { B, L, by, rect: r, circuit } = ctx;
+  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, d = r.z1 - r.z0, long = w >= d;
+  const off = (long ? w : d) * 0.25;
+  const a = B.light(long ? cx - off : cx, by + 2.5, long ? cz : cz - off, { color: '#ff2fb0', intensity: 6, distance: 12, level: L, name: 'Luz do show', circuit }); a.show = 'stage';
+  const b = B.light(long ? cx + off : cx, by + 2.5, long ? cz : cz + off, { color: '#00e5ff', intensity: 6, distance: 12, level: L, name: 'Luz do show', circuit }); b.show = 'stage';
+  const c = B.light(cx, by + 2.7, r.z1 - 1.2, { kelvin: 3200, intensity: 3.5, distance: 10, level: L, name: 'Luz da casa', circuit }); c.show = 'house';
+}
+T('club-floor', { label: 'Pista da boate', hub: true, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, furnish: furnishClub, lights: clubLights });
+T('club-lobby', { label: 'Entrada da boate', hub: true, windows: false, floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
+  const { F, R } = ctx;
+  const shop = { kind: 'general', name: 'Bilheteria', style: 'modern', items: [{ id: 'entrada', name: 'Entrada (pista)', icon: '🎟️', price: 40, cat: 'Entrada' }, { id: 'vip', name: 'Pulseira VIP', icon: '💎', price: 150, cat: 'Entrada' }, { id: 'chapelaria', name: 'Chapelaria', icon: '🧥', price: 10, cat: 'Serviços' }] };
+  const p = counterAt(ctx, 'reception-desk', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Bilheteria', gap: 1.4 }, ['left', 'right', 'back']);
+  if (p) npc(ctx, p.nx, p.nz, p.rot, `Bilheteiro(a) ${R.pick(NAMES)}`, 'cashier', shop);
+  F.wallItem('clothes-rack', { sides: ['left', 'right'] });
+  F.wallItem('potted-plant');
+  // seguranças perto da porta de dentro
+  const ops = ctx.room.openings || [];
+  const inner = ops.find(o => o.side === 'back') || ops[0];
+  const i = F.inner;
+  if (inner) {
+    const t = (inner.t0 + inner.t1) / 2;
+    for (const s of [-1, 1]) npc(ctx, t + s * 1.15, i.z0 + 0.55, Math.PI, `Segurança ${R.pick(['Brutus', 'Tanque', 'Rocha', 'Muralha', 'Gigante', 'Touro'])}`, 'guard');
+  }
+}, lights: ctx => warm(ctx, 1, { color: '#9b5cff', intensity: 3, distance: 8, name: 'Neon da entrada' }) });
+
+/** Boate completa (dados). o: { seed, size, style/theme ('cyber'), origin, rotation, baseY, furnish, lights }. */
+export function buildClub(o = {}) {
+  const R = makeRng(`boate-${o.seed ?? 1}`);
+  const cyber = o.theme === 'cyber' || o.layout === 'cyber';
+  const so = { size: o.size || 'medium' };
+  const W = bySize(so, [13.5, 16.5, 19.5]), D = bySize(so, [15, 18, 21]);
+  const lobbyD = 3, backD = 3.5;
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const back = ['restroom', 'stockroom', 'restroom'];
+  const rooms = [{ x0, x1, z0: z1 - lobbyD, z1, type: 'club-lobby' }, { x0, x1, z0: z0 + backD, z1: z1 - lobbyD, type: 'club-floor' }];
+  back.forEach((t, k) => rooms.push({ x0: k === 0 ? x0 : r3(x0 + (k * W) / 3), x1: k === 2 ? x1 : r3(x0 + ((k + 1) * W) / 3), z0, z1: z0 + backD, type: t, label: t === 'restroom' ? (k === 0 ? 'Banheiro masculino' : 'Banheiro feminino') : undefined }));
+  const title = cyber ? R.pick(['Neon Pulse', 'Club Sintético', 'Vórtex 2088', 'Cromo Club']) : R.pick(['Boate Fênix', 'Club Eclipse', 'Discoteca Galáxia', 'Vibe Club', 'Boate Pulsar']);
+  const res = buildFromPlan({ style: 'modern', material: o.material || (cyber ? R.pick(['concrete', 'metal']) : R.pick(['concrete', 'brick', 'plaster'])), seed: `${o.seed ?? 1}-boate`, furnish: o.furnish !== false, roof: 'flat', origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0, power: true, theme: cyber ? 'cyber' : 'modern', doorType: cyber ? 'metal' : null },
+    { W, D, prefix: 'boate-', floors: [{ rooms, doorWidth: (a, b) => ((a.type === 'club-lobby' && b.type === 'club-floor') || (b.type === 'club-lobby' && a.type === 'club-floor') ? 1.6 : null) }], entrance: { x: W / 2, width: 1.8, name: 'Entrada da boate', doorType: cyber ? 'metal' : 'double' }, title, clubName: title, cyber });
+  const B = new Builder({ groupId: res.groupId, origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0 });
+  B.ents = res.entities;
+  // fachada: neon grande, fita de LED e corda da fila
+  B.item('neon-anim', 0, 0, z1 + 0.28, 0, { collider: 'none', name: 'Letreiro da boate', params: { text: title.toUpperCase().slice(0, 14), color: R.pick(NEONS), mode: R.pick(['cycle', 'flicker', 'scroll']), w: 3.6, y: 3.6 } });
+  B.item('led-bar', 0, 0, z1 + 0.18, 0, { collider: 'none', params: { l: r3(W - 0.4), y: 2.9 } });
+  B.item('velvet-rope', 2.6, 0, z1 + 1.4, Math.PI / 2, { collider: 'none', params: { l: 2.4 } });
+  const [fx, fz] = B.P(0, z1 + 3);
+  return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
+}
+EXTRA_BUILDINGS.nightclub = o => buildClub({ ...o, theme: o.theme === 'cyber' ? 'cyber' : 'modern' });
+
+/** Loja de rua pequena (sorveteria/cafeteria) para a cidade. */
+function buildShopfront(kind, o = {}) {
+  const R = makeRng(`${kind}-${o.seed ?? 1}`);
+  const W = 10.5, D = 9;
+  const front = kind === 'cafe' ? 'cafe-floor' : 'icecream-floor';
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2, zb = z0 + 3;
+  const title = kind === 'cafe' ? R.pick(['Café Grão Nobre', 'Cafeteria Aroma', 'Coffee & Prosa']) : R.pick(['Sorveteria Polo Norte', 'Gelateria Bella', 'Pinguim Gelado']);
+  const rooms = [{ x0, x1, z0: zb, z1, type: front }, { x0, x1: 0, z0, z1: zb, type: 'stockroom' }, { x0: 0, x1, z0, z1: zb, type: 'restroom' }];
+  const res = buildFromPlan({ style: 'modern', material: R.pick(['brick', 'plaster', 'concrete']), seed: `${o.seed ?? 1}-${kind}`, furnish: o.furnish !== false, roof: 'flat', origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0, power: true },
+    { W, D, prefix: 'loja-', floors: [{ rooms: rooms.map(r => (r.type === front ? { ...r, storefront: true } : r)) }], entrance: { x: W / 2, width: 1.4, name: 'Entrada — ' + title }, title, shopName: title });
+  const B = new Builder({ groupId: res.groupId, origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0 });
+  B.ents = res.entities;
+  B.item('store-sign', 0, 0.3, z1 + 0.17, 0, { collider: 'none', params: { text: title.toUpperCase().slice(0, 18), color: kind === 'cafe' ? '#e8c66a' : '#ff4f8b', bg: kind === 'cafe' ? '#2a1a12' : '#fff8f0' } });
+  if (kind === 'cafe') for (const s of [-1, 1]) { B.item('bistro-table', s * 3, 0, z1 + 1.4, 0, { params: { color: '#6b4a2e' } }); B.item('bistro-chair', s * 3 + 0.5, 0, z1 + 1.4, -Math.PI / 2, { params: { color: '#2b2b2b' } }); }
+  else B.item('icecream-cart', 3.2, 0, z1 + 1.6, 0, { extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'icecream', name: 'Carrinho de picolé', style: 'modern', items: iceCreamMenu().filter(x => /Picol/.test(x.name)) } } }, name: 'Carrinho de sorvete' });
+  const [fx, fz] = B.P(0, z1 + 3);
+  return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
+}
+EXTRA_BUILDINGS.cafe = o => buildShopfront('cafe', o);
+EXTRA_BUILDINGS.icecream = o => buildShopfront('icecream', o);
+
+// ------------------------------------------------------------------ mapas (estabelecimentos) e ferramenta 🏠
+const SHOP_LAYOUTS = [['street', 'Loja de rua'], ['mall', 'Loja de shopping']];
+function genShopKind(kind) {
+  return (o, R) => {
+    if (o.layout === 'mall') return generateMap('mall', { ...o, mustStores: [kind === 'cafe' ? 'store-cafe' : 'store-icecream'] });
+    const W = bySize(o, [9, 10.5, 12]), D = bySize(o, [9, 10.5, 12]);
+    const front = kind === 'cafe' ? 'cafe-floor' : 'icecream-floor';
+    const title = kind === 'cafe' ? R.pick(['Café Grão Nobre', 'Cafeteria Aroma', 'Coffee & Prosa', 'Café do Largo']) : R.pick(['Sorveteria Polo Norte', 'Gelateria Bella', 'Sorvetes da Praça', 'Pinguim Gelado']);
+    const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2, zb = z0 + 3.75;
+    const rooms = [{ x0, x1, z0: zb, z1, type: front, storefront: true }, { x0, x1: 0, z0, z1: zb, type: 'stockroom' }, { x0: 0, x1, z0, z1: zb, type: 'restroom' }];
+    return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, shopName: title, signColor: kind === 'cafe' ? '#e8c66a' : '#ff4f8b' }, { title });
+  };
+}
+function genClub(o, R) {
+  const cyber = o.layout === 'cyber';
+  const c = buildClub({ ...o, theme: cyber ? 'cyber' : 'modern', origin: [0, 0], rotation: 0, baseY: 0 });
+  const B = new Builder({ groupId: c.groupId });
+  B.ents = c.entities;
+  const [W, D] = c.size, big = Math.max(W, D) + 12;
+  B.prop('floor', 0, 0.006, D / 2 + 3, 0, { name: 'Calçada', collider: 'none', surface: 'stone', params: { w: W + 8, d: 6, thickness: 0.05, material: 'concrete', ...(cyber ? { color: '#5a5c66' } : {}) } });
+  B.prop('floor', 0, 0.004, D / 2 + 9, 0, { name: 'Rua', collider: 'none', surface: 'stone', params: { w: big + 10, d: 6, thickness: 0.05, material: 'asphalt', ...(cyber ? { color: '#3a3c48' } : {}) } });
+  for (const x of [-W / 2 - 1, W / 2 + 1]) { B.item('streetlight', x, 0.006, D / 2 + 4.8, 0, {}); }
+  if (o.lights !== false) B.light(0, 4.2, D / 2 + 3.5, { color: cyber ? '#ff2fb0' : '#ffb347', intensity: 5, distance: 12, name: 'Luz da fachada' });
+  if (cyber) for (let k = 0; k < 6; k++) B.item('puddle', R.range(-W / 2, W / 2), 0.02, D / 2 + R.range(2, 10), R.range(0, 6.28), { params: { s: r3(R.range(1.2, 2.8)) } });
+  B.note(0, D / 2 + 1.5, { name: 'Entrada', title: c.title, text: `${c.title} — boate gerada com a semente ${o.seed}. Mestre: botão direito na pista, no DJ ou numa luz → "🪩 Show de luzes…".`, icon: '🪩' });
+  return {
+    entities: B.ents,
+    scene: {
+      name: c.title,
+      environment: cyber ? { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.6, fog: { enabled: true, color: '#2a1838', density: 0.014, height: 6, falloff: 0.25, noise: 0.6 } } : { sky: true, skyPreset: 'night', timeOfDay: 23.5, ambient: 0.7, fog: { enabled: false } },
+      vision: { fogOfWar: true, globalLight: false },
+      weather: cyber ? { type: 'rain', intensity: 0.5, wetGround: 1 } : { type: 'none', intensity: 0.5 },
+      background: { color: cyber ? '#14121a' : '#1e1f24' }, grid: { size: 1.5, unit: 'm', type: 'square' },
+      club: { ...DEFAULT_CLUB },
+      bounds: { minX: -big / 2 - 4, minZ: -big / 2 - 4, size: big + 14 },
+    },
+    building: c.building, // ferramenta 🏠 (tamanho/andares/grupo)
+  };
+}
+
+// ------------------------------------------------------------------ fonte termal (88)
+T('onsen-lobby', { label: 'Recepção do onsen', hub: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
+  const { F, R } = ctx;
+  const shop = { kind: 'general', name: 'Recepção do onsen', style: 'modern', items: onsenMenu() };
+  const p = counterAt(ctx, 'shop-counter', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Recepção' }, ['left', 'right']);
+  if (p) npc(ctx, p.nx, p.nz, p.rot, `Atendente ${R.pick(['Yumi', 'Kenta', 'Hana', 'Daichi', 'Sakura'])}`, 'cashier', shop, ctx.o?.feudalOnsen ? { npc: { role: 'cashier', seed: Math.floor(R.next() * 1e9), era: 'feudal' } } : {});
+  F.wallItem(ctx.o?.feudalOnsen ? 'komodaru' : 'vending-jp', { sides: ['left', 'right', 'front'] });
+  F.wallItem('bench-wood', { sides: ['front', 'left', 'right'] });
+  F.wallItem('bonsai');
+}, lights: ctx => warm(ctx, 1, { kelvin: 2400, intensity: 3.2, name: 'Lanterna da recepção' }) });
+T('onsen-changing', { label: 'Vestiário', leaf: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
+  const { F } = ctx;
+  F.wallItem('basket-shelf'); F.wallItem('basket-shelf');
+  F.wallItem('wash-station', { sides: ['back'] }); F.wallItem('wash-station', { sides: ['back'] });
+  F.wallItem('bench-wood'); F.wallItem('locker');
+}, lights: ctx => warm(ctx, 1, { kelvin: 2600, intensity: 3, name: 'Luz do vestiário' }) });
+
+function genOnsen(o, R) {
+  const feudal = (o.layout || 'feudal') !== 'modern';
+  const size = bySize(o, [40, 46, 54]), half = size / 2;
+  const W = 13.5, D = 9;
+  const bz = half * 0.42; // centro do prédio (a frente dá para o caminho, +Z)
+  const ops = [{ op: 'fill', layer: 'grass' }, { op: 'stroke', layer: feudal ? 'dirt' : 'stone', mode: 'paint', points: [[0, half - 2], [0, bz + D / 2 + 1]], radius: 1.5, strength: 1 }];
+  const ents = [terrainEntity(size, ops, { density: 5, height: 0.3 })];
+  const B = new Builder({ groupId: null, theme: feudal ? 'feudal' : 'japan' });
+  B.ents = ents;
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2, zb = z0 + 4.5;
+  const rooms = [{ x0, x1, z0: zb, z1, type: 'onsen-lobby' }, { x0, x1: 0, z0, z1: zb, type: 'onsen-changing', label: 'Vestiário masculino' }, { x0: 0, x1, z0, z1: zb, type: 'onsen-changing', label: 'Vestiário feminino' }];
+  const extraDoors = [{ axis: 'z', c: z0, t0: -3.6, t1: -2.6, name: 'Saída para a fonte (masc.)' }, { axis: 'z', c: z0, t0: 2.6, t1: 3.6, name: 'Saída para a fonte (fem.)' }];
+  const res = buildFromPlan({ style: feudal ? 'medieval' : 'modern', material: feudal ? 'wood' : 'plaster', seed: `${o.seed}-onsen`, furnish: o.furnish !== false, roof: feudal ? 'hip' : 'flat', origin: [0, bz], rotation: 0, theme: feudal ? 'feudal' : 'japan', doorType: 'sliding', power: !feudal, feudalOnsen: feudal },
+    { W, D, prefix: 'onsen-', floors: [{ rooms, extraDoors }], entrance: { x: W / 2, width: 1.6, doorType: feudal ? 'shoji' : 'sliding', name: 'Entrada do onsen' }, innerDoorType: feudal ? 'fusuma' : 'sliding', window: { width: 1.2, height: 1.0, sill: 0.9, spacing: 4.5 }, title: 'Onsen' });
+  ents.push(...res.entities);
+  const name = R.pick(['Onsen Yukemuri', 'Termas Kawaguchi', 'Onsen da Montanha', 'Sentō Sakura-yu']);
+  B.item('onsen-sign', 0, 0, bz + z1 + 0.12, 0, { name: 'Noren do onsen', params: { text: 'ゆ', color: feudal ? '#1d3557' : '#7a1f24' } });
+  // pátio dos banhos ao ar livre (rotenburo) atrás do prédio, cercado de bambu e dividido em masculino/feminino
+  const yz1 = bz + z0 - 0.4, yz0 = yz1 - bySize(o, [9, 10.5, 12]), yw = W + 3;
+  B.prop('floor', 0, 0.01, (yz0 + yz1) / 2, 0, { name: 'Pátio de pedra', collider: 'none', surface: 'stone', params: { w: yw, d: r3(yz1 - yz0), thickness: 0.05, material: 'stone' } });
+  const fence = (ax, az, bx, bz2) => { const l = Math.hypot(bx - ax, bz2 - az); B.item('bamboo-fence', (ax + bx) / 2, 0, (az + bz2) / 2, Math.atan2(-(bz2 - az), bx - ax), { name: 'Cerca de bambu', params: { l: r3(l), h: 2.1 } }); };
+  fence(-yw / 2, yz0, yw / 2, yz0); fence(-yw / 2, yz0, -yw / 2, yz1); fence(yw / 2, yz0, yw / 2, yz1); fence(0, yz0, 0, yz1 - 1.2);
+  const pools = [];
+  for (const s of [-1, 1]) {
+    const px = s * yw / 4, pz = (yz0 + yz1) / 2 - 0.4, pw = r3(Math.min(yw / 2 - 1.6, 5)), pd = r3(Math.min(yz1 - yz0 - 3, 4));
+    const pool = B.item('onsen-pool', px, 0.02, pz, 0, { name: s < 0 ? 'Fonte termal (masculina)' : 'Fonte termal (feminina)', params: { w: pw, d: pd } });
+    pool.id ||= uid('e');
+    pool.heat = { power: 14, radius: r3(Math.max(pw, pd) / 2 + 0.6), melt: 1.5 }; // água quente: fonte de calor do pacote O
+    pools.push({ pool, px, pz, pw, pd });
+    B.item('noren', s * 3.1, 0, bz + z0 - 0.08, Math.PI, { collider: 'none', name: s < 0 ? 'Noren 男湯' : 'Noren 女湯' });
+    for (const [lx, lz] of [[px - s * (pw / 2 + 0.9), pz + pd / 2 + 0.6], [px + s * (pw / 2 + 0.5), pz - pd / 2 - 0.6]]) B.item('stone-lantern', lx, 0.02, lz, 0, {});
+    B.item('rock-cluster', px + s * (pw / 2 + 0.2), 0.02, pz - pd / 2 - 0.4, R.range(0, 6.28), { collider: 'none' });
+    B.item('bench-wood', px, 0.02, yz1 - 0.6, Math.PI, {});
+    if (o.lights !== false) B.light(px - s * (pw / 2 + 0.9), 1.3, pz + pd / 2 + 0.6, { kelvin: 2000, intensity: 2.6, distance: 8, animation: 'flicker', animStrength: 0.25, name: 'Lanterna de pedra' });
+  }
+  // árvores (cerejeiras/bordos) fora da cerca e bambuzal
+  const occ = new Occupancy();
+  occ.add({ x0: -W / 2 - 1, x1: W / 2 + 1, z0: bz - D / 2 - 1, z1: bz + D / 2 + 1 }); occ.add({ x0: -yw / 2 - 1, x1: yw / 2 + 1, z0: yz0 - 1, z1: yz1 + 1 }); occ.add({ x0: -2, x1: 2, z0: bz + D / 2, z1: half });
+  for (let k = 0, t = 0; k < bySize(o, [8, 12, 16]) && t < 300; t++) {
+    const x = R.range(-half + 3, half - 3), z = R.range(-half + 3, half - 3), id = R.chance(0.6) ? 'sakura' : 'bamboo';
+    if (!occ.take(id, x, z, 0, id === 'sakura' ? 1.4 : 0.6)) continue;
+    B.item(id, x, 0, z, R.range(0, 6.28), { collider: id === 'sakura' ? 'markers' : 'none', params: { seed: R.int(1, 99) } });
+    k++;
+  }
+  // banhistas relaxando (NPCs sentados na água)
+  if (o.npcs !== false) {
+    let made = 0;
+    for (const { pool, px, pz } of pools) {
+      const seats = seatsOf(pool);
+      const n = Math.min(seats.length, R.int(1, 3));
+      for (let k = 0; k < n; k++) {
+        const sl = (k * 3) % seats.length, s = seats[sl];
+        const [X, Z] = B.P(px + s.seat[0], pz + s.seat[1]);
+        const [OX, OZ] = B.P(px + s.out[0], pz + s.out[1]);
+        B.push(createEntity('token', {
+          name: `Banhista ${R.pick(['Takeshi', 'Mei', 'Haruki', 'Aoi', 'Sora', 'Ren', 'Yuki'])}`, position: [r3(X), 0.02, r3(Z)], facing: r3(Math.atan2(pz - s.seat[1] - pz, px - s.seat[0] - px)),
+          disposition: 'neutral', level: 0, npc: { role: 'bather', seed: Math.floor(R.next() * 1e9), era: feudal ? 'feudal' : null }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' },
+          pose: 'sit', expression: 'serene', furniture: { id: pool.id, slot: sl, mode: 'sit', h: SEAT_H, recline: 0.18, stand: [r3(OX), 0.02, r3(OZ)] },
+        }));
+        made++;
+      }
+    }
+  }
+  B.note(0, half - 3, { name: 'Entrada', title: name, text: 'Vapor subindo das pedras, cheiro de enxofre e o barulho da água quente. Clique na fonte → "♨️ Entrar na fonte termal".', icon: '♨️', hidden: false });
+  return {
+    entities: B.ents,
+    scene: {
+      name,
+      environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 18.2, ambient: 0.9, fog: { enabled: true, color: '#d9cfc4', density: 0.012, height: 3, falloff: 0.4, noise: 0.5 } },
+      vision: { fogOfWar: true, globalLight: true },
+      weather: { type: 'none', intensity: 0.5, layers: [{ type: 'leaves', intensity: 0.25 }] },
+      background: { color: '#4a6b34' }, grid: { size: 1.5, unit: 'm', type: 'square' },
+      bounds: { minX: -half - 5, minZ: -half - 5, size: size + 10 },
+    },
+  };
+}
+
+registerEstablishment({ id: 'icecream', label: 'Sorveteria', icon: '🍦', desc: 'Balcão refrigerado com cubas de sabores, coberturas, casquinhas, mesinhas — loja de rua ou de shopping', fn: genShopKind('icecream'), modernOnly: true, layouts: SHOP_LAYOUTS });
+registerEstablishment({ id: 'cafe', label: 'Cafeteria', icon: '☕', desc: 'Máquina de espresso, moedor, vitrine de doces, cardápio, mesinhas e sofá — loja de rua ou de shopping', fn: genShopKind('cafe'), modernOnly: true, layouts: SHOP_LAYOUTS });
+registerEstablishment({ id: 'nightclub', label: 'Boate', icon: '🪩', desc: 'Pista de LED, DJ, moving heads, lasers, estrobo, globo, bar, área VIP, seguranças e gente dançando', fn: genClub, modernOnly: true, layouts: [['modern', 'Moderna'], ['cyber', 'Cyberpunk']] });
+registerEstablishment({ id: 'onsen', label: 'Fonte termal (onsen)', icon: '♨️', desc: 'Casa de banho japonesa: recepção, vestiários, fontes de água quente ao ar livre com pedras, vapor e cerca de bambu', fn: genOnsen, cat: 'tema', modernOnly: true, noTool: true, layouts: [['feudal', 'Japão feudal'], ['modern', 'Japão moderno']] });
+
+export { genOnsen, genClub, buildShopfront, ROOM_TYPES, circlePts, snapTo, PRODUCT_LIST };

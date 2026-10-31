@@ -1,0 +1,404 @@
+// Movimento: pular (Espaço) com gravidade de verdade em 3ª pessoa — altura pela ficha (Atletismo/Acrobacia,
+// pedidos 7/25) — e pulinho no tabuleiro; agachar (Ctrl/C); quedas; movimentos roteirizados (pular janela, subir
+// no topo, tropeçar); bloqueios (morto, carregado, tombo) e "levantar ao andar" (sentado/deitado/escondido).
+// Pedido 24 (lógica): ao pousar, o estado de pulo/queda é limpo e a animação volta a parado/andar/correr.
+// Pedido 41: dentro/perto de veículos e montarias o pulo e o agachar não mexem na pose do assento.
+import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate } from './util.js';
+import { startHop, landSquash } from './poses.js';
+import { jumpHeight } from './skills.js';
+import { footsteps } from './footsteps.js';
+
+export const GRAVITY = 15;
+const CROUCH_SPEED = 0.45;  // fração da velocidade normal
+
+const crouchBody = e => ({ ...e, collider: { ...(e.collider || {}), height: Math.max(0.5, (e.collider?.height ?? 1.7) * 0.55) } });
+
+// ---------------------------------------------------------------- posição local + gravação
+/** Coloca o token (posição exibida + arrasto em tempo real para os outros). */
+export function place(app, v, x, y, z, facing = null) {
+  v.dragging = true;
+  v.displayPos.set(x, y, z);
+  v.targetPos.copy(v.displayPos);
+  if (facing != null) v.e.facing = facing;
+  v.lastMoveTime = app.engine.elapsed;
+  app.interaction.sendDrag(v.e.id, [x, y, z], v.e.facing);
+}
+
+/** Grava a posição no servidor depois que o movimento para (mesmo temporizador do núcleo em 3ª pessoa). */
+export function scheduleCommit(app, v, ms = 250) {
+  const it = app.interaction;
+  const follow = app.cameras.mode === 'follow' && app.cameras.followTarget === v;
+  const run = () => {
+    v.dragging = false;
+    const p = v.displayPos.toArray().map(r3);
+    app.store.moveToken(v.e.id, p, v.e.facing).catch(() => { });
+  };
+  if (follow) { clearTimeout(it._followCommit); it._followCommit = setTimeout(run, ms); }
+  else { clearTimeout(v._actCommit); v._actCommit = setTimeout(run, ms); }
+}
+
+/** Grava já (com mudanças extras opcionais, numa mensagem só). */
+export function commitNow(app, v, extra = null) {
+  clearTimeout(app.interaction._followCommit); clearTimeout(v._actCommit);
+  const p = v.displayPos.toArray().map(r3);
+  const done = () => { v.dragging = false; };
+  if (extra) updateToken(app, v.e.id, { position: p, facing: r3(v.e.facing || 0), ...extra }).then(done, done);
+  else app.store.moveToken(v.e.id, p, v.e.facing).then(done, done);
+}
+
+/** Passo de movimento em 3ª pessoa (cópia do núcleo, com colisor/velocidade ajustáveis). */
+function stepMove(app, v, dir, speed, dt, body = v.e) {
+  const from = [v.displayPos.x, v.targetPos.y, v.displayPos.z];
+  const to = [from[0] + dir.x * speed * dt, from[1], from[2] + dir.z * speed * dt];
+  const y = app.scenes.surfaceHeightAt(to[0], to[2], from[1] + 0.6, v.e.id);
+  const { pos } = app.physics.constrain(body, from, [to[0], y, to[2]]);
+  place(app, v, pos[0], y, pos[2], Math.atan2(dir.z, dir.x));
+  scheduleCommit(app, v);
+}
+
+// ---------------------------------------------------------------- pulo e queda
+function canJump(app, e) {
+  if (!e || app.scenes.isDead(e) || B.carriers.has(e.id) || inVehicle(e) || (e.drunk || 0) >= 0.95) return false;
+  if (RESTING.has(e.pose || '') || B.scripts.has(e.id) || (B.trips.get(e.id) || 0) > performance.now()) return false;
+  return true;
+}
+
+/** Velocidade inicial do pulo para a altura da ficha (com agachado, carga e embriaguez). */
+export function jumpVelocity(app, e) {
+  let h = jumpHeight(app, e.id).height;
+  if (e.pose === 'crouch') h *= 0.75;
+  if (e.carry?.id) h *= 0.55;
+  if (e.held) h *= 0.95;
+  if (e.drunk > 0.3) h *= 1 - (e.drunk - 0.3) * 0.5;
+  return Math.sqrt(2 * GRAVITY * Math.max(0.25, h));
+}
+
+/** Pula: em 3ª pessoa com física; no tabuleiro, pulinho do(s) token(s). */
+export function jump(app, tokenId = null) {
+  const cams = app.cameras;
+  if (cams.mode === 'free' && !tokenId) return false; // câmera livre usa Espaço para subir
+  const follow = cams.mode === 'follow' ? cams.followTarget : null;
+  const v = tokenId ? app.scenes.view(tokenId) : follow;
+  if (v && (inVehicle(v.e) || v.e.pose === 'swim')) return false; // o Espaço é do veículo (freio de mão / pulo da montaria) ou do nado
+  if (v && v === follow && app.interaction.canControl(v.e)) {
+    const e = v.e;
+    if (RESTING.has(e.pose || '')) { standUp(app, e.id); return true; }
+    if (B.climbs.has(e.id)) return !!B.hooks.climbJump?.(v);
+    if (!canJump(app, e) || B.jumps.has(e.id)) return false;
+    const gate = app.interaction.moveGate?.(e);
+    if (gate && !gate.ok) { app.toast('⏳ ' + gate.reason, 'info'); return false; }
+    // perto de uma janela aberta/quebrada → pula por ela; de frente para algo escalável → agarra
+    if (B.hooks.tryVault?.(v)) return true;
+    if (B.hooks.tryClimb?.(v, { jump: true })) return true;
+    const dir = cams.followMoveInput();
+    const run = app.keys.isDown('move.run') || e.gait === 'run';
+    const crouch = e.pose === 'crouch';
+    const base = e.gait === 'sneak' && !app.keys.isDown('move.run') ? 1.6 : 2.9;
+    const hs = dir ? base * (run ? 1.8 : 1) * (crouch ? 0.6 : 1) : 0;
+    clearTimeout(app.interaction._followCommit);
+    B.jumps.set(e.id, { vy: jumpVelocity(app, e), vx: dir ? dir.x * hs : 0, vz: dir ? dir.z * hs : 0, y: v.displayPos.y, t: 0, top: v.displayPos.y });
+    v.dragging = true;
+    synth(app, 'throw', v.displayPos.toArray(), 0.3);
+    // sem token.anim 'jump' (ela ficava presa no boneco): a animação de pulo/queda sai da velocidade vertical
+    return true;
+  }
+  // tabuleiro: pulinho dos tokens escolhidos (sincronizado)
+  const ids = tokenId ? [tokenId] : app.interaction.selectedEntities().filter(e => e.kind === 'token' && app.interaction.canControl(e)).map(e => e.id);
+  let any = false;
+  for (const id of ids) {
+    const e = app.store.entity(id);
+    if (!canJump(app, e)) continue;
+    app.playFx({ type: 'act.hop', id, h: r3(jumpHeight(app, id).height) });
+    any = true;
+  }
+  return any;
+}
+
+/** Começa uma queda livre (soltou da parede, perdeu o fôlego, passou pelo muro).
+ *  hurt = queda "de verdade" ('stamina' sem fôlego / 'check' falhou no teste de Escalar): ao pousar pode dar dano de queda (V5, 51). */
+export function startFall(app, v, { vx = 0, vz = 0, vy = 0, hurt = false } = {}) {
+  const e = v.e;
+  B.jumps.set(e.id, { vy, vx, vz, y: v.displayPos.y, t: 0, top: v.displayPos.y, fall: true, hurt: hurt || false });
+  v.dragging = true;
+}
+
+/** Limpa animações de pulo/queda que ficaram "presas" (token.anim de uma vez com 'hold'). */
+export function clearAirAnim(v) {
+  if (!v) return;
+  if (v.oneShot && ['jump', 'fall', 'land'].includes(v.animState)) { v.oneShot = false; v.animState = 'idle'; v.animTime = 0; }
+  if (v.act) { v.act.vy = 0; v.act.airT = 0; }
+}
+
+function stepJump(app, v, J, dt) {
+  const e = v.e;
+  dt = Math.min(dt, 0.05);
+  J.t += dt;
+  // controle no ar (suave)
+  const dir = J.dir;
+  if (dir && !J.fall) {
+    const sp = Math.max(Math.hypot(J.vx, J.vz), 2.4);
+    J.vx += (dir.x * sp - J.vx) * Math.min(1, dt * 3);
+    J.vz += (dir.z * sp - J.vz) * Math.min(1, dt * 3);
+    e.facing = Math.atan2(dir.z, dir.x);
+  }
+  J.vy -= GRAVITY * dt;
+  const body = e.pose === 'crouch' ? crouchBody(e) : e;
+  const from = [v.displayPos.x, J.y, v.displayPos.z];
+  const { pos } = app.physics.constrain(body, from, [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt]);
+  let y = J.y + J.vy * dt;
+  const ground = app.scenes.surfaceHeightAt(pos[0], pos[2], Math.max(J.y, y) + 0.08, e.id);
+  let landed = false;
+  if (y <= ground) { if (J.vy <= 0) landed = true; y = ground; }
+  J.y = y;
+  J.top = Math.max(J.top, y);
+  place(app, v, pos[0], y, pos[2]);
+  if (landed || J.t > 6) {
+    B.jumps.delete(e.id);
+    landSquash(v);
+    clearAirAnim(v);
+    const at = [pos[0], y, pos[2]];
+    // o passo de pouso passa pelo núcleo (rastros na neve) e o pacote toca o som de pouso
+    footsteps.forceLand = true;
+    try { app.scenes.playStep(at, v); } finally { footsteps.forceLand = false; }
+    synth(app, 'land', at, Math.min(1, 0.35 + Math.abs(J.vy) * 0.06));
+    const drop = J.top - y;
+    scheduleCommit(app, v, 60);
+    // dano de queda (V5, 51): o gancho grava posição + "deitado" + dano no servidor numa mensagem só e avisa no chat
+    let reported = false;
+    try { reported = !!B.hooks.landed?.(v, { drop, fall: !!J.fall, hurt: J.hurt || false, at }); } catch (err) { console.warn('[ações] queda', err); }
+    if (drop > 3.2 && app.interaction.canControl(e)) {
+      app.cameras.shake?.(Math.min(0.35, drop * 0.04), 0.35);
+      if (!reported) app.postChat?.({ type: 'system', text: `💥 **${e.name || 'Alguém'}** caiu de ${drop.toFixed(1).replace('.', ',')} m.` })?.catch?.(() => { });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- movimentos roteirizados
+/** script: { update(view, t, dt) → true quando acabar, end?(view), extra?: mudanças gravadas junto, cancel?() } */
+export function runScript(app, tokenId, script) {
+  const v = app.scenes.view(tokenId);
+  if (!v) return false;
+  B.scripts.get(tokenId)?.cancel?.('replaced');
+  script.t = 0;
+  B.scripts.set(tokenId, script);
+  clearTimeout(app.interaction._followCommit);
+  return true;
+}
+function tickScripts(app, dt) {
+  for (const [id, s] of B.scripts) {
+    const v = app.scenes.view(id);
+    if (!v || !app.store.entity(id)) { B.scripts.delete(id); try { s.cancel?.('gone'); } catch { } continue; }
+    s.t += Math.min(dt, 0.05);
+    let done = true;
+    try { done = s.update(v, s.t, dt); } catch (err) { console.warn('[ações] movimento', err); }
+    if (!done) continue;
+    B.scripts.delete(id);
+    try { s.end?.(v); } catch (err) { console.warn('[ações] movimento', err); }
+    if (B.jumps.has(id)) continue;
+    // o apoio sumiu durante o movimento (objeto apagado): cai em vez de ficar no ar
+    const p = v.displayPos, g = app.scenes.surfaceHeightAt(p.x, p.z, p.y + 0.3, id);
+    if (p.y - g > 0.35) { if (s.extra) rawUpdate(app, id, s.extra); startFall(app, v); continue; }
+    if (!s.noCommit) commitNow(app, v, s.extra || null);
+  }
+}
+
+// ---------------------------------------------------------------- agachar / poses simples
+export async function setPose(app, tokenId, pose) {
+  const e = app.store.entity(tokenId);
+  if (!e || inVehicle(e)) return;
+  const changes = { pose: pose || null };
+  if (!pose || !['sit', 'lie', 'sleep', 'hidden'].includes(pose)) changes.furniture = null;
+  if (e.concealed && pose !== 'hidden') changes.concealed = null;
+  if (pose === 'sleep') changes.expression = 'sleep';
+  else if (e.expression === 'sleep') changes.expression = null;
+  if (pose && pose !== e.pose && pose !== 'crouch') changes.anim = { name: pose === 'sit_floor' ? 'sit_floor' : pose, t: Date.now() };
+  await updateToken(app, tokenId, changes).catch(err => app.toast(err.message, 'error'));
+}
+
+export function crouch(app, tokenId = null) {
+  const ids = tokenId ? [tokenId] : controlled(app);
+  let any = false;
+  for (const id of ids) {
+    const e = app.store.entity(id);
+    if (!e || app.scenes.isDead(e) || B.carriers.has(id) || inVehicle(e) || e.pose === 'swim') continue; // no veículo o C/Ctrl não mexe no assento; nadando é do pacote D
+    if ((e.drunk || 0) >= 0.95 && !app.store.isGM) continue; // caído de bêbado
+    if (B.climbs.has(id)) { B.hooks.letGo?.(id); any = true; continue; }          // escalando: solta
+    if (B.scripts.has(id) || B.jumps.has(id)) continue;
+    any = true;
+    if (RESTING.has(e.pose || '')) { standUp(app, id); continue; }
+    setPose(app, id, e.pose === 'crouch' ? '' : 'crouch');
+  }
+  return any;
+}
+
+let _gateT = 0;
+/** Aviso de bloqueio de movimento sem repetir a cada quadro. */
+function gateToast(app, text) {
+  const now = performance.now();
+  if (now - _gateT < 3000) return;
+  _gateT = now;
+  app.toast(text, 'info', 2500);
+}
+
+/** Tokens controlados agora: o da 3ª pessoa ou os selecionados que posso mover. */
+export function controlled(app) {
+  const it = app.interaction;
+  if (app.cameras.mode === 'follow') { const f = app.cameras.followTarget?.e; return f && it.canControl(f) ? [f.id] : []; }
+  return it.selectedEntities().filter(e => e.kind === 'token' && it.canControl(e)).map(e => e.id);
+}
+
+/** Levantar (sentado, deitado, escondido): volta para o ponto de saída do móvel. */
+export async function standUp(app, tokenId) {
+  if (B.busy.has('stand:' + tokenId)) return;
+  const e = app.store.entity(tokenId);
+  if (!e || inVehicle(e)) return;
+  B.busy.add('stand:' + tokenId);
+  try {
+    const changes = { pose: null, furniture: null };
+    if (e.concealed) changes.concealed = null;
+    if (e.expression === 'sleep') changes.expression = null;
+    const st = e.furniture?.stand;
+    if (Array.isArray(st)) {
+      changes.position = st.map(r3);
+      // quem controla já sai do móvel na hora (andar continua a partir do ponto de saída)
+      const v = app.scenes.view(tokenId);
+      if (v && app.interaction.canControl(e)) { v.displayPos.set(...changes.position); v.targetPos.copy(v.displayPos); clearAirAnim(v); }
+    }
+    await updateToken(app, tokenId, changes);
+    if (e.concealed) synth(app, 'rustle', st || e.position, 0.6);
+  } catch (err) { app.toast(err.message, 'error'); }
+  finally { setTimeout(() => B.busy.delete('stand:' + tokenId), 400); }
+}
+
+// ---------------------------------------------------------------- instalação
+export function installMovement(app, { tryBreakFree }) {
+  const it = app.interaction;
+
+  // ganchos de 3ª pessoa (o do veículo do pacote C roda antes e assume quem está no veículo)
+  it.followHooks.push(ctx => {
+    const v = ctx.view, e = v.e, id = e.id;
+    if (inVehicle(e)) return;
+    const carrier = B.carriers.get(id);
+    if (carrier) { ctx.handled = true; if (ctx.dir) tryBreakFree(id, true); return; }
+    if (B.scripts.has(id)) { ctx.handled = true; return; }
+    if ((B.trips.get(id) || 0) > performance.now()) { ctx.handled = true; return; }
+    // caído de bêbado (V5, 81): o jogador não anda ajoelhado/caído — só o mestre move o token
+    if ((e.drunk || 0) >= 0.95 && !app.store.isGM) { ctx.handled = true; if (ctx.dir) gateToast(app, '🥴 Caído de bêbado — só o mestre pode mover. Comer ou beber água ajuda a passar.'); return; }
+    const J = B.jumps.get(id);
+    if (J) {
+      ctx.handled = true; J.dir = ctx.dir ? { x: ctx.dir.x, z: ctx.dir.z } : null;
+      // no ar, indo contra uma parede escalável: agarra (estilo BotW)
+      if (ctx.dir && !J.fall && J.t > 0.12) B.hooks.tryClimb?.(v, { push: ctx.dt, dir: ctx.dir, air: true });
+      return;
+    }
+    if (B.climbs.has(id)) { ctx.handled = true; B.hooks.climbInput?.(v, ctx); return; }
+    if (B.busy.has('stand:' + id)) { ctx.handled = true; return; } // levantando
+    const pose = e.pose || '';
+    if (ctx.dir && RESTING.has(pose)) { ctx.handled = true; standUp(app, id); return; }
+    if (RESTING.has(pose)) return;
+    B.hooks.drunkCtx?.(v, ctx);                // cambalear, controles trocados
+    if (pose === 'crouch') {
+      ctx.handled = true;
+      if (ctx.dir) stepMove(app, v, ctx.dir, 3.2 * CROUCH_SPEED * (ctx.speedMul || 1), ctx.dt, crouchBody(e));
+      return;
+    }
+    B.hooks.gaitCtx?.(v, ctx);                 // andar / passos calmos / correr
+    if (ctx.dir && B.hooks.tryClimb?.(v, { push: ctx.dt, dir: ctx.dir })) { ctx.handled = true; return; } // empurrando contra parede escalável
+  });
+
+  // portão de movimento: morto não anda (só o mestre move); carregado também não; tombo de bêbado
+  const prevGate = it.moveGate;
+  it.moveGate = e => {
+    const g = prevGate ? prevGate(e) : null;
+    if (g && !g.ok) return g;
+    if (e?.kind === 'token') {
+      if (!app.store.isGM) {
+        if (app.scenes.isDead(e)) return { ok: false, reason: '☠️ Morto — só o mestre pode mover este token.' };
+        if ((e.drunk || 0) >= 0.95) return { ok: false, reason: '🥴 Caído de bêbado — só o mestre pode mover.' };
+        const c = B.carriers.get(e.id);
+        if (c && c.e?.carry?.style !== 'grab') return { ok: false, reason: `Você está sendo carregado(a) por ${c.e.name || 'alguém'}.` };
+      }
+      if ((B.trips.get(e.id) || 0) > performance.now() && !app.store.isGM) return { ok: false, reason: '🥴 Caído no chão… levantando.' };
+    }
+    return g || { ok: true };
+  };
+
+  // quedas e pulos (de qualquer token meu, em 3ª pessoa ou não) e movimentos roteirizados
+  app.frameHooks.push(dt => {
+    if (!app.store.state) return;
+    for (const [id, J] of B.jumps) {
+      const v = app.scenes.view(id);
+      if (!v || !app.store.entity(id) || inVehicle(v.e)) { B.jumps.delete(id); continue; }
+      stepJump(app, v, J, dt);
+    }
+    if (B.scripts.size) tickScripts(app, dt);
+    // pedido 24: animação de pulo/queda presa depois de pousar (token.anim 'jump' com 'hold') → volta ao normal
+    for (const v of app.scenes.tokens()) {
+      if (!v.oneShot || !['jump', 'fall'].includes(v.animState)) { if (v.act) v.act.airT = 0; continue; }
+      const P = v.act;
+      const grounded = !B.jumps.has(v.e.id) && !(P && (P.hop || Math.abs(P.vy) > 0.6)) && !v.fall;
+      if (!P) continue;
+      P.airT = grounded ? (P.airT || 0) + dt : 0;
+      if (P.airT > 0.3) clearAirAnim(v);
+    }
+  });
+
+  // teclas configuráveis (⚙️ Ajustes → Atalhos)
+  app.keys.on('move.jump', () => jump(app));
+  // agachar: tecla comum alterna ao apertar; Ctrl alterna ao SOLTAR sem combinação (não briga com Ctrl+Z)
+  let pendingMod = null;
+  const isMod = code => /^(Control|Shift|Alt|Meta)/.test(code || '');
+  app.keys.on('move.crouch', ev => {
+    if (isMod(ev.code)) { pendingMod = ev.code; return false; }
+    return crouch(app);
+  });
+  app.keys.on('move.crouch', ev => {
+    if (pendingMod && ev.code === pendingMod) { pendingMod = null; crouch(app); }
+    return false;
+  }, { up: true });
+  window.addEventListener('keydown', ev => { if (pendingMod && ev.code !== pendingMod) pendingMod = null; }, true);
+  window.addEventListener('pointerdown', () => { pendingMod = null; }, true);
+
+  // pulinho sincronizado (tabuleiro) — altura pela ficha
+  app.registerFx('act.hop', fx => {
+    const v = app.scenes.view(fx.id);
+    if (!v) return;
+    startHop(v, fx.h);
+    synth(app, 'throw', v.displayPos.toArray(), 0.25);
+    const dur = v.act?.hop?.dur || 0.55;
+    setTimeout(() => {
+      if (!app.scenes.view(fx.id)) return;
+      footsteps.forceLand = true;
+      try { app.scenes.playStep(v.displayPos.toArray(), v); } finally { footsteps.forceLand = false; }
+      synth(app, 'land', v.displayPos.toArray(), 0.5);
+    }, dur * 1000);
+  });
+
+  // mover (arrastar no tabuleiro) um token sentado/deitado/escondido = ele se levanta
+  app.scenes.on('entity.changed', (e, changes, msg) => {
+    if (e.kind !== 'token' || !changes || msg?.by !== app.store.user.id) return;
+    // saiu/entrou no veículo: zera a velocidade vertical (sem "pulo" ao teleportar para o assento/saída)
+    if ('vehicleId' in changes || 'mountId' in changes || 'seat' in changes) { const v = app.scenes.view(e.id); if (v?.act) { v.act.vy = 0; v.act.teleport = 3; } return; }
+    if (!('position' in changes) || inVehicle(e)) return;
+    if (B.suppressStand.has(e.id) || 'pose' in changes || 'furniture' in changes) return;
+    if (RESTING.has(e.pose || '') && !B.carriers.has(e.id)) {
+      const changes2 = { pose: null, furniture: null };
+      if (e.concealed) changes2.concealed = null;
+      if (e.expression === 'sleep') changes2.expression = null;
+      app.store.updateEntity(e.id, changes2).catch(() => { });
+    }
+  });
+  // veículos de outros (o servidor muda vehicleId sem msg.by meu): mesmo cuidado
+  app.scenes.on('entity.changed', (e, changes) => {
+    if (e?.kind !== 'token' || !changes || !('vehicleId' in changes || 'mountId' in changes)) return;
+    const v = app.scenes.view(e.id);
+    if (!v) return;
+    // entrou/saiu: vai direto ao assento/ponto de saída (sem "deslizar" do banco ao chão, que parecia uma queda)
+    if (!inVehicle(e) && !v.dragging) v.displayPos.copy(v.targetPos);
+    if (v.act) { v.act.vy = 0; v.act.teleport = 3; v.act.teleportUntil = performance.now() + 600; v.act.py = v.displayPos.y; v.act.px = v.displayPos.x; v.act.pz = v.displayPos.z; }
+    const c = v.custom?.controller; // boneco (pacote A): mesma posição de referência, sem "queda" no quadro seguinte
+    if (c && typeof c.speed === 'number') { c.lastPos?.copy?.(v.displayPos); c.vy = 0; c.speed = 0; c.air = null; }
+    clearAirAnim(v);
+  });
+  void tokenH;
+}

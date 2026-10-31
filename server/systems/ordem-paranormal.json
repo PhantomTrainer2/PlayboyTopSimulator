@@ -1,0 +1,1836 @@
+{
+  "id": "ordem-paranormal",
+  "name": "Ordem Paranormal RPG",
+  "version": "1.0.0",
+  "author": "VTT Engine (fan-made)",
+  "description": "Investigação e horror paranormal moderno: agentes da Ordo Realitas, NEX, rituais dos cinco elementos (Sangue, Morte, Conhecimento, Energia e Medo).",
+  "theme": "paranormal",
+  "defaultActorType": "agente",
+  "actorTypes": {
+    "agente": {
+      "label": "Agente",
+      "data": {
+        "classe": "Ocultista",
+        "origem": "",
+        "trilha": "",
+        "patente": "Recruta",
+        "nex": 5,
+        "deslocamento": 9,
+        "atributos": {
+          "AGI": 1,
+          "FOR": 1,
+          "INT": 1,
+          "PRE": 1,
+          "VIG": 1
+        },
+        "pv": {
+          "value": 13,
+          "max": 13
+        },
+        "pe": {
+          "value": 5,
+          "max": 5
+        },
+        "san": {
+          "value": 20,
+          "max": 20
+        },
+        "pvBonus": 0,
+        "peBonus": 0,
+        "sanBonus": 0,
+        "defesaBonus": 0,
+        "pericias": {
+          "acrobacia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "adestramento": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "artes": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "atletismo": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "atualidades": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "ciencias": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "crime": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "diplomacia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "enganacao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "fortitude": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "furtividade": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "iniciativa": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "intimidacao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "intuicao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "investigacao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "luta": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "medicina": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "ocultismo": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "percepcao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "pilotagem": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "pontaria": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "profissao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "reflexos": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "religiao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "sobrevivencia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "tatica": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "tecnologia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "vontade": {
+            "grau": 0,
+            "bonus": 0
+          }
+        },
+        "rituais": [],
+        "habilidades": [],
+        "inventario": [],
+        "notas": ""
+      },
+      "derived": {
+        "nivel": "clamp(floor((@nex + 1) / 5), 1, 20)",
+        "pv.max": "if(@classe == \"Combatente\", 20 + @atributos.VIG + (@nivel - 1) * (4 + @atributos.VIG), if(@classe == \"Especialista\", 16 + @atributos.VIG + (@nivel - 1) * (3 + @atributos.VIG), 12 + @atributos.VIG + (@nivel - 1) * (2 + @atributos.VIG))) + @pvBonus",
+        "pe.max": "if(@classe == \"Combatente\", 2 + @atributos.PRE + (@nivel - 1) * (2 + @atributos.PRE), if(@classe == \"Especialista\", 3 + @atributos.PRE + (@nivel - 1) * (3 + @atributos.PRE), 4 + @atributos.PRE + (@nivel - 1) * (4 + @atributos.PRE))) + @peBonus",
+        "san.max": "if(@classe == \"Combatente\", 12 + (@nivel - 1) * 3, if(@classe == \"Especialista\", 16 + (@nivel - 1) * 4, 20 + (@nivel - 1) * 5)) + @sanBonus",
+        "defesa": "10 + @atributos.AGI + @defesaBonus",
+        "limitePE": "@nivel",
+        "dtRitual": "10 + @limitePE + @atributos.PRE"
+      },
+      "layout": [
+        {
+          "type": "text",
+          "variant": "title",
+          "text": "HUD DE COMBATE / FICHA DE PERSONAGEM"
+        },
+        {
+          "type": "header",
+          "portrait": false,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "classe",
+                  "label": "Classe",
+                  "kind": "select",
+                  "options": [
+                    "Combatente",
+                    "Especialista",
+                    "Ocultista"
+                  ],
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "origem",
+                  "label": "Origem",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "trilha",
+                  "label": "Trilha",
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "nex",
+                  "label": "NEX",
+                  "kind": "number",
+                  "suffix": "%",
+                  "min": 0,
+                  "max": 99,
+                  "step": 5,
+                  "width": "96px"
+                },
+                {
+                  "type": "field",
+                  "path": "patente",
+                  "label": "Patente",
+                  "kind": "select",
+                  "options": [
+                    "Recruta",
+                    "Operador",
+                    "Agente Especial",
+                    "Oficial de Operações",
+                    "Agente de Elite"
+                  ],
+                  "flex": 1
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "op-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "DEFESA",
+                  "path": "defesa"
+                },
+                {
+                  "type": "stat",
+                  "label": "DESLOC.",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                },
+                {
+                  "type": "stat",
+                  "label": "PE / TURNO",
+                  "path": "limitePE"
+                },
+                {
+                  "type": "stat",
+                  "label": "DT RITUAIS",
+                  "path": "dtRitual"
+                },
+                {
+                  "type": "stat",
+                  "label": "INICIATIVA",
+                  "formula": "@pericias.iniciativa.grau + @pericias.iniciativa.bonus",
+                  "signed": true,
+                  "roll": "if(@atributos.AGI > 0, (@atributos.AGI)d20kh1, 2d20kl1) + @pericias.iniciativa.grau + @pericias.iniciativa.bonus",
+                  "rollFlavor": "Iniciativa"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tabs",
+          "id": "op-main",
+          "tabs": [
+            {
+              "label": "Combate",
+              "icon": "⚔️",
+              "children": [
+                {
+                  "type": "row",
+                  "class": "op-hud-grid",
+                  "wrap": false,
+                  "children": [
+                    {
+                      "type": "column",
+                      "class": "op-hud-left",
+                      "children": [
+                        {
+                          "type": "text",
+                          "variant": "label",
+                          "text": "[ GLIFO CENTRAL / ATRIBUTOS ]"
+                        },
+                        {
+                          "type": "radar",
+                          "pentagram": true,
+                          "max": 5,
+                          "attributes": [
+                            {
+                              "key": "AGI",
+                              "abbr": "AGI",
+                              "label": "Agilidade",
+                              "path": "atributos.AGI"
+                            },
+                            {
+                              "key": "INT",
+                              "abbr": "INT",
+                              "label": "Intelecto",
+                              "path": "atributos.INT"
+                            },
+                            {
+                              "key": "VIG",
+                              "abbr": "VIG",
+                              "label": "Vigor",
+                              "path": "atributos.VIG"
+                            },
+                            {
+                              "key": "PRE",
+                              "abbr": "PRE",
+                              "label": "Presença",
+                              "path": "atributos.PRE"
+                            },
+                            {
+                              "key": "FOR",
+                              "abbr": "FOR",
+                              "label": "Força",
+                              "path": "atributos.FOR"
+                            }
+                          ],
+                          "roll": "if(@value > 0, (@value)d20kh1, 2d20kl1)",
+                          "flavor": "Teste de {label}"
+                        },
+                        {
+                          "type": "text",
+                          "variant": "label",
+                          "text": "[ RETRATO DO PERSONAGEM ]"
+                        },
+                        {
+                          "type": "portrait",
+                          "layout": "side",
+                          "size": "md",
+                          "bars": [
+                            {
+                              "path": "pv",
+                              "label": "PV",
+                              "color": "#b3121b"
+                            },
+                            {
+                              "path": "san",
+                              "label": "SAN",
+                              "color": "#4a6cd4"
+                            },
+                            {
+                              "path": "pe",
+                              "label": "PE",
+                              "color": "#c98a1b"
+                            }
+                          ],
+                          "showName": true
+                        }
+                      ]
+                    },
+                    {
+                      "type": "column",
+                      "class": "op-hud-right",
+                      "children": [
+                        {
+                          "type": "text",
+                          "variant": "label",
+                          "text": "[ CARDS DE HABILIDADE / RITUAIS ]"
+                        },
+                        {
+                          "type": "cards",
+                          "path": "rituais",
+                          "costLabel": "PD/PE",
+                          "elements": {
+                            "Sangue": {
+                              "color": "#b3121b",
+                              "icon": "🩸"
+                            },
+                            "Morte": {
+                              "color": "#7d7d7d",
+                              "icon": "💀"
+                            },
+                            "Conhecimento": {
+                              "color": "#d4a017",
+                              "icon": "📖"
+                            },
+                            "Energia": {
+                              "color": "#8e44ad",
+                              "icon": "⚡"
+                            },
+                            "Medo": {
+                              "color": "#e6e6e6",
+                              "icon": "👁"
+                            }
+                          },
+                          "addLabel": "Novo ritual",
+                          "emptyText": "Nenhum ritual conhecido.",
+                          "defaults": {
+                            "name": "NOVO RITUAL",
+                            "element": "Energia",
+                            "cost": 1,
+                            "costResource": "pe",
+                            "description": "",
+                            "formula": "",
+                            "circulo": 1
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "title": "Recursos",
+                  "children": [
+                    {
+                      "type": "grid",
+                      "columns": 3,
+                      "children": [
+                        {
+                          "type": "resource",
+                          "path": "pv",
+                          "label": "Pontos de Vida",
+                          "color": "#b3121b"
+                        },
+                        {
+                          "type": "resource",
+                          "path": "san",
+                          "label": "Sanidade",
+                          "color": "#4a6cd4"
+                        },
+                        {
+                          "type": "resource",
+                          "path": "pe",
+                          "label": "Pontos de Esforço",
+                          "color": "#c98a1b"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "row",
+                      "class": "op-bonus",
+                      "children": [
+                        {
+                          "type": "field",
+                          "path": "pvBonus",
+                          "label": "Bônus PV",
+                          "kind": "number",
+                          "width": "110px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "sanBonus",
+                          "label": "Bônus SAN",
+                          "kind": "number",
+                          "width": "110px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "peBonus",
+                          "label": "Bônus PE",
+                          "kind": "number",
+                          "width": "110px"
+                        },
+                        {
+                          "type": "field",
+                          "path": "defesaBonus",
+                          "label": "Bônus Defesa",
+                          "kind": "number",
+                          "width": "120px"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "conditions"
+                }
+              ]
+            },
+            {
+              "label": "Perícias",
+              "icon": "🎯",
+              "children": [
+                {
+                  "type": "skills",
+                  "path": "pericias",
+                  "attrPath": "atributos",
+                  "list": [
+                    {
+                      "key": "acrobacia",
+                      "label": "Acrobacia",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "adestramento",
+                      "label": "Adestramento",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "artes",
+                      "label": "Artes",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "atletismo",
+                      "label": "Atletismo",
+                      "attr": "FOR"
+                    },
+                    {
+                      "key": "atualidades",
+                      "label": "Atualidades",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "ciencias",
+                      "label": "Ciências",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "crime",
+                      "label": "Crime",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "diplomacia",
+                      "label": "Diplomacia",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "enganacao",
+                      "label": "Enganação",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "fortitude",
+                      "label": "Fortitude",
+                      "attr": "VIG"
+                    },
+                    {
+                      "key": "furtividade",
+                      "label": "Furtividade",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "iniciativa",
+                      "label": "Iniciativa",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "intimidacao",
+                      "label": "Intimidação",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "intuicao",
+                      "label": "Intuição",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "investigacao",
+                      "label": "Investigação",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "luta",
+                      "label": "Luta",
+                      "attr": "FOR"
+                    },
+                    {
+                      "key": "medicina",
+                      "label": "Medicina",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "ocultismo",
+                      "label": "Ocultismo",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "percepcao",
+                      "label": "Percepção",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "pilotagem",
+                      "label": "Pilotagem",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "pontaria",
+                      "label": "Pontaria",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "profissao",
+                      "label": "Profissão",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "reflexos",
+                      "label": "Reflexos",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "religiao",
+                      "label": "Religião",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "sobrevivencia",
+                      "label": "Sobrevivência",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "tatica",
+                      "label": "Tática",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "tecnologia",
+                      "label": "Tecnologia",
+                      "attr": "INT"
+                    },
+                    {
+                      "key": "vontade",
+                      "label": "Vontade",
+                      "attr": "PRE"
+                    }
+                  ],
+                  "columns": [
+                    {
+                      "key": "grau",
+                      "kind": "select",
+                      "label": "Grau de treinamento",
+                      "options": [
+                        {
+                          "value": 0,
+                          "label": "Destreinado"
+                        },
+                        {
+                          "value": 5,
+                          "label": "Treinado (+5)"
+                        },
+                        {
+                          "value": 10,
+                          "label": "Veterano (+10)"
+                        },
+                        {
+                          "value": 15,
+                          "label": "Expert (+15)"
+                        }
+                      ],
+                      "width": "128px"
+                    },
+                    {
+                      "key": "bonus",
+                      "kind": "number",
+                      "label": "Outros bônus",
+                      "width": "56px"
+                    }
+                  ],
+                  "total": "@grau + @bonus",
+                  "roll": "if(@attr > 0, (@attr)d20kh1, 2d20kl1) + @total",
+                  "flavor": "Teste de {label}",
+                  "trainedIf": "@grau > 0"
+                }
+              ]
+            },
+            {
+              "label": "Habilidades",
+              "icon": "✦",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "habilidades",
+                  "costLabel": "PE",
+                  "addLabel": "Nova habilidade",
+                  "emptyText": "Nenhuma habilidade ou poder.",
+                  "defaults": {
+                    "name": "Nova habilidade",
+                    "cost": 0,
+                    "costResource": "pe",
+                    "description": ""
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Inventário",
+              "icon": "🎒",
+              "children": [
+                {
+                  "type": "items",
+                  "path": "inventario",
+                  "addLabel": "Adicionar item",
+                  "columns": [
+                    {
+                      "key": "name",
+                      "label": "Item",
+                      "kind": "text"
+                    },
+                    {
+                      "key": "categoria",
+                      "label": "Cat.",
+                      "kind": "text",
+                      "width": "56px"
+                    },
+                    {
+                      "key": "espacos",
+                      "label": "Esp.",
+                      "kind": "number",
+                      "width": "60px"
+                    },
+                    {
+                      "key": "formula",
+                      "label": "Dano / efeito",
+                      "kind": "formula",
+                      "width": "120px"
+                    }
+                  ],
+                  "defaults": {
+                    "name": "Novo item",
+                    "categoria": "0",
+                    "espacos": 1
+                  },
+                  "total": {
+                    "key": "espacos",
+                    "label": "Carga (espaços)",
+                    "max": "if(@atributos.FOR > 0, 5 * @atributos.FOR, 2)"
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Notas",
+              "icon": "📝",
+              "children": [
+                {
+                  "type": "notes",
+                  "path": "notas",
+                  "label": "Anotações, pistas e histórico",
+                  "rows": 14
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "hud": [
+        {
+          "type": "text",
+          "variant": "title",
+          "text": "HUD DE COMBATE / FICHA DE PERSONAGEM"
+        },
+        {
+          "type": "row",
+          "class": "op-hud-grid",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "class": "op-hud-left",
+              "children": [
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ GLIFO CENTRAL / ATRIBUTOS ]"
+                },
+                {
+                  "type": "radar",
+                  "pentagram": true,
+                  "max": 5,
+                  "attributes": [
+                    {
+                      "key": "AGI",
+                      "abbr": "AGI",
+                      "label": "Agilidade",
+                      "path": "atributos.AGI"
+                    },
+                    {
+                      "key": "INT",
+                      "abbr": "INT",
+                      "label": "Intelecto",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "VIG",
+                      "abbr": "VIG",
+                      "label": "Vigor",
+                      "path": "atributos.VIG"
+                    },
+                    {
+                      "key": "PRE",
+                      "abbr": "PRE",
+                      "label": "Presença",
+                      "path": "atributos.PRE"
+                    },
+                    {
+                      "key": "FOR",
+                      "abbr": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    }
+                  ],
+                  "roll": "if(@value > 0, (@value)d20kh1, 2d20kl1)",
+                  "flavor": "Teste de {label}"
+                },
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ RETRATO DO PERSONAGEM ]"
+                },
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "md",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#b3121b"
+                    },
+                    {
+                      "path": "san",
+                      "label": "SAN",
+                      "color": "#4a6cd4"
+                    },
+                    {
+                      "path": "pe",
+                      "label": "PE",
+                      "color": "#c98a1b"
+                    }
+                  ],
+                  "showName": true
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "op-hud-right",
+              "children": [
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ CARDS DE HABILIDADE / RITUAIS ]"
+                },
+                {
+                  "type": "cards",
+                  "path": "rituais",
+                  "costLabel": "PD/PE",
+                  "elements": {
+                    "Sangue": {
+                      "color": "#b3121b",
+                      "icon": "🩸"
+                    },
+                    "Morte": {
+                      "color": "#7d7d7d",
+                      "icon": "💀"
+                    },
+                    "Conhecimento": {
+                      "color": "#d4a017",
+                      "icon": "📖"
+                    },
+                    "Energia": {
+                      "color": "#8e44ad",
+                      "icon": "⚡"
+                    },
+                    "Medo": {
+                      "color": "#e6e6e6",
+                      "icon": "👁"
+                    }
+                  },
+                  "addLabel": "Novo ritual",
+                  "emptyText": "Nenhum ritual conhecido.",
+                  "defaults": {
+                    "name": "NOVO RITUAL",
+                    "element": "Energia",
+                    "cost": 1,
+                    "costResource": "pe",
+                    "description": "",
+                    "formula": "",
+                    "circulo": 1
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        }
+      ]
+    },
+    "ameaca": {
+      "label": "Ameaça",
+      "tokenBars": [
+        {
+          "path": "pv",
+          "label": "PV",
+          "color": "#b3121b"
+        }
+      ],
+      "data": {
+        "vd": 20,
+        "elemento": "Sangue",
+        "tamanho": "Médio",
+        "deslocamento": 9,
+        "defesa": 15,
+        "atributos": {
+          "AGI": 1,
+          "FOR": 2,
+          "INT": 0,
+          "PRE": 1,
+          "VIG": 2
+        },
+        "pv": {
+          "value": 30,
+          "max": 30
+        },
+        "pericias": {
+          "iniciativa": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "fortitude": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "reflexos": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "vontade": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "percepcao": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "luta": {
+            "grau": 5,
+            "bonus": 0
+          }
+        },
+        "presenca": "",
+        "resistencias": "",
+        "vulnerabilidades": "",
+        "ataques": [],
+        "habilidades": [],
+        "notas": ""
+      },
+      "derived": {},
+      "layout": [
+        {
+          "type": "text",
+          "variant": "title",
+          "text": "FICHA DE AMEAÇA"
+        },
+        {
+          "type": "header",
+          "portrait": true,
+          "fields": [
+            {
+              "type": "row",
+              "children": [
+                {
+                  "type": "field",
+                  "path": "vd",
+                  "label": "VD",
+                  "kind": "number",
+                  "width": "80px"
+                },
+                {
+                  "type": "field",
+                  "path": "elemento",
+                  "label": "Elemento",
+                  "kind": "select",
+                  "options": [
+                    "Sangue",
+                    "Morte",
+                    "Conhecimento",
+                    "Energia",
+                    "Medo",
+                    "Realidade"
+                  ],
+                  "flex": 1
+                },
+                {
+                  "type": "field",
+                  "path": "tamanho",
+                  "label": "Tamanho",
+                  "kind": "select",
+                  "options": [
+                    "Minúsculo",
+                    "Pequeno",
+                    "Médio",
+                    "Grande",
+                    "Enorme",
+                    "Colossal"
+                  ],
+                  "flex": 1
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "class": "op-stats",
+              "children": [
+                {
+                  "type": "stat",
+                  "label": "DEFESA",
+                  "path": "defesa"
+                },
+                {
+                  "type": "stat",
+                  "label": "DESLOC.",
+                  "path": "deslocamento",
+                  "suffix": "m"
+                }
+              ]
+            },
+            {
+              "type": "resource",
+              "path": "pv",
+              "label": "Pontos de Vida",
+              "color": "#b3121b"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "class": "op-hud-grid",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "class": "op-hud-left",
+              "children": [
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ ATRIBUTOS ]"
+                },
+                {
+                  "type": "radar",
+                  "pentagram": true,
+                  "max": 5,
+                  "attributes": [
+                    {
+                      "key": "AGI",
+                      "abbr": "AGI",
+                      "label": "Agilidade",
+                      "path": "atributos.AGI"
+                    },
+                    {
+                      "key": "INT",
+                      "abbr": "INT",
+                      "label": "Intelecto",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "VIG",
+                      "abbr": "VIG",
+                      "label": "Vigor",
+                      "path": "atributos.VIG"
+                    },
+                    {
+                      "key": "PRE",
+                      "abbr": "PRE",
+                      "label": "Presença",
+                      "path": "atributos.PRE"
+                    },
+                    {
+                      "key": "FOR",
+                      "abbr": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    }
+                  ],
+                  "roll": "if(@value > 0, (@value)d20kh1, 2d20kl1)",
+                  "flavor": "Teste de {label}"
+                },
+                {
+                  "type": "skills",
+                  "path": "pericias",
+                  "attrPath": "atributos",
+                  "title": "Perícias",
+                  "list": [
+                    {
+                      "key": "iniciativa",
+                      "label": "Iniciativa",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "fortitude",
+                      "label": "Fortitude",
+                      "attr": "VIG"
+                    },
+                    {
+                      "key": "reflexos",
+                      "label": "Reflexos",
+                      "attr": "AGI"
+                    },
+                    {
+                      "key": "vontade",
+                      "label": "Vontade",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "percepcao",
+                      "label": "Percepção",
+                      "attr": "PRE"
+                    },
+                    {
+                      "key": "luta",
+                      "label": "Luta",
+                      "attr": "FOR"
+                    }
+                  ],
+                  "columns": [
+                    {
+                      "key": "grau",
+                      "kind": "number",
+                      "label": "Bônus de treino",
+                      "width": "56px"
+                    },
+                    {
+                      "key": "bonus",
+                      "kind": "number",
+                      "label": "Outros",
+                      "width": "56px"
+                    }
+                  ],
+                  "total": "@grau + @bonus",
+                  "roll": "if(@attr > 0, (@attr)d20kh1, 2d20kl1) + @total",
+                  "flavor": "Teste de {label}"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "op-hud-right",
+              "children": [
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ ATAQUES ]"
+                },
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "elements": {
+                    "Sangue": {
+                      "color": "#b3121b",
+                      "icon": "🩸"
+                    },
+                    "Morte": {
+                      "color": "#7d7d7d",
+                      "icon": "💀"
+                    },
+                    "Conhecimento": {
+                      "color": "#d4a017",
+                      "icon": "📖"
+                    },
+                    "Energia": {
+                      "color": "#8e44ad",
+                      "icon": "⚡"
+                    },
+                    "Medo": {
+                      "color": "#e6e6e6",
+                      "icon": "👁"
+                    }
+                  },
+                  "addLabel": "Novo ataque",
+                  "defaults": {
+                    "name": "Ataque",
+                    "formula": "2d6",
+                    "damage": true,
+                    "element": "Sangue",
+                    "actionLabel": "Atacar"
+                  }
+                },
+                {
+                  "type": "text",
+                  "variant": "label",
+                  "text": "[ HABILIDADES ]"
+                },
+                {
+                  "type": "cards",
+                  "path": "habilidades",
+                  "elements": {
+                    "Sangue": {
+                      "color": "#b3121b",
+                      "icon": "🩸"
+                    },
+                    "Morte": {
+                      "color": "#7d7d7d",
+                      "icon": "💀"
+                    },
+                    "Conhecimento": {
+                      "color": "#d4a017",
+                      "icon": "📖"
+                    },
+                    "Energia": {
+                      "color": "#8e44ad",
+                      "icon": "⚡"
+                    },
+                    "Medo": {
+                      "color": "#e6e6e6",
+                      "icon": "👁"
+                    }
+                  },
+                  "addLabel": "Nova habilidade",
+                  "defaults": {
+                    "name": "Habilidade",
+                    "description": ""
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Detalhes",
+          "collapsible": true,
+          "children": [
+            {
+              "type": "field",
+              "path": "presenca",
+              "label": "Presença Perturbadora",
+              "kind": "textarea",
+              "rows": 2
+            },
+            {
+              "type": "field",
+              "path": "resistencias",
+              "label": "Resistências / Imunidades",
+              "kind": "textarea",
+              "rows": 2
+            },
+            {
+              "type": "field",
+              "path": "vulnerabilidades",
+              "label": "Vulnerabilidades",
+              "kind": "textarea",
+              "rows": 2
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        },
+        {
+          "type": "notes",
+          "path": "notas",
+          "label": "Notas do mestre",
+          "rows": 5
+        }
+      ],
+      "hud": [
+        {
+          "type": "text",
+          "variant": "title",
+          "text": "AMEAÇA PARANORMAL"
+        },
+        {
+          "type": "row",
+          "class": "op-hud-grid",
+          "wrap": false,
+          "children": [
+            {
+              "type": "column",
+              "class": "op-hud-left",
+              "children": [
+                {
+                  "type": "radar",
+                  "pentagram": true,
+                  "max": 5,
+                  "attributes": [
+                    {
+                      "key": "AGI",
+                      "abbr": "AGI",
+                      "label": "Agilidade",
+                      "path": "atributos.AGI"
+                    },
+                    {
+                      "key": "INT",
+                      "abbr": "INT",
+                      "label": "Intelecto",
+                      "path": "atributos.INT"
+                    },
+                    {
+                      "key": "VIG",
+                      "abbr": "VIG",
+                      "label": "Vigor",
+                      "path": "atributos.VIG"
+                    },
+                    {
+                      "key": "PRE",
+                      "abbr": "PRE",
+                      "label": "Presença",
+                      "path": "atributos.PRE"
+                    },
+                    {
+                      "key": "FOR",
+                      "abbr": "FOR",
+                      "label": "Força",
+                      "path": "atributos.FOR"
+                    }
+                  ],
+                  "roll": "if(@value > 0, (@value)d20kh1, 2d20kl1)",
+                  "flavor": "Teste de {label}"
+                },
+                {
+                  "type": "portrait",
+                  "layout": "side",
+                  "size": "sm",
+                  "bars": [
+                    {
+                      "path": "pv",
+                      "label": "PV",
+                      "color": "#b3121b"
+                    }
+                  ],
+                  "showName": true
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "class": "op-hud-right",
+              "children": [
+                {
+                  "type": "cards",
+                  "path": "ataques",
+                  "elements": {
+                    "Sangue": {
+                      "color": "#b3121b",
+                      "icon": "🩸"
+                    },
+                    "Morte": {
+                      "color": "#7d7d7d",
+                      "icon": "💀"
+                    },
+                    "Conhecimento": {
+                      "color": "#d4a017",
+                      "icon": "📖"
+                    },
+                    "Energia": {
+                      "color": "#8e44ad",
+                      "icon": "⚡"
+                    },
+                    "Medo": {
+                      "color": "#e6e6e6",
+                      "icon": "👁"
+                    }
+                  },
+                  "compact": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "conditions"
+        }
+      ]
+    }
+  },
+  "conditions": [
+    {
+      "id": "abalado",
+      "label": "Abalado",
+      "icon": "😨",
+      "color": "#c9a227",
+      "description": "Sofre –1d20 em testes. Se ficar abalado novamente, fica apavorado."
+    },
+    {
+      "id": "apavorado",
+      "label": "Apavorado",
+      "icon": "😱",
+      "color": "#e67e22",
+      "description": "Sofre –2d20 em testes de perícia e deve fugir da fonte do medo."
+    },
+    {
+      "id": "atordoado",
+      "label": "Atordoado",
+      "icon": "💫",
+      "color": "#f1c40f",
+      "description": "Fica desprevenido e não pode fazer ações."
+    },
+    {
+      "id": "caido",
+      "label": "Caído",
+      "icon": "⬇️",
+      "color": "#95a5a6",
+      "description": "Deitado no chão. –5 na Defesa contra ataques corpo a corpo; deslocamento de 1,5m."
+    },
+    {
+      "id": "cego",
+      "label": "Cego",
+      "icon": "🙈",
+      "color": "#7f8c8d",
+      "description": "Fica desprevenido e lento; não pode fazer testes de Percepção para observar."
+    },
+    {
+      "id": "confuso",
+      "label": "Confuso",
+      "icon": "🌀",
+      "color": "#9b59b6",
+      "description": "Comporta-se de modo aleatório (role 1d6 no início do turno)."
+    },
+    {
+      "id": "debilitado",
+      "label": "Debilitado",
+      "icon": "🥀",
+      "color": "#a0522d",
+      "description": "Sofre –2d20 em testes de Agilidade, Força e Vigor."
+    },
+    {
+      "id": "desprevenido",
+      "label": "Desprevenido",
+      "icon": "😶",
+      "color": "#bdc3c7",
+      "description": "Despreparado para reagir: –5 na Defesa e –1d20 em Reflexos.",
+      "changes": {
+        "defesa": -5
+      }
+    },
+    {
+      "id": "enlouquecendo",
+      "label": "Enlouquecendo",
+      "icon": "🧠",
+      "color": "#6c3483",
+      "description": "Sanidade chegou a 0. Se não for acalmado até o fim da cena, enlouquece permanentemente."
+    },
+    {
+      "id": "enredado",
+      "label": "Enredado",
+      "icon": "🕸️",
+      "color": "#7e7e5e",
+      "description": "Fica lento, vulnerável e sofre –1d20 em testes de ataque."
+    },
+    {
+      "id": "envenenado",
+      "label": "Envenenado",
+      "icon": "🤢",
+      "color": "#27ae60",
+      "description": "Sofre o efeito do veneno (geralmente perda de PV no início de cada turno)."
+    },
+    {
+      "id": "fatigado",
+      "label": "Fatigado",
+      "icon": "😓",
+      "color": "#a39e93",
+      "description": "Fica fraco e vulnerável. Se ficar fatigado novamente, fica exausto."
+    },
+    {
+      "id": "inconsciente",
+      "label": "Inconsciente",
+      "icon": "😵",
+      "color": "#34495e",
+      "description": "Fica indefeso e não pode fazer ações."
+    },
+    {
+      "id": "lento",
+      "label": "Lento",
+      "icon": "🐌",
+      "color": "#5d6d7e",
+      "description": "Deslocamento reduzido à metade; não pode correr nem fazer investidas."
+    },
+    {
+      "id": "machucado",
+      "label": "Machucado",
+      "icon": "🩹",
+      "color": "#d35400",
+      "description": "Está com metade ou menos de seus PV máximos."
+    },
+    {
+      "id": "morrendo",
+      "label": "Morrendo",
+      "icon": "☠️",
+      "color": "#7b0000",
+      "description": "PV chegaram a 0. Se iniciar três turnos morrendo na mesma cena, morre."
+    },
+    {
+      "id": "paralisado",
+      "label": "Paralisado",
+      "icon": "🧊",
+      "color": "#5dade2",
+      "description": "Fica imóvel e indefeso; só pode realizar ações puramente mentais."
+    },
+    {
+      "id": "sangrando",
+      "label": "Sangrando",
+      "icon": "🩸",
+      "color": "#c0392b",
+      "description": "No início de cada turno, faça um teste de Vigor (DT 20). Se falhar, perde 1d6 PV."
+    },
+    {
+      "id": "surdo",
+      "label": "Surdo",
+      "icon": "🙉",
+      "color": "#7f8c8d",
+      "description": "Não pode fazer testes de Percepção para ouvir e sofre –2d20 em Iniciativa."
+    },
+    {
+      "id": "vulneravel",
+      "label": "Vulnerável",
+      "icon": "🎯",
+      "color": "#e74c3c",
+      "description": "–2 na Defesa.",
+      "changes": {
+        "defesa": -2
+      }
+    }
+  ],
+  "initiative": "if(@atributos.AGI > 0, (@atributos.AGI)d20kh1, 2d20kl1) + @pericias.iniciativa.grau + @pericias.iniciativa.bonus",
+  "tokenBars": [
+    {
+      "path": "pv",
+      "label": "PV",
+      "color": "#b3121b"
+    },
+    {
+      "path": "san",
+      "label": "SAN",
+      "color": "#4a6cd4"
+    },
+    {
+      "path": "pe",
+      "label": "PE",
+      "color": "#c98a1b"
+    }
+  ],
+  "damageResource": "pv",
+  "resources": [
+    {
+      "path": "pe",
+      "label": "PE"
+    },
+    {
+      "path": "san",
+      "label": "SAN"
+    },
+    {
+      "path": "pv",
+      "label": "PV"
+    }
+  ],
+  "saves": [
+    {
+      "id": "fortitude",
+      "label": "Fortitude (VIG)",
+      "formula": "if(@atributos.VIG > 0, (@atributos.VIG)d20kh1, 2d20kl1) + @pericias.fortitude.grau + @pericias.fortitude.bonus"
+    },
+    {
+      "id": "reflexos",
+      "label": "Reflexos (AGI)",
+      "formula": "if(@atributos.AGI > 0, (@atributos.AGI)d20kh1, 2d20kl1) + @pericias.reflexos.grau + @pericias.reflexos.bonus"
+    },
+    {
+      "id": "vontade",
+      "label": "Vontade (PRE)",
+      "formula": "if(@atributos.PRE > 0, (@atributos.PRE)d20kh1, 2d20kl1) + @pericias.vontade.grau + @pericias.vontade.bonus"
+    }
+  ],
+  "sampleActors": [
+    {
+      "name": "Agente Lívia Moraes",
+      "type": "agente",
+      "data": {
+        "classe": "Ocultista",
+        "origem": "Acadêmica",
+        "trilha": "Conduíte",
+        "patente": "Operador",
+        "nex": 35,
+        "atributos": {
+          "AGI": 2,
+          "FOR": 1,
+          "INT": 3,
+          "PRE": 3,
+          "VIG": 1
+        },
+        "pv": {
+          "value": 26,
+          "max": 31
+        },
+        "pe": {
+          "value": 40,
+          "max": 49
+        },
+        "san": {
+          "value": 42,
+          "max": 50
+        },
+        "pericias": {
+          "acrobacia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "adestramento": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "artes": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "atletismo": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "atualidades": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "ciencias": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "crime": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "diplomacia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "enganacao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "fortitude": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "furtividade": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "iniciativa": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "intimidacao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "intuicao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "investigacao": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "luta": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "medicina": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "ocultismo": {
+            "grau": 10,
+            "bonus": 0
+          },
+          "percepcao": {
+            "grau": 5,
+            "bonus": 0
+          },
+          "pilotagem": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "pontaria": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "profissao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "reflexos": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "religiao": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "sobrevivencia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "tatica": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "tecnologia": {
+            "grau": 0,
+            "bonus": 0
+          },
+          "vontade": {
+            "grau": 5,
+            "bonus": 0
+          }
+        },
+        "rituais": [
+          {
+            "id": "rit-rajada",
+            "name": "RAJADA CAÓTICA",
+            "element": "Energia",
+            "cost": 3,
+            "costResource": "pe",
+            "formula": "8d8",
+            "damage": true,
+            "actionLabel": "Rolar",
+            "description": "Uma descarga instável de Energia paranormal salta das mãos da agente e atinge o alvo."
+          },
+          {
+            "id": "rit-labirinto",
+            "name": "LABIRINTO MENTAL",
+            "element": "Conhecimento",
+            "cost": 3,
+            "costResource": "pe",
+            "formula": "1d4",
+            "actionLabel": "Ativar",
+            "description": "O alvo se perde em corredores impossíveis da própria mente. Efeito: 1d4 rodadas.",
+            "condition": {
+              "id": "confuso",
+              "rounds": 2
+            },
+            "save": {
+              "id": "vontade",
+              "dc": 20
+            }
+          },
+          {
+            "id": "rit-mapa",
+            "name": "MAPA SANGUÍNEO",
+            "element": "Sangue",
+            "cost": 3,
+            "costResource": "pe",
+            "actionLabel": "Marcar",
+            "area": {
+              "shape": "sphere",
+              "size": 1000
+            },
+            "description": "Efeito em área (1km): revela rastros de sangue e criaturas feridas na região."
+          }
+        ],
+        "habilidades": [
+          {
+            "id": "hab-escolhido",
+            "name": "Escolhido pelo Outro Lado",
+            "cost": 0,
+            "description": "Pode conjurar rituais de 1º círculo conhecidos."
+          }
+        ],
+        "inventario": [
+          {
+            "id": "inv-1",
+            "name": "Pistola",
+            "categoria": "I",
+            "espacos": 1,
+            "formula": "1d12"
+          },
+          {
+            "id": "inv-2",
+            "name": "Grimório ritualístico",
+            "categoria": "I",
+            "espacos": 1
+          },
+          {
+            "id": "inv-3",
+            "name": "Lanterna tática",
+            "categoria": "0",
+            "espacos": 1
+          }
+        ],
+        "notas": "Investigando desaparecimentos na Rua Santa Ifigênia."
+      }
+    },
+    {
+      "name": "Zumbi de Sangue",
+      "type": "ameaca",
+      "data": {
+        "vd": 40,
+        "elemento": "Sangue",
+        "tamanho": "Médio",
+        "defesa": 16,
+        "deslocamento": 9,
+        "atributos": {
+          "AGI": 1,
+          "FOR": 3,
+          "INT": 0,
+          "PRE": 1,
+          "VIG": 3
+        },
+        "pv": {
+          "value": 45,
+          "max": 45
+        },
+        "presenca": "DT 15 · 1d6 de dano mental (NEX 5%)",
+        "resistencias": "Sangue 5",
+        "vulnerabilidades": "Morte",
+        "ataques": [
+          {
+            "id": "atk-garras",
+            "name": "Garras",
+            "element": "Sangue",
+            "formula": "2d6 + 3",
+            "damage": true,
+            "actionLabel": "Atacar",
+            "description": "Dois ataques corpo a corpo."
+          }
+        ],
+        "habilidades": [
+          {
+            "id": "hab-frenesi",
+            "name": "Frenesi Sanguinário",
+            "description": "Recebe +1d20 em ataques contra alvos sangrando."
+          }
+        ]
+      }
+    }
+  ]
+}
