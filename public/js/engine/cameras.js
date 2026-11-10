@@ -54,6 +54,9 @@ export class CameraController extends Emitter {
     this.locked = false;     // câmera presa pelo mestre (cena cinematográfica)
     this.mouseLook = false;  // V5 (17): 3ª pessoa/livre — mover o mouse gira a câmera (ponteiro travado; Esc solta)
     this.lookSens = 1;
+    this.aimCamOn = false;   // V7 (1): câmera de mira (Y) — sobre o ombro, pivô no ombro, olha para cima/baixo
+    this.aimCam = 0;         // 0..1 (transição suave)
+    this.shoulder = 1;       // 1 = ombro direito, -1 = esquerdo
     this._bindKeys();
     engine.onUpdate((dt) => this.update(dt), -10);
   }
@@ -98,7 +101,7 @@ export class CameraController extends Emitter {
   /** Gira a câmera de 3ª pessoa/livre por um movimento relativo do mouse (px). */
   look(dx, dy) {
     const s = this.lookSens || 1;
-    if (this.mode === 'follow') { this.followYaw -= dx * 0.0035 * s; this.followPitch = clamp(this.followPitch + dy * 0.003 * s, -0.4, 1.2); }
+    if (this.mode === 'follow') { this.followYaw -= dx * 0.0035 * s; this.followPitch = clamp(this.followPitch + dy * 0.003 * s, this.aimCamOn ? -1.05 : -0.4, 1.2); }
     else if (this.mode === 'free') { this.freeYaw -= dx * 0.003 * s; this.freePitch = clamp(this.freePitch - dy * 0.003 * s, -1.5, 1.5); }
   }
 
@@ -282,16 +285,26 @@ export class CameraController extends Emitter {
   _updateFollow(dt) {
     const v = this.followTarget;
     if (!v || !v.root.parent) { this.setMode('orbit'); return; }
-    const head = v.displayPos.clone().add(new THREE.Vector3(0, (v.e.size?.[1] ?? 1.6) * 0.92, 0));
+    // V7 (1): câmera de mira (aimCamOn): sobre o ombro, mais perto, pivô na altura do ombro (boneco/PNG: o quadro é
+    // 1,25× o corpo), olha para cima/baixo à vontade e segue mais firme (a retícula no centro é a mira de verdade)
+    this.aimCam += ((this.aimCamOn ? 1 : 0) - this.aimCam) * Math.min(1, dt * 7);
+    if (Math.abs(this.aimCam - (this.aimCamOn ? 1 : 0)) < 0.002) this.aimCam = this.aimCamOn ? 1 : 0;
+    const ac = this.aimCam;
+    const sz = v.e.size?.[1] ?? 1.6, bodyH = v.custom ? sz / 1.25 : sz;
+    const head = v.displayPos.clone().add(new THREE.Vector3(0, sz * 0.92 * (1 - ac) + bodyH * 0.9 * ac, 0));
     // sobre o ombro: deslocado lateralmente
     const yaw = this.followYaw, pitch = this.followPitch;
     const back = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const aim = this.aim || 0;
-    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(0.45 + aim * 0.35);
-    const desired = head.clone().addScaledVector(back, this.followDist * (1 - aim * 0.55)).add(side);
-    this.camera.position.lerp(desired, Math.min(1, dt * 8));
+    const sh = this.shoulder || 1;
+    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(((0.45 + aim * 0.35) * (1 - ac) + (0.52 + aim * 0.12) * ac) * sh);
+    let dist = this.followDist * (1 - aim * 0.55) * (1 - ac) + Math.min(this.followDist, 1.75 + bodyH * 0.25) * (1 - aim * 0.38) * ac;
+    if (ac && pitch < 0) dist *= 1 + pitch * 0.4 * ac; // olhando para cima: chega perto (não entra no chão)
+    const desired = head.clone().addScaledVector(back, dist).add(side);
+    if (ac) desired.y = Math.max(desired.y, v.displayPos.y + 0.3);
+    this.camera.position.lerp(desired, Math.min(1, dt * (8 + 10 * ac)));
     const look = head.clone().add(side).addScaledVector(back, -2);
-    this.controls.target.lerp(look, Math.min(1, dt * 10));
+    this.controls.target.lerp(look, Math.min(1, dt * (10 + 14 * ac)));
     this.camera.lookAt(this.controls.target);
   }
 

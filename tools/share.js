@@ -8,6 +8,8 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const C = {
   reset: '\x1b[0m', bold: '\x1b[1m', dim: '\x1b[2m',
@@ -29,6 +31,11 @@ function parsePort() {
 
 const PORT = parsePort();
 const LOCAL_URL = `http://localhost:${PORT}`;
+// V7: o link do túnel vai para data/tunnel-url.txt — a janela ✉️ Convidar da mesa mostra o link pronto (com o código da mesa)
+const DATA_DIR = process.env.VTT_DATA ? path.resolve(process.env.VTT_DATA) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const TUNNEL_FILE = path.join(DATA_DIR, 'tunnel-url.txt');
+const saveTunnel = url => { try { mkdirSync(DATA_DIR, { recursive: true }); writeFileSync(TUNNEL_FILE, url + '\n' + PORT + '\n'); } catch { /* só um atalho para o convite */ } };
+const dropTunnel = () => { try { rmSync(TUNNEL_FILE, { force: true }); } catch { } };
 
 /** Candidatos ao executável do cloudflared (PATH + locais comuns de instalação). */
 function cloudflaredCandidates() {
@@ -164,6 +171,7 @@ async function main() {
       announced = true;
       buffer = '';
       const url = m[0];
+      saveTunnel(url);
       banner([
         `${C.bold}🎲 Mesa online!${C.reset}`,
         '',
@@ -171,6 +179,7 @@ async function main() {
         `${C.cyan}${C.bold}${url}${C.reset}`,
         '',
         'Eles abrem o link, escolhem um nome e o código da sala.',
+        'Dentro da mesa, o botão ✉️ Convidar já mostra este link com o código da mesa.',
         `O servidor precisa continuar rodando (${C.bold}npm start${C.reset} em outro terminal).`,
         'O link muda a cada vez que você roda "npm run share".',
         '',
@@ -192,6 +201,7 @@ async function main() {
 
   const stop = () => {
     clearTimeout(timer);
+    dropTunnel();
     if (!child.killed) child.kill();
   };
   process.on('SIGINT', () => { console.log('\nEncerrando túnel...'); stop(); setTimeout(() => process.exit(0), 300); });

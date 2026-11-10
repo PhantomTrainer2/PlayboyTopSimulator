@@ -34,7 +34,7 @@ function resolveTheme(theme) {
 /**
  * Material (compartilhado/cacheado) para um tema + tipo de dado.
  * @param {string|object} theme id de DICE_THEMES ou objeto de tema customizado
- * @param {string} kind 'd4'|'d6'|'d8'|'d10'|'d10t'|'d12'|'d20'
+ * @param {string} kind 'd4'|'d6'|'d8'|'d10'|'d10t'|'d10u'|'d12'|'d20'
  * @returns {{ material: THREE.Material, core: { color: string, scale: number } (scale × raio inscrito) | null }}
  */
 export function getDieMaterial(theme, kind) {

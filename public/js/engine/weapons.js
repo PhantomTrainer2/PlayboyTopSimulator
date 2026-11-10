@@ -466,7 +466,7 @@ export async function buildWeaponObject(def, app) {
 }
 
 // ---------------------------------------------------------------- acoplamento no token
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _g = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _g = new THREE.Vector3(), _ad = new THREE.Vector3(); // _ad: V7 (1) direção da mira
 
 /** Base com "cima" vindo da mão (polegar): arma de fogo segura pelo esqueleto do boneco (V5, 32). */
 function orientUp(obj, dir, upHint) {
@@ -627,6 +627,10 @@ export class WeaponAttachments {
         const aimPitch = it.aimPitch || 0;
         if (kind === 'launcher') pos.addScaledVector(up, h * 0.16); // no ombro
         dir = facing.clone().multiplyScalar(Math.cos(aimPitch)).addScaledVector(up, Math.sin(aimPitch) - (it.aiming || kind === 'launcher' ? 0 : 0.18)).normalize();
+        // V7 (1): mirando (câmera de mira / modo ação / mira de outro jogador), o cano aponta para o ponto da retícula
+        const ad = this.app.aim?.dirOf?.(e.id, null, _ad, true);
+        it.aimHold = !!ad;
+        if (ad) dir.copy(ad);
       } else if (kind === 'throwable') {
         dir = up.clone().multiplyScalar(0.55).addScaledVector(facing, 0.8).addScaledVector(right, 0.1 * side).normalize();
       } else if (kind === 'magic') {
@@ -643,7 +647,7 @@ export class WeaponAttachments {
           rigHeld = true;
           const gun = kind === 'firearm' || kind === 'bow' || kind === 'launcher';
           // arma de fogo: cano na direção da mão (mirando em 3ª pessoa: para onde mira); lâmina/cajado: para o lado do polegar
-          if (gun) { if (!it.aiming) dir = A.bone.clone(); upHint = A.grip; }
+          if (gun) { if (!it.aiming && !it.aimHold) dir = A.bone.clone(); upHint = A.grip; }
           else dir = A.grip.clone();
         }
       }

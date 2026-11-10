@@ -64,6 +64,21 @@ export function bathAnims(A, K) {
       armR: half ? head : body, armL: half ? body : head, breath: (s + 1) / 2, hairLift: 0, cloth: 0,
     }), c);
   }, face: t => ({ expr: 'serene', blink: 1, mouth: abs(sin(t * TAU * 2)) * 0.15 }) };
+  // V6 (18): banho de banheira — sentado no fundo, encostado na cabeceira, pernas esticadas (joelhos um pouco
+  // dobrados), corpo abaixo da borda; uma mão esfrega o braço/ombro do outro lado e troca no meio do ciclo; de vez
+  // em quando joga água no rosto/pescoço. seat 'floor' (o quadril fica em seatH acima do fundo da banheira).
+  const P = K.P;
+  A.bath_tub = { frames: 32, fps: 8, loop: true, seat: 'floor', seatH: 0.06, phase: true, pose: t => {
+    const s = sin(t * TAU * 4), half = t < 0.5, b = sin(t * TAU);
+    // a mão que esfrega desliza pelo braço do outro lado (apoiado na borda, aberto para o lado)
+    const rub = { pitch: 0.9 + 0.1 * s, roll: -0.35, twist: -1.2, elbow: 1.55 + 0.35 * s, wrist: 0.2 * s, hand: 'flat', curl: 0.2 };
+    const held = { pitch: 0.35, roll: 0.95, twist: 0.2, elbow: 0.35, wrist: 0, hand: 'relax', curl: 0.3 };
+    return P({
+      root: { pitch: -0.62 }, spine: { pitch: -0.08 + 0.015 * b }, head: { pitch: 0.42 + 0.03 * s, roll: 0.06 * s },
+      legL: { pitch: 1.1, roll: 0.06, knee: 0.42, foot: 0.25 }, legR: { pitch: 1.16, roll: 0.04, knee: 0.55, foot: 0.25 },
+      armR: half ? rub : held, armL: half ? held : rub, breath: (b + 1) / 2, ground: false,
+    });
+  }, face: t => ({ expr: 'serene', blink: blinkAt(t, [0.2, 0.55, 0.8], 0.12), mouth: abs(sin(t * TAU * 2)) * 0.06 }) };
   // desentupidor: curvado, as duas mãos juntas no cabo, bombeando
   A.plunge = { frames: 16, fps: 12, loop: true, ik: true, pose: (t, c) => {
     const s = sin(t * TAU * 2);

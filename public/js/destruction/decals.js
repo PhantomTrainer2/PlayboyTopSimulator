@@ -29,20 +29,40 @@ function atlas() {
   };
   const shade = (x, y, r, a = 0.35) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
   // sangue: R = espessura (claro = poça grossa), A = forma
+  // V7 (44): respingos DIRECIONAIS (+x = sentido em que o sangue voava): núcleo alongado, "dedos" que saem para a frente
+  // terminando em gota (ponto de exclamação), gotas-satélite em forma de lágrima cada vez menores, poucas para trás.
+  // 0 = lento (quase redondo) · 1 = rápido/oblíquo (bem alongado) · 2 = grupo de gotas médias · 3 = respingo pesado
+  const tear = (x, y, r, a, stretch) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, 0, r * stretch, r, 0, 0, Math.PI * 2); g.fill(); g.beginPath(); g.moveTo(-r * stretch * 0.6, -r * 0.55); g.lineTo(-r * stretch * 2.1, 0); g.lineTo(-r * stretch * 0.6, r * 0.55); g.closePath(); g.fill(); g.restore(); };
   for (let v = 0; v < 4; v++) cell(v, () => {
-    g.fillStyle = 'rgb(150,150,150)';
-    const cx = 128, cy = 128;
-    blob(cx, cy, 34 + v * 4, 0.45);
-    const n = 14 + v * 4;
-    for (let i = 0; i < n; i++) {
-      const a = v === 3 ? (R() - 0.5) * 0.9 : R() * Math.PI * 2;
-      const d = 40 + R() * 72;
-      const r = Math.max(1.5, (1 - d / 120) * 11 * R() + 1.5);
-      g.fillStyle = `rgb(${120 + R() * 80 | 0},0,0)`;
-      blob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, 0.25, 10);
-      if (R() < 0.35) { g.strokeStyle = 'rgb(130,0,0)'; g.lineWidth = r * 0.7; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30); g.lineTo(cx + Math.cos(a) * (d - r), cy + Math.sin(a) * (d - r)); g.stroke(); }
+    const speed = [0.55, 1.6, 1.0, 1.25][v];
+    const cx = 86 + v * 4, cy = 128;
+    if (v !== 2) {
+      g.fillStyle = 'rgb(160,160,160)';
+      g.save(); g.translate(cx, cy); g.scale(1 + speed * 0.42, 1); blob(0, 0, 26 + v * 4, 0.32, 26); g.restore();
+      g.fillStyle = 'rgb(210,210,210)'; blob(cx - 6, cy, 12 + v * 2, 0.4, 14);
+    } else for (let i = 0; i < 6; i++) { g.fillStyle = `rgb(${150 + R() * 60 | 0},0,0)`; tear(cx - 20 + R() * 60, cy + (R() - 0.5) * 60, 7 + R() * 7, (R() - 0.5) * 0.5, 1.4 + R() * 0.6); }
+    // dedos: do núcleo para a frente, terminando numa gota
+    const nSp = v === 2 ? 4 : 7 + v * 3, spread = Math.max(0.5, 1.7 - speed * 0.55);
+    g.lineCap = 'round';
+    for (let i = 0; i < nSp; i++) {
+      const a = (R() - 0.5) * spread, len = (34 + R() * 58) * (0.7 + speed * 0.38), w = 2.5 + R() * 5;
+      const x0 = cx + Math.cos(a) * 18, y0 = cy + Math.sin(a) * 18, x1 = cx + Math.cos(a) * len, y1 = cy + Math.sin(a) * len;
+      const gr = g.createLinearGradient(x0, y0, x1, y1);
+      gr.addColorStop(0, 'rgb(150,0,0)'); gr.addColorStop(1, 'rgb(115,0,0)');
+      g.strokeStyle = gr; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.fillStyle = 'rgb(165,0,0)'; tear(x1, y1, w * 0.85, a, 1.2 + speed * 0.4);
     }
-    shade(cx - 6, cy - 6, 30, 0.45);
+    // gotas-satélite (lágrimas apontando para a frente, menores ao longe)
+    const nSat = 12 + v * 6;
+    for (let i = 0; i < nSat; i++) {
+      const a = (R() - 0.5) * (spread + 0.3), d = 48 + R() * 95 * (0.75 + speed * 0.3);
+      const r = Math.max(1.2, (1 - d / 175) * 6.5 * R() + 1.2);
+      g.fillStyle = `rgb(${115 + R() * 85 | 0},0,0)`;
+      tear(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, a, 1.1 + speed * 0.7);
+    }
+    // respingo de volta (poucas, pequenas, para trás)
+    for (let i = 0; i < 4 + v; i++) { const a = Math.PI + (R() - 0.5) * 1.6, d = 30 + R() * 26; g.fillStyle = `rgb(${110 + R() * 60 | 0},0,0)`; blob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.5 + R() * 2.5, 0.2, 8); }
+    shade(cx - 12, cy - 5, 26, 0.5);
   });
   for (let v = 0; v < 2; v++) cell(4 + v, () => {
     for (let i = 0; i < 26; i++) { g.fillStyle = `rgb(${110 + R() * 90 | 0},0,0)`; blob(30 + R() * 196, 30 + R() * 196, 2 + R() * (v ? 9 : 6), 0.2, 10); }
@@ -145,22 +165,24 @@ function makeMaterial(uniforms) {
       .replace('#include <common>', `#include <common>
 attribute vec4 aInfo;
 uniform float uNow, uDryT, uVanishT, uVanish;
-varying vec2 vDUv; varying float vDry; varying float vFade; varying float vKind;`)
+varying vec2 vDUv; varying float vDry; varying float vFade; varying float vKind; varying vec2 vLUv; varying float vDrip;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 float dAge = uNow - aInfo.y;
 float dKind = aInfo.z;
-float grow = dKind > 1.5 && dKind < 2.5 ? 0.16 + 0.84 * (1.0 - exp(-max(dAge, 0.0) / 6.0)) : (dKind > 8.5 ? 0.5 + 0.5 * (1.0 - exp(-max(dAge, 0.0) / 1.2)) : smoothstep(0.0, 0.12, dAge) * (0.8 + 0.2 * smoothstep(0.0, 0.6, dAge)));
+float grow = dKind > 1.5 && dKind < 2.5 ? 0.12 + 0.88 * (1.0 - exp(-max(dAge, 0.0) / 13.0)) : (dKind > 8.5 ? 0.5 + 0.5 * (1.0 - exp(-max(dAge, 0.0) / 1.2)) : smoothstep(0.0, 0.12, dAge) * (0.8 + 0.2 * smoothstep(0.0, 0.6, dAge)));
 if (dAge < 0.0) grow = 0.0;
 transformed *= grow;
 bool dBlood = dKind < 3.5 || dKind > 7.5;
 vDry = dBlood ? clamp(dAge / uDryT, 0.0, 1.0) : 1.0;
 vFade = uVanish > 0.5 ? 1.0 - smoothstep(uVanishT * 0.75, uVanishT, dAge) : 1.0;
 vKind = dKind;
+vLUv = uv;
+vDrip = 0.3 + 0.7 * smoothstep(0.0, 22.0, max(dAge, 0.0)) * (0.75 + 0.25 * fract(aInfo.w * 7.0));
 vDUv = vec2((mod(aInfo.x, 4.0) + uv.x) / 4.0, (3.0 - floor(aInfo.x / 4.0) + uv.y) / 4.0);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uAtlas;
-varying vec2 vDUv; varying float vDry; varying float vFade; varying float vKind;`)
+varying vec2 vDUv; varying float vDry; varying float vFade; varying float vKind; varying vec2 vLUv; varying float vDrip;`)
       .replace('#include <map_fragment>', `vec4 dTex = texture2D(uAtlas, vDUv);
 vec3 dCol = dTex.rgb;
 bool fBlood = vKind < 3.5 || vKind > 7.5;
@@ -174,10 +196,11 @@ if (fBlood) {
 }
 diffuseColor.rgb = dCol;
 diffuseColor.a *= dTex.a * vFade * (fBlood ? 0.97 : 1.0);
+if (vKind > 2.5 && vKind < 3.5) diffuseColor.a *= smoothstep(1.0 - vDrip - 0.05, 1.0 - vDrip, vLUv.y); // escorre devagar
 if (diffuseColor.a < 0.01) discard;`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = (vKind < 3.5 || vKind > 7.5) ? mix(0.06, 0.85, vDry) : (vKind > 4.5 && vKind < 5.5 ? 0.06 : 0.96);`);
   };
-  m.customProgramCacheKey = () => 'vtt-decals-1';
+  m.customProgramCacheKey = () => 'vtt-decals-2';
   return m;
 }
 
@@ -267,9 +290,9 @@ export function makeDecalView(app) {
         _q2.setFromAxisAngle(XA, Math.PI / 2);
         _q.multiply(_q2);
         if (type !== DECAL.SMEAR) { _q2.setFromAxisAngle(UP, (seed % 628) / 100); _q.multiply(_q2); }
-      } else _q.setFromAxisAngle(UP, rot);
+      } else _q.setFromAxisAngle(UP, -rot); // V7 (44): +x do atlas = sentido do voo (antes espelhado em z)
       _p.set(x, y + 0.002 + (n % 9) * 0.0006, z);
-      _s.set(type === DECAL.STREAK ? s * 1.9 : s, 1, s * (type === DECAL.SMEAR ? 1.6 : type === DECAL.STREAK ? 0.75 : 1));
+      _s.set(type === DECAL.STREAK ? s * 1.9 : type === DECAL.SPLAT && !(flags & 1) ? s * 1.25 : s, 1, s * (type === DECAL.SMEAR ? 1.6 : type === DECAL.STREAK ? 0.75 : 1));
       _m.compose(_p, _q, _s);
       this.mesh.setMatrixAt(n, _m);
       arr[n * 4] = cellFor(type, seed);

@@ -8,7 +8,7 @@ import { getPrimitive, buildPrimitive } from '../engine/primitives.js';
 import { mergeStatic } from '../engine/optimize.js';
 import { M, mat, geo, ctex, rbox, cyl } from './kit.js';
 
-const MAX_VISUAL = 48;          // itens desenhados no máximo (o resto fica "embaixo")
+const MAX_VISUAL = 24;          // V7 (41): cópias desenhadas no máximo; o resto vira "pilha de N"
 const PER_STACK = 6;            // cópias desenhadas de um item empilhado
 const sizeCache = new Map();    // primitiva+params → { w, h, d }
 const emojiTex = new Map();
@@ -103,49 +103,88 @@ function itemObject(it) {
   return { g, w: look.w, h: look.h, d: look.d };
 }
 
+/** V7 (41): rótulo "pilha de N" (material próprio por contagem, com teto de 999). */
+const pileMat = n => { const k = n > 60 ? "60+" : String(n); return mat("cargo-pilem" + k, () => new THREE.MeshStandardMaterial({ map: ctex("cargo-pile" + k, 128, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = "rgba(18,18,18,0.82)"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; g.font = "bold 26px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("pilha de " + k, w / 2, h / 2 + 1); }), transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 })); };
+
 /** Material com alphaTest dos ícones (para pré-compilar). */
 export const cargoWarmMaterial = () => iconMat('📦');
 
-/** Reconstrói a carga visível do veículo (chamar quando o inventário mudar). warm(obj) → Promise: pré-compila. */
+/** Reconstrói a carga visível do veículo (chamar quando o inventário mudar). warm(obj) → Promise: pré-compila.
+ *  V7 (41): vale para a caçamba (meta.cargo) e para o porta-malas (meta.trunkCargo). No máximo MAX_VISUAL itens
+ *  desenhados; o resto (e o que não cabe) vira UMA "pilha de N" na própria área de carga, sem sair dela. */
 export function buildCargo(rt, view, meta, items, warm = null) {
-  const C = meta.cargo;
+  const C = meta.cargo || meta.trunkCargo;
   if (!C) return;
   disposeCargo(rt);
   if (!items?.length) return;
   const parent = C.local || C.attach || view.content;
   const group = new THREE.Group(); group.name = 'cargo'; group.userData.part = true;
-  // lista de objetos a desenhar (empilháveis viram várias cópias)
+  // uma entrada por cópia desenhada (empilháveis viram até PER_STACK cópias); total = unidades reais
   const list = [];
+  let total = 0;
   for (const it of items) {
-    const n = Math.min(PER_STACK, Math.max(1, Math.round(it.qty || 1)));
+    const q = Math.max(1, Math.round(it.qty || 1));
+    total += q;
+    const n = Math.min(PER_STACK, q);
     for (let i = 0; i < n && list.length < MAX_VISUAL; i++) list.push(it);
   }
   const objs = list.map(it => itemObject(it));
-  // maiores primeiro; cada um pode girar 90° para caber
-  const order = objs.map((o, i) => i).sort((a, b) => objs[b].w * objs[b].d - objs[a].w * objs[a].d);
-  const W = C.x1 - C.x0, D = C.z1 - C.z0;
-  let layerY = 0, layerH = 0, rowZ = 0, rowD = 0, x = 0;
+  const W = C.x1 - C.x0, D = C.z1 - C.z0, H = C.h ?? 0.9;
   const gap = 0.03;
-  for (const i of order) {
-    const o = objs[i];
-    let w = o.w, d = o.d, rot = 0;
-    if (w > W && d <= W) { [w, d] = [d, w]; rot = Math.PI / 2; }
-    if (d > D && w <= D && rot === 0) { [w, d] = [d, w]; rot = Math.PI / 2; }
-    if (x + w > W) { x = 0; rowZ += rowD + gap; rowD = 0; }
-    if (rowZ + d > D) { rowZ = 0; rowD = 0; x = 0; layerY += layerH + 0.01; layerH = 0; }
-    if (layerY + o.h > C.h + 0.4) break; // não cabe mais à vista
-    o.g.position.set(C.x0 + x + w / 2, C.y + layerY, C.z1 - rowZ - d / 2);
-    o.g.rotation.y = rot + (Math.sin(i * 12.9898) * 0.06);
-    group.add(o.g);
-    x += w + gap; rowD = Math.max(rowD, d); layerH = Math.max(layerH, o.h);
+  // layout em prateleiras: cada item tenta girar 90° para caber; devolve os que couberam
+  const fitAll = (list2, pile) => {
+    let layerY = 0, layerH = 0, rowZ = 0, rowD = 0, x = 0;
+    const fit = (o, i) => {
+      let w = o.w, d = o.d, rot = 0;
+      if (w > W && d <= W) { [w, d] = [d, w]; rot = Math.PI / 2; }
+      if (d > D && w <= D && rot === 0) { [w, d] = [d, w]; rot = Math.PI / 2; }
+      if (x + w > W) { x = 0; rowZ += rowD + gap; rowD = 0; }
+      if (rowZ + d > D) { rowZ = 0; rowD = 0; x = 0; layerY += layerH + 0.01; layerH = 0; }
+      if (layerY + o.h > H + 0.02 || w > W + 0.01 || d > D + 0.01) return null;
+      const p = { o, x: C.x0 + x + w / 2, y: C.y + layerY, z: C.z1 - rowZ - d / 2, rot: rot + Math.sin(i * 12.9898) * 0.06 };
+      x += w + gap; rowD = Math.max(rowD, d); layerH = Math.max(layerH, o.h);
+      return p;
+    };
+    const out = []; let over = 0;
+    for (let i = 0; i < list2.length; i++) { const p = fit(list2[i], i); if (p) out.push(p); else over++; }
+    // a pilha usa a última vaga (pegada de uma peça): se não couber, sai uma peça da lista e tenta de novo
+    const pileP = pile ? fit(pile, 999) : null;
+    return { out, over, pileP, pileOk: !pile || !!pileP };
+  };
+  // ordem: maiores primeiro (cada um pode girar)
+  let drawn = objs.map((o, i) => i).sort((a, b) => objs[b].w * objs[b].d - objs[a].w * objs[a].d).map(i => objs[i]);
+  let r = fitAll(drawn, null);
+  let pileObj = null;
+  if (r.over > 0 || total > list.length) {
+    // há mais unidades do que as desenhadas: reserva o lugar da pilha (tira o menor item até ela caber)
+    pileObj = makePile(Math.min(W, 0.36), Math.min(D, 0.26), Math.min(H * 0.6, 0.18));
+    for (;;) { r = fitAll(drawn, pileObj); if (r.pileOk || !drawn.length) break; drawn = drawn.slice(0, -1); }
+  }
+  for (const p of r.out) { p.o.g.position.set(p.x, p.y, p.z); p.o.g.rotation.y = p.rot; group.add(p.o.g); }
+  const hidden = total - r.out.length;
+  if (pileObj && r.pileP && hidden > 0) {
+    const p = r.pileP;
+    pileObj.g.position.set(p.x, p.y, p.z); pileObj.g.rotation.y = p.rot;
+    pileObj.label.material = pileMat(hidden);
+    group.add(pileObj.g);
   }
   // uma malha por material (poucos draw calls), sombras e clique → o veículo
   mergeStatic(group, { minGroup: 2 });
   group.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; c.userData.entityId = view.e.id; c.userData.origMat = c.material; } });
-  rt.cargo = { group, objs };
+  rt.cargo = { group, objs, trunk: !!meta.trunkCargo && !meta.cargo, drawn: r.out.length, hidden: total - r.out.length, total };
+  group.visible = !rt.cargo.trunk || rt.trunkA > 0.2;
   // anexa só depois de compilar os materiais novos (no máximo 1,5 s): sem travada no 1º quadro
-  if (warm) Promise.race([warm(group), new Promise(r => setTimeout(r, 1500))]).then(() => { if (rt.cargo?.group === group) parent.add(group); });
+  if (warm) Promise.race([warm(group), new Promise(r2 => setTimeout(r2, 1500))]).then(() => { if (rt.cargo?.group === group) parent.add(group); });
   else parent.add(group);
+}
+
+/** Caixa de "pilha de N" (o rótulo recebe o material da contagem). */
+function makePile(w, d, h) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(rbox(w, h, d, 0.02), M.matte('#b08a5a', 0.9)); box.position.y = h / 2; g.add(box);
+  const label = new THREE.Mesh(geo('cargo-pilep', () => { const q = new THREE.PlaneGeometry(1, 1); q.rotateX(-Math.PI / 2); return q; }), pileMat(2));
+  label.scale.set(w * 0.8, 1, d * 0.8); label.position.y = h + 0.003; g.add(label);
+  return { g, w, h, d, pile: true, label };
 }
 
 export function disposeCargo(rt) {

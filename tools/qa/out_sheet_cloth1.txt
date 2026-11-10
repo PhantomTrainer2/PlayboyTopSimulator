@@ -1,0 +1,23 @@
+{
+ "result": {
+  "n": 22,
+  "sheets": 6,
+  "frameMsAvg": 16,
+  "frameMsMax": 67.8,
+  "portraitMs": 11.7,
+  "files": [
+   "out/v7e3/e2-diag-cloth1-1.png",
+   "out/v7e3/e2-diag-cloth1-2.png",
+   "out/v7e3/e2-diag-cloth1-3.png",
+   "out/v7e3/e2-diag-cloth1-4.png",
+   "out/v7e3/e2-diag-cloth1-5.png",
+   "out/v7e3/e2-diag-cloth1-6.png"
+  ],
+  "errors": [],
+  "pass": true
+ },
+ "console": [
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o",
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o"
+ ]
+}

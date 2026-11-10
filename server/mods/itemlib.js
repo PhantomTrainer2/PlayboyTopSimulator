@@ -83,6 +83,8 @@ export function register(api) {
       applyEntityChanges(SYS, room, sceneId, e, { 'interact.shop.funds': Math.round((have - amount) * 100) / 100 });
       return;
     }
+    const la = api.invLink?.actorOf(room, e); // V7: NPC com ficha → carteira da ficha
+    if (la) { if (!api.invLink.pay(room, la, amount)) throw new Error(`${e.name || 'O NPC'} não tem dinheiro suficiente (tem ${formatValue(api.invLink.total(room, la), cur(room))}).`); return; }
     const inv = invOf(e) || { items: [] };
     const next = payFromItems(inv.items, amount, cur(room));
     if (!next) throw new Error(`${e.name || 'O NPC'} não tem dinheiro suficiente (tem ${formatValue(moneyTotal(inv.items), cur(room))}).`);
@@ -92,6 +94,8 @@ export function register(api) {
   function credit(room, sceneId, e, amount) {
     if (!(amount > 0) || !e) return;
     if (e.kind === 'prop') { if (shopOf(e)) applyEntityChanges(SYS, room, sceneId, e, { 'interact.shop.funds': Math.round(((Number(shopOf(e).funds) || 0) + amount) * 100) / 100 }); return; }
+    const la = api.invLink?.actorOf(room, e);
+    if (la) { api.invLink.add(room, la, amount); return; } // V7: NPC com ficha → carteira da ficha
     for (const c of coinsFor(amount, cur(room)).items) { try { I().add(room, sceneId, e.id, c); } catch { /* sem espaço: o dinheiro se perde */ } }
   }
 
@@ -131,6 +135,8 @@ export function register(api) {
         },
       };
     }
+    // V7 (9/10): token com ficha → dinheiro do inventário único (linhas da ficha; não esbarra nos slots da mochila)
+    if (actor && api.invLink) return { where: 'inventário', total: () => api.invLink.total(room, actor), add: amount => api.invLink.add(room, actor, amount), pay: amount => api.invLink.pay(room, actor, amount) };
     return {
       where: 'inventário',
       total: () => moneyTotal(invOf(tok)?.items || []),

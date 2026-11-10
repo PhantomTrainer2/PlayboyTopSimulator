@@ -2,7 +2,8 @@
 // franjas, mechas laterais, massa de trás (loft de seções), rabos, coques, tranças, dreads,
 // moicano/espetado, textura de fios, brilho anisotrópico. Camadas "de trás" e "da frente".
 import { sectionEdges } from '../rig.js';
-import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, cylShade, rimLight, outline, rng, tubePath, norm, innerShadow } from './util.js';
+import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, cylShade, rimLight, outline, rng, tubePath, norm, innerShadow, TOON, sat, toonCrescent } from './util.js';
+import { headPath } from './head.js'; // V7 (46): sombra do cabelo no rosto (toon)
 import { hairById } from '../catalog.js';
 
 const DEG = Math.PI / 180;
@@ -14,13 +15,22 @@ function hairlineTable(p) {
   const tm = p.line === 'receding' ? 0.24 : 0;
   return [[0, f], [22, f - 0.005], [42, tm || f - 0.035], [62, 0.13], [84, 0.1], [102, 0.08], [118, -0.04], [145, -0.18], [180, -0.27]];
 }
+// V7 (46): interpolação Catmull-Rom (inclinação contínua). Antes era smoothstep, que zerava a inclinação em
+// cada nó da tabela e fazia a testa virar um patamar reto com quinas (a "emenda reta" do cabelo toon).
 function hairlineY(deg, tab) {
   const a = Math.abs(deg);
-  for (let i = 0; i < tab.length - 1; i++) {
+  const n = tab.length;
+  for (let i = 0; i < n - 1; i++) {
     const [a0, y0] = tab[i], [a1, y1] = tab[i + 1];
-    if (a <= a1) { const t = (a - a0) / (a1 - a0); return lerp(y0, y1, t * t * (3 - 2 * t)); }
+    if (a <= a1) {
+      const t = (a - a0) / (a1 - a0);
+      const pm = tab[Math.max(0, i - 1)][1], pp = tab[Math.min(n - 1, i + 2)][1];
+      const m0 = i > 0 ? (y1 - pm) / 2 : (y1 - y0), m1 = i + 2 < n ? (pp - y0) / 2 : (y1 - y0);
+      const t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * m1;
+    }
   }
-  return tab[tab.length - 1][1];
+  return tab[n - 1][1];
 }
 
 /** Prepara o estilo atual (parâmetros + cores). */
@@ -28,8 +38,11 @@ export function hairPrep(S) {
   const r = S.r;
   const st = hairById(r.hair.style);
   const p = { ...st.p };
-  if (r.acc.hat.id === 'hood' || r.acc.hat.id === 'hijab' || r.acc.hat.id === 'helmet_knight' || r.acc.hat.id === 'turban' || r.acc.hat.id === 'kabuto') p.hidden = true;
+  if (r.acc.hat.id === 'hood' || r.acc.hat.id === 'hood_beak' || r.acc.hat.id === 'hijab' || r.acc.hat.id === 'helmet_knight' || r.acc.hat.id === 'turban' || r.acc.hat.id === 'kabuto') p.hidden = true;
   const col = r.hair.color;
+  // V7 (46): no toon o cabelo tem mais volume e um tom de brilho mais claro (anel de luz)
+  // V7 (C1): grisalho real = fios brancos misturados à cor (r.hair.salt 0..1); o anel de luz é neutro (sem tom quente)
+  if (S.toon) return { st, p, col, hi: r.hair.highlight || null, inf: p.vol * 3.4 * 1.1 + (p.vol > 0.02 ? 0.01 : 0), dark: deepen(col, 0.55), light: mix(shade(sat(col, 0.1), lum01(col) < 0.2 ? 0.42 : 0.38), lum01(col) < 0.25 ? '#fff6ea' : '#f4f6fa', lum01(col) < 0.25 ? 0.18 : 0.1), toon: true, salt: r.hair.salt || 0, glow: mix(col, lum01(col) < 0.25 ? '#8a6a5a' : '#c8c4c0', 0.5) };
   return { st, p, col, hi: r.hair.highlight || null, inf: p.vol * 3.4, dark: deepen(col, 0.55), light: mix(shade(col, 0.32), '#fff3e0', lum01(col) < 0.25 ? 0.12 : 0.05) };
 }
 const lum01 = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16 & 255) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114) / 255; };
@@ -44,6 +57,21 @@ function lumpy(pts, dir, amp, rnd) {
     out.push(b);
   }
   return out;
+}
+
+/**
+ * V7 (C1): silhueta em mechas (lóbulos largos e suaves): o deslocamento é uma função contínua do comprimento do
+ * contorno (soma de senos com fase do boneco), não um sorteio por ponto. Antes, cada ponto saía com amplitude
+ * aleatória e a borda ficava serrilhada. Não depende da vista: o contorno é o da cabeça, igual em todos os ângulos.
+ */
+function clumpy(pts, dir, amp, rnd, topK = 0.2) {
+  if (pts.length < 2 || amp <= 0) return pts;
+  const ph = rnd() * 6.283, n = pts.length;
+  return pts.map((p, i) => {
+    const t = i / (n - 1); // topo liso, mechas mais marcadas embaixo
+    const f = 0.8 + 0.12 * Math.sin(t * 13 + ph) + 0.08 * Math.sin(t * 29 + ph * 1.7);
+    return { x: p.x + dir * amp * f * (topK + (1 - topK) * t), y: p.y - amp * 0.15 * t * f };
+  });
 }
 
 // ---------------------------------------------------------------- utilidades de loft
@@ -79,7 +107,70 @@ function sway(S, t) {
 }
 
 /** Pinta uma massa de cabelo: base, sombreamento, fios ao longo das linhas e brilho. */
-function paintMass(S, HC, H, build, box, { strands = null, k = 1, sheenY = null, tips = true } = {}) {
+function paintMass(S, HC, H, build, box, opts = {}) {
+  if (S.toon) return paintMassToon(S, HC, H, build, box, opts);
+  return paintMassPainted(S, HC, H, build, box, opts);
+}
+/**
+ * V7 (C1): caixa de sombra comum a todas as massas do cabelo (tamanho da cabeça, limitado ao da própria massa).
+ * Assim a lua de sombra cai do mesmo lado e com a mesma força na calota, nas mechas e na massa de trás.
+ */
+function shadeBox(S, HC, box) {
+  if (!S.hairHB) { const o = HC.outline(0); S.hairHB = boxOf([...o.L, ...o.R]); }
+  const hb = S.hairHB, mw = box.x1 - box.x0, mh = box.y1 - box.y0;
+  return { x0: box.x0, y0: box.y0, x1: box.x0 + Math.min(hb.x1 - hb.x0, mw * 1.2), y1: box.y0 + Math.min(hb.y1 - hb.y0, mh * 1.2) };
+}
+/**
+ * V7 (46): massa de cabelo toon: cor chapada, sombra de borda dura no lado oposto à luz e embaixo (camadas de dentro),
+ * "anel de luz" (faixa de brilho com a borda de baixo em pontas, típico de anime) e contorno de desenho.
+ */
+function paintMassToon(S, HC, H, build, box, { k = 1, sheenY = null, tips = true, edge = null, strands = null, ring = null } = {}) {
+  const { ctx } = S;
+  build(ctx);
+  if (H.hi && tips) {
+    const g = ctx.createLinearGradient(0, box.y0, 0, box.y1);
+    g.addColorStop(0, H.col); g.addColorStop(0.55, H.col); g.addColorStop(1, mix(H.hi, H.col, 0.2));
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = H.col;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const w = box.x1 - box.x0, h = box.y1 - box.y0;
+  const tint = lum01(H.col) < 0.18 ? '#6a5a88' : '#7e6c9c';
+  // sombra em lua crescente (lado direito e de baixo da massa: as camadas de dentro)
+  toonCrescent(ctx, S, build, shadeBox(S, HC, box), { fx: 0.18, fy: 0.12, tint, alpha: 0.72 * k, minD: HC.W * 0.06 });
+  if (strands && S.detail > 0) strands(ctx); // poucas linhas de separação das mechas (drawStrands no modo toon)
+  if (ring) toonRing(S, HC, H, ring.y, ring.inf, k);
+  // anel de luz
+  if (sheenY !== null) {
+    const y = sheenY, bh = h * 0.07 + 0.004;
+    const n = Math.max(5, Math.round(w / (HC.W * 0.11)));
+    ctx.fillStyle = rgba(H.glow || H.light, (lum01(H.col) < 0.2 ? 0.45 : 0.55) * k); // C1: brilho tingido pela cor do cabelo
+    ctx.beginPath();
+    ctx.moveTo(box.x0 + w * 0.06, y);
+    ctx.quadraticCurveTo(box.x0 + w * 0.35, y - bh * 1.4, box.x0 + w * 0.62, y - bh * 0.3);
+    for (let i = n; i >= 0; i--) {
+      const x = lerp(box.x0 + w * 0.06, box.x0 + w * 0.62, i / n);
+      const dip = Math.sin(i / n * Math.PI);
+      ctx.lineTo(x, y + bh * (i % 2 ? 1.6 : 0.5) * (0.4 + 0.6 * dip));
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  if (S.r.hair.neon) {
+    const g = ctx.createLinearGradient(0, box.y0, 0, box.y1);
+    g.addColorStop(0, rgba('#ffffff', 0.18)); g.addColorStop(0.5, rgba(H.col, 0.1)); g.addColorStop(1, rgba('#ffffff', 0.22));
+    ctx.fillStyle = g; ctx.fillRect(box.x0, box.y0, w, h);
+  }
+  ctx.restore();
+  (edge || build)(ctx); // franja: contorno só nas pontas (sem a "aba de boné" em cima)
+  outline(ctx, S, H.col, 1);
+  if (S.r.hair.neon) {
+    ctx.save(); ctx.shadowColor = H.col; ctx.shadowBlur = Math.max(3, S.pxInv * 0.014);
+    build(ctx); ctx.strokeStyle = rgba(shade(H.col, 0.4), 0.85); ctx.lineWidth = Math.max(S.px * 1.4, 0.002); ctx.stroke();
+    ctx.restore();
+  }
+}
+function paintMassPainted(S, HC, H, build, box, { strands = null, k = 1, sheenY = null, tips = true } = {}) {
   const { ctx } = S;
   build(ctx);
   if (H.hi && tips) {
@@ -128,9 +219,102 @@ function paintMass(S, HC, H, build, box, { strands = null, k = 1, sheenY = null,
 }
 const boxOf = pts => pts.reduce((a, p) => ({ x0: Math.min(a.x0, p.x), x1: Math.max(a.x1, p.x), y0: Math.min(a.y0, p.y), y1: Math.max(a.y1, p.y) }), { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 });
 
+/** V7 (46): "anel de luz" curvo que acompanha a cabeça (faixa clara com a borda de baixo em pontas). */
+function toonRing(S, HC, H, y, inf, k = 1) {
+  const { ctx } = S;
+  const side = HC.cos >= -0.05 ? 1 : -1;
+  const lit = -(Math.sign(HC.ax.x) || 1) * side; // lado da cabeça (x local) que fica na esquerda da tela
+  const N = 9;
+  const top = [], bot = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, x = lerp(lit * 0.92, -lit * 0.3, t);
+    const xx = x * (HC.at(y)[1] + inf * 0.98);
+    const a = HC.surf(xx, y + 0.03 * Math.sin(t * Math.PI), 0, side, inf * 0.98);
+    const b = HC.surf(xx, y - (i % 2 ? 0.085 : 0.035) * (0.5 + 0.5 * Math.sin(t * Math.PI)), 0, side, inf * 0.98);
+    top.push(a); bot.push(b);
+  }
+  if (top.every(p => p.vis < 0.05)) return;
+  // V7 (46): cabelo escuro recebe um anel de luz mais discreto (antes parecia uma faixa cinza de plástico na testa)
+  ctx.fillStyle = rgba(H.glow || H.light, (lum01(H.col) < 0.2 ? 0.3 : 0.45) * k);
+  ctx.beginPath(); ctx.moveTo(top[0].x, top[0].y);
+  smoothPath(ctx, top, false, 0.5, false);
+  for (let i = N; i >= 0; i--) ctx.lineTo(bot[i].x, bot[i].y);
+  ctx.closePath(); ctx.fill();
+}
+const st0 = H => H.st.len ?? 1;
+/** V7 (46): mechas das têmporas (na frente da orelha), afinando em ponta. */
+function templeLocks(S, HC, H, inf) {
+  if (HC.cos < -0.3) return;
+  for (const s of [-1, 1]) {
+    if (Math.abs(HC.sin) > 0.35 && HC.sin * s < 0) continue;
+    const rows = [];
+    for (let i = 0; i <= 4; i++) {
+      const t = i / 4, y = lerp(0.2, -0.16, t);
+      const at = HC.at(y);
+      rows.push({ x: s * (at[1] + inf * 0.35 + 0.02), y, z: at[2] * 0.25, hw: lerp(0.14 + inf * 0.2, 0.015, t * t), zf: 0.14, zb: 0.14 });
+    }
+    const o = loftEdges(S, HC, rows);
+    const build = loftPath(o, 0.1);
+    paintMass(S, HC, H, build, boxOf([...o.L, ...o.R]), { k: 0.9, tips: false });
+  }
+}
+
+/** V7 (46): risca do cabelo (do alto até a franja) — o cabelo "sai" da risca, não parece um capacete. */
+function toonPart(S, HC, H, inf, x0) {
+  const { ctx } = S;
+  const pts = [];
+  for (let i = 0; i <= 5; i++) { const t = i / 5; const y = lerp(0.5, 0.3, t); pts.push(HC.surf(x0 * lerp(0.6, 1, t), y, 0, 1, inf * 0.95)); }
+  if (pts.every(q => q.vis < 0.1)) return;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = rgba(deepen(H.col, 0.65), 0.65); ctx.lineWidth = Math.max(S.px * 0.9, HC.W * 0.02);
+  ctx.beginPath(); smoothPath(ctx, pts, false, 0.5, true); ctx.stroke();
+}
+
+/** V7 (46): sombra de borda dura do cabelo sobre o rosto (multiplicada, recortada na cabeça). */
+function toonCast(S, HC, build, dx, dy) {
+  const { ctx } = S;
+  ctx.save();
+  headPath(HC, -0.005)(ctx); ctx.clip();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.translate(dx, dy);
+  build(ctx);
+  ctx.fillStyle = rgba(TOON.skinShade, 0.95); ctx.fill();
+  ctx.restore();
+}
+
 /** Fios desenhados ao longo de linhas 3D (lista de pontos locais por fio). */
 function drawStrands(S, HC, H, lines, { width = 1, curly = false } = {}) {
   const { ctx } = S;
+  if (S.toon) { // V7 (46): só algumas linhas escuras afiladas separando as mechas (desenho limpo)
+    const dark = lines.filter(l => l.tone < 0);
+    const step = Math.max(1, Math.ceil(dark.length / 7));
+    ctx.lineCap = 'round';
+    for (let i = 0; i < dark.length; i += step) {
+      const P = dark[i].pts.map(([x, y, z]) => HC.P(x, y, z));
+      const m = Math.max(2, Math.ceil(P.length * 0.75));
+      ctx.strokeStyle = rgba(deepen(H.col, 0.6), 0.5);
+      ctx.lineWidth = Math.max(S.px * 0.8, HC.W * 0.014 * width);
+      ctx.beginPath(); smoothPath(ctx, P.slice(P.length - m), false, 0.5, true); ctx.stroke();
+    }
+    // V7 (C1): reflexos claros finos no alto da cabeça (mechas curvas com brilho) e grisalho (fios brancos)
+    const lite = lines.filter(l => l.tone > 0);
+    const stepL = Math.max(1, Math.ceil(lite.length / 4));
+    ctx.strokeStyle = rgba(H.glow || H.light, 0.75);
+    ctx.lineWidth = Math.max(S.px * 0.8, HC.W * 0.012 * width);
+    for (let i = 0; i < lite.length; i += stepL) {
+      const P = lite[i].pts.map(([x, y, z]) => HC.P(x, y, z));
+      ctx.beginPath(); smoothPath(ctx, P.slice(0, Math.max(2, Math.ceil(P.length * 0.6))), false, 0.5, true); ctx.stroke();
+    }
+    if (H.salt > 0) {
+      ctx.strokeStyle = rgba('#f4f5f8', 0.85 * H.salt);
+      ctx.lineWidth = Math.max(S.px * 0.9, HC.W * 0.014 * width);
+      for (let i = 0; i < lines.length; i += 2) {
+        const P = lines[i].pts.map(([x, y, z]) => HC.P(x, y, z));
+        ctx.beginPath(); smoothPath(ctx, P, false, 0.5, true); ctx.stroke();
+      }
+    }
+    return;
+  }
   const n = lines.length;
   ctx.lineCap = 'round';
   for (let i = 0; i < n; i++) {
@@ -177,7 +361,8 @@ function capPath(S, HC, H, inf, tab) {
   const o = HC.outline(inf);
   const jr = S.randFixed(13);
   const amp = (H.p.tex === 'straight' ? 0.18 : 0.32) * (0.3 + inf) * HC.W / 2;
-  o.L = lumpy(o.L, -1, amp, jr); o.R = lumpy(o.R, 1, amp, jr);
+  if (S.toon) { const wild = ['messy', 'spiky', 'curls'].includes(H.p.fringe) || H.p.tex !== 'straight'; const a2 = (wild ? 0.2 : 0.1) * HC.W / 2 * (0.5 + inf * 3); o.L = clumpy(o.L, -1, a2, jr, wild ? 0.6 : 0.2); o.R = clumpy(o.R, 1, a2, jr, wild ? 0.6 : 0.2); } // V7 (46): mechas
+  else { o.L = lumpy(o.L, -1, amp, jr); o.R = lumpy(o.R, 1, amp, jr); }
   if (run.length < 2) return { build: c => { const L = o.L, R = o.R; c.beginPath(); c.moveTo(L[0].x, L[0].y); smoothPath(c, L, false, 0.5, false); smoothPath(c, R.slice().reverse(), false, 0.5, false); c.closePath(); }, o, run };
   // ordena o trecho da esquerda para a direita na tela
   if (run[0].x > run[run.length - 1].x) run.reverse();
@@ -249,15 +434,25 @@ function drawFringe(S, HC, H, inf, tab) {
   if (!kind || kind === 'none' || kind === 'slick') return;
   if (HC.cos < 0.3) return;
   const side = S.r.seed % 2 ? 1 : -1;
-  const poly = fringePoly(kind, side);
+  let poly = fringePoly(kind, side);
   if (!poly) return;
+  // V7 (46): no toon, menos mechas e maiores (franja de anime), em vez de muitos dentinhos iguais
+  if (S.toon && poly.length > 7 && kind !== 'straight') poly = poly.filter((q, i) => i % 2 === 0 || i === poly.length - 1);
   const lift = inf * 0.55 + 0.04;
   const bottom = poly.map(([x, y]) => HC.surf(x * (1 + inf * 0.2), y, lift));
   const top = poly.slice().reverse().map(([x]) => { const deg = Math.asin(clamp(x, -1, 1)) / DEG; return HC.surf(x * 0.98 * (1 + inf * 0.2), Math.max(hairlineY(deg, tab) + 0.06, 0.3), lift); });
   const all = [...bottom, ...top];
   const box = boxOf(all);
+  // V7 (46): franja de anime: pontas afiladas com vãos entre as mechas
+  const toonLocks = S.toon && kind !== 'straight';
+  const rn = S.randFixed(61);
+  const notch = toonLocks ? poly.slice(0, -1).map(([x, y], i) => { const [x2, y2] = poly[i + 1]; const mx = (x + x2) / 2 + (rn() - 0.5) * 0.06, my = (y + y2) / 2 + 0.06 + rn() * 0.05; return HC.surf(mx * (1 + inf * 0.2), my, lift); }) : null;
   const build = c => {
     c.beginPath();
+    if (toonLocks) {
+      c.moveTo(bottom[0].x, bottom[0].y);
+      for (let i = 1; i < bottom.length; i++) { const n = notch[i - 1], b = bottom[i], a = bottom[i - 1]; c.quadraticCurveTo(lerp(a.x, n.x, 0.6), lerp(a.y, n.y, 0.35), n.x, n.y); c.quadraticCurveTo(lerp(n.x, b.x, 0.4), lerp(n.y, b.y, 0.65), b.x, b.y); }
+    } else
     // mechas: pontas arredondadas (curvas pelos pontos), sem serrilhado
     if (kind === 'spiky') { c.moveTo(bottom[0].x, bottom[0].y); for (let i = 1; i < bottom.length; i++) { const a = bottom[i - 1], b = bottom[i]; c.quadraticCurveTo((a.x + b.x) / 2 + (b.y - a.y) * 0.3, (a.y + b.y) / 2 + Math.abs(b.x - a.x) * 0.25, b.x, b.y); } }
     else { c.moveTo(bottom[0].x, bottom[0].y); smoothPath(c, bottom, false, kind === 'messy' || kind === 'curls' ? 0.7 : 0.5, false); }
@@ -265,7 +460,8 @@ function drawFringe(S, HC, H, inf, tab) {
     c.closePath();
   };
   // sombra da franja na testa
-  if (S.detail > 0) {
+  if (S.toon) toonCast(S, HC, build, HC.W * 0.02, HC.H * 0.035);
+  else if (S.detail > 0) {
     const { ctx } = S;
     ctx.save();
     ctx.translate(0, HC.H * 0.03);
@@ -275,7 +471,8 @@ function drawFringe(S, HC, H, inf, tab) {
     ctx.restore();
   }
   const r = S.randFixed(57);
-  paintMass(S, HC, H, build, box, { k: 0.8, tips: false, strands: () => {
+  const edge = S.toon ? c => { c.beginPath(); c.moveTo(bottom[0].x, bottom[0].y); if (toonLocks) { for (let i = 1; i < bottom.length; i++) { const n = notch[i - 1], b = bottom[i], a = bottom[i - 1]; c.quadraticCurveTo(lerp(a.x, n.x, 0.6), lerp(a.y, n.y, 0.35), n.x, n.y); c.quadraticCurveTo(lerp(n.x, b.x, 0.4), lerp(n.y, b.y, 0.65), b.x, b.y); } } else smoothPath(c, bottom, false, 0.5, false); } : null;
+  paintMass(S, HC, H, build, box, { k: 0.8, tips: false, edge, strands: () => {
     if (S.detail < 1) return;
     const lines = [];
     for (let i = 0; i < 18 * S.detail; i++) {
@@ -299,6 +496,7 @@ function backRows(S, HC, H, lenY, inf, opts = {}) {
     const sw = sway(S, t);
     let hw, zc, zf, zb;
     if (y > -0.35) { const at = HC.at(y); hw = at[1] + inf; zc = -Math.max(0.2, at[3]) * 0.25; zf = Math.max(0.2, at[3]) * 0.7 + inf * 0.3; zb = Math.max(0.2, at[3]) * 0.75 + inf; }
+    else if (S.toon && lenY > -0.65) { const at = HC.at(-0.3), kk = clamp((-0.35 - y) / 0.3, 0, 1); hw = (at[1] + inf) * lerp(0.98, 0.78, kk); zc = -0.3 - 0.1 * kk; zf = 0.3; zb = 0.62 + inf * 0.7; } // V7 (46): nuca (curto) junto da cabeça, sem "rabo" para trás
     else { hw = lerp(0.95 + inf, (1.25 + inf) * spread, clamp((-0.35 - y) / 0.8, 0, 1)) * (y < -1.4 ? lerp(1, 0.85, clamp((-1.4 - y) / 1.5, 0, 1)) : 1); zc = -0.95 - inf * 0.5; zf = 0.18; zb = 0.3 + inf * 0.4; }
     rows.push({ x: sw.x, y: y + sw.y, z: zc + sw.z, hw, zf, zb });
   }
@@ -325,7 +523,7 @@ function drawBackMass(S, HC, H, lenKey, inf) {
     }
     drawStrands(S, HC, H, lines, { curly });
   } });
-  if (curly && S.detail > 0) scallop(S, o, H, r);
+  if (curly && S.detail > 0 && !S.toon) scallop(S, o, H, r);
 }
 
 /** Bordas onduladas/cacheadas. */
@@ -357,16 +555,16 @@ function drawSideLocks(S, HC, H, lenKey, inf) {
     const steps = 6;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const y = lerp(0.18, lenY, t);
+      const y = lerp(S.toon ? 0.26 : 0.18, lenY, t); // C1: no toon a mecha começa dentro da calota (topo afinado)
       const sw = sway(S, t);
       let x, z, hw;
       const wave = H.p.tex === 'straight' ? 0 : Math.sin(t * 9 + s) * 0.05;
       if (y > -0.45) { const at = HC.at(Math.max(-0.4, y)); x = s * (Math.max(at[1], 0.9) + inf * 0.55 - 0.02 + wave); z = at[2] * 0.12; hw = lerp(0.2, 0.16, t) + inf * 0.25; }
       else { x = s * lerp(1.0 + inf * 0.5, 1.4, clamp((-0.45 - y) / 0.6, 0, 1)) + s * wave; z = lerp(0.25, 0.9, clamp((-0.45 - y) / 0.6, 0, 1)); hw = lerp(0.22, 0.08, clamp((-0.45 - y) / Math.max(0.1, -0.45 - lenY), 0, 1)) + inf * 0.15; }
-      rows.push({ x: x + sw.x * 0.5, y: y + sw.y, z: z + sw.z * 0.3, hw: hw * (curly ? 1.3 : 1), zf: 0.18, zb: 0.18 });
+      rows.push({ x: x + sw.x * 0.5, y: y + sw.y, z: z + sw.z * 0.3, hw: hw * (curly ? 1.3 : 1) * (S.toon ? (0.12 + 0.88 * Math.sin(Math.min(1, t * 1.8) * Math.PI / 2)) * (1 - Math.pow(t, 2) * 0.8) : 1), zf: 0.18, zb: 0.18 }); // V7 (46): mecha fina no alto, cheia no meio, ponta fina (C1: o topo afina a zero sob a calota, sem aresta reta)
     }
     const o = loftEdges(S, HC, rows);
-    const build = loftPath(o, 0.6);
+    const build = loftPath(o, S.toon ? 0.12 : 0.6);
     const box = boxOf([...o.L, ...o.R]);
     const r = S.randFixed(70 + s);
     paintMass(S, HC, H, build, box, { k: 0.9, strands: () => {
@@ -449,7 +647,7 @@ function drawBlob(S, HC, H, c, r, { curly = false } = {}) {
     const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2, R = (box.x1 - box.x0) / 2;
     for (let i = 0; i < 6 * S.detail; i++) { const a0 = rr() * 6.28; ctx.beginPath(); ctx.arc(cx, cy, R * (0.3 + rr() * 0.6), a0, a0 + 1 + rr()); ctx.stroke(); }
   } });
-  if (curly) scallop(S, o, H, rr);
+  if (curly && !S.toon) scallop(S, o, H, rr);
 }
 
 // ---------------------------------------------------------------- moicano / espetos
@@ -564,9 +762,39 @@ export function drawHairBack(S, HC, H) {
     }
   }
   if (ex === 'bun' || ex === 'manbun') drawBlob(S, HC, H, [0, ex === 'manbun' ? 0.4 : 0.25, -(0.95 + inf)], 0.36);
+  if (p.tex === 'coily' && (ex === null || ex === 'afro')) afroMass(S, HC, H); // C1: volume redondo do afro (≈1,6x a cabeça)
+  if (ex === 'lowbun') drawBlob(S, HC, H, [0, -0.2, -(0.9 + inf)], 0.3); // V7 (C1): coque baixo, preso à nuca
+  if (ex === 'sidebraid' && HC.cos <= -0.2) sideBraid(S, HC, H, inf);
   if (ex === 'puff') drawBlob(S, HC, H, [0, 0.48, -0.55], 0.62, { curly: true });
   if (ex === 'dreads' || ex === 'boxbraids') ropesSet(S, HC, H, p.back, inf, false, { braided: ex === 'boxbraids', n: ex === 'boxbraids' ? 30 : 22, w: ex === 'boxbraids' ? 0.09 : 0.14 });
   if (ex === 'dreads_tied') { const pts = tailPoints(S, HC, [0, 0.2, -(HC.at(0.2)[3] + inf)], -1.4); for (let i = -2; i <= 2; i++) rope(S, HC, H, pts.map(([x, y, z], k) => [x + i * 0.06 * (1 + k * 0.3), y, z]), 0.13, { locs: true, tone: i * 0.05 }); }
+}
+
+/**
+ * V7 (C1): massa do afro: elipse redonda (não cone) atrás da cabeça, com cachos na borda (pequenos círculos
+ * sombreados, sem serrilhado). O centro fica atrás do rosto, então de perfil não cobre a cara.
+ */
+function afroMass(S, HC, H) {
+  const c = HC.P(0, 0.3, -0.45);
+  const rx = HC.W * 0.84, ry = HC.W * 0.74;
+  const build = ctx => { ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); };
+  const box = { x0: c.x - rx, x1: c.x + rx, y0: c.y - ry, y1: c.y + ry };
+  paintMass(S, HC, H, build, box, { k: 0.9, tips: false, sheenY: lerp(box.y0, box.y1, 0.3), strands: ctx => {
+    if (S.detail < 1) return;
+    const r = S.randFixed(93);
+    for (let i = 0; i < 30 * S.detail; i++) { // cachos: pequenos arcos escuros dentro da borda
+      const a = i / (30 * S.detail) * 6.283, R = 0.9 + 0.06 * Math.sin(i * 2.3);
+      const x = c.x + Math.cos(a) * rx * R, y = c.y + Math.sin(a) * ry * R, cr = HC.W * (0.035 + r() * 0.02);
+      ctx.beginPath(); ctx.arc(x, y, cr, Math.PI * 0.1, Math.PI * 1.2); ctx.strokeStyle = rgba(H.dark, 0.55); ctx.lineWidth = S.px * 0.9; ctx.stroke();
+    }
+  } });
+}
+
+/** V7 (C1): trança lateral (uma só, do lado da cabeça virado para a câmera, descendo sobre o ombro). */
+function sideBraid(S, HC, H, inf) {
+  const s = S.r.seed % 2 ? 1 : -1;
+  const pts = tailPoints(S, HC, [s * (1.0 + inf * 0.4), 0.05, -0.05], -1.75, s, 8, 0.2).map(([x, y, z]) => [x, y, y < -0.35 ? Math.max(z, 0.3) : z]);
+  rope(S, HC, H, pts, 0.13, { braided: true });
 }
 
 function ponytail(S, HC, H, pts, w = 1) {
@@ -587,12 +815,16 @@ function ponytail(S, HC, H, pts, w = 1) {
 export function drawHairFront(S, HC, H) {
   const p = H.p;
   const ex = p.extra;
-  const inf = H.inf;
+  // V7 (C1): afro = massa redonda atrás e calota justa na frente (inflar a calota fazia uma aba de chapéu)
+  const afro = p.tex === 'coily' && (ex === null || ex === 'afro');
+  const inf = afro ? Math.min(H.inf, 0.2) : H.inf;
   if (p.line === 'bald' || p.hidden) {
     if (p.line === 'bald' && !p.hidden) baldShine(S, HC);
     return;
   }
   let tab = hairlineTable(p);
+  // V7 (C1): cabelo curto sem mechas nas laterais sobe nas têmporas: a orelha aparece (as mechas de têmpora cobrem a frente)
+  if (S.toon && (!p.sides || p.sides === 'none') && (!p.back || p.back === 'none') && p.line === 'normal') tab = tab.map(([a, y]) => [a, a >= 60 && a <= 110 ? y + 0.07 : y]);
   if (ex === 'undercut' || ex === 'mohawk' || ex === 'buzz' || ex === 'cornrows') {
     // laterais raspadas
     const c = capPath(S, HC, H, 0.02, tab);
@@ -605,8 +837,19 @@ export function drawHairFront(S, HC, H) {
   const cap = capPath(S, HC, H, inf, tab);
   const box = boxOf([...cap.o.L, ...cap.o.R]);
   const curly = p.tex === 'curly' || p.tex === 'coily';
+  // V7 (46): calvície em "ferradura" — recorta a coroa (o cabelo fica só nas laterais e na nuca)
+  const shoe = ex === 'horseshoe';
+  if (shoe) {
+    const { ctx } = S;
+    const top = HC.outline(inf + 0.05, 1, 0.25);
+    ctx.save(); ctx.beginPath();
+    ctx.rect(box.x0 - 1, box.y0 - 1, box.x1 - box.x0 + 2, box.y1 - box.y0 + 2);
+    ctx.moveTo(top.L[0].x, top.L[0].y); for (const q of top.L) ctx.lineTo(q.x, q.y); for (let i = top.R.length - 1; i >= 0; i--) ctx.lineTo(top.R[i].x, top.R[i].y); ctx.closePath();
+    ctx.clip('evenodd');
+  }
   // sombra do cabelo na testa/pescoço
-  if (S.detail > 0 && HC.cos > -0.2) {
+  if (S.toon) { if (HC.cos > -0.2) toonCast(S, HC, cap.build, HC.W * 0.02, HC.H * 0.028); }
+  else if (S.detail > 0 && HC.cos > -0.2) {
     const { ctx } = S;
     ctx.save(); ctx.globalCompositeOperation = 'source-atop';
     ctx.translate(0, HC.H * 0.025);
@@ -614,12 +857,16 @@ export function drawHairFront(S, HC, H) {
     ctx.fillStyle = rgba(S.L.skinShadow, 0.28); ctx.fill();
     ctx.restore();
   }
-  paintMass(S, HC, H, cap.build, box, { sheenY: lerp(box.y0, box.y1, 0.28), tips: false, strands: () => {
+  paintMass(S, HC, H, cap.build, box, { sheenY: S.toon ? null : lerp(box.y0, box.y1, 0.28), tips: false, ring: S.toon ? { y: 0.4, inf } : null, strands: () => {
     if (S.detail < 1) return;
     const lines = capStrands(S, HC, H, inf, tab, 40 * S.detail, p.fringe === 'slick');
     drawStrands(S, HC, H, lines, { curly });
   } });
-  if (curly && S.detail > 0) scallop(S, { L: cap.o.L.filter(q => q.y < box.y1 - 0.01), R: cap.o.R.filter(q => q.y < box.y1 - 0.01) }, H, S.randFixed(41));
+  if (shoe) { S.ctx.restore(); baldShine(S, HC); return; }
+  if (S.toon && (p.part === 'center' || p.part === 'side') && HC.cos > 0.15 && S.detail > 0) toonPart(S, HC, H, inf, p.part === 'center' ? 0 : (S.r.seed % 2 ? 1 : -1) * 0.38);
+  // V7 (46): cabelo curto no toon ganha mechas pontudas nas têmporas (costeleta de anime)
+  if (S.toon && (!p.sides || p.sides === 'none') && (!p.back || p.back === 'none') && p.line !== 'receding' && !['undercut', 'mohawk', 'buzz', 'cornrows', 'afro', 'puff'].includes(ex) && st0(H) >= 1) templeLocks(S, HC, H, inf);
+  if (curly && S.detail > 0 && !S.toon) scallop(S, { L: cap.o.L.filter(q => q.y < box.y1 - 0.01), R: cap.o.R.filter(q => q.y < box.y1 - 0.01) }, H, S.randFixed(41));
   if (ex === 'quiff' || p.fringe === 'swoop') drawBlob(S, HC, H, [0.1, 0.48, 0.45], 0.42);
   if (ex === 'twinbuns') for (const s of [-1, 1]) drawBlob(S, HC, H, [s * 0.62, 0.5, -0.15], 0.3);
   if (ex === 'topknot' && HC.cos > -2) drawBlob(S, HC, H, [0, 0.62, -0.25], 0.24);
@@ -627,6 +874,7 @@ export function drawHairFront(S, HC, H) {
   drawFringe(S, HC, H, inf, tab);
   if (p.sides && p.sides !== 'none' && ex !== 'dreads' && ex !== 'boxbraids') drawSideLocks(S, HC, H, p.sides, inf);
   if (ex === 'dreads' || ex === 'boxbraids') ropesSet(S, HC, H, p.sides || 'chest', inf, true, { braided: ex === 'boxbraids', n: ex === 'boxbraids' ? 30 : 22, w: ex === 'boxbraids' ? 0.09 : 0.14 });
+  if (ex === 'sidebraid' && HC.cos > -0.2) sideBraid(S, HC, H, inf);
   if ((ex === 'pigtails' || ex === 'twinbraids') && HC.cos > 0.3) {
     for (const s of [-1, 1]) {
       const pts = tailPoints(S, HC, [s * 0.95, 0.05, -0.1], ex === 'twinbraids' ? -1.6 : -1.2, s, 7, 0.3).map(([x, y, z]) => [x, y, y < -0.45 ? Math.max(z, 0.5) : z]);

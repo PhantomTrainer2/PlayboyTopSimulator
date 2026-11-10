@@ -271,7 +271,7 @@ export function install(app) {
     onConsume: [],                                   // ganchos: fn({ tokenId, kind, name, heal })
     setPose: (id, pose) => setPose(app, id, pose),
     jump: id => jump(app, id),
-    jumpHeight: id => jumpHeight(app, id).height,    // m (ficha: Atletismo/Acrobacia; sem ficha 0,95)
+    jumpHeight: id => jumpHeight(app, id).height,    // m (ficha: Atletismo/Acrobacia; sem ficha 1,15)
     crouch: id => crouch(app, id),
     standUp: id => standUp(app, id),
     sit: (id, propId = null, near = null) => sit(app, id, propId, near),

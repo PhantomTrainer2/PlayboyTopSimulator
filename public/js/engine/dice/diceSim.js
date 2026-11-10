@@ -182,7 +182,7 @@ export function simulateRoll(requests, opts = {}) {
     if (parts.length === 1) { values[req] = parts[0].value; continue; }
     // d100: dezenas + unidades; 00 + 0 = 100
     const tens = parts.find(p => p.kind === 'd10t');
-    const units = parts.find(p => p.kind === 'd10');
+    const units = parts.find(p => p.kind === 'd10u');
     const total = (tens.value % 10) * 10 + (units.value % 10);
     values[req] = total === 0 ? 100 : total;
   }

@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { B, RESTING, flatDist, r3, updateToken, inVehicle } from './util.js';
 import { showBubble } from './poses.js';
 import { localBox } from './furniture.js';
-import { DANCES, WALK_STYLES, FLOOR_SITS, CLASS_FLOOR_SIT, SEAT_STYLES, LEAN_STYLES, TALK_MOODS, TALK_REACTIONS, REACTION_EMOJI } from '../characters/socialAnims.js';
+import { DANCES, WALK_STYLES, FLOOR_SITS, CLASS_FLOOR_SIT, SEAT_STYLES, LEAN_STYLES, TALK_MOODS, TALK_REACTIONS, REACTION_EMOJI, seatTalkAnim } from '../characters/socialAnims.js';
 
 export { DANCES, WALK_STYLES, FLOOR_SITS, CLASS_FLOOR_SIT, SEAT_STYLES, LEAN_STYLES, TALK_MOODS, TALK_REACTIONS };
 const DANCE_ANIM = Object.fromEntries(DANCES.map(d => [d.id, 'dance_' + d.id]));
@@ -30,7 +30,8 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h =
 export function socialActive(app, v, e) {
   const s = e?.social;
   if (!s || typeof s !== 'object') return false;
-  if ((e.pose && e.pose !== 'stand') || inVehicle(e) || e.climbing || (e.drunk || 0) >= 0.95 || B.carriers.has(e.id)) return false;
+  // V6 (13): conversa vale também sentado (cadeira, sofá, banco, chão); dançar/encostar só de pé
+  if ((e.pose && e.pose !== 'stand' && !(s.k === 'talk' && SEATED_TALK.has(e.pose))) || inVehicle(e) || e.climbing || (e.drunk || 0) >= 0.95 || B.carriers.has(e.id)) return false;
   if (app.scenes.isDead(e)) return false;
   const p = v?.displayPos;
   if (p && Array.isArray(s.p) && Math.hypot(p.x - s.p[0], p.z - s.p[2]) > MOVED) return false;
@@ -51,6 +52,15 @@ export function talkReaction(s, now, out) {
   out.anim = R.listen[(mix(h + k * 104729) + n) % R.listen.length];
   out.speaking = false;
   return out;
+}
+
+const SEATED_TALK = new Set(['sit', 'sit_floor']);
+/** V6 (13): animação sentada com a reação da conversa ("<sentado>~T<reação>") — ou a própria base. Por quadro, sem alocar. */
+export function seatAnim(app, v, e, base) {
+  if (e?.social?.k !== 'talk' || !SEATED_TALK.has(e.pose) || !socialActive(app, v, e)) return base;
+  const o = v._socSeat || (v._socSeat = { anim: '', speaking: false, k: 0 });
+  talkReaction(e.social, serverNow(app), o);
+  return seatTalkAnim(base, o.anim);
 }
 
 /** Animação de boneco/PNG para a atividade social ({ anim, t? }) ou null. Chamado por quadro: não aloca. */

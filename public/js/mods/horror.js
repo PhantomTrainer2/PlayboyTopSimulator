@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { h, clear } from '../ui/dom.js';
 import { createEntity } from '../shared/entities.js';
-import { registerTokenAddon, litBillboard } from '../engine/entities/tokenView.js';
+import { registerTokenAddon, litBillboard, TokenView } from '../engine/entities/tokenView.js';
 import { normalize } from '../characters/catalog.js';
 import { dollTokenSize, service } from '../characters/dollMedia.js';
 import { FrameService, LODS, DIR_THETA } from '../characters/frames.js';
@@ -87,21 +87,50 @@ export function install(app) {
 
   // ---------------------------------------------------------------- pré-aquecimento (material do token + 1ºs quadros)
   let warmed = false;
+  // V6 (22): fantasma nasce com mistura — um token-modelo COM mistura (mesmo caminho do token de verdade: os remendos
+  // de molhado/neve/tingido entram quando a mídia fica pronta) fica fora da cena e é pré-compilado, como o
+  // token-modelo do núcleo; sem isto o 1º fantasma da sessão compilava 3 programas no meio do jogo (3–4 s parado).
+  let ghostTpl = null, ghostQ = null;
+  const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4//9/AwgzwBgAgKAN9bWuqBwAAAAASUVORK5CYII=';
+  async function warmGhost() {
+    const q = app.engine?.settings?.preset || '';
+    if (!app.scenes?.warmObject || !app.scenes.ctx || (ghostTpl && ghostQ === q)) return;
+    ghostQ = q;
+    try {
+      if (!ghostTpl) {
+        ghostTpl = new TokenView(app.scenes.ctx, createEntity('token', { id: '__warm_hx_ghost__', name: 'Fantasma', position: [0, -500, 0], alphaMode: 'blend', depthWrite: false, media: { type: 'image', url: PX } }));
+        for (let i = 0; i < 30 && !ghostTpl.mesh; i++) await new Promise(r => setTimeout(r, 100));
+        await new Promise(r => setTimeout(r, 300));
+      }
+      ghostTpl.root.updateMatrixWorld(true);
+      await app.scenes.warmObject(ghostTpl.root);
+    } catch (err) { logLimited('warn', 'terror aquecer fantasma', err); }
+  }
+  app.engine?.on?.('graphics', () => { if (ghostTpl) { ghostQ = null; setTimeout(warmGhost, 1500); } });
+  // em segundo plano depois que a cena carrega (só o mestre cria monstros): a criação não espera por isso
+  st.on?.('load', () => { if (st.isGM) setTimeout(warmGhost, 4000); });
+  if (st.state && st.isGM) setTimeout(warmGhost, 4000);
   async function warmMaterial() {
+    if (!ghostTpl) warmGhost();
     if (warmed || !app.scenes?.warmObject) return;
     warmed = true;
     try {
       const c = document.createElement('canvas'); c.width = c.height = 8;
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, transparent: false, alphaTest: 0.5, depthWrite: true, emissive: 0xffffff, emissiveIntensity: 0 });
-      mat.emissiveMap = tex;
-      litBillboard(mat);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
-      mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({ map: tex, alphaTest: 0.5 });
-      await app.scenes.warmObject(mesh);
-      mesh.geometry.dispose(); mat.dispose(); mesh.customDepthMaterial.dispose(); mesh.customDistanceMaterial.dispose(); tex.dispose();
+      // V6 (22): também a variante com mistura (fantasmas translúcidos nascem com ela)
+      for (const blend of [false, true]) {
+        const mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, transparent: blend, alphaTest: blend ? 0.02 : 0.5, depthWrite: !blend, emissive: 0xffffff, emissiveIntensity: 0 });
+        mat.emissiveMap = tex;
+        if (blend) mat.forceSinglePass = true; // igual ao token (tokenView)
+        litBillboard(mat);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5 });
+        mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({ map: tex, alphaTest: 0.5 });
+        await app.scenes.warmObject(mesh);
+        mesh.geometry.dispose(); mat.dispose(); mesh.customDepthMaterial.dispose(); mesh.customDistanceMaterial.dispose();
+      }
+      tex.dispose();
     } catch (err) { logLimited('warn', 'terror aquecer', err); }
   }
   /** Pede aos workers os quadros parados (8 lados, LOD pequeno e médio) antes do token existir: nada pinta na thread principal. */
@@ -225,7 +254,13 @@ export function install(app) {
       const r = e.media?.recipe;
       const ghost = r?.horror?.ghost || 0;
       const mat = view.mesh?.material;
-      if (ghost > 0.02 && mat?.userData?.tokGhost && !e.hidden) mat.userData.tokGhost.value = Math.min(0.85, ghost * 0.85 + 0.1 * Math.sin(H.t * 7.3 + H.ph) * Math.sin(H.t * 2.1));
+      // V6 (22): material com mistura (nasce assim — tokenView): a translucidez é a opacidade; o pontilhado antigo
+      // deixava buracos na profundidade e o contorno/GTAO riscava o corpo de linhas pretas
+      if (ghost > 0.02 && mat) {
+        const g = Math.min(0.85, ghost * 0.85 + 0.1 * Math.sin(H.t * 7.3 + H.ph) * Math.sin(H.t * 2.1));
+        if (mat.transparent) { mat.opacity = Math.max(0.12, 1 - g); if (mat.userData?.tokGhost && !e.hidden) mat.userData.tokGhost.value = 0; }
+        else if (mat.userData?.tokGhost && !e.hidden) mat.userData.tokGhost.value = g;
+      }
       const audio = app.audio;
       if (!audio?.ctx || audio.ctx.state !== 'running') { H.last = null; return; }
       const p = view.displayPos;

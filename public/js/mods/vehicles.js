@@ -17,6 +17,7 @@ import { installLasers } from '../vehicles/psychic.js';
 import { installVehiclePanel } from '../vehicles/panel.js';
 import { skillOf } from '../vehicles/handling.js';
 import { HORNS, ENGINES } from '../vehicles/sound.js';
+import { installEngineView } from '../vehicles/engineView.js'; // V7 (X2)
 
 export function install(app) {
   registerAll();
@@ -48,8 +49,14 @@ export function install(app) {
     fireLaser: () => lasers.fire(),
     laser: lasers, // V5 (16): { fire, aimPoint() — ponto sob o cursor de quem monta, lastShot() }
     hornDialog: id => ui.hornDialog(id),
+    // V7 (X2): visão do motor (capô aberto): openEngine(vid), inspectEngine(vid) abre o capô e entra, partAction(vid, partId, action)
+    openEngine: id => engineView.open(id),
+    inspectEngine: (id, tokenId) => engineView.inspect(id, tokenId),
+    partAction: (id, partId, action) => engineView.partAction(id, partId, action),
   };
   app.vehicles.chase = installChase(app, mgr);
+  const engineView = installEngineView(app, mgr); // V7 (X2)
+  app.vehicles.engineView = engineView;
   app.frameHooks.push(() => mgr.keepHulks());
   const save = () => { try { localStorage.setItem('vtt:vehicles', JSON.stringify({ fuelRate: app.vehicles.fuelRate, runOverDamage: app.vehicles.runOverDamage })); } catch { } };
   app.settingsSections.push({

@@ -10,6 +10,7 @@ import { skateboard } from './skate.js';
 import { psychicElephant } from './psychic.js';
 import { buildMount } from './mounts.js';
 import { M } from './kit.js';
+import { mergeStatic } from '../engine/optimize.js';
 
 /** Vidros ficam separados (cada janela quebra sozinha): não entram na junção estática do PropView. */
 function tagGlass(root) {
@@ -17,9 +18,26 @@ function tagGlass(root) {
   root.traverse(o => { if (o.isMesh && (o.material === glass || o.material === dark)) { o.userData.noMerge = true; o.userData.glass = true; } });
 }
 
+/**
+ * V7 (V4, 3): carro parado com menos desenhos. As peças estáticas (sem animação e sem referência de código: pintura
+ * com verniz, vidros, faróis/lanternas, portas, capô e tampa, e tudo que é parte animada) ficam como estão; o resto
+ * vira uma malha por material (mergeStatic). Antes eram ~25 malhas por carro, cada uma com a sua passada de sombra.
+ */
+function fuseCar(root, parts) {
+  const mark = o => { if (o && o.isObject3D) o.userData.noMerge = true; };
+  for (const m of parts?.paintMeshes || []) mark(m);
+  for (const d of parts?.doors || []) mark(d);
+  for (const v of Object.values(parts?.lamps || {})) (Array.isArray(v) ? v : [v]).forEach(mark);
+  root.traverse(o => {
+    if (o.name && /lamp|sig|hood|trunk|door|head|tail|beacon|wheel|tire|rim/i.test(o.name)) mark(o);
+    if (o.isMesh && o.material?.isMeshPhysicalMaterial && o.material.clearcoat > 0) mark(o);
+  });
+  mergeStatic(root, { minGroup: 2 });
+}
+
 export const VEHICLES = new Map(); // id → { id, label, icon, build(params) → { root, parts, meta } }
 
-function def(id, label, icon, build, { category = 'Veículos', defaults = {}, collider = 'box', surface = 'metal', hp = 100 } = {}) {
+function def(id, label, icon, build, { category = 'Veículos', defaults = {}, collider = 'box', surface = 'metal', hp = 100, fuse = false } = {}) {
   // o colisor dos veículos é calculado pelo gerenciador (caixas do meta, acompanhando o movimento)
   VEHICLES.set(id, { id, label, icon, build });
   registerPrimitive(id, {
@@ -29,6 +47,7 @@ function def(id, label, icon, build, { category = 'Veículos', defaults = {}, co
       const res = build(params || {}, ctx);
       const root = res.root;
       tagGlass(root);
+      if (fuse) fuseCar(root, res.parts); // V7 (V4, 3)
       root.userData.animated = true;
       root.userData.veh = { id, parts: res.parts, meta: res.meta, entityId: ctx?.entity?.id };
       return root;
@@ -44,7 +63,7 @@ export function registerAll() {
     ['sedan', 'Sedã', '🚗'], ['hatch', 'Hatch', '🚙'], ['sports', 'Esportivo', '🏎️'], ['suv', 'SUV', '🚙'],
     ['pickup', 'Picape', '🛻'], ['van', 'Van', '🚐'], ['police', 'Viatura policial', '🚓'], ['taxi', 'Táxi', '🚕'],
   ];
-  for (const [k, label, icon] of cars) def('veh:' + k, label, icon, p => buildCar(k, p), { defaults: { color: CAR_SPECS[k].color }, hp: ['suv', 'pickup', 'van'].includes(k) ? 160 : 120 });
+  for (const [k, label, icon] of cars) def('veh:' + k, label, icon, p => buildCar(k, p), { defaults: { color: CAR_SPECS[k].color }, hp: ['suv', 'pickup', 'van'].includes(k) ? 160 : 120, fuse: true });
   def('veh:motorcycle', 'Moto', '🏍️', motorcycle, { defaults: { color: '#b3151d' }, hp: 60 });
   def('veh:truck', 'Caminhão baú', '🚚', p => buildTruck('box', p), { defaults: { color: '#f2f2ee' }, hp: 320 });
   def('veh:dump-truck', 'Caminhão caçamba (basculante)', '🚛', p => buildTruck('dump', p), { defaults: { color: '#e9a21a' }, hp: 340 });

@@ -18,12 +18,18 @@ import {
   registerMapType, makeRng, r3, clamp, snapTo, Builder, terrainEntity, generateHouse, EXTRA_BUILDINGS, pickCar, circlePts,
   PACK_FOOTPRINTS as PACK, FLOOR_H, overlap, itemBox, generateMap, distToPoly, vehicleEntity,
 } from '../engine/generators.js';
+import { makeRelief, reliefTiles, RELIEF_AMP } from './relief.js';
 import { generateEstablishment, assemble } from './establishments.js';
 import { decorate, applyDecor, findRooms } from './horrorDecor.js';
+// V7 (pacote T, 3/20/21/22): cidade fantasma estilo Silent Hill, gente perturbada, cenas em loop, monstros e corpos
+import { installHorrorCity, horrorCityHooks, horrorAfter, silentScene } from './horrorCity.js';
+import { hangedToken, corpseToken } from '../horror/acts.js';
 import './church.js';
 import '../places/gen.js';
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
+import { statueParams } from '../engine/assetStatues.js'; // V7 (W2c, 24): tipo e material sorteados por estátua
+import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
 
 // ------------------------------------------------------------------ nomes
 const M_NAMES = ['Carlos', 'João', 'Pedro', 'Lucas', 'Rafael', 'Bruno', 'Marcos', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Diego', 'Rodrigo', 'Paulo', 'Sérgio', 'Fábio', 'Henrique', 'Otávio', 'Caio', 'Renato'];
@@ -52,6 +58,10 @@ export const CITY_KINDS = {
   pharmacy: { label: 'Farmácia', icon: '💊', custom: 'pharmacy', zone: 'center' },
   cafe: { label: 'Cafeteria', icon: '☕', extra: 'cafe', zone: 'center', modern: true },
   icecream: { label: 'Sorveteria', icon: '🍦', extra: 'icecream', zone: 'center', modern: true },
+  // V7 (W1d): padaria, pizzaria e lanchonete (places/foodTypes.js)
+  bakery: { label: 'Padaria', icon: '🥖', extra: 'bakery', zone: 'center', modern: true },
+  pizzeria: { label: 'Pizzaria', icon: '🍕', extra: 'pizzeria', zone: 'center', modern: true },
+  fastfood: { label: 'Lanchonete', icon: '🍔', extra: 'fastfood', zone: 'center', modern: true },
   nightclub: { label: 'Boate', icon: '🪩', extra: 'nightclub', zone: 'center', modern: true },
   church: { label: 'Igreja', icon: '⛪', extra: 'church', zone: 'any' },
   'house-small': { label: 'Casas pequenas', icon: '🏠', house: 'small', zone: 'out' },
@@ -88,11 +98,14 @@ export function planCounts(o, auto) {
 }
 
 /** Quantidades automáticas de um tipo de mapa no tamanho (para o diálogo mostrar). */
-export function autoCounts(type, size) { return planCounts({ size }, /city/.test(type) ? AUTO_CITY : AUTO_VILLAGE); }
+export function autoCounts(type, size) { return planCounts({ size }, AUTO_TABLES[type] || (/city/.test(type) ? AUTO_CITY : AUTO_VILLAGE)); }
+/** V6 (25): tabelas automáticas de outros tipos de mapa feitos com a cidade (Tóquio, cyberpunk — build/themeCity.js). */
+export const AUTO_TABLES = {};
+installHorrorCity({ CITY_KINDS, AUTO_TABLES }); // V7 (T, 21): delegacia, motel, lanchonete, funerária, sanatório na cidade fantasma
 
 // ------------------------------------------------------------------ tamanhos (planta) — sem gerar
 const EST_DIMS = {
-  hospital: [[19.5, 15], [24, 18], [28.5, 21]], school: [[21, 16.5], [24, 19.5], [30, 22.5]], library: [[15, 13.5], [19.5, 16.5], [24, 19.5]],
+  hospital: [[30, 24], [45, 32], [60, 40]], school: [[21, 16.5], [24, 19.5], [30, 22.5]], library: [[15, 13.5], [19.5, 16.5], [24, 19.5]],
   butcher: [[9, 9], [10.5, 10.5], [13.5, 12]], 'market-small': [[12, 10.5], [13.5, 12], [15, 13.5]], 'market-big': [[24, 19.5], [27, 22.5], [33, 25.5]],
   mall: [[27, 22.5], [30, 27], [33, 30]], restaurant: [[12, 10.5], [13.5, 12], [16.5, 13.5]], shop: [[9, 9], [10.5, 10.5], [12, 12]],
 };
@@ -106,13 +119,13 @@ function makeItem(kind, o, R, k) {
   const sz = o.bsize || 'medium';
   const it = { kind, k, seed: `${o.seed}-${kind}-${k}` };
   if (K.est) {
-    it.size = K.big && sz === 'small' ? 'small' : (kind === 'shop' || kind === 'butcher') && R.chance(0.5) ? 'small' : sz;
+    it.size = kind === 'hospital' ? 'small' : K.big && sz === 'small' ? 'small' : (kind === 'shop' || kind === 'butcher') && R.chance(0.5) ? 'small' : sz; // V7 (W2j): hospital de cidade sempre 30×24 — a quadra interna tem até ~39 m e o de 45 m não cabia (sumia da cidade média e grande)
     [it.W, it.D] = EST_DIMS[K.est][SIZE_I[it.size]];
     if (kind === 'shop') it.shopKind = R.pick(medieval ? ['clothes', 'weapons', 'accessories', 'barber', 'general', 'weapons', 'general'] : ['clothes', 'weapons', 'accessories', 'barber', 'general', 'clothes']);
     if (kind === 'restaurant') it.culture = medieval ? 'medieval' : R.pick(['italian', 'japanese', 'chinese', 'mexican', 'brazilian', 'arab', 'modern']);
   } else if (K.extra) {
     it.size = kind === 'church' ? (sz === 'large' ? 'medium' : 'small') : kind === 'nightclub' ? 'small' : 'medium';
-    const d = EXTRA_DIMS[K.extra];
+    const d = EXTRA_DIMS[K.extra] || K.dims || [[10.5, 10.5]]; // V6 (25): tipos extras dos mapas temáticos trazem K.dims
     [it.W, it.D] = d[Math.min(d.length - 1, SIZE_I[it.size])];
     if (kind === 'church') it.extW = 7; // torre do sino de um dos lados
   } else if (K.custom === 'pharmacy') {
@@ -178,15 +191,17 @@ class Folk {
   constructor(o, R, ents) {
     this.o = o; this.R = R; this.ents = ents;
     this.medieval = o.style === 'medieval';
-    this.era = this.medieval ? 'medieval' : o.theme === 'cyber' ? 'cyberpunk' : null;
+    this.era = o.theme === 'feudal' ? 'feudal' : this.medieval ? 'medieval' : o.theme === 'cyber' ? 'cyberpunk' : null; // V6 (25): feudal
     this.n = 0;
     this.max = o.npcs === false ? 0 : (o.maxNpcs ?? [40, 90, 160][SIZE_I[o.size] ?? 1]);
     this.phaseMax = null; // teto parcial (praças/calçadas não comem a vaga dos moradores)
     this.taken = new Map(); // assento ocupado: propId → Set(slot)
   }
   get full() { return this.n >= this.max || (this.phaseMax != null && this.n >= this.phaseMax); }
-  first(fem) { return this.R.pick(this.medieval ? (fem ? MED_F : MED_M) : (fem ? F_NAMES : M_NAMES)); }
-  surname() { return this.R.pick(this.medieval ? MED_SUR : SURNAMES); }
+  // V6 (25): o.names = { m, f, sur, kids } troca os nomes (Tóquio/cyberpunk/Japão feudal)
+  first(fem) { const N = this.o.names; if (N) return this.R.pick(fem ? N.f : N.m); return this.R.pick(this.medieval ? (fem ? MED_F : MED_M) : (fem ? F_NAMES : M_NAMES)); }
+  surname() { const N = this.o.names; if (N?.sur) return this.R.pick(N.sur); return this.R.pick(this.medieval ? MED_SUR : SURNAMES); }
+  kid() { return this.R.pick(this.o.names?.kids || KIDS); }
   /** Token de NPC (posição no mundo). o: { name, role, level, groupId, facing, age, base, show, extra } */
   add(x, y, z, o = {}) {
     if (this.full && !o.force) return null; // force: funcionário essencial (professor, bibliotecária, médico)
@@ -297,7 +312,7 @@ function populate(it, res, F, baseY) {
     const fam = [];
     for (let k = 0; k < n && !F.full; k++) {
       const kid = k >= 2 && R.chance(0.6), elder = !kid && k >= 2 && R.chance(0.4), fem = k === 1 ? R.chance(0.8) : R.chance(0.5);
-      const name = kid ? `${R.pick(KIDS)} ${surname}` : `${F.first(fem)} ${surname}`;
+      const name = kid ? `${F.kid()} ${surname}` : `${F.first(fem)} ${surname}`;
       const o = { name, role: kid ? 'child' : 'resident', age: kid ? 'child' : elder ? 'elder' : null, base: fem ? 'fem' : 'masc' };
       let t = null;
       const room = big && upstairs.length && R.chance(0.35) ? R.pick(upstairs) : (k < 3 ? liv : R.pick(ground.length ? ground : rooms));
@@ -316,7 +331,7 @@ function populate(it, res, F, baseY) {
   }
   // ---- estabelecimentos: cliente no balcão conversando com o vendedor + gente olhando
   const vendors = ents.filter(e => e.kind === 'token' && e.npc && (e.shop || VENDOR_ROLES.test(e.npc.role || '')));
-  const main = rooms.find(r => r.L === 0 && /dining|market-floor|store-|butcher-shop|pharmacy|mall-hall|cafe-floor|icecream-floor|library-hall|reception|nave|school-hall|food-court/.test(r.type)) || rooms.find(r => r.L === 0);
+  const main = rooms.find(r => r.L === 0 && /dining|market-floor|store-|butcher-shop|pharmacy|mall-hall|cafe-floor|icecream-floor|bakery-floor|pizza-floor|fastfood-floor|library-hall|reception|nave|school-hall|food-court/.test(r.type)) || rooms.find(r => r.L === 0);
   for (const v of vendors.slice(0, 3)) {
     if (F.full) break;
     const counter = ents.filter(e => e.kind === 'prop' && e.interact?.type === 'shop' && Math.hypot(e.position[0] - v.position[0], e.position[2] - v.position[2]) < 2.2).sort((a, b) => Math.hypot(a.position[0] - v.position[0], a.position[2] - v.position[2]) - Math.hypot(b.position[0] - v.position[0], b.position[2] - v.position[2]))[0];
@@ -333,7 +348,7 @@ function populate(it, res, F, baseY) {
     F.talk([v, c], 'pleasant');
   }
   // restaurante, praça de alimentação, cafeteria: clientes sentados à mesa conversando
-  const dining = rooms.filter(r => /dining|food-court|cafe-floor|icecream-floor|tavern/.test(r.type));
+  const dining = rooms.filter(r => /dining|food-court|cafe-floor|icecream-floor|bakery-floor|pizza-floor|fastfood-floor|tavern/.test(r.type));
   for (const room of dining) {
     const chairs = R.shuffle(seatsIn(room, /chair|bench|stool/));
     const tables = [];
@@ -350,7 +365,10 @@ function populate(it, res, F, baseY) {
     for (const tb of tables) if (tb.list.length >= 2) F.talk(tb.list);
   }
   // gente olhando prateleiras / esperando / passeando no salão
-  const browse = { mall: 6, supermarket: 3, market: 2, hospital: 3, school: 5, library: 2, church: 3, shop: 1, pharmacy: 1, butcher: 1, nightclub: 0, cafe: 1, icecream: 1, restaurant: 0 }[it.kind] ?? 1;
+  // V7 (W2j): hospital que já traz a gente do próprio interior (build/hospital.js grava `clinic` em cada NPC) não ganha
+  // visitantes/enfermeiros nem médico extra aqui — antes a cidade duplicava gente no hospital.
+  const clinicPeople = it.kind === 'hospital' && ents.some(e => e.clinic);
+  const browse = clinicPeople ? 0 : ({ mall: 6, supermarket: 3, market: 2, hospital: 3, school: 5, library: 2, church: 3, shop: 1, pharmacy: 1, butcher: 1, nightclub: 0, cafe: 1, icecream: 1, restaurant: 0 }[it.kind] ?? 1);
   const hall = rooms.filter(r => r.L === 0 && /mall-hall|food-court|market-floor|reception|school-hall|library-hall|nave|store-|pharmacy|butcher-shop|ward|classroom/.test(r.type));
   const extra = [];
   for (let k = 0; k < browse && !F.full; k++) {
@@ -377,7 +395,7 @@ function populate(it, res, F, baseY) {
     F.talk(grp);
   }
   // médico no consultório e professor na sala de aula
-  if (it.kind === 'hospital') { const r = rooms.find(x => x.type === 'doctor') || main; if (r) stand(r, { role: 'doctor', name: F.medieval ? `Curandeiro(a) ${F.first(R.chance(0.5))}` : `Dr(a). ${F.first(R.chance(0.5))}`, show: true, force: true }); }
+  if (it.kind === 'hospital' && !clinicPeople) { const r = rooms.find(x => x.type === 'doctor') || main; if (r) stand(r, { role: 'doctor', name: F.medieval ? `Curandeiro(a) ${F.first(R.chance(0.5))}` : `Dr(a). ${F.first(R.chance(0.5))}`, show: true, force: true }); }
   if (it.kind === 'school') for (const r of rooms.filter(x => x.type === 'classroom').slice(0, 2)) stand(r, { role: 'teacher', name: `Prof. ${F.first(R.chance(0.5))}`, show: true, force: true });
   if (it.kind === 'library') { const r = rooms.find(x => x.type === 'librarian') || main; if (r) stand(r, { role: 'librarian', name: `Bibliotecária ${F.first(true)}`, show: true, base: 'fem', force: true }); }
 }
@@ -462,7 +480,7 @@ function buildPark(rect, ents, ops, R, F, o = {}) {
     busy.push(L.box);
     for (const [ex, ez] of L.bridgeEnds) ops.push({ op: 'stroke', layer: pathLayer, mode: 'paint', points: [[r3(ex), r3(ez)], [r3(cx), r3(cz)]], radius: 0.9, strength: 1 });
     paths.push(...L.bridgeEnds.map(([ex, ez]) => [[ex, ez], [cx, cz]]));
-    item(ents, 'statue', cx, 0, cz, R.range(0, 6.28), { name: 'Estátua' });
+    item(ents, 'statue', cx, 0, cz, R.range(0, 6.28), { name: 'Estátua', params: statueParams(cx, cz) });
     take({ x0: cx - 1.4, x1: cx + 1.4, z0: cz - 1.4, z1: cz + 1.4 });
   } else if (!o.medieval && R.chance(0.6)) {
     feature = 'fountain';
@@ -470,7 +488,7 @@ function buildPark(rect, ents, ops, R, F, o = {}) {
     take({ x0: cx - 2.4, x1: cx + 2.4, z0: cz - 2.4, z1: cz + 2.4 });
   } else {
     feature = o.medieval ? 'well' : 'statue';
-    item(ents, o.medieval ? 'well' : 'statue', cx, 0, cz, R.range(0, 6.28), {});
+    item(ents, o.medieval ? 'well' : 'statue', cx, 0, cz, R.range(0, 6.28), o.medieval ? {} : { params: statueParams(cx, cz) });
     take({ x0: cx - 2, x1: cx + 2, z0: cz - 2, z1: cz + 2 });
   }
   // bancos ao lado dos caminhos (virados para o caminho)
@@ -496,8 +514,12 @@ function buildPark(rect, ents, ops, R, F, o = {}) {
     const p = R.pick(paths), u = R.range(0.2, 0.8);
     const x = p[0][0] + (p[p.length - 1][0] - p[0][0]) * u + 1.4, z = p[0][1] + (p[p.length - 1][1] - p[0][1]) * u + 1.4;
     if (!take({ x0: x - 0.5, x1: x + 0.5, z0: z - 0.5, z1: z + 0.5 })) continue;
-    item(ents, o.medieval || o.horror ? 'torch-wall' : 'streetlight', x, o.medieval || o.horror ? 1.6 : 0, z, R.range(0, 6.28), o.medieval || o.horror ? { name: 'Lampião' } : {});
-    if (o.lights !== false && (o.night || o.horror)) light(ents, x, o.medieval || o.horror ? 2.1 : 5.2, z, o.horror ? { kelvin: 1800, intensity: 3, distance: 9, animation: 'flicker', animStrength: 0.8, name: 'Lampião' } : o.medieval ? { kelvin: 1900, intensity: 4, distance: 10, animation: 'flicker', name: 'Lampião' } : { name: 'Poste da praça' });
+    // V6 (16): medieval/terror usava a tocha de PAREDE a 1,6 m do chão no meio da praça (flutuando a 3,2 m, sem
+    // parede) → poste de madeira com lampião; a luz fica embaixo da cúpula/lampião (braço no +X local do poste)
+    const old = o.medieval || o.horror, ry = R.range(0, 6.28);
+    item(ents, old ? 'lantern-post' : 'streetlight', x, 0, z, ry, old ? { name: 'Lampião' } : {});
+    const arm = old ? 0.42 : 1.05, lx = x + Math.cos(ry) * arm, lz = z - Math.sin(ry) * arm; // poste moderno: cúpula a 1,05 m
+    if (o.lights !== false && (o.night || o.horror)) light(ents, lx, old ? 2.1 : 5.2, lz, o.horror ? { kelvin: 1800, intensity: 3, distance: 9, animation: 'flicker', animStrength: 0.8, name: 'Lampião' } : o.medieval ? { kelvin: 1900, intensity: 4, distance: 10, animation: 'flicker', name: 'Lampião' } : { name: 'Poste da praça' });
     k++;
   }
   // árvores, canteiros e arbustos
@@ -527,7 +549,7 @@ function buildPark(rect, ents, ops, R, F, o = {}) {
     if (busy.some(q => overlap({ x0: x - 1.2, x1: x + 1.2, z0: z - 1.2, z1: z + 1.2 }, q))) continue;
     const n = R.int(2, 3), grp = [];
     const kids = R.chance(0.35);
-    for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; const t = F.add(x + Math.cos(a) * 0.9, 0, z + Math.sin(a) * 0.9, kids ? { role: 'child', age: 'child', name: R.pick(KIDS) } : { role: 'citizen' }); if (t) grp.push(t); }
+    for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; const t = F.add(x + Math.cos(a) * 0.9, 0, z + Math.sin(a) * 0.9, kids ? { role: 'child', age: 'child', name: F.kid() } : { role: 'citizen' }); if (t) grp.push(t); }
     F.talk(grp, kids ? 'pleasant' : null);
     busy.push({ x0: x - 1.4, x1: x + 1.4, z0: z - 1.4, z1: z + 1.4 });
   }
@@ -614,12 +636,14 @@ function genCityV5(o, R) {
   o = { ...o };
   const horror = !!o.horror;
   const si = SIZE_I[o.size] ?? 1;
+  // V7 (T, 21): construções e ganchos da cidade fantasma (quadra vazia nunca fica vazia; ruas de Silent Hill)
+  if (horror) { o.auto ||= AUTO_TABLES['horror-city']; o.hooks = { ...horrorCityHooks(o), ...(o.hooks || {}) }; }
   o.style = 'modern';
   o.bsize = si === 0 ? 'small' : 'medium';
   const night = horror ? true : (o.night ?? R.chance(0.5));
   o.night = night;
   const layout = CITY_LAYOUTS.some(l => l[0] === o.layout) ? o.layout : pickLayout(CITY_LAYOUTS, o.seed);
-  const counts = planCounts(o, AUTO_CITY);
+  const counts = planCounts(o, o.auto || AUTO_CITY); // V6 (25): mapas temáticos trazem os próprios tipos (o.auto)
   if (horror) { counts.mall = Math.min(counts.mall, 1); counts.nightclub = 0; counts.icecream = 0; counts.cafe = 0; counts.church = Math.max(1, counts.church); counts.park = Math.max(1, counts.park); }
   // itens (grandes primeiro)
   const items = [];
@@ -627,8 +651,8 @@ function genCityV5(o, R) {
   items.sort((a, b) => (b.W + (b.extW || 0)) * b.D - (a.W + (a.extW || 0)) * a.D);
   const area = items.reduce((s, it) => s + (it.W + (it.extW || 0) + 2) * (it.D + (CITY_KINDS[it.kind].house ? it.yard : 1.5) + 1), 0);
   const nParks = counts.park + (layout === 'radial' ? 1 : 0);
-  const extraBlocks = horror ? 2 : 0; // cemitério e catacumbas
-  const ROAD = 9, SIDE = 3;
+  const extraBlocks = (horror ? 2 : 0) + (o.extraBlocks || 0); // cemitério e catacumbas; V7 (U, 2): quadras extras do cyberpunk grande (viram torres)
+  const ROAD = o.road || 9, SIDE = 3; // V6 (25): Tóquio tem ruas mais estreitas
   let attempt = 0, placed, blocks, grid, total, colX, rowZ;
   while (attempt++ < 4) {
     const need = Math.ceil(area / (33 * 33 * 0.78)) + nParks + extraBlocks + 1 + (attempt - 1) * 2;
@@ -686,7 +710,8 @@ function genCityV5(o, R) {
     if (!fail) break;
   }
   // quadras que sobraram vazias na borda saem do mapa (contorno irregular; menos objetos); na quadriculada ficam
-  if (layout !== 'grid') {
+  // V7 (U): cyberpunk preenche as quadras vazias (torres/praças): não as tira do mapa (o terror mantém o comportamento antigo)
+  if (layout !== 'grid' && o.theme !== 'cyber') {
     const gone = new Set();
     for (let changed = true; changed;) {
       changed = false;
@@ -701,8 +726,9 @@ function genCityV5(o, R) {
   // ---------------------------------------------------------------- entidades
   const ents = [];
   const S = Math.max(total.x, total.z) + 40;
-  const ops = [{ op: 'fill', layer: 'grass' }];
-  ents.push(terrainEntity(S, ops, { density: horror ? 6 : 4, height: horror ? 0.45 : 0.3, ...(horror ? { color: '#5b6b3a' } : {}) }));
+  const cyberGround = o.theme === 'cyber'; // V7 (U): cyberpunk = asfalto/concreto, sem grama
+  const ops = [{ op: 'fill', layer: cyberGround ? 'stone' : 'grass' }];
+  ents.push(terrainEntity(S, ops, cyberGround ? { enabled: false } : { density: horror ? 6 : 4, height: horror ? 0.45 : 0.3, ...(horror ? { color: '#5b6b3a' } : {}) }));
   const F = new Folk(o, R, ents);
   const occ = []; // caixas ocupadas fora das quadras (carros, postes)
   const roadName = horror ? 'Rua abandonada' : 'Rua';
@@ -807,12 +833,16 @@ function genCityV5(o, R) {
   }
   // praças (gente nelas: no máximo ~30% dos NPCs; o resto fica para casas e lojas)
   F.phaseMax = Math.round(F.max * 0.3);
-  for (const b of blocks.filter(q => q.type === 'park')) buildPark(b.inner, ents, ops, R, F, { night, lights: o.lights, central: b.central, horror, season: o.season });
+  // V6 (25): o.hooks = { park(b, ctx), vacant(b, ctx), street(ctx) } — mapas temáticos (build/themeCity.js) trocam praças, quadras vazias e a rua
+  const hk = o.hooks || {};
+  const hctx = { ents, ops, R, F, o, night, segs, blocks, built, occ, total, colX, rowZ, si, SIDE, lib: LIB, report: o.theme === 'cyber' ? [] : null };
+  for (const b of blocks.filter(q => q.type === 'park')) if (!hk.park?.(b, hctx)) buildPark(b.inner, ents, ops, R, F, { night, lights: o.lights, central: b.central, horror, season: o.season });
   for (const b of blocks.filter(q => q.type === 'cemetery')) cemetery(ents, ops, R, b.inner, o, F);
   for (const b of blocks.filter(q => q.type === 'crypt')) catacombs(ents, ops, R, b.inner, o);
   // quadras que sobraram vazias: estacionamento ou terreno baldio com árvores
   for (const b of blocks.filter(q => !q.type)) {
     const I = b.inner;
+    if (hk.vacant?.(b, hctx)) continue;
     if (!horror && R.chance(0.5)) {
       floor(ents, 'Pátio do estacionamento', (I.x0 + I.x1) / 2, 0.065, (I.z0 + I.z1) / 2, I.x1 - I.x0, I.z1 - I.z0, 'asphalt', { t: 0.06 });
       // vagas pintadas; poucos carros (cada um é um veículo de verdade)
@@ -822,6 +852,8 @@ function genCityV5(o, R) {
       for (const [x, z] of R.shuffle(slots).slice(0, horror ? 0 : R.int(1, 3))) ents.push(vehicleAt(pickCar(R), x, 0.07, z, z < (I.z0 + I.z1) / 2 ? 0 : Math.PI));
     } else for (let k = 0; k < 6; k++) tree(ents, R, R.range(I.x0 + 2, I.x1 - 2), R.range(I.z0 + 2, I.z1 - 2), horror ? 'dead' : R.pick(['oak', 'birch', 'pine']), o.season);
   }
+  // V7 (U, 1): ganchos o.hooks.fill(b, ctx) preenchem a área livre de TODA quadra (não só as sem tipo; o parque fica de fora)
+  if (hk.fill) for (const b of blocks) if (b.type !== 'park' && b.type !== 'cemetery' && b.type !== 'crypt') hk.fill(b, hctx);
   // carros estacionados no meio-fio (dirigíveis) — poucos (cada um é um veículo de verdade)
   const maxCars = horror ? 6 : [8, 14, 22][si];
   let cars = 0;
@@ -838,6 +870,7 @@ function genCityV5(o, R) {
     ents.push(horror ? vehicleAt({ kind: R.pick(['sedan', 'hatch', 'pickup', 'van']), color: R.pick(['#5b5148', '#4a4f55', '#6b3a2a', '#4a5a4a']) }, x, 0.04, z, rot, { name: 'Carro abandonado', vehicle: { fuel: 0, fuelCap: 50, glass: { 1: 1 } } }) : vehicleAt(v, x, 0.04, z, rot));
     cars++;
   }
+  hk.street?.(hctx);
   // pedestres conversando nas calçadas
   if (!horror) for (let k = 0; k < [3, 6, 9][si] && !F.full; k++) {
     const b = R.pick(blocks.filter(q => q.type !== 'park'));
@@ -851,8 +884,10 @@ function genCityV5(o, R) {
   // moradores e clientes (por último: os móveis já estão no lugar) — casas primeiro, depois comércio
   F.phaseMax = null;
   for (const p of R.shuffle(built).sort((a, b) => (CITY_KINDS[b.it.kind].house ? 1 : 0) - (CITY_KINDS[a.it.kind].house ? 1 : 0))) populate(p.it, p.res, F, p.baseY);
+  // V7 (T): interiores deteriorados, gente perturbada, cenas em loop, monstros, corpos e enforcados
+  const hstat = horror ? horrorAfter({ ...hctx, special: blocks.filter(b => b.type === 'park' || b.type === 'cemetery' || b.type === 'lot').map(b => ({ type: b.type, rect: b.inner })) }, 'city') : null;
   const half = S / 2;
-  return {
+  const out = {
     entities: ents,
     scene: {
       name: horror ? 'Cidade fantasma' : 'Cidade',
@@ -866,8 +901,10 @@ function genCityV5(o, R) {
       bounds: { minX: -half, minZ: -half, size: S },
       ...(horror ? { mood: 'horror', grade: { filter: 'horror' } } : {}),
     },
-    city: { layout, counts, blocks: blocks.length, types: blocks.reduce((a, b) => { a[b.type || 'livre'] = (a[b.type || 'livre'] || 0) + 1; return a; }, {}), placed: placed.length, wanted: items.length, npcs: F.n, buildings: built.map(b => ({ kind: b.it.kind, title: b.res.title || null, groupId: b.res.groupId, x: r3(b.cx), z: r3(b.cz) })) },
+    city: { layout, counts, blocks: blocks.length, types: blocks.reduce((a, b) => { a[b.type || 'livre'] = (a[b.type || 'livre'] || 0) + 1; return a; }, {}), placed: placed.length, wanted: items.length, npcs: F.n, buildings: built.map(b => ({ kind: b.it.kind, title: b.res.title || null, groupId: b.res.groupId, x: r3(b.cx), z: r3(b.cz) })), ...(hstat ? { horror: hstat } : {}), ...(hctx.report ? { lots: hctx.report } : {}) },
   };
+  if (horror) silentScene(out.scene, o); // V7 (T, 21): névoa clara de dia com cinzas (ou noite), pela semente
+  return out;
 }
 /** Veículo de verdade (sistema de veículos) parado em (x, y, z). */
 function vehicleAt(v, x, y, z, rot, o = {}) {
@@ -960,7 +997,7 @@ function haunt(ents, built, o, R) {
   applyDecor(ents, decorate(ents, pick('abandoned'), { dirt: false, destruction: true, blood: false, monsters: false, darker: true, intensity: 0.3, seed: `${o.seed}-ruina` }));
   applyDecor(ents, decorate(ents, rooms.filter(r => fate.get(r.groupId) === 'dark' || r.L > 0), { darker: true, intensity: 0.7, seed: `${o.seed}-escuro` }));
   // NPCs comuns somem dos estabelecimentos abandonados; quem fica é estranho
-  for (const e of ents) if (e.kind === 'token' && e.npc && e.groupId && fate.has(e.groupId)) {
+  for (const e of ents) if (e.kind === 'token' && e.npc && e.groupId && fate.has(e.groupId) && !e.corpse && !e.hscene && !e.hact) { // V7 (T): corpos/cenas ficam
     if (R.chance(0.6)) e._drop = true;
     else { e.name = R.pick(['Sobrevivente', 'Vulto', 'Figura estranha', 'Morador(a) assustado(a)', o.style === 'medieval' ? 'Louco(a) da vila' : 'Mendigo(a)']); e.disposition = R.chance(0.3) ? 'hostile' : 'neutral'; delete e.shop; }
   }
@@ -1075,8 +1112,19 @@ function genVillageV5(o, R) {
   let size = Math.max([80, 110, 150][si], Math.ceil(Math.sqrt(area / 0.3) / 10) * 10);
   let half = size / 2;
   let net, placed, plazaR = 10;
+  // V7-Y (1): relevo das vilas (colinas e morros; "plano" = como era). Estradas e rio seguem o perfil do terreno
+  // (o rio fica num vale plano, no nível 0); casas, igreja e praça ficam em platôs. Vila de terror: plana.
+  const amp = horror ? 0 : (RELIEF_AMP[o.relief] ?? RELIEF_AMP.hills);
+  let rel = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     net = villageRoads(layout, half, R);
+    rel = amp > 0 ? makeRelief({ seed: `${o.seed}-relevo`, amp }) : null;
+    if (rel) {
+      for (const rd of net.roads) rel.addPath(rd, 1.9, 1.2);
+      if (net.river) rel.addPath(net.river, 5, 5, 0);
+      const pl = { x0: net.plaza[0] - 12, x1: net.plaza[0] + 12, z0: net.plaza[1] - 12, z1: net.plaza[1] + 12 };
+      rel.addPad(pl, rel.probe(pl).mean, 6);
+    }
     placed = [];
     const used = [{ x0: net.plaza[0] - plazaR, x1: net.plaza[0] + plazaR, z0: net.plaza[1] - plazaR, z1: net.plaza[1] + plazaR }];
     const roadDist = (x, z) => Math.min(...net.roads.map(rd => distToPoly(x, z, rd)));
@@ -1110,8 +1158,12 @@ function genVillageV5(o, R) {
         if (used.some(u => overlap(g, u))) continue;
         if (roadDist(cx, cz) < Math.min(hw, hd) + 1.6) continue;
         if (riverDist(cx, cz) < Math.max(hw, hd) + 6) continue;
-        ok = { cx, cz, rot, rect, side: horiz ? (sideS > 0 ? 'N' : 'S') : (sideS > 0 ? 'W' : 'E') };
+        // V7-Y (1): o prédio fica num platô; só onde o chão não é muito inclinado
+        const yp = rel ? rel.probe(g) : null;
+        if (yp && yp.hi - yp.lo > (K.house ? 2.2 : 2.6)) continue;
+        ok = { cx, cz, rot, rect, side: horiz ? (sideS > 0 ? 'N' : 'S') : (sideS > 0 ? 'W' : 'E'), yh: yp ? r3(yp.mean) : 0 };
         used.push(g);
+        if (rel) rel.addPad(rect, ok.yh, 2, true);
       }
       if (!ok) { fail++; continue; }
       placed.push({ it, ...ok, blk: { inner: { x0: ok.rect.x0 - 6, x1: ok.rect.x1 + 6, z0: ok.rect.z0 - 6, z1: ok.rect.z1 + 6 }, used: [] } });
@@ -1137,7 +1189,7 @@ function genVillageV5(o, R) {
   for (let k = 0; k < stalls; k++) {
     const a = k / stalls * Math.PI * 2 + 0.6, x = px + Math.cos(a) * 7.5, z = pz + Math.sin(a) * 7.5, rot = -a - Math.PI / 2;
     const goods = R.pick([['Frutas e verduras', '🍎'], ['Pães e queijos', '🧀'], ['Tecidos', '🧵'], ['Ferramentas', '🔨'], ['Ervas e poções', '🌿'], ['Peixe fresco', '🐟']]);
-    const st = item(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, extra: horror ? {} : { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: 'medieval', items: stallGoods(goods[0]) } } } });
+    const st = item(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, 'medieval', goods[0]), extra: horror ? {} : { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: 'medieval', items: stallGoods(goods[0]) } } } });
     if (horror) continue;
     // feirante atrás da barraca e freguês na frente
     const fx = Math.sin(rot), fz = Math.cos(rot);
@@ -1161,11 +1213,11 @@ function genVillageV5(o, R) {
   // construções
   const built = [];
   for (const p of placed) {
-    const res = buildItem(p.it, o, [r3(p.cx), r3(p.cz)], p.rot, 0);
+    const res = buildItem(p.it, o, [r3(p.cx), r3(p.cz)], p.rot, p.yh ?? 0);
     if (!res) continue;
     if (res.size && (Math.abs(res.size[0] - p.it.W) > 0.01 || Math.abs(res.size[1] - p.it.D) > 0.01)) console.warn('[vila] tamanho diferente do previsto', p.it.kind, res.size, [p.it.W, p.it.D]);
     ents.push(...res.entities);
-    built.push({ ...p, res, baseY: 0 });
+    built.push({ ...p, res, baseY: p.yh ?? 0 });
   }
   if (horror) haunt(ents, built, o, R);
   const yardUsed = net.used || [];
@@ -1186,11 +1238,12 @@ function genVillageV5(o, R) {
     }
     return null;
   };
-  for (let k = 0; k < counts.park; k++) { const r = findArea(22, 18); if (r) buildPark(r, ents, ops, R, F, { medieval: true, lights: o.lights, horror, season: o.season, lake: !horror }); }
+  for (let k = 0; k < counts.park; k++) { const r = findArea(22, 18), yp = r && rel ? rel.probe(r) : null; if (yp && yp.hi - yp.lo < 3.5) rel.addPad(r, yp.mean, 3); if (r && (!yp || yp.hi - yp.lo < 3.5)) buildPark(r, ents, ops, R, F, { medieval: true, lights: o.lights, horror, season: o.season, lake: !horror }); }
+  const special = []; // V7 (T): áreas ao ar livre para cenas/monstros
   if (horror) {
-    const c = findArea(26, 22); if (c) cemetery(ents, ops, R, c, o, F);
+    const c = findArea(26, 22); if (c) { cemetery(ents, ops, R, c, o, F); special.push({ type: 'cemetery', rect: c }); }
     const d = findArea(32, 32); if (d) catacombs(ents, ops, R, d, o);
-    for (const kind of ['ritual', 'hanging', 'massgrave', 'gallows']) { const r = findArea(12, 12); if (r) macabre(ents, ops, R, r, kind, o, F); }
+    for (const kind of ['ritual', 'hanging', 'massgrave', 'gallows']) { const r = findArea(12, 12); if (r) { macabre(ents, ops, R, r, kind, o, F); special.push({ type: kind, rect: { x0: r.x0 + 2, x1: r.x1 - 2, z0: r.z0 + 2, z1: r.z1 - 2 } }); } }
   }
   // muro (vila murada) com portões nas estradas
   if (net.wall) {
@@ -1223,8 +1276,30 @@ function genVillageV5(o, R) {
     F.talk([F.add(x - 0.5, 0, z, { role: 'villager' }), F.add(x + 0.5, 0, z, { role: 'villager' }), R.chance(0.3) ? F.add(x, 0, z + 0.9, { role: 'villager' }) : null]);
   }
   F.phaseMax = null;
-  for (const p of R.shuffle(built).sort((a, b) => (CITY_KINDS[b.it.kind].house ? 1 : 0) - (CITY_KINDS[a.it.kind].house ? 1 : 0))) populate(p.it, p.res, F, 0);
+  for (const p of R.shuffle(built).sort((a, b) => (CITY_KINDS[b.it.kind].house ? 1 : 0) - (CITY_KINDS[a.it.kind].house ? 1 : 0))) populate(p.it, p.res, F, p.yh ?? 0);
+  // V7 (T): gente perturbada, cenas em loop, monstros, corpos e enforcados
+  if (horror) horrorAfter({ ents, R, lib: LIB, si, built, special, o, era: F.era }, 'village');
   const B = size + 20;
+  // V7-Y (1): o relevo vai para o terreno (tiles de altura; o splat vem das ops) e o que ficou ao nível do chão
+  // (poço, barracas, carroças, árvores, gente da rua, quintais) assenta no morro; os prédios ficam no próprio platô
+  if (rel) {
+    const T = reliefTiles(ents[0].size, ents[0].res, ents[0].center, rel.at);
+    ents[0].maxHeight = T.maxHeight;
+    ents[0].tiles = T.tiles;
+    // altura de cada prédio (groupId → platô): cerca e quintal dele ficam relativos ao platô, não ao chão
+    const yhOf = new Map();
+    for (const p of built) if (p.res?.groupId) yhOf.set(p.res.groupId, p.yh ?? 0);
+    for (const e of ents) {
+      if (e.kind === 'terrain' || e.kind === 'water' || !e.position) continue;
+      const [x, , z] = e.position;
+      if (rel.inSolid(x, z)) continue; // dentro do prédio: já tem a altura do platô
+      // presa na fachada (tocha, luminária, porta): acompanha a altura do prédio
+      if (rel.nearSolid(x, z, 0.5)) continue;
+      const gy = rel.at(x, z);
+      const gid = e.groupId && yhOf.has(e.groupId) ? yhOf.get(e.groupId) : null;
+      e.position[1] = r3(gid !== null ? gy + (e.position[1] - gid) : gy + e.position[1]);
+    }
+  }
   return {
     entities: ents,
     scene: {
@@ -1296,16 +1371,21 @@ function macabre(ents, ops, R, rect, kind, o, F) {
     if (o.lights !== false) light(ents, cx, 0.8, cz, { color: '#ff3a20', intensity: 3, distance: 9, animation: 'flicker', animStrength: 0.7, name: 'Velas do ritual' });
     const cult = [];
     for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.5; cult.push(F.add(cx + Math.cos(a) * 3.4, 0, cz + Math.sin(a) * 3.4, { role: 'cultist', name: 'Encapuzado', disposition: 'hostile', show: true, facing: Math.atan2(-Math.sin(a), -Math.cos(a)) })); }
-    F.talk(cult, 'tense');
+    for (const c of cult.filter(Boolean)) c.hact = { k: 'ritual', t: 0, p: c.position.slice() }; // V7 (T, 22): em transe, não conversando
     note('Círculo ritual', 'Símbolos pintados com sangue, velas pretas e um altar de pedra manchado. Cânticos baixos no escuro.', '🕯️');
   } else if (kind === 'hanging') {
     tree(ents, R, cx, cz, 'dead', 'autumn', { h: 8 });
-    for (let k = 0; k < 3; k++) { const a = k * 2.1; item(ents, R.chance(0.5) ? 'hanging-body' : 'cage-hanging', cx + Math.cos(a) * 1.8, 0, cz + Math.sin(a) * 1.8, a, {}); }
+    // V7 (T, 3): os enforcados são tokens de verdade (corpo com física pendurado no galho)
+    for (let k = 0; k < 3; k++) { const a = k * 2.1, x = cx + Math.cos(a) * 1.8, z = cz + Math.sin(a) * 1.8; if (k === 2 && R.chance(0.5)) item(ents, 'cage-hanging', x, 0, z, a, {}); else ents.push(hangedToken(x, 0, z, 3.6, R, { by: k === 1 && R.chance(0.5) ? 'feet' : 'hang' })); }
     item(ents, 'chains-hanging', cx - 1.2, 0, cz + 1.4, 0, {}); item(ents, 'bones', cx + 0.6, 0, cz + 2.2, 0, {});
     note('Árvore dos enforcados', 'Cordas podres balançam nos galhos. Os corvos não vão embora.', '🌳');
   } else if (kind === 'massgrave') {
     for (let k = 0; k < 4; k++) item(ents, 'grave-dirt', cx - 3 + k * 2, 0, cz, 0, { name: 'Vala comum' });
     for (let k = 0; k < 3; k++) item(ents, R.pick(['body-bag', 'bones', 'skull-pile']), cx + R.range(-3, 3), 0, cz + R.range(1.6, 3), R.range(0, 6.28), {});
+    // V7 (T): corpos ainda por enterrar e alguém cavando
+    for (let k = 0; k < 2; k++) ents.push(corpseToken(cx - 2.5 + k * 3, 0, cz - 1.4, R, { style: R.pick(['back', 'prone']) }));
+    const dg = F.add(cx + 3.6, 0, cz + 0.4, { role: 'gravedigger', name: 'Homem cavando', facing: Math.PI });
+    if (dg) { dg.hact = { k: 'dig', t: 0, p: dg.position.slice() }; dg.hxTool = 'quarterstaff'; }
     item(ents, 'cross-wood', cx, 0, cz - 2.2, 0, {});
     note('Vala comum', 'Terra remexida, ossos aparecendo e o cheiro… ninguém fala sobre quem foi enterrado aqui.', '⚰️');
   } else {
@@ -1315,6 +1395,9 @@ function macabre(ents, ops, R, rect, kind, o, F) {
     note('Praça da tortura', 'Instrumentos enferrujados, uma jaula e o braseiro ainda quente.', '⛓️');
   }
 }
+
+// V7 (T): peças da cidade para os ganchos dos mapas temáticos (build/horrorCity.js) — sem import circular
+const LIB = { item, floor, light, tree, fenceLine, buildItem, makeItem, populate, fitInBlock, roomsOf, obstacles, freePoint };
 
 // ------------------------------------------------------------------ registro
 const CITY_DEF = { id: 'city', label: 'Cidade moderna', icon: '🏙️', desc: 'Bairros com hospital, escola, biblioteca, açougue, mercado, shopping, supermercado, restaurantes, lojas, casas, mansões, praças com lago e gente por toda parte', cat: 'mapa', layouts: CITY_LAYOUTS, counts: CITY_COUNTS };

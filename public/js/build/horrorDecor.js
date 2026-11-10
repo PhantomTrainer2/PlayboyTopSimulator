@@ -6,10 +6,13 @@
 //     - sujeira: paredes sujas (infiltração, mofo, rachaduras), manchas no chão, teias, entulho e lixo
 //     - destruição: paredes rachadas, janelas quebradas, portas arrombadas, móveis quebrados, escombros
 //     - sangue: mãos e arrastos nas paredes, poças, respingos, rastro com pegadas, vísceras e corpos
-//     - monstros: criaturas macabras (rastejante, alto sem rosto, massa de carne, enforcado, cão, vulto)
+//     - monstros: V7 (pacote T, item 3) — em vez das esculturas 3D paradas (e da "massa de carne" que pulsava): monstro
+//       ALEATÓRIO do criador de terror (token com ficha, sorteado pelo cliente — hxSpawn), às vezes devorando um corpo
+//       (cena em loop), ou um enforcado de verdade (token com física, pendurado no teto)
 //     - mais sombrio: luzes do cômodo mais fracas, piscando e avermelhadas
 //   applyDecor(ents, result) aplica a decoração numa lista (gerador).
 import { createEntity } from '../shared/entities.js';
+import { corpseToken, hangedToken, monsterSpawn, sceneTokens } from '../horror/acts.js';
 import { PACK_FOOTPRINTS as PACK, registerFootprints } from '../engine/generators.js';
 export const MONSTERS = ['monster-crawler', 'monster-tall', 'monster-flesh', 'monster-hanged', 'monster-dog', 'monster-wrapped'];
 
@@ -138,6 +141,8 @@ export function decorate(ents, rooms, opts = {}) {
     update.push({ id: e.id || null, ref: e, changes });
   };
   const rot0 = () => R.range(0, Math.PI * 2);
+  /** V7 (T): token (corpo, monstro, cena) no cômodo — entra em `create` como os objetos. */
+  const token = (room, e) => { if (room.groupId && !e.groupId) e.groupId = room.groupId; create.push(e); return e; };
   for (const room of rooms) {
     const walls = roomWalls(room, ents);
     const boxes = occupied(room, ents);
@@ -185,20 +190,32 @@ export function decorate(ents, rooms, opts = {}) {
       for (let k = 0; k < Math.round(1 + I * 2); k++) { const [x, z] = inner(); prop(room, R.pick(['floor-stain', 'blood-pool', 'blood-splatter']), x, z, rot0(), { params: { v: R.int(2, 3), s: r3(R.range(1.2, 2.4)) } }); }
       if (!room.corridor && R.chance(0.25 + I * 0.45)) {
         const s = freeSpot(room, boxes, R, 1.0, 1.7);
-        if (s) { const id = R.pick(['corpse', 'gore-pile', 'body-part', 'corpse']); prop(room, id, s[0], s[1], rot0(), { params: { v: R.int(0, 2) } }); prop(room, 'flies', s[0], s[1], 0); }
+        if (s) {
+          const id = R.pick(['corpse', 'gore-pile', 'body-part', 'corpse']);
+          // V7 (T, 3): o cadáver é um token de verdade (ragdoll, sangue, às vezes decapitado); o objeto 3D fica para vísceras/membros
+          if (id === 'corpse' && opts.tokens !== false) token(room, corpseToken(s[0], room.y, s[1], R, { level: room.L, groupId: room.groupId }));
+          else prop(room, id, s[0], s[1], rot0(), { params: { v: R.int(0, 2) } });
+          prop(room, 'flies', s[0], s[1], 0);
+          if (id === 'corpse') prop(room, 'blood-pool', s[0] + R.range(-0.3, 0.3), s[1] + R.range(-0.3, 0.3), rot0(), { params: { v: 3, s: r3(R.range(1.4, 2.2)) } });
+        }
       }
-      if (R.chance(0.15 + I * 0.25)) { const s = walls.filter(w => w.free.length)[0]; if (s) { const [a, b] = s.free[0]; const t = (a + b) / 2; prop(room, 'flesh-growth', s.axis === 'z' ? t : s.face, s.axis === 'z' ? s.face : t, s.rot); } }
+      // V7 (T, 3): a "carne crescendo" que enchia e esvaziava deu lugar a um arrasto de sangue grande (ninguém tinha medo dela)
+      if (R.chance(0.15 + I * 0.25)) { const s = walls.filter(w => w.free.length)[0]; if (s) { const [a, b] = s.free[0]; const t = (a + b) / 2; prop(room, 'blood-smear', s.axis === 'z' ? t : s.face, s.axis === 'z' ? s.face : t, s.rot, { params: { v: R.int(0, 3), w: r3(Math.min(2.2, b - a - 0.1)), h: 2.3 } }); } }
     }
     // ---- monstros
     if (opts.monsters && !room.corridor && room.area >= 6 && Math.min(room.x1 - room.x0, room.z1 - room.z0) >= 3 && R.chance(opts.monsterChance ?? (0.35 + I * 0.5))) {
-      const id = R.pick(MONSTERS);
-      const m = PACK[id] || [1, 1];
-      const side = Math.max(m[0], m[1]) + 0.4; // reserva quadrada: o monstro gira para o centro do cômodo
-      const s = freeSpot(room, boxes, R, side, side, 0.6);
+      // V7 (T, 3): monstro aleatório de verdade (token), às vezes devorando alguém; ou um enforcado no teto
+      const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
+      const kind = opts.tokens === false ? 'prop' : R.chance(0.4) ? 'feed' : R.chance(0.7) ? 'monster' : 'hanged';
+      const s = freeSpot(room, boxes, R, kind === 'feed' ? 2.2 : 1.4, kind === 'feed' ? 2.2 : 1.4, 0.6);
       if (s) {
-        const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
-        prop(room, id, s[0], s[1], Math.atan2(cx - s[0], cz - s[1]) + R.range(-0.4, 0.4), { collider: id === 'monster-hanged' ? 'none' : 'box', extra: { monster: true } });
+        const face = Math.atan2(cz - s[1], cx - s[0]) + R.range(-0.4, 0.4);
+        if (kind === 'feed') for (const e of sceneTokens('feed', s[0], room.y, s[1], face, R, { level: room.L, groupId: room.groupId })) token(room, e);
+        else if (kind === 'monster') token(room, monsterSpawn(s[0], room.y, s[1], R, { level: room.L, groupId: room.groupId, facing: face }));
+        else if (kind === 'hanged') token(room, hangedToken(s[0], room.y, s[1], room.y + Math.min(2.95, (walls[0]?.height || 3) - 0.05), R, { level: room.L, groupId: room.groupId }));
+        else { const id = R.pick(MONSTERS.filter(m => m !== 'monster-flesh')); prop(room, id, s[0], s[1], Math.atan2(cx - s[0], cz - s[1]), { collider: id === 'monster-hanged' ? 'none' : 'box', extra: { monster: true } }); }
         if (opts.blood || R.chance(0.5)) prop(room, 'floor-stain', s[0], s[1], rot0(), { params: { v: 3, s: 2.2 } });
+        if (kind === 'feed') prop(room, 'blood-pool', s[0] + Math.cos(face) * 0.6, s[1] + Math.sin(face) * 0.6, rot0(), { params: { v: 3, s: 2 } });
       }
     }
     // ---- mais sombrio

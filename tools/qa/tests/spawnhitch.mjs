@@ -2,7 +2,10 @@
 // (1) o 1º carro da sessão, (2) um 2º carro igual, (3) uma montaria, (4) uma boate de luzes? não — só objetos soltos.
 // Mede o pior quadro e os programas de shader novos em cada criação. Q=ultra para o preset ultra.
 import { mainEval, joinAsGM } from '../lib.mjs';
+import { routeSwap } from './v6d_lib.mjs';
 export default async ({ page, base, outDir }) => {
+  // V7 (V4, 3): NOFUSE=1 serve o carro sem a fusão de peças estáticas (A/B na mesma rodada)
+  if (process.env.NOFUSE === '1') await routeSwap(page, { 'vehicles/catalog.js': [['if (fuse) fuseCar(root, res.parts); // V7 (V4, 3)', '']] });
   await joinAsGM(page, base);
   const out = {};
   out.setup = (await mainEval(page, `

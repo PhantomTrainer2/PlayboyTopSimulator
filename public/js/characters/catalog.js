@@ -11,7 +11,9 @@
 //   clothes:{ top, outer, armor, shoulders, bottom, shoes, gloves }  (cada um { id, color, color2 })
 //   acc:{ hat, glasses, mask, neck, ears, back, belt, wrist }        (cada um { id, color })
 //   weapons:[{ type, mount:'hand'|'back'|'hip'|'holster', color }]
-//   style:{ light:'neutral'|'paranormal'|'warm'|'cold'|'soft', outline } }
+//   style:{ light:'neutral'|'paranormal'|'warm'|'cold'|'soft', outline, art:'toon'|'classic' } }
+// V7 (46): style.art — 'toon' (Anime/Toon: cabeça maior, olhos grandes, sombra em 2 tons, contorno limpo; PADRÃO,
+// inclusive para receitas antigas sem o campo) ou 'classic' (o boneco pintado realista da V4–V6).
 import { normalizeHorror } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
 
 // ---------------------------------------------------------------- paletas
@@ -35,8 +37,9 @@ export const OPTIONS = {
   nose: [['straight', 'Reto'], ['button', 'Arrebitado'], ['wide', 'Largo'], ['aquiline', 'Aquilino'], ['snub', 'Pequeno'], ['broad', 'Achatado'], ['pointed', 'Fino'], ['crooked', 'Torto (quebrado)']],
   mouth: [['medium', 'Médios'], ['full', 'Carnudos'], ['thin', 'Finos'], ['wide', 'Largos'], ['small', 'Pequenos'], ['heart', 'Coração']],
   ears: [['normal', 'Normais'], ['small', 'Pequenas'], ['big', 'Grandes'], ['pointed', 'Pontudas (elfo)'], ['long', 'Longas (élficas)'], ['goblin', 'Enormes (goblin)'], ['fin', 'Barbatanas (tritão)'], ['cow', 'Caídas (firbolg/touro)'], ['elephant', 'De elefante'], ['none', 'Sem orelhas']],
-  facialHair: [['none', 'Nenhuma'], ['stubble', 'Por fazer'], ['mustache', 'Bigode'], ['goatee', 'Cavanhaque'], ['chinstrap', 'Barba de contorno'], ['short', 'Barba curta'], ['full', 'Barba cheia'], ['long', 'Barba longa'], ['muttonchops', 'Costeletas'], ['vandyke', 'Van Dyke']],
+  facialHair: [['none', 'Nenhuma'], ['stubble_light', 'Por fazer (leve)'], ['stubble', 'Por fazer'], ['mustache', 'Bigode'], ['handlebar', 'Bigode guidão'], ['goatee', 'Cavanhaque'], ['circle', 'Cavanhaque fechado (bigode + queixo)'], ['soulpatch', 'Mosca (abaixo do lábio)'], ['chinstrap', 'Barba de contorno'], ['beard_trim', 'Barba rente'], ['short', 'Barba curta'], ['full', 'Barba cheia'], ['long', 'Barba longa'], ['muttonchops', 'Costeletas'], ['vandyke', 'Van Dyke']],
   light: [['neutral', 'Neutra'], ['paranormal', 'Paranormal (vermelha)'], ['warm', 'Quente'], ['cold', 'Fria'], ['soft', 'Suave']],
+  art: [['toon', 'Anime / Toon'], ['classic', 'Clássico (pintado)']], // V7 (46)
   mount: [['hand', 'Na mão'], ['offhand', 'Na outra mão (esq.)'], ['hip', 'Cintura / bainha'], ['holster', 'Coldre'], ['back', 'Costas']],
 };
 
@@ -111,14 +114,30 @@ export const OUTFITS = [
   T('robe_cult', 'Manto de cultista', { neck: 'hood', sleeve: 1, len: 'ankle', loose: 0.6, mat: 'wool', flare: 0.6, dress: true, det: ['wide_sleeves', 'cord'] }, { era: 'todos', color: '#14161c', color2: '#8e1d22' }),
   T('monk', 'Hábito de monge', { neck: 'hood', sleeve: 1, len: 'ankle', loose: 0.6, mat: 'wool', flare: 0.5, dress: true, det: ['cord', 'wide_sleeves'] }, { era: 'medieval', color: '#5a3a22' }),
   T('kimono', 'Quimono', { neck: 'wrap', sleeve: 1, len: 'ankle', loose: 0.35, mat: 'silk', flare: 0.3, dress: true, det: ['obi', 'wide_sleeves'] }, { era: 'todos', color: '#8e1d22', color2: '#e7d36a' }),
+  T('henley', 'Camiseta henley (botões)', { neck: 'crew', sleeve: 1, len: 'hip', loose: 0.25, mat: 'cotton', det: ['buttons'] }, { color: '#c8b08a' }), // V7 (46)
+  T('dress_sun', 'Vestido leve (alcinha)', { neck: 'square', sleeve: 0, len: 'knee', loose: 0.2, mat: 'linen', flare: 0.7, dress: true }, { color: '#e7d36a' }),
+  T('dress_office', 'Vestido social (tubinho)', { neck: 'crew', sleeve: 0.34, len: 'knee', loose: 0.1, mat: 'wool', flare: 0.15, dress: true }, { color: '#1f2c4a' }),
   T('jumpsuit', 'Macacão', { neck: 'collar', sleeve: 1, len: 'hip', loose: 0.35, mat: 'canvas', det: ['zip', 'pockets2'], suit: true }, { color: '#d9622b' }),
+  // V7 (C2, item 46): peças com estampa (g.pat = xadrez, listras, bolinhas, camuflagem, tie-dye, florido, tweed)
+  // — mesma geometria das peças lisas, cores vivas; desenhadas em paint/clothes.js (patternFill)
+  T('shirt_check', 'Camisa xadrez', { neck: 'collar', sleeve: 1, len: 'hip', loose: 0.25, mat: 'cotton', det: ['buttons', 'cuffs'], pat: 'check' }, { color: '#2d5f8e', color2: '#f1efe9' }),
+  T('shirt_stripe', 'Camisa listrada', { neck: 'collar', sleeve: 1, len: 'hip', loose: 0.25, mat: 'cotton', det: ['buttons', 'cuffs'], pat: 'stripe' }, { color: '#f1efe9', color2: '#2d5f8e' }),
+  T('tshirt_dots', 'Camiseta de bolinhas', { neck: 'crew', sleeve: 0.34, len: 'hip', loose: 0.25, mat: 'cotton', pat: 'dots' }, { color: '#e0a32e', color2: '#8e1d22' }),
+  T('tshirt_camo', 'Camiseta camuflada', { neck: 'crew', sleeve: 0.34, len: 'hip', loose: 0.25, mat: 'cotton', pat: 'camo' }, { color: '#55743a', color2: '#7b8a4a' }),
+  T('tshirt_tiedye', 'Camiseta tie-dye', { neck: 'crew', sleeve: 0.34, len: 'hip', loose: 0.3, mat: 'cotton', pat: 'tiedye' }, { color: '#f1efe9', color2: '#ff2bd6' }),
+  T('blouse_floral', 'Blusa florida', { neck: 'scoop', sleeve: 0.7, len: 'waist', loose: 0.35, mat: 'silk', pat: 'floral' }, { color: '#f4f1ea', color2: '#c0352d' }),
+  T('sweater_tweed', 'Suéter de tweed', { neck: 'crew', sleeve: 1, len: 'hip', loose: 0.45, mat: 'knit', pat: 'tweed' }, { color: '#8a7a62', color2: '#c8b08a' }),
+  // V7 (W2i, 38): roupas de balada (dançarinos, DJ, seguranças e convidados do camarote); só peças que já têm pintura
+  T('club_sequin', 'Top de paetê', { neck: 'scoop', sleeve: 0.1, len: 'crop', loose: 0.05, mat: 'silk', pat: 'dots' }, { color: '#c9a6ff', color2: '#f1efe9' }),
+  T('club_neon_tank', 'Regata neon', { neck: 'tank', sleeve: 0, len: 'hip', loose: 0.1, mat: 'latex' }, { color: '#b6ff00' }),
+  T('club_mesh', 'Camiseta de rede', { neck: 'crew', sleeve: 0.34, len: 'hip', loose: 0.2, mat: 'cotton', pat: 'stripe' }, { color: '#14161c', color2: '#ff2fb0' }),
   // camada de fora
   OU('none', 'Nenhuma', null, { era: 'todos' }),
   OU('jacket_leather', 'Jaqueta de couro', { neck: 'collar_big', sleeve: 1, len: 'hip', loose: 0.35, mat: 'leather', open: 0.55, det: ['zip_open', 'pockets'] }, { color: '#1a1416' }),
   OU('jacket_bomber', 'Jaqueta bomber', { neck: 'rib', sleeve: 1, len: 'waist', loose: 0.55, mat: 'nylon', open: 0.45, det: ['zip_open', 'cuffs'] }, { color: '#3c4a3a' }),
   OU('jacket_denim', 'Jaqueta jeans', { neck: 'collar_big', sleeve: 1, len: 'waist', loose: 0.35, mat: 'denim', open: 0.5, det: ['buttons_open', 'pockets'] }, { color: '#3f62b0' }),
-  OU('blazer', 'Paletó', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.38, det: ['buttons1'] }, { color: '#1f2c4a' }),
-  OU('suit_tie', 'Terno com gravata', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1', 'tie'] }, { color: '#14161c', color2: '#8e1d22' }),
+  OU('blazer', 'Paletó', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.38, det: ['buttons1', 'pocket_square'] }, { color: '#1f2c4a' }),
+  OU('suit_tie', 'Terno com gravata', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1', 'tie', 'pocket_square'] }, { color: '#14161c', color2: '#8e1d22' }),
   OU('coat', 'Casaco', { neck: 'collar_big', sleeve: 1, len: 'knee', loose: 0.45, mat: 'wool', open: 0.2, det: ['buttons2', 'belt_coat'], flare: 0.35 }, { color: '#4a3a2a' }),
   OU('trench', 'Sobretudo (trench coat)', { neck: 'lapels_big', sleeve: 1, len: 'calf', loose: 0.5, mat: 'canvas', open: 0.6, det: ['belt_coat', 'pockets'], flare: 0.45 }, { color: '#a07850' }),
   OU('parka', 'Parka com pelo', { neck: 'hood_fur', sleeve: 1, len: 'thigh', loose: 0.7, mat: 'nylon', open: 0.25, det: ['zip_open', 'pockets'] }, { color: '#55743a' }),
@@ -127,7 +146,20 @@ export const OUTFITS = [
   OU('cardigan', 'Cardigã', { neck: 'v', sleeve: 1, len: 'hip', loose: 0.5, mat: 'knit', open: 0.5, det: ['buttons_open'] }, { color: '#c8b08a' }),
   OU('cloak_short', 'Gibão', { neck: 'collar', sleeve: 1, len: 'thigh', loose: 0.35, mat: 'leather', open: 0.1, det: ['laces', 'belt'] }, { era: 'medieval', color: '#5a3a22' }),
   OU('doublet', 'Gibão nobre', { neck: 'high', sleeve: 1, len: 'hip', loose: 0.25, mat: 'velvet', open: 0, det: ['buttons', 'trim', 'puffs'] }, { era: 'medieval', color: '#5c1418', color2: '#e0a32e' }),
+  OU('overcoat', 'Sobretudo longo (gola levantada)', { neck: 'collar_big', sleeve: 1, len: 'calf', loose: 0.45, mat: 'wool', open: 0.32, det: ['buttons2'], flare: 0.4 }, { era: 'todos', color: '#1e1f24' }), // V7 (46)
+  OU('frock', 'Sobrecasaca (assassino)', { neck: 'collar', sleeve: 1, len: 'knee', loose: 0.4, mat: 'wool', open: 0.28, det: ['trim'], flare: 0.55 }, { era: 'medieval', color: '#ece8de', color2: '#8e1d22' }),
+  OU('jacket_suede', 'Jaqueta de camurça', { neck: 'collar', sleeve: 1, len: 'hip', loose: 0.35, mat: 'suede', open: 0.3, det: ['zip_open'] }, { color: '#8a5a36' }),
   OU('poncho', 'Poncho', { neck: 'crew', sleeve: 0.55, len: 'thigh', loose: 1, mat: 'wool', det: ['stripes'], cape: true }, { era: 'todos', color: '#a8508e', color2: '#e0a32e' }),
+  // V7 (C2, item 46): ternos e jaquetas em cores diferentes (antes eram todos pretos) e com estampa
+  OU('suit_grey', 'Terno cinza (gravata azul)', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1', 'tie'] }, { color: '#6a6f7a', color2: '#2d5f8e' }),
+  OU('suit_brown', 'Terno marrom (gravata creme)', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1', 'tie'] }, { color: '#7a5233', color2: '#e8e2d6' }),
+  OU('suit_burgundy', 'Terno bordô (gravata dourada)', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1', 'tie'] }, { color: '#5c1418', color2: '#e0a32e' }),
+  OU('suit_cream', 'Terno de linho creme', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.35, mat: 'linen', open: 0.32, det: ['buttons1'] }, { color: '#e6dcc4' }),
+  OU('suit_check', 'Terno xadrez', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1'], pat: 'check' }, { color: '#6b5a48', color2: '#c8b08a' }),
+  OU('suit_chalk', 'Terno de risca de giz', { neck: 'lapels', sleeve: 1, len: 'hip', loose: 0.3, mat: 'wool', open: 0.32, det: ['buttons1'], pat: 'chalk' }, { color: '#3a4a66', color2: '#c8ccd6' }),
+  OU('club_metal', 'Jaqueta metálica de balada', { neck: 'collar_big', sleeve: 1, len: 'hip', loose: 0.3, mat: 'nylon', open: 0.6, det: ['zip_open'] }, { color: '#c0c6d0', color2: '#14161c' }), // V7 (W2i, 38)
+  OU('varsity','Jaqueta universitária', { neck: 'rib', sleeve: 1, len: 'waist', loose: 0.35, mat: 'wool', open: 0.5, det: ['zip_open', 'cuffs', 'trim'] }, { color: '#1d3a5f', color2: '#e0a32e' }),
+  OU('jacket_check', 'Jaqueta xadrez (escocesa)', { neck: 'collar_big', sleeve: 1, len: 'hip', loose: 0.35, mat: 'wool', open: 0.5, det: ['buttons_open', 'pockets'], pat: 'check' }, { color: '#3a5a2a', color2: '#c8b08a' }),
   // armaduras
   AR('none', 'Nenhuma', null, { era: 'todos' }),
   AR('breastplate', 'Peitoral de aço', { neck: 'plate', sleeve: 0, len: 'hip', loose: 0.5, mat: 'metal', det: ['rivets', 'plates'] }),
@@ -136,7 +168,15 @@ export const OUTFITS = [
   AR('brigandine', 'Brigantina', { neck: 'crew', sleeve: 0, len: 'thigh', loose: 0.45, mat: 'velvet', det: ['rivets'], flare: 0.2 }, { color: '#5c1418' }),
   AR('tactical', 'Colete tático', { neck: 'tactical', sleeve: 0, len: 'waist', loose: 0.55, mat: 'canvas', det: ['pouches', 'straps'] }, { era: 'moderno', color: '#2e3038' }),
   AR('police_vest', 'Colete à prova de balas', { neck: 'tactical', sleeve: 0, len: 'waist', loose: 0.5, mat: 'canvas', det: ['label_police'] }, { era: 'moderno', color: '#14161c' }),
+  AR('waistcoat', 'Colete social (terno de 3 peças)', { neck: 'v', sleeve: 0, len: 'waist', loose: 0.12, mat: 'wool', open: 0.1, det: ['buttons1', 'pocket'] }, { era: 'todos', color: '#4a4038' }), // V7 (46): vai por baixo do paletó
   AR('harness', 'Arreio de couro', { neck: 'none', sleeve: 0, len: 'waist', loose: 0.05, mat: 'leather', det: ['harness'] }, { era: 'todos', color: '#3a2418' }),
+  // V7 (W1d): aventais de estabelecimento (cozinha, padaria, açougue) — peça de tronco comum
+  AR('apron', 'Avental de cozinha', { neck: 'v', sleeve: 0, len: 'knee', loose: 0.08, mat: 'cotton', det: ['pockets', 'straps'] }, { era: 'todos', color: '#f4f1ea', color2: '#2b2f36' }),
+  // V7 (W2j, 30): peças de saúde (jaleco, avental de paciente, jaqueta de paramédico; pintura em paint/health.js)
+  AR('lab_coat', 'Jaleco', { neck: 'v', sleeve: 0.7, len: 'knee', loose: 0.1, mat: 'cotton', open: 0.12, det: ['pockets', 'pocket'] }, { era: 'moderno', color: '#f4f6f8' }),
+  AR('hospital_gown', 'Avental de paciente', { neck: 'v', sleeve: 0.45, len: 'knee', loose: 0.2, mat: 'cotton', det: [] }, { era: 'moderno', color: '#9ecbe6' }),
+  AR('paramedic_jacket', 'Jaqueta de paramédico', { neck: 'v', sleeve: 0.6, len: 'hip', loose: 0.12, mat: 'canvas', det: ['pockets', 'label_police'] }, { era: 'moderno', color: '#e8702a' }),
+  AR('butcher_vest', 'Colete de açougueiro', { neck: 'v', sleeve: 0, len: 'hip', loose: 0.12, mat: 'canvas', det: ['pockets'] }, { era: 'todos', color: '#e8e6df' }),
   // ombreiras
   SP('none', 'Nenhuma', null, { era: 'todos' }),
   SP('pauldrons', 'Ombreiras de aço', { mat: 'metal', size: 1 }),
@@ -148,11 +188,11 @@ export const OUTFITS = [
   B('jeans', 'Calça jeans', { kind: 'pants', len: 1, fit: 0.3, mat: 'denim', det: ['pockets', 'seams'] }, { color: '#2d4f8a' }),
   B('jeans_ripped', 'Jeans rasgado', { kind: 'pants', len: 1, fit: 0.25, mat: 'denim', det: ['pockets', 'rips'] }, { color: '#5f8fc0' }),
   B('pants', 'Calça social', { kind: 'pants', len: 1, fit: 0.35, mat: 'wool', det: ['crease'] }, { color: '#1e1f24' }),
-  B('chinos', 'Calça chino', { kind: 'pants', len: 1, fit: 0.35, mat: 'cotton' }, { color: '#c8b08a' }),
+  B('chinos', 'Calça chino', { kind: 'pants', len: 1, fit: 0.35, mat: 'cotton', det: ['patch'] }, { color: '#c8b08a' }),
   B('cargo', 'Calça cargo', { kind: 'pants', len: 1, fit: 0.6, mat: 'canvas', det: ['cargo', 'pockets'] }, { color: '#3c4a3a' }),
   B('sweatpants', 'Calça de moletom', { kind: 'pants', len: 1, fit: 0.6, mat: 'fleece', det: ['cuffs', 'stripe'] }, { color: '#474b55' }),
   B('leggings', 'Legging', { kind: 'pants', len: 1, fit: 0, mat: 'latex' }, { color: '#14161c' }),
-  B('shorts', 'Bermuda', { kind: 'pants', len: 0.42, fit: 0.55, mat: 'cotton', det: ['pockets'] }, { color: '#7a5233' }),
+  B('shorts', 'Bermuda', { kind: 'pants', len: 0.42, fit: 0.55, mat: 'cotton', det: ['pockets', 'patch'] }, { color: '#7a5233' }),
   B('shorts_short', 'Short', { kind: 'pants', len: 0.2, fit: 0.3, mat: 'denim' }, { color: '#5f8fc0' }),
   B('skirt_mini', 'Minissaia', { kind: 'skirt', len: 0.3, flare: 0.3, mat: 'cotton' }, { color: '#14161c' }),
   B('skirt_pleated', 'Saia pregueada', { kind: 'skirt', len: 0.48, flare: 0.5, mat: 'wool', det: ['pleats'] }, { color: '#1f2c4a' }),
@@ -161,6 +201,16 @@ export const OUTFITS = [
   B('trousers_med', 'Calça medieval', { kind: 'pants', len: 1, fit: 0.45, mat: 'linen', det: ['wraps'] }, { color: '#5a4a3a', era: 'medieval' }),
   B('greaves_plate', 'Perneiras de placas', { kind: 'pants', len: 1, fit: 0.4, mat: 'metal', det: ['plates', 'kneecops'] }, { color: '#a7adb6', era: 'medieval' }),
   B('scrub_pants', 'Calça hospitalar', { kind: 'pants', len: 1, fit: 0.55, mat: 'cotton' }, { color: '#3f9a9a' }),
+  // V7 (C2, item 46): calças e saias com estampa e cores de jeans
+  B('pants_check', 'Calça xadrez', { kind: 'pants', len: 1, fit: 0.3, mat: 'cotton', det: ['crease'], pat: 'check' }, { color: '#3a3d44', color2: '#8e1d22' }),
+  B('club_leather', 'Calça de couro', { kind: 'pants', len: 1, fit: 0.25, mat: 'leather', det: ['pockets'] }, { color: '#14161c' }), // V7 (W2i, 38)
+  B('club_skirt_sequin', 'Saia de paetê', { kind: 'skirt', len: 0.4, flare: 0.4, mat: 'silk', pat: 'dots' }, { color: '#c9a6ff', color2: '#f1efe9' }),
+  B('pants_chalk','Calça de risca de giz', { kind: 'pants', len: 1, fit: 0.35, mat: 'wool', det: ['crease'], pat: 'chalk' }, { color: '#3a4a66', color2: '#c8ccd6' }),
+  B('jeans_light', 'Jeans claro', { kind: 'pants', len: 1, fit: 0.3, mat: 'denim', det: ['pockets', 'seams'] }, { color: '#8fb4d9' }),
+  B('jeans_white', 'Jeans branco', { kind: 'pants', len: 1, fit: 0.3, mat: 'denim', det: ['pockets', 'seams'] }, { color: '#e8e6e0' }),
+  B('skirt_check', 'Saia xadrez (escocesa)', { kind: 'skirt', len: 0.55, flare: 0.4, mat: 'cotton', det: ['pleats'], pat: 'check' }, { color: '#2d5f8e', color2: '#8e1d22' }),
+  B('skirt_floral', 'Saia florida', { kind: 'skirt', len: 0.8, flare: 0.6, mat: 'linen', pat: 'floral' }, { color: '#f4f1ea', color2: '#2d5f8e' }),
+  B('shorts_camo', 'Bermuda camuflada', { kind: 'pants', len: 0.42, fit: 0.55, mat: 'canvas', det: ['cargo', 'pockets'], pat: 'camo' }, { color: '#55743a', color2: '#7b8a4a' }),
   // calçados
   SH('barefoot', 'Descalço', null, { era: 'todos' }),
   SH('sneakers', 'Tênis', { h: 0.05, mat: 'canvas', sole: '#f1efe9', det: ['laces', 'stripe'] }, { color: '#f1efe9' }),
@@ -171,6 +221,14 @@ export const OUTFITS = [
   SH('heels', 'Salto alto', { h: 0, mat: 'leather_shiny', sole: '#111', heel: 1, toe: 'pointed' }, { color: '#8e1d22' }),
   SH('sandals', 'Sandálias', { h: 0, mat: 'leather', sole: '#5a3a22', straps: true }, { color: '#7a5233' }),
   SH('med_boots', 'Botas medievais', { h: 0.42, mat: 'suede', sole: '#2a1a10', det: ['wraps'] }, { color: '#6e4a2a', era: 'medieval' }),
+  // V7 (C2, item 46): calçados com cor e cano diferentes (tênis de cano alto, mocassim, botina, chinelo)
+  SH('high_tops', 'Tênis de cano alto', { h: 0.14, mat: 'canvas', sole: '#f1efe9', det: ['laces', 'stripe'] }, { color: '#8e1d22' }),
+  SH('club_platform', 'Plataforma', { h: 0.2, mat: 'leather', sole: '#f1efe9', det: [] }, { color: '#14161c' }), // V7 (W2i, 38)
+  SH('sneakers_blue','Tênis azul', { h: 0.05, mat: 'canvas', sole: '#f1efe9', det: ['laces'] }, { color: '#2d5f8e' }),
+  SH('loafers', 'Mocassim de couro', { h: 0, mat: 'leather_shiny', sole: '#14110f' }, { color: '#5a3a22' }),
+  SH('oxford_brown', 'Sapato social marrom', { h: 0, mat: 'leather_shiny', sole: '#2a1d16', det: ['laces'] }, { color: '#7a5233' }),
+  SH('chelsea', 'Botina Chelsea', { h: 0.2, mat: 'leather', sole: '#1a1210' }, { color: '#2a1d16' }),
+  SH('slides', 'Chinelo', { h: 0, mat: 'canvas', sole: '#f1efe9', straps: true }, { color: '#2d5f8e' }),
   SH('sabatons', 'Grevas de aço', { h: 0.75, mat: 'metal', sole: '#333', det: ['plates'] }, { color: '#a7adb6', era: 'medieval' }),
   // luvas
   GL('none', 'Nenhuma'),
@@ -195,6 +253,11 @@ export const OUTFITS = [
   SH('suneate', 'Suneate (caneleiras)', { h: 0.62, mat: 'lacquer', sole: '#1a1210', det: ['plates'] }, { era: 'feudal', color: '#1a1416' }),
   SH('jika_tabi', 'Jika-tabi (botas ninja)', { h: 0.24, mat: 'canvas', sole: '#14161c', det: ['split'] }, { era: 'feudal', color: '#14161c' }),
   GL('kote', 'Kote (manoplas samurai)', { len: 0.62, mat: 'lacquer', bracer: true }, { color: '#1a1416', era: 'feudal' }),
+  // V7 (V2): roupas japonesas que faltavam — yukata de verão, uniforme escolar (marinheiro e gakuran) e saia plissada
+  T('yukata', 'Yukata (quimono de verão)', { neck: 'wrap', sleeve: 1, len: 'ankle', loose: 0.3, mat: 'cotton', dress: true, det: ['obi', 'wide_sleeves'] }, { era: 'feudal', color: '#2d5f8e', color2: '#e7d36a' }),
+  T('seifuku', 'Uniforme escolar (marinheiro)', { neck: 'crew', sleeve: 1, len: 'hip', loose: 0.15, mat: 'cotton', det: ['trim'] }, { era: 'escola', color: '#1f2c4a', color2: '#f1efe9' }),
+  B('school_skirt', 'Saia plissada de escola', { kind: 'skirt', len: 0.6, flare: 0.3, mat: 'flannel', det: ['pleats'] }, { color: '#1f2c4a', era: 'escola' }),
+  OU('gakuran', 'Gakuran (uniforme escolar masculino)', { neck: 'high', sleeve: 1, len: 'hip', loose: 0.2, mat: 'wool', det: ['buttons1'] }, { era: 'escola', color: '#1f2c4a', color2: '#e0a32e' }),
   // ---- Cyberpunk
   T('bodysuit_neon', 'Macacão justo com neon', { neck: 'high', sleeve: 1, len: 'hip', loose: 0, mat: 'latex', det: ['neon', 'neon_lines'] }, { era: 'cyberpunk', color: '#14161c', color2: '#3fe0ff' }),
   T('mesh_top', 'Blusa de tela (mesh)', { neck: 'crew', sleeve: 1, len: 'waist', loose: 0.05, mat: 'mesh' }, { era: 'cyberpunk', color: '#14161c' }),
@@ -212,6 +275,9 @@ export const OUTFITS = [
   GL('cyber_gloves', 'Luvas táticas neon', { len: 0.12, mat: 'leather', fingerless: true, neon: true }, { color: '#14161c', color2: '#3fe0ff', era: 'cyberpunk' }),
 ];
 export const OUTFIT_SLOTS = [['top', 'Parte de cima'], ['outer', 'Por cima (jaqueta/casaco)'], ['armor', 'Armadura / colete'], ['shoulders', 'Ombreiras'], ['bottom', 'Parte de baixo'], ['shoes', 'Calçados'], ['gloves', 'Luvas']];
+// V7 (C2b): estampas escolhíveis no criador (desenho em paint/clothes.js); clothes[slot].pat guarda a escolha ('none' = liso)
+export const CLOTH_PATTERNS = [['none', 'Liso'], ['check', 'Xadrez'], ['stripe', 'Listras'], ['dots', 'Bolinhas'], ['floral', 'Florido'], ['tweed', 'Tweed'], ['chalk', 'Risca de giz'], ['camo', 'Camuflagem'], ['tiedye', 'Tie-dye']];
+const PAT_IDS = new Set(CLOTH_PATTERNS.map(p => p[0]));
 export const outfitById = (slot, id) => OUTFITS.find(o => o.slot === slot && o.id === id) || null;
 
 /** Conjuntos prontos (guarda-roupa / lojas / aleatório). Cada um é um patch de clothes (+acc). */
@@ -247,6 +313,11 @@ export const OUTFIT_SETS = [
   { id: 'ninja', label: 'Ninja (shinobi)', era: 'feudal', clothes: { top: ['shinobi', '#14161c'], outer: ['none'], armor: ['none'], bottom: ['tattsuke', '#14161c'], shoes: ['jika_tabi', '#14161c'], gloves: ['wraps', '#2e3038'] }, acc: { mask: ['ninja', '#14161c'], hat: ['hood', '#14161c'] }, weapons: [['katana', 'back'], ['tanto', 'hip']] },
   { id: 'onna_musha', label: 'Onna-musha (guerreira)', era: 'feudal', clothes: { top: ['kosode_silk', '#f1efe9', '#8e1d22'], armor: ['haramaki', '#1a1416', '#8e1d22'], bottom: ['hakama', '#8e1d22'], shoes: ['waraji', '#f1efe9'], gloves: ['kote', '#1a1416'] }, acc: { hat: ['hachimaki', '#f1efe9'] }, weapons: [['naginata', 'hand']] },
   { id: 'kimono_nobre', label: 'Nobre de quimono', era: 'feudal', clothes: { top: ['kimono', '#3a2a5a', '#e7d36a'], outer: ['none'], bottom: ['none'], shoes: ['geta', '#8e1d22'] }, acc: { hat: ['none'] } },
+  // V7 (V2): conjuntos novos — yukata (verão, feudal), gueixa (chaya, só mulheres) e uniformes de escola (Tóquio)
+  { id: 'yukata_verao', label: 'Yukata de verão', era: 'feudal', clothes: { top: ['yukata', '#2d5f8e', '#e7d36a'], outer: ['none'], bottom: ['none'], shoes: ['geta', '#8e1d22'] } },
+  { id: 'gueixa', label: 'Gueixa (chaya)', era: 'feudal', clothes: { top: ['kimono', '#f4f1ea', '#8e1d22'], outer: ['none'], bottom: ['none'], shoes: ['geta', '#14161c'] } },
+  { id: 'estudante_marinheiro', label: 'Estudante (marinheiro)', era: 'escola', clothes: { top: ['seifuku', '#1f2c4a', '#f1efe9'], outer: ['none'], bottom: ['school_skirt', '#1f2c4a'], shoes: ['sneakers', '#f1efe9'] } },
+  { id: 'estudante_gakuran', label: 'Estudante (gakuran)', era: 'escola', clothes: { top: ['shirt', '#f4f1ea'], outer: ['gakuran', '#1f2c4a', '#e0a32e'], bottom: ['pants', '#1f2c4a'], shoes: ['sneakers', '#14161c'] } },
   { id: 'kitsune', label: 'Mascarado kitsune', era: 'feudal', clothes: { top: ['kosode', '#f1efe9'], outer: ['haori', '#8e1d22', '#f1efe9'], bottom: ['hakama', '#14161c'], shoes: ['geta', '#14161c'] }, acc: { mask: ['kitsune', '#f1efe9'] }, weapons: [['wakizashi', 'hip']] },
   // ---- Cyberpunk
   { id: 'netrunner', label: 'Netrunner', era: 'cyberpunk', clothes: { top: ['bodysuit_neon', '#14161c', '#3fe0ff'], outer: ['none'], armor: ['none'], bottom: ['leggings_neon', '#14161c', '#3fe0ff'], shoes: ['sneakers_neon', '#2e3038', '#3fe0ff'], gloves: ['cyber_gloves', '#14161c', '#3fe0ff'] }, acc: { glasses: ['cyber_visor', '#3fe0ff'], implant: ['face_lines', '#3fe0ff'], ears: ['headphones', '#14161c'] } },
@@ -255,6 +326,29 @@ export const OUTFIT_SETS = [
   { id: 'punk_neon', label: 'Punk neon', era: 'cyberpunk', clothes: { top: ['mesh_top', '#14161c'], outer: ['jacket_neon', '#14161c', '#39ff14'], armor: ['none'], bottom: ['jeans_ripped', '#14161c'], shoes: ['boots_platform', '#14161c', '#39ff14'] }, acc: { mask: ['respirator', '#2e3038'], ears: ['piercings', '#d4d8de'], implant: ['jaw_plate', '#39ff14'] }, hair: { style: 'mohawk', color: '#39ff14', neon: true } },
   { id: 'mercenario_cyber', label: 'Mercenário cyber', era: 'cyberpunk', clothes: { top: ['longsleeve', '#2e3038'], outer: ['hoodie_tech', '#2e3038', '#ff3b30'], armor: ['cyber_vest', '#3a3d44', '#ff3b30'], shoulders: ['cyber_pads', '#3a3d44', '#ff3b30'], bottom: ['pants_tech', '#14161c', '#ff3b30'], shoes: ['combat_boots', '#14161c'] }, acc: { mask: ['respirator', '#2e3038'], cyberarm: ['left', '#6d737c'], implant: ['spine', '#ff3b30'] }, weapons: [['smg', 'back']] },
   { id: 'idol_holo', label: 'Ídolo holográfico', era: 'cyberpunk', clothes: { top: ['crop_neon', '#2e3038', '#ff2bd6'], outer: ['bomber_holo', '#7a6ab8'], bottom: ['skirt_mini', '#14161c'], shoes: ['boots_platform', '#f1efe9', '#3fe0ff'] }, acc: { glasses: ['cyber_visor', '#ff2bd6'], ears: ['headphones', '#f1efe9'] }, hair: { style: 'twinbuns', color: '#ff2bd6', neon: true } },
+  // V7 (46): conjuntos novos (terno de 3 peças, sobretudo, casual de camurça, vestidos, assassino)
+  { id: 'terno_3pecas', label: 'Terno de três peças', era: 'moderno', clothes: { top: ['shirt', '#eef2f6'], armor: ['waistcoat', '#4e4740'], outer: ['blazer', '#4e4740'], bottom: ['pants', '#4e4740'], shoes: ['dress_shoes', '#3a2418'] } },
+  { id: 'sobretudo', label: 'Sobretudo e cachecol', era: 'moderno', clothes: { top: ['shirt', '#3a2a5a'], outer: ['overcoat', '#1e1f24'], bottom: ['pants', '#14161c'], shoes: ['dress_shoes', '#14161c'] }, acc: { neck: ['scarf', '#1d3a5f'] } },
+  // V7 (C2, item 46): conjuntos com estampa e ternos de cores diferentes (cada um com cor própria)
+  { id: 'xadrez_social', label: 'Xadrez social', era: 'moderno', clothes: { top: ['shirt_check', '#2d5f8e', '#f1efe9'], outer: ['none'], bottom: ['pants_check', '#3a3d44', '#8e1d22'], shoes: ['oxford_brown', '#7a5233'] } },
+  { id: 'listrado', label: 'Listrado e jeans claro', era: 'moderno', clothes: { top: ['shirt_stripe', '#f1efe9', '#2d5f8e'], outer: ['none'], bottom: ['jeans_light', '#8fb4d9'], shoes: ['sneakers', '#f1efe9'] } },
+  { id: 'bolinhas', label: 'Bolinhas e tênis', era: 'moderno', clothes: { top: ['tshirt_dots', '#e0a32e', '#8e1d22'], outer: ['none'], bottom: ['jeans', '#2d4f8a'], shoes: ['high_tops', '#8e1d22'] } },
+  { id: 'florido', label: 'Florido de verão', era: 'moderno', clothes: { top: ['blouse_floral', '#f4f1ea', '#c0352d'], outer: ['none'], bottom: ['skirt_floral', '#f4f1ea', '#2d5f8e'], shoes: ['sandals', '#a07850'] } },
+  { id: 'tweed_outono', label: 'Tweed de outono', era: 'moderno', clothes: { top: ['sweater_tweed', '#8a7a62', '#c8b08a'], bottom: ['pants', '#3a3d44'], shoes: ['boots', '#3a2418'] } },
+  { id: 'camuflado', label: 'Camuflado', era: 'moderno', clothes: { top: ['tshirt_camo', '#55743a', '#7b8a4a'], outer: ['none'], bottom: ['cargo', '#55743a'], shoes: ['combat_boots', '#2a1d16'] }, acc: { hat: ['cap', '#55743a'] } },
+  { id: 'tie_dye', label: 'Tie-dye', era: 'moderno', clothes: { top: ['tshirt_tiedye', '#f1efe9', '#ff2bd6'], outer: ['none'], bottom: ['jeans_light', '#8fb4d9'], shoes: ['high_tops', '#f1efe9'] } },
+  { id: 'terno_xadrez', label: 'Terno xadrez', era: 'moderno', clothes: { top: ['shirt', '#f4f1ea'], outer: ['suit_check', '#6b5a48', '#c8b08a'], bottom: ['pants', '#6b5a48'], shoes: ['oxford_brown', '#7a5233'] } },
+  { id: 'terno_risca_giz', label: 'Terno de risca de giz', era: 'moderno', clothes: { top: ['shirt', '#f1efe9'], outer: ['suit_chalk', '#3a4a66', '#c8ccd6'], bottom: ['pants', '#3a4a66'], shoes: ['dress_shoes', '#14161c'] } },
+  { id: 'terno_cinza', label: 'Terno cinza', era: 'moderno', clothes: { top: ['shirt', '#f1efe9'], outer: ['suit_grey', '#6a6f7a', '#2d5f8e'], bottom: ['pants', '#6a6f7a'], shoes: ['dress_shoes', '#14161c'] } },
+  { id: 'terno_marrom', label: 'Terno marrom', era: 'moderno', clothes: { top: ['shirt', '#f4f1ea'], outer: ['suit_brown', '#7a5233', '#e8e2d6'], bottom: ['pants', '#7a5233'], shoes: ['loafers', '#5a3a22'] } },
+  { id: 'terno_bordo', label: 'Terno bordô', era: 'moderno', clothes: { top: ['shirt', '#f1efe9'], outer: ['suit_burgundy', '#5c1418', '#e0a32e'], bottom: ['pants', '#14161c'], shoes: ['dress_shoes', '#14161c'] } },
+  { id: 'terno_creme', label: 'Terno de linho creme', era: 'moderno', clothes: { top: ['shirt', '#f1efe9'], outer: ['suit_cream', '#e6dcc4'], bottom: ['pants', '#e6dcc4'], shoes: ['loafers', '#7a5233'] } },
+  { id: 'universitario', label: 'Universitário', era: 'moderno', clothes: { top: ['tshirt', '#f1efe9'], outer: ['varsity', '#1d3a5f', '#e0a32e'], bottom: ['jeans', '#2d4f8a'], shoes: ['high_tops', '#f1efe9'] } },
+  { id: 'escocesa', label: 'Escocesa', era: 'moderno', clothes: { top: ['shirt', '#f1efe9'], outer: ['jacket_check', '#3a5a2a', '#c8b08a'], bottom: ['jeans', '#2d4f8a'], shoes: ['chelsea', '#2a1d16'] } },
+  { id: 'camurca', label: 'Henley e jaqueta de camurça', era: 'moderno', clothes: { top: ['henley', '#c8b08a'], outer: ['jacket_suede', '#8a5a36'], bottom: ['jeans', '#2d4f8a'], shoes: ['boots', '#3a2418'] } },
+  { id: 'vestido_leve', label: 'Vestido leve', era: 'moderno', clothes: { top: ['dress_sun', '#e7d36a'], outer: ['none'], bottom: ['none'], shoes: ['sandals', '#a07850'] } },
+  { id: 'social_fem', label: 'Vestido social', era: 'moderno', clothes: { top: ['dress_office', '#1f2c4a'], outer: ['none'], bottom: ['none'], shoes: ['heels', '#14161c'] }, acc: { neck: ['pearls', '#f1efe9'] } },
+  { id: 'assassino', label: 'Assassino (capuz com bico)', era: 'medieval', clothes: { top: ['tunic', '#ece8de'], outer: ['frock', '#ece8de', '#8e1d22'], bottom: ['trousers_med', '#4a4f55'], shoes: ['med_boots', '#3a2418'], gloves: ['bracers', '#5a3a22'] }, acc: { hat: ['hood_beak', '#ece8de'], belt: ['sash', '#8e1d22'] }, weapons: [['sword', 'hip']] },
 ];
 
 // ---------------------------------------------------------------- cabelos
@@ -287,7 +381,11 @@ export const HAIRSTYLES = [
   HS('long_wavy', 'Longo ondulado', { vol: 0.1, fringe: 'curtain', sides: 'chest', back: 'midback', tex: 'wavy', part: 'side' }, { len: 3 }),
   HS('long_curly', 'Longo cacheado', { vol: 0.16, fringe: 'curls', sides: 'chest', back: 'midback', tex: 'curly' }, { len: 3 }),
   HS('very_long', 'Muito longo', { vol: 0.06, fringe: 'curtain', sides: 'waist', back: 'waist', part: 'center' }, { len: 4 }),
-  HS('emo', 'Franja no olho', { vol: 0.07, fringe: 'eye', sides: 'jaw', back: 'neck', part: 'side' }, { len: 2 }),
+  // V7 (W2i, 38): cabelos de balada (mesmos campos de pintura dos outros cabelos)
+  HS('club_spiky', 'Espetado de balada', { vol: 0.09, fringe: 'spiky', extra: 'spikes' }, { len: 1 }),
+  HS('club_curtain', 'Cortina de balada', { vol: 0.08, fringe: 'curtain', sides: 'jaw', back: 'jaw', part: 'center' }, { len: 2 }),
+  HS('club_wolf', 'Wolf cut', { vol: 0.09, fringe: 'swoop', back: 'shoulder', tex: 'wavy', extra: 'undercut' }, { len: 2 }),
+  HS('emo','Franja no olho', { vol: 0.07, fringe: 'eye', sides: 'jaw', back: 'neck', part: 'side' }, { len: 2 }),
   HS('ponytail', 'Rabo de cavalo', { vol: 0.04, fringe: 'none', line: 'high', extra: 'ponytail' }, { len: 3 }),
   HS('ponytail_bangs', 'Rabo de cavalo com franja', { vol: 0.04, fringe: 'curtain', extra: 'ponytail' }, { len: 3 }),
   HS('high_ponytail', 'Rabo alto', { vol: 0.04, fringe: 'none', line: 'high', extra: 'highpony' }, { len: 3 }),
@@ -306,6 +404,26 @@ export const HAIRSTYLES = [
   HS('chonmage', 'Chonmage (samurai)', { vol: 0.03, fringe: 'slick', line: 'receding', extra: 'topknot' }, { len: 2, era: 'feudal' }),
   HS('samurai_long', 'Longo preso (ronin)', { vol: 0.05, fringe: 'curtain', line: 'high', extra: 'ponytail', sides: 'jaw', part: 'center' }, { len: 3, era: 'feudal' }),
   HS('cyber_undercut', 'Undercut com franja longa', { vol: 0.07, fringe: 'side_long', extra: 'undercut', part: 'side' }, { len: 2 }),
+  // V7 (46): mais cortes (masculinos e femininos, calvície, médios) — combináveis com cor, mechas e barba
+  HS('textured', 'Curto texturizado', { vol: 0.07, fringe: 'messy', part: 'none' }, { len: 1 }),
+  HS('side_swept', 'Médio liso com franja de lado', { vol: 0.07, fringe: 'side_long', sides: 'ear', back: 'neck', part: 'side' }, { len: 2 }),
+  HS('medium_wavy', 'Médio ondulado (bagunçado)', { vol: 0.09, fringe: 'messy', sides: 'ear', back: 'neck', tex: 'wavy', part: 'side' }, { len: 2 }),
+  HS('curly_medium', 'Cacheado médio (volume no alto)', { vol: 0.13, fringe: 'curls', sides: 'ear', back: 'neck', tex: 'curly' }, { len: 2 }),
+  HS('pompadour', 'Topete penteado (pompadour)', { vol: 0.045, fringe: 'swoop', extra: 'quiff', line: 'high', part: 'side' }, { len: 1 }),
+  HS('receding_short', 'Curto com entradas', { vol: 0.035, line: 'receding', fringe: 'none', part: 'side' }, { len: 1 }),
+  HS('balding', 'Calvície (coroa careca)', { vol: 0.03, line: 'receding', extra: 'horseshoe' }, { len: 1 }),
+  HS('afro_short', 'Afro curto', { vol: 0.13, tex: 'coily', fringe: 'curls', line: 'normal' }, { len: 1 }),
+  HS('ponytail_low', 'Preso baixo (rabinho)', { vol: 0.045, fringe: 'side', extra: 'ponytail', part: 'side', sides: 'ear' }, { len: 2 }),
+  HS('half_up', 'Longo meio preso', { vol: 0.07, fringe: 'curtain', sides: 'chest', back: 'midback', extra: 'bun', part: 'center' }, { len: 3 }),
+  HS('long_layered', 'Longo repicado de lado', { vol: 0.09, fringe: 'side_long', sides: 'chest', back: 'midback', tex: 'wavy', part: 'side' }, { len: 3 }),
+  HS('bob_wavy', 'Chanel ondulado', { vol: 0.1, fringe: 'side', sides: 'chin', back: 'chin', tex: 'wavy', part: 'side' }, { len: 2 }),
+  HS('wolf', 'Repicado (wolf cut)', { vol: 0.09, fringe: 'messy', sides: 'jaw', back: 'shoulder', tex: 'wavy' }, { len: 2 }),
+  HS('bun_messy', 'Coque bagunçado', { vol: 0.05, fringe: 'curtain', extra: 'bun', tex: 'wavy', part: 'center' }, { len: 2 }),
+  HS('curtain_short', 'Curto repartido no meio', { vol: 0.06, fringe: 'curtain', sides: 'ear', part: 'center' }, { len: 1 }),
+  // V7 (C1): coque baixo na nuca, corte infantil (tigela) e trança lateral (sem era: entram no sorteio comum)
+  HS('low_bun', 'Coque baixo na nuca', { vol: 0.04, fringe: 'side', extra: 'lowbun', part: 'side', sides: 'ear' }, { len: 2 }),
+  HS('kid_bowl', 'Infantil (tigela)', { vol: 0.05, fringe: 'straight', sides: 'ear', back: 'neck', part: 'none' }, { len: 1 }),
+  HS('side_braid', 'Trança lateral', { vol: 0.05, fringe: 'side', extra: 'sidebraid', part: 'side' }, { len: 2 }),
 ];
 export const hairById = id => HAIRSTYLES.find(h => h.id === id) || HAIRSTYLES[3];
 
@@ -324,6 +442,10 @@ export const ACCESSORIES = [
   A('hat', 'helmet_open', 'Elmo aberto', { color: '#a7adb6', era: 'medieval' }), A('hat', 'helmet_viking', 'Elmo com chifres', { color: '#8e959e', era: 'medieval' }),
   A('hat', 'helmet_tactical', 'Capacete tático', { color: '#3c4a3a', era: 'moderno' }), A('hat', 'crown', 'Coroa', { color: '#d9b04a' }),
   A('hat', 'tiara', 'Tiara', { color: '#d4d8de' }), A('hat', 'hijab', 'Hijab', { color: '#1f2c4a' }), A('hat', 'turban', 'Turbante', { color: '#e0a32e' }),
+  A('hat', 'hood_beak', 'Capuz com bico (assassino)', { color: '#ece8de' }), // V7 (46)
+  A('hat', 'panama', 'Chapéu panamá', { color: '#e8dcc0', era: 'todos' }), A('hat', 'touca', 'Touca de lã', { color: '#8e1d22', era: 'moderno' }), // V7 (C2b)
+  A('hat', 'led_headband', 'Faixa de LED (balada)', { color: '#ff2fb0', era: 'moderno' }), // V7 (W2i, 38): pintada em paint/club.js
+  A('hat', 'chef_hat','Gorro de cozinheiro (toque)', { color: '#f8f8f6', era: 'moderno' }), A('hat', 'baker_hat', 'Gorro de padeiro', { color: '#f4f1ea', era: 'moderno' }), // V7 (W1d)
   A('glasses', 'none', 'Nenhum'), A('glasses', 'round', 'Redondos', { color: '#2a1a10' }), A('glasses', 'rect', 'Retangulares', { color: '#14161c' }),
   A('glasses', 'cateye', 'Gatinho', { color: '#5c1418' }), A('glasses', 'aviator', 'Aviador (escuros)', { color: '#b8862f' }),
   A('glasses', 'sunglasses', 'Óculos escuros', { color: '#14161c' }), A('glasses', 'monocle', 'Monóculo', { color: '#d9b04a' }),
@@ -333,10 +455,12 @@ export const ACCESSORIES = [
   A('mask', 'plague', 'Médico da peste', { color: '#14161c', era: 'medieval' }), A('mask', 'hockey', 'Máscara de hóquei', { color: '#e8e2d6', era: 'moderno' }),
   A('mask', 'eyepatch_r', 'Tapa-olho (direito)', { color: '#14161c' }), A('mask', 'eyepatch_l', 'Tapa-olho (esquerdo)', { color: '#14161c' }),
   A('mask', 'domino', 'Máscara de baile', { color: '#14161c' }), A('mask', 'ninja', 'Máscara ninja', { color: '#14161c' }),
+  A('hat', 'surgical_cap', 'Touca cirúrgica', { color: '#3aa6a0', era: 'moderno' }), A('hat', 'head_bandage', 'Curativo na cabeça', { color: '#f1efe9', era: 'todos' }), // V7 (W2j, 30)
+  A('neck', 'stethoscope', 'Estetoscópio', { color: '#2a2e35', era: 'moderno' }), // V7 (W2j, 30)
   A('neck', 'none', 'Nenhum'), A('neck', 'pendant', 'Pingente', { color: '#d9b04a' }), A('neck', 'chain', 'Corrente', { color: '#d9b04a' }),
   A('neck', 'amulet', 'Amuleto', { color: '#d9b04a' }), A('neck', 'choker', 'Gargantilha', { color: '#14161c' }), A('neck', 'pearls', 'Colar de pérolas', { color: '#f1efe9' }),
   A('neck', 'dogtags', 'Plaquinhas militares', { color: '#a7adb6', era: 'moderno' }), A('neck', 'cross', 'Crucifixo', { color: '#d4d8de' }),
-  A('neck', 'scarf', 'Cachecol', { color: '#8e1d22' }), A('neck', 'bowtie', 'Gravata-borboleta', { color: '#14161c' }), A('neck', 'tie', 'Gravata', { color: '#8e1d22', era: 'moderno' }),
+  A('neck', 'scarf', 'Cachecol', { color: '#8e1d22' }), A('neck', 'bowtie', 'Gravata-borboleta', { color: '#14161c' }), A('neck', 'tie', 'Gravata', { color: '#8e1d22', era: 'moderno' }), A('neck', 'neckerchief', 'Lenço no pescoço', { color: '#c0352d', era: 'moderno' }), // V7 (W1d)
   A('ears', 'none', 'Nenhum'), A('ears', 'studs', 'Brincos pequenos', { color: '#d4d8de' }), A('ears', 'hoops', 'Argolas', { color: '#d9b04a' }),
   A('ears', 'dangles', 'Brincos pendentes', { color: '#d9b04a' }), A('ears', 'piercings', 'Vários piercings', { color: '#d4d8de' }),
   A('back', 'none', 'Nada'), A('back', 'cape', 'Capa', { color: '#5c1418' }), A('back', 'cloak_hood', 'Manto com capuz (abaixado)', { color: '#2e3038' }),
@@ -345,7 +469,8 @@ export const ACCESSORIES = [
   A('back', 'wings_fairy', 'Asas de fada', { color: '#bfe8ff', era: 'fantasia' }),
   A('belt', 'none', 'Nenhum'), A('belt', 'belt', 'Cinto', { color: '#3a2418' }), A('belt', 'utility', 'Cinto de utilidades', { color: '#14161c' }),
   A('belt', 'pouches', 'Bolsas no cinto', { color: '#5a3a22', era: 'medieval' }), A('belt', 'sash', 'Faixa', { color: '#8e1d22' }),
-  A('wrist', 'none', 'Nenhum'), A('wrist', 'watch', 'Relógio', { color: '#d4d8de', era: 'moderno' }), A('wrist', 'bracelets', 'Pulseiras', { color: '#d9b04a' }),
+  A('bag', 'none', 'Nenhuma'), A('bag', 'shoulder', 'Bolsa transversal', { color: '#5a3a22', era: 'moderno' }), A('bag', 'messenger', 'Bolsa carteiro', { color: '#14161c', era: 'moderno' }), A('bag', 'fanny', 'Pochete', { color: '#3c4a3a', era: 'moderno' }), // V7 (C2b)
+  A('wrist', 'none', 'Nenhum'), A('wrist', 'watch', 'Relógio', { color: '#d4d8de', era: 'moderno' }), A('wrist', 'bracelets', 'Pulseiras', { color: '#d9b04a' }), A('wrist', 'cane', 'Bengala (mão esquerda)', { color: '#3a2418' }), // V7 (46)
   // Japão feudal
   A('hat', 'kabuto', 'Kabuto (elmo samurai)', { color: '#1a1416', era: 'feudal' }), A('hat', 'jingasa', 'Jingasa (chapéu cônico)', { color: '#c8a868', era: 'feudal' }), A('hat', 'hachimaki', 'Hachimaki (faixa)', { color: '#f1efe9', era: 'feudal' }),
   A('mask', 'oni', 'Máscara oni', { color: '#b3121b', era: 'feudal' }), A('mask', 'menpo', 'Menpō (meia-máscara samurai)', { color: '#1a1416', era: 'feudal' }), A('mask', 'kitsune', 'Máscara kitsune', { color: '#f1efe9', era: 'feudal' }),
@@ -353,12 +478,12 @@ export const ACCESSORIES = [
   // Cyberpunk
   A('glasses', 'cyber_visor', 'Visor neon envolvente', { color: '#3fe0ff', era: 'cyberpunk' }), A('glasses', 'hud_monocle', 'Monóculo HUD', { color: '#ff2bd6', era: 'cyberpunk' }),
   A('mask', 'respirator', 'Respirador cyber', { color: '#2e3038', era: 'cyberpunk' }), A('mask', 'led_mask', 'Máscara de LED', { color: '#14161c', era: 'cyberpunk' }),
-  A('ears', 'headphones', 'Fones (cyber)', { color: '#14161c', era: 'cyberpunk' }),
-  A('implant', 'none', 'Nenhum'), A('implant', 'face_lines', 'Circuitos no rosto (brilham)', { color: '#3fe0ff', era: 'cyberpunk' }), A('implant', 'cyber_eye', 'Olho cibernético', { color: '#ff3b30', era: 'cyberpunk' }),
+  A('ears', 'headphones', 'Fones (cyber)', { color: '#14161c', era: 'cyberpunk' }), A('ears', 'antenna', 'Orelha-antena', { color: '#8a8f97', era: 'cyberpunk' }),
+  A('implant', 'none', 'Nenhum'), A('implant', 'cam_eye', 'Olho-câmera (lente vermelha)', { color: '#ff3b30', era: 'cyberpunk' }), A('implant', 'android', 'Androide (juntas e placas)', { color: '#3fe0ff', era: 'cyberpunk' }), A('implant', 'face_lines', 'Circuitos no rosto (brilham)', { color: '#3fe0ff', era: 'cyberpunk' }), A('implant', 'cyber_eye', 'Olho cibernético', { color: '#ff3b30', era: 'cyberpunk' }), A('implant', 'led_eyes', 'Olhos de LED (brilham)', { color: '#39ff14', era: 'cyberpunk' }), // V7 (U-gente): olhos luminosos,
   A('implant', 'jaw_plate', 'Placa na mandíbula', { color: '#3fe0ff', era: 'cyberpunk' }), A('implant', 'neck_port', 'Conectores na nuca', { color: '#3fe0ff', era: 'cyberpunk' }), A('implant', 'spine', 'Coluna cibernética (costas)', { color: '#3fe0ff', era: 'cyberpunk' }),
-  A('cyberarm', 'none', 'Nenhum'), A('cyberarm', 'left', 'Braço mecânico (esquerdo)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberarm', 'right', 'Braço mecânico (direito)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberarm', 'both', 'Dois braços mecânicos', { color: '#8a8f97', era: 'cyberpunk' }),
+  A('cyberleg', 'none', 'Nenhuma'), A('cyberleg', 'left', 'Perna cibernética (esquerda)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberleg', 'right', 'Perna cibernética (direita)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberleg', 'both', 'Duas pernas cibernéticas', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberarm', 'none', 'Nenhum'), A('cyberarm', 'left', 'Braço mecânico (esquerdo)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberarm', 'right', 'Braço mecânico (direito)', { color: '#8a8f97', era: 'cyberpunk' }), A('cyberarm', 'both', 'Dois braços mecânicos', { color: '#8a8f97', era: 'cyberpunk' }),
 ];
-export const ACC_SLOTS = [['hat', 'Chapéu / capacete'], ['glasses', 'Óculos'], ['mask', 'Máscara'], ['neck', 'Pescoço'], ['ears', 'Orelhas'], ['back', 'Costas'], ['belt', 'Cintura'], ['wrist', 'Pulso'], ['implant', 'Implante cibernético (a cor é a do brilho)'], ['cyberarm', 'Braço mecânico']];
+export const ACC_SLOTS = [['hat', 'Chapéu / capacete'], ['glasses', 'Óculos'], ['mask', 'Máscara'], ['neck', 'Pescoço'], ['ears', 'Orelhas'], ['back', 'Costas'], ['belt', 'Cintura'], ['wrist', 'Pulso'], ['bag', 'Bolsa (transversal, mochila de mão ou pochete)'], ['implant', 'Implante cibernético (a cor é a do brilho)'], ['cyberarm', 'Braço mecânico'], ['cyberleg', 'Perna cibernética']]; // V7 (U-gente)
 export const accById = (slot, id) => ACCESSORIES.find(a => a.slot === slot && a.id === id) || null;
 
 // ---------------------------------------------------------------- marcas (cicatrizes, tatuagens…)
@@ -367,6 +492,8 @@ export const MARKS = [
   ['scar_nose', 'Cicatriz no nariz'], ['scar_forehead', 'Cicatriz na testa'], ['scar_chest', 'Cicatriz no peito'], ['scar_arm', 'Cicatriz no braço'], ['stitches', 'Pontos (sutura) no rosto'],
   ['burn', 'Queimadura'], ['tat_face', 'Tatuagem no rosto'], ['tat_neck', 'Tatuagem no pescoço'], ['tat_sleeve_r', 'Braço tatuado (dir.)'], ['tat_sleeve_l', 'Braço tatuado (esq.)'],
   ['tat_chest', 'Tatuagem no peito'], ['tat_hands', 'Mãos tatuadas'], ['sigil', 'Sigilo paranormal (brilha)'], ['mole', 'Pinta'], ['bags', 'Olheiras'], ['vitiligo', 'Vitiligo'],
+  ['wrinkles', 'Rugas (expressão marcada)'], ['cleft', 'Queixo furado'], ['dimples', 'Covinhas'], // V7 (46)
+  ['circuit_neck', 'Circuitos brilhantes no pescoço'], ['tat_neon', 'Tatuagem neon (peito)'], ['circuit_temple', 'Circuitos nas têmporas (brilham)'], ['circuit_skin', 'Circuitos na pele do rosto (brilham)'], // V7 (U-gente)
 ];
 
 // ---------------------------------------------------------------- armas desenhadas no boneco
@@ -386,18 +513,18 @@ export const WEAPON_INFO = {
   sword: { len: 0.55, kind: 'blade', mount: 'hip' }, katana: { len: 0.57, kind: 'blade', mount: 'hip' }, greatsword: { len: 0.78, kind: 'blade', mount: 'back' },
   dagger: { len: 0.2, kind: 'blade', mount: 'hip' }, knife: { len: 0.16, kind: 'blade', mount: 'hip' }, machete: { len: 0.32, kind: 'blade', mount: 'hip' },
   axe: { len: 0.42, kind: 'axe', mount: 'back' }, hammer: { len: 0.45, kind: 'blunt', mount: 'back' }, mace: { len: 0.36, kind: 'blunt', mount: 'hip' },
-  spear: { len: 1.05, kind: 'pole', mount: 'back' }, staff: { len: 0.98, kind: 'pole', mount: 'back' }, wand: { len: 0.18, kind: 'wand', mount: 'hip' },
+  spear: { len: 0.92, kind: 'pole', mount: 'back' }, staff: { len: 0.88, kind: 'pole', mount: 'back' }, wand: { len: 0.18, kind: 'wand', mount: 'hip' },
   bow: { len: 0.7, kind: 'bow', mount: 'back' }, crossbow: { len: 0.4, kind: 'gun', mount: 'back' }, bat: { len: 0.45, kind: 'blunt', mount: 'back' },
   pistol: { len: 0.11, kind: 'gun', mount: 'holster' }, revolver: { len: 0.14, kind: 'gun', mount: 'holster' }, smg: { len: 0.3, kind: 'gun', mount: 'back' },
   rifle: { len: 0.5, kind: 'gun', mount: 'back' }, shotgun: { len: 0.5, kind: 'gun', mount: 'back' }, shield: { len: 0.32, kind: 'shield', mount: 'back' },
-  wakizashi: { len: 0.4, kind: 'blade', mount: 'hip' }, tanto: { len: 0.2, kind: 'blade', mount: 'hip' }, naginata: { len: 1.15, kind: 'pole', mount: 'back' },
+  wakizashi: { len: 0.4, kind: 'blade', mount: 'hip' }, tanto: { len: 0.2, kind: 'blade', mount: 'hip' }, naginata: { len: 0.95, kind: 'pole', mount: 'back' },
   yumi: { len: 1.05, kind: 'bow', mount: 'back' }, kanabo: { len: 0.7, kind: 'blunt', mount: 'back' }, mono_katana: { len: 0.57, kind: 'blade', mount: 'hip' },
   shortsword: { len: 0.4, kind: 'blade', mount: 'hip' }, scimitar: { len: 0.5, kind: 'blade', mount: 'hip' }, rapier: { len: 0.6, kind: 'blade', mount: 'hip' }, sickle: { len: 0.28, kind: 'blade', mount: 'hip' },
   handaxe: { len: 0.3, kind: 'axe', mount: 'hip' }, greataxe: { len: 0.78, kind: 'axe', mount: 'back' }, warpick: { len: 0.45, kind: 'axe', mount: 'hip' },
   club: { len: 0.42, kind: 'blunt', mount: 'hip' }, greatclub: { len: 0.72, kind: 'blunt', mount: 'back' }, lighthammer: { len: 0.3, kind: 'blunt', mount: 'hip' }, maul: { len: 0.82, kind: 'blunt', mount: 'back' },
   flail: { len: 0.42, kind: 'blunt', mount: 'hip' }, morningstar: { len: 0.5, kind: 'blunt', mount: 'hip' },
-  quarterstaff: { len: 1.0, kind: 'pole', mount: 'back' }, javelin: { len: 0.8, kind: 'pole', mount: 'back' }, trident: { len: 1.0, kind: 'pole', mount: 'back' }, halberd: { len: 1.15, kind: 'pole', mount: 'back' },
-  glaive: { len: 1.1, kind: 'pole', mount: 'back' }, pike: { len: 1.5, kind: 'pole', mount: 'back' }, lance: { len: 1.45, kind: 'pole', mount: 'back' },
+  quarterstaff: { len: 0.9, kind: 'pole', mount: 'back' }, javelin: { len: 0.72, kind: 'pole', mount: 'back' }, trident: { len: 0.9, kind: 'pole', mount: 'back' }, halberd: { len: 0.95, kind: 'pole', mount: 'back' },
+  glaive: { len: 0.95, kind: 'pole', mount: 'back' }, pike: { len: 1.2, kind: 'pole', mount: 'back' }, lance: { len: 1.2, kind: 'pole', mount: 'back' }, // V7 (46 C3): hastes encurtadas para caber no quadro na pose de ataque
   whip: { len: 0.6, kind: 'whip', mount: 'hip' }, sling: { len: 0.3, kind: 'whip', mount: 'hip' }, dart: { len: 0.14, kind: 'wand', mount: 'hip' }, blowgun: { len: 0.5, kind: 'wand', mount: 'back' }, net: { len: 0.3, kind: 'whip', mount: 'hip' },
   shortbow: { len: 0.55, kind: 'bow', mount: 'back' }, longbow: { len: 0.95, kind: 'bow', mount: 'back' }, handcrossbow: { len: 0.2, kind: 'gun', mount: 'hip' }, heavycrossbow: { len: 0.55, kind: 'gun', mount: 'back' },
   shield_round: { len: 0.3, kind: 'shield', mount: 'back', shape: 'round' }, shield_heater: { len: 0.34, kind: 'shield', mount: 'back', shape: 'heater' }, shield_tower: { len: 0.5, kind: 'shield', mount: 'back', shape: 'tower' },
@@ -413,15 +540,15 @@ export const DEFAULT_RECIPE = {
     brows: 'natural', browThick: 0.55, nose: 'straight', noseSize: 0.5, noseWidth: 0.5, mouth: 'medium', lips: 0.45, mouthWidth: 0.5, lipColor: '',
     ears: 'normal', freckles: 0, makeup: { eyeliner: 0, lipstick: '', blush: 0, shadow: '' }, expression: 'neutral',
   },
-  hair: { style: 'messy', color: '#2e2018', highlight: '', facial: 'stubble', facialColor: '', browColor: '', neon: false },
+  hair: { style: 'messy', color: '#2e2018', highlight: '', facial: 'stubble', facialColor: '', browColor: '', neon: false, salt: 0 }, // V7 (C1): grisalho 0..1 (fios brancos misturados)
   marks: [], markColor: '#1e2a3c',
   clothes: {
     top: { id: 'tshirt', color: '#d8d6d0' }, outer: { id: 'jacket_leather', color: '#2a1d18' }, armor: { id: 'none' }, shoulders: { id: 'none' },
     bottom: { id: 'jeans', color: '#2d4f8a' }, shoes: { id: 'boots', color: '#3a2418' }, gloves: { id: 'none' },
   },
-  acc: { hat: { id: 'none' }, glasses: { id: 'none' }, mask: { id: 'none' }, neck: { id: 'pendant', color: '#d9b04a' }, ears: { id: 'none' }, back: { id: 'none' }, belt: { id: 'none' }, wrist: { id: 'none' }, implant: { id: 'none' }, cyberarm: { id: 'none' } },
+  acc: { hat: { id: 'none' }, glasses: { id: 'none' }, mask: { id: 'none' }, neck: { id: 'pendant', color: '#d9b04a' }, ears: { id: 'none' }, back: { id: 'none' }, belt: { id: 'none' }, wrist: { id: 'none' }, bag: { id: 'none' }, implant: { id: 'none' }, cyberarm: { id: 'none' }, cyberleg: { id: 'none' } },
   weapons: [],
-  style: { light: 'neutral', outline: 0.6 },
+  style: { light: 'neutral', outline: 0.6, art: 'toon' },
   feat: { ...FEAT_DEFAULT },
   race: null,
 };
@@ -432,6 +559,39 @@ export const BASE_PRESETS = {
   fem: { body: { shoulders: 0.35, hips: 0.66, waist: 0.3, breasts: 0.45, butt: 0.5, muscle: 0.28 }, face: { jaw: 0.35, chin: 0.42, lips: 0.6 } },
   andro: { body: { shoulders: 0.45, hips: 0.48, waist: 0.38, breasts: 0.12, butt: 0.38, muscle: 0.35 }, face: { jaw: 0.48, chin: 0.48, lips: 0.5 } },
 };
+
+// V7 (46, C3c): tipos de corpo — só escrevem campos que já existem em body (nada novo na receita).
+// h = multiplicador da altura da base (masc 1,76 · andro 1,70 · fem 1,64). Mama/bunda só no curvilíneo.
+export const BASE_HEIGHT = { masc: 1.76, andro: 1.7, fem: 1.64 };
+export const BODY_TYPES = {
+  medio: { label: 'Médio', h: 1, body: { muscle: 0.4, weight: 0.3, shoulders: 0.55, hips: 0.4, waist: 0.4, legs: 0.5, neck: 0.5 } },
+  magro: { label: 'Magro', h: 1.03, body: { muscle: 0.1, weight: 0.05, shoulders: 0.4, hips: 0.35, waist: 0.28, legs: 0.6, neck: 0.42 } },
+  atletico: { label: 'Atlético', h: 1.03, body: { muscle: 0.85, weight: 0.12, shoulders: 0.82, hips: 0.32, waist: 0.25, legs: 0.55, neck: 0.65 } },
+  robusto: { label: 'Robusto', h: 0.98, body: { muscle: 0.7, weight: 0.75, shoulders: 0.75, hips: 0.62, waist: 0.75, legs: 0.42, neck: 0.72 } },
+  curvilineo: { label: 'Curvilíneo', h: 0.95, body: { muscle: 0.25, weight: 0.45, shoulders: 0.3, hips: 0.85, waist: 0.1, breasts: 0.75, butt: 0.75, legs: 0.5, neck: 0.4 } },
+  baixo: { label: 'Baixo', h: 0.88, body: { muscle: 0.4, weight: 0.35, shoulders: 0.5, hips: 0.45, waist: 0.4, legs: 0.35, neck: 0.5 } },
+  alto: { label: 'Alto', h: 1.1, body: { muscle: 0.4, weight: 0.2, shoulders: 0.62, hips: 0.38, waist: 0.4, legs: 0.72, neck: 0.56 } },
+};
+/** Aplica um tipo de corpo à receita (altura pela base). Devolve a própria receita. */
+export function applyBodyType(r, id) {
+  const t = BODY_TYPES[id];
+  if (!t) return r;
+  Object.assign(r.body, t.body);
+  r.body.height = +((BASE_HEIGHT[r.base] || 1.76) * t.h).toFixed(2);
+  return r;
+}
+// Pesos por base (somam 100). Escolha por hash da semente, SEM consumir o rnd() da receita (fichas antigas não mudam).
+const BODY_WEIGHTS = {
+  masc: [['medio', 30], ['magro', 14], ['atletico', 18], ['robusto', 16], ['baixo', 10], ['alto', 12]],
+  fem: [['medio', 20], ['magro', 16], ['curvilineo', 28], ['atletico', 10], ['robusto', 8], ['baixo', 12], ['alto', 6]],
+  andro: [['medio', 22], ['magro', 14], ['atletico', 14], ['robusto', 14], ['curvilineo', 12], ['baixo', 12], ['alto', 12]],
+};
+export function bodyTypeFor(seed, base = 'masc') {
+  const v = (Math.imul((seed >>> 0) || 1, 2654435761) >>> 0) % 100;
+  let acc = 0;
+  for (const [id, w] of BODY_WEIGHTS[base] || BODY_WEIGHTS.masc) { acc += w; if (v < acc) return id; }
+  return 'medio';
+}
 
 // ---------------------------------------------------------------- normalização
 const clamp01 = v => (Number.isFinite(+v) ? Math.max(0, Math.min(1, +v)) : null);
@@ -496,7 +656,7 @@ export function fromLegacy(o) {
   r.acc.ears = ac.earrings ? { id: 'studs', color: '#d4d8de' } : { id: 'none' };
   const w = o.weapon || {};
   if (w.type && w.type !== 'none') r.weapons = [{ type: SETS.weapons.has(w.type) ? w.type : 'sword', mount: w.mount === 'sheath' ? 'hip' : (SETS.mount.has(w.mount) ? w.mount : 'hip'), color: isColor(w.color) ? w.color : '#c9ced6' }];
-  r.style = { light: 'neutral', outline: 0.6 };
+  r.style = { light: 'neutral', outline: 0.6, art: 'toon' };
   return r;
 }
 
@@ -544,6 +704,7 @@ export function normalize(input) {
   r.hair.facialColor = isColor(h.facialColor) ? h.facialColor : '';
   r.hair.browColor = isColor(h.browColor) ? h.browColor : '';
   r.hair.neon = !!h.neon;
+  { const sv = clamp01(h.salt); r.hair.salt = sv === null ? 0 : sv; } // V7 (C1)
   r.marks = Array.isArray(o.marks) ? [...new Set(o.marks.filter(m => SETS.marks.has(m)))].slice(0, 12) : [];
   if (isColor(o.markColor)) r.markColor = o.markColor;
   const c = o.clothes || {};
@@ -554,6 +715,7 @@ export function normalize(input) {
     if (!SLOT_IDS[slot]?.has(id)) continue;
     const def = outfitById(slot, id);
     r.clothes[slot] = { id, color: isColor(it?.color) ? it.color : (def?.color || '#888888') };
+    if (typeof it === 'object' && PAT_IDS.has(it?.pat)) r.clothes[slot].pat = it.pat; // V7 (C2b): estampa escolhida no criador
     if (isColor(it?.color2) || def?.color2) r.clothes[slot].color2 = isColor(it?.color2) ? it.color2 : def.color2;
   }
   const a = o.acc || {};
@@ -567,7 +729,7 @@ export function normalize(input) {
   const ws = Array.isArray(o.weapons) ? o.weapons : (o.weapon ? [o.weapon] : null);
   if (ws) r.weapons = ws.filter(w => w && SETS.weapons.has(w.type) && w.type !== 'none').slice(0, 3).map(w => ({ type: w.type, mount: SETS.mount.has(w.mount) ? w.mount : (WEAPON_INFO[w.type]?.mount || 'hip'), color: isColor(w.color) ? w.color : '#c9ced6' }));
   const s = o.style || {};
-  r.style = { light: pick(s.light, SETS.light, 'neutral'), outline: clamp01(s.outline) ?? 0.6 };
+  r.style = { light: pick(s.light, SETS.light, 'neutral'), outline: clamp01(s.outline) ?? 0.6, art: s.art === 'classic' ? 'classic' : 'toon' }; // V7 (46): sem o campo = Anime/Toon
   // V5 (63): traços de raça e a raça de D&D escolhida no criador
   const ft = o.feat || {};
   r.feat = { ...FEAT_DEFAULT };
@@ -626,6 +788,7 @@ export function randomRecipe(seed = Math.floor(Math.random() * 1e9), opts = {}) 
   r.body.skin = one(PALETTES.skin.slice(0, 12));
   r.body.height = +((base === 'fem' ? 1.64 : 1.76) + (rnd() - 0.5) * 0.22).toFixed(2);
   r.body.weight = jit(0.3, 0.3); r.body.age = jit(0.32, 0.3); r.body.legs = jit(0.5, 0.15);
+  applyBodyType(r, opts.bodyType || bodyTypeFor(seed, base)); // V7 (46, C3c): tipo de corpo (sem consumir rnd)
   r.face.shape = one(OPTIONS.faceShape)[0];
   r.face.eyes = one(OPTIONS.eyes)[0];
   r.face.eyeColor = one(PALETTES.eyes.slice(0, 11));
@@ -636,19 +799,22 @@ export function randomRecipe(seed = Math.floor(Math.random() * 1e9), opts = {}) 
   r.face.freckles = rnd() < 0.15 ? jit(0.5, 0.4) : 0;
   r.face.ears = rnd() < 0.06 ? 'pointed' : 'normal';
   const longish = HAIRSTYLES.filter(h => h.len >= 2 && !h.era).map(h => h.id), short = HAIRSTYLES.filter(h => h.len <= 1 && !h.era).map(h => h.id);
-  r.hair.style = base === 'fem' ? (rnd() < 0.82 ? one(longish) : one(short)) : (rnd() < 0.8 ? one(short) : one(longish));
+  const bald = new Set(['balding', 'receding_short', 'bald']); // V7 (46): calvície só em homens mais velhos
+  const shortM = short.filter(x => !bald.has(x)), shortF = short.filter(x => !bald.has(x) && x !== 'shaved');
+  r.hair.style = base === 'fem' ? (rnd() < 0.82 ? one(longish) : one(shortF)) : (rnd() < 0.8 ? one(shortM) : one(longish));
+  if (base !== 'fem' && r.body.age > 0.55 && rnd() < 0.45) r.hair.style = one(['balding', 'receding_short', 'receding_short', 'bald']);
   const darkSkin = ['#7a452b', '#5f3420', '#4a2718', '#3a1e13', '#93583a'].includes(r.body.skin);
-  r.hair.color = r.body.age > 0.85 ? one(['#c9c9c9', '#8a8a8a', '#f4efe6']) : one(darkSkin ? PALETTES.hair.slice(0, 5) : PALETTES.hair.slice(0, 15));
+  r.hair.color = r.body.age > 0.85 ? one(['#c9c9c9', '#8a8a8a', '#f4efe6', '#a8a29a']) : r.body.age > 0.6 && rnd() < 0.5 ? one(['#8a8078', '#a8a29a', '#6e655c']) : one(darkSkin ? PALETTES.hair.slice(0, 5) : PALETTES.hair.slice(0, 15));
   if (darkSkin && rnd() < 0.35) r.hair.style = one(['afro', 'dreads', 'dreads_short', 'boxbraids', 'cornrows', 'curly_short', 'afro_puff', 'buzz']);
   r.hair.facial = base === 'masc' && rnd() < 0.55 ? one(OPTIONS.facialHair.slice(1))[0] : 'none';
   if (rnd() < 0.08) r.hair.highlight = one(PALETTES.hair.slice(17));
   r.marks = rnd() < 0.25 ? [one(MARKS)[0]] : [];
   const era = opts.era || one(['moderno', 'moderno', 'medieval']);
   const themed = era === 'feudal' || era === 'cyberpunk';
-  const sets = OUTFIT_SETS.filter(s => s.era === era || (!themed && s.era === 'todos')).filter(s => base === 'fem' || !['gala', 'idol_holo', 'onna_musha'].includes(s.id));
+  const sets = OUTFIT_SETS.filter(s => s.era === era || (!themed && s.era === 'todos')).filter(s => base === 'fem' || !['gala', 'idol_holo', 'onna_musha', 'vestido_leve', 'social_fem', 'gueixa', 'florido'].includes(s.id));
   const set = one(sets);
   r.clothes = { top: { id: 'none' }, outer: { id: 'none' }, armor: { id: 'none' }, shoulders: { id: 'none' }, bottom: { id: 'none' }, shoes: { id: 'barefoot' }, gloves: { id: 'none' } };
-  r.acc = { hat: { id: 'none' }, glasses: { id: 'none' }, mask: { id: 'none' }, neck: { id: 'none' }, ears: { id: 'none' }, back: { id: 'none' }, belt: { id: 'none' }, wrist: { id: 'none' }, implant: { id: 'none' }, cyberarm: { id: 'none' } };
+  r.acc = { bag: { id: 'none' }, hat: { id: 'none' }, glasses: { id: 'none' }, mask: { id: 'none' }, neck: { id: 'none' }, ears: { id: 'none' }, back: { id: 'none' }, belt: { id: 'none' }, wrist: { id: 'none' }, implant: { id: 'none' }, cyberarm: { id: 'none' }, cyberleg: { id: 'none' } };
   if (era === 'feudal') {
     r.hair.style = base === 'fem' ? one(['bun', 'hime', 'long', 'ponytail', 'samurai_long', 'topknot']) : one(['chonmage', 'chonmage', 'samurai_long', 'topknot', 'buzz', 'manbun']);
     r.hair.color = one(PALETTES.hair.slice(0, r.body.age > 0.8 ? 16 : 4));
@@ -661,7 +827,7 @@ export function randomRecipe(seed = Math.floor(Math.random() * 1e9), opts = {}) 
   }
   const out = applyOutfit(normalize(r), set.id, { extras: themed });
   if (era === 'cyberpunk') {
-    if (out.acc.implant.id === 'none' && rnd() < 0.55) out.acc.implant = { id: one(['face_lines', 'cyber_eye', 'jaw_plate', 'neck_port']), color: one(PALETTES.neon.slice(0, 6)) };
+    if (out.acc.implant.id === 'none' && rnd() < 0.55) out.acc.implant = { id: one(['face_lines', 'cyber_eye', 'jaw_plate', 'neck_port', 'led_eyes']), color: one(PALETTES.neon.slice(0, 6)) };
     if (out.acc.cyberarm.id === 'none' && rnd() < 0.2) out.acc.cyberarm = { id: one(['left', 'right']), color: one(['#8a8f97', '#3a3d44', '#d4d8de', '#1a1a1e']) };
   }
   if (themed) { if (!out.weapons.length && rnd() < 0.4) { const w = era === 'feudal' ? one(['katana', 'wakizashi', 'naginata', 'yumi']) : one(['pistol', 'smg', 'mono_katana']); out.weapons = [{ type: w, mount: WEAPON_INFO[w].mount, color: w === 'mono_katana' ? '#7fd0ff' : '#c9ced6' }]; } out.name = opts.name || out.name; return normalize(out); }
@@ -673,6 +839,7 @@ export function randomRecipe(seed = Math.floor(Math.random() * 1e9), opts = {}) 
   if (rnd() < 0.25 && out.acc.glasses.id === 'none') out.acc.glasses = { id: one(['round', 'rect', 'sunglasses', 'aviator']), color: '#14161c' };
   if (rnd() < 0.3 && out.acc.neck.id === 'none') out.acc.neck = { id: one(['pendant', 'chain', 'dogtags', 'choker', 'cross']), color: '#d9b04a' };
   if (rnd() < 0.3 && out.acc.ears.id === 'none') out.acc.ears = { id: one(['studs', 'hoops']), color: '#d4d8de' };
+  if (rnd() < 0.12 && out.acc.bag?.id === 'none') out.acc.bag = { id: one(['shoulder', 'messenger', 'fanny']), color: one(['#5a3a22', '#14161c', '#c8b08a', '#3a4a66']) }; // V7 (C2b)
   if (rnd() < 0.35) { const w = era === 'medieval' ? one(['sword', 'axe', 'spear', 'dagger', 'bow', 'mace']) : one(['pistol', 'revolver', 'knife', 'shotgun', 'bat', 'machete']); out.weapons = [{ type: w, mount: WEAPON_INFO[w].mount, color: '#c9ced6' }]; }
   out.name = opts.name || out.name;
   return normalize(out);
@@ -684,6 +851,7 @@ export function isSymmetric(r) {
   if ((r.marks || []).some(m => /_(l|r)$|scar_cheek|scar_eye|scar_lip|tat_face|tat_neck|stitches|burn|mole|sigil|scar_arm|scar_chest/.test(m))) return false;
   if (['eyepatch_l', 'eyepatch_r', 'monocle'].includes(r.acc?.glasses?.id) || /eyepatch/.test(r.acc?.mask?.id || '')) return false;
   if (['sidepart', 'bob_side', 'pixie', 'emo', 'long_wavy', 'undercut', 'fauxhawk', 'crew'].includes(r.hair?.style)) return false;
+  { const hp = hairById(r.hair?.style)?.p; if (hp && (hp.part === 'side' || ['side', 'side_long', 'eye', 'swoop'].includes(hp.fringe))) return false; } // V7 (46): risca/franja de lado
   if (['cap_back', 'cap'].includes(r.acc?.hat?.id)) return true;
   if (r.face?.nose === 'crooked' || r.face?.brows === 'scarred') return false;
   if (['quiver', 'backpack'].includes(r.acc?.back?.id)) return true;

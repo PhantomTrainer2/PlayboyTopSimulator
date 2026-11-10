@@ -38,6 +38,19 @@ export const mats = {
   strobe: () => (M.st ||= share(new THREE.MeshBasicMaterial({ color: '#202020' }))),
   ring: () => (M.ring ||= share(new THREE.MeshBasicMaterial({ color: '#ff2fb0' }))),
   led: () => (M.led ||= share(new THREE.MeshBasicMaterial({ map: ledTexture(), color: '#ffffff' }))),
+  // V7 (W2e): luz quente das prateleiras de garrafas (basic = não depende de luz; visível de noite, sem shader novo)
+  shelf: () => (M.shelf ||= share(new THREE.MeshBasicMaterial({ color: '#ffb866' }))),
+  // V7 (W2e): neblina baixa (manchas suaves, aditivas); a opacidade é atualizada por quadro, sem trocar shader
+  fog: () => (M.fog ||= share(new THREE.MeshBasicMaterial(add({ map: (M.fogt ||= FOG()), opacity: 0, color: '#b49bff' })))),
+};
+const FOG = () => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.clearRect(0, 0, 128, 128);
+  for (const [px, py, r] of [[64, 64, 60], [40, 58, 36], [88, 52, 34], [60, 92, 30]]) {
+    const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(c); t.userData.shared = true; return t;
 };
 function share(m) { m.userData.shared = true; return m; }
 let LED = null, ledData = null;
@@ -112,6 +125,9 @@ export function updateShow(app, dt, cfg) {
     const l = mats.laser(i); l.color.copy(S.cols[(i + 1) % 4]).multiplyScalar(k * 3 * (S.lasers ? 1 : 0)); l.visible = k > 0 && S.lasers && (S.mode === 'balada' || S.mode === 'arcoiris' || S.mode === 'disco');
     mats.lens(i).color.copy(S.cols[i]).multiplyScalar(S.on ? 3 * k : 0.15);
   }
+  // V7 (W2e): neblina baixa segue o show (só opacidade e visibilidade: nenhum material novo)
+  const fog = mats.fog(); fog.opacity = S.on ? (0.16 + S.beat * 0.08) * Math.min(1, k) : 0; fog.visible = S.on && k > 0;
+  fog.color.copy(S.cols[0]).lerp(_c.set('#ffffff'), 0.6);
   mats.strobe().color.setScalar(S.flash ? 12 * Math.max(0.3, k) : 0.08);
   mats.ring().color.copy(S.cols[0]).multiplyScalar(S.on ? (1.2 + S.beat * 3) * k : 0.2);
   const sp = mats.spot(); sp.color.setScalar(S.on && S.ball ? 1.6 * k : 0); sp.visible = S.on && S.ball;

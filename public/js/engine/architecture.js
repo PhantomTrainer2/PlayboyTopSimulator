@@ -127,6 +127,18 @@ function buildRoof(p) {
       [[w / 2, 0, -d / 2], [w / 2, h, 0], [w / 2, 0, d / 2]],
     ];
     group.add(triMesh(gtris, gableM, scaleOf(gableMat)));
+    // V7 (31): forro — face de baixo do telhado fechada (igreja): sem ele, por dentro se vê o vão entre as paredes e o telhado
+    if (p.ceiling) {
+      const cm = matUV(p.ceilingMaterial || 'planks', { side: THREE.DoubleSide });
+      const dy = 0.12, gi = w / 2 - 0.12;
+      const ceil = [
+        ...quad([-L, ye - dy, H], [L, ye - dy, H], [L, h - dy, 0], [-L, h - dy, 0]),
+        ...quad([L, ye - dy, -H], [-L, ye - dy, -H], [-L, h - dy, 0], [L, h - dy, 0]),
+        [[-gi, 0, d / 2], [-gi, h - dy, 0], [-gi, 0, -d / 2]],
+        [[gi, 0, -d / 2], [gi, h - dy, 0], [gi, 0, d / 2]],
+      ];
+      group.add(triMesh(ceil, cm, scaleOf(p.ceilingMaterial || 'planks')));
+    }
     // cumeeira (viga)
     const ridge = new THREE.Mesh(new THREE.BoxGeometry(L * 2, 0.12, 0.18), new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 }));
     ridge.position.y = h + 0.03;

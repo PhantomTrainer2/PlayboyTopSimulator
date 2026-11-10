@@ -8,6 +8,7 @@ import { registerTokenAddon } from '../engine/entities/tokenView.js';
 import { buildPrimitive } from '../engine/primitives.js';
 import { disposeObject } from '../engine/optimize.js';
 import { B, tokenH, emojiTexture, bubbleTexture } from './util.js';
+import { airSignals } from '../characters/airSignals.js'; // V7 (14): rampa/ponte/degrau não é pulo
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _toCam = new THREE.Vector3(), _right = new THREE.Vector3();
@@ -246,7 +247,7 @@ export function installPoseAddon() {
       else if ((trip && trip.t < trip.dur) || (e.drunk || 0) >= 0.95) w = 'drunk_fall'; // tombo ou caído de bêbado (V5)
       else if (e.climbing) w = P.climbMove > 0 ? 'climb' : ((e.stamina ?? 1) < 0.25 ? 'hang' : 'climb_idle');
       else if (P.vault > 0) w = 'vault';
-      else if ((P.hop || (Math.abs(P.vy) > 1.2 && !P.stairs)) && !P.teleport) w = (P.hop ? P.hop.t / P.hop.dur < 0.5 : P.vy > 0) ? 'jump' : 'fall';
+      else if ((P.hop || P.rising || P.falling) && !P.teleport) w = (P.hop ? P.hop.t / P.hop.dur < 0.5 : P.vy > 0) ? 'jump' : 'fall';
       else switch (pose) {
         case 'crouch': w = moving ? 'crouch_walk' : 'crouch'; break;
         case 'sit': case 'sit_floor': case 'lie': case 'sleep': w = pose; break;
@@ -290,6 +291,10 @@ export function installPoseAddon() {
       }
       P.px = dp.x; P.py = dp.y; P.pz = dp.z;
       P.stairs = !view.fall && !!B.app?.levels?.onStairs?.(dp.x, dp.y, dp.z); // V5 (28): degrau não é pulo/queda
+      // V7 (14): pulo/queda de verdade × subir a ponte/rampa correndo ou pisar num degrau (antes: |vy| > 1,2 m/s já era
+      // "pulo" — e o boneco recebia essa animação daqui); quem me move sabe se estou no ar (characters/airSignals.js)
+      if (B.app) { const s = airSignals(B.app, view, P.vy, P.speed, dt, P.airMem ||= {}, 1.2, 1.2, P.stairs); P.rising = s.rising; P.falling = s.falling; P.airMoving = s.moving; }
+      else { P.rising = P.vy > 1.2 && !P.stairs; P.falling = P.vy < -1.2 && !P.stairs; P.airMoving = Math.abs(P.vy) > 0.8; }
       if (P.vault > 0) P.vault = Math.max(0, P.vault - dt);
       if (P.climbMove > 0) P.climbMove = Math.max(0, P.climbMove - dt);
       if (view.model && view.mixer && P.clipsFor !== view.model) loadModelClips(view);
@@ -366,7 +371,7 @@ export function installPoseAddon() {
         if (k >= 1) { P.hop = null; P.land = 1; }
       }
       if (P.land > 0) { sy *= 1 - 0.14 * Math.sin(P.land * Math.PI); P.land = Math.max(0, P.land - dt * 4); }
-      if (Math.abs(P.vy) > 0.8 && !P.hop && !P.stairs) sy *= 1 + Math.max(-0.06, Math.min(0.08, P.vy * 0.016));
+      if ((P.rising || P.falling) && !P.hop && !P.stairs) sy *= 1 + Math.max(-0.06, Math.min(0.08, P.vy * 0.016));
       // comer/beber: inclina um pouco para trás ao beber
       if (P.consume && !lie) {
         const k = P.consume.t / P.consume.dur;

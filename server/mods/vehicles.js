@@ -3,6 +3,8 @@
 // (segurar / escolher / áudio importado), sirene, vidros, caçamba basculante, porta-malas (contêiner do
 // pacote I), dano, combustível (bomba, posto, galão no inventário do token ou na ficha).
 
+import { defaultParts, wearParts } from '../../public/js/shared/vehicleParts.js'; // V7 (X2): peças do motor
+
 const finite = a => Array.isArray(a) && a.length === 3 && a.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e6);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2;
@@ -126,9 +128,12 @@ export function register(api) {
     const drv = driverOf(scene, e.id);
     if (!isGM(client) && !(drv && ownsEntity(client, room, drv))) return;
     if (!isGM(client) && e.vehicle?.driverCid && e.vehicle.driverCid !== client.cid) return;
+    // V7 (X2): distância rodada desde a última parada (o desgaste das peças é cobrado na parada, msg.final)
+    const prev = e.position;
     e.position = msg.p;
     e.rotation = msg.r;
     e.vehicle ||= {};
+    if (Array.isArray(prev) && prev.length === 3) e.vehicle.run = (e.vehicle.run || 0) + Math.min(20, Math.hypot(msg.p[0] - prev[0], msg.p[2] - prev[2]));
     if (typeof msg.f === 'number' && Number.isFinite(msg.f)) e.vehicle.fuel = clamp(msg.f, 0, isGM(client) ? 1e4 : (e.vehicle.fuel ?? 1e4));
     const moved = [];
     for (const [tid, pos] of Object.entries(msg.riders || {})) {
@@ -139,6 +144,13 @@ export function register(api) {
     if (msg.final) {
       const ch = { position: e.position, rotation: e.rotation };
       if (typeof e.vehicle.fuel === 'number') ch['vehicle.fuel'] = e.vehicle.fuel;
+      // V7 (X2): desgaste lento por uso (km rodado → óleo, pneus, freios...)
+      if (e.vehicle.run >= 0.5) {
+        const cur = partsFor(e);
+        if (cur) { e.vehicle.odo = Math.round(((e.vehicle.odo || 0) + e.vehicle.run) * 10) / 10; if (wearParts(cur, e.vehicle.run).length) { e.vehicle.parts = cur; ch['vehicle.parts'] = cur; } }
+        ch['vehicle.odo'] = e.vehicle.odo || 0;
+        e.vehicle.run = 0;
+      }
       sendEntityUpdate(room, sid, e, e, ch, { by: client.user.id });
       for (const t of moved) sendEntityUpdate(room, sid, t, t, { position: t.position }, { by: client.user.id });
       return;
@@ -201,6 +213,14 @@ export function register(api) {
         const d = driverOf(scene, e.id);
         if (!d || !(gm || ownsEntity(client, room, d))) return { changes: null, result: 'nodriver' };
         return { changes: { 'vehicle.driverCid': client.cid }, result: 'claimed' };
+      }
+      case 'inspect': {
+        // V7 (X2): abrir o motor (capô sobe). Dono do token que está perto (ou mestre); veículo destruído não abre.
+        if (value?.tokenId) tok(value.tokenId);
+        else if (!gm && !controls(client, room, scene, e)) throw new Error('Só o dono do veículo (ou quem está nele) inspeciona o motor');
+        if (wrecked(e)) throw new Error('O veículo está destruído: o motor não abre');
+        if (!hasEngine(e)) return { changes: null, result: 'noengine' };
+        return { changes: V.hood ? null : { 'vehicle.hood': true }, result: 'inspect' };
       }
       case 'door': case 'hood': case 'trunk': {
         const inside = controls(client, room, scene, e);
@@ -489,6 +509,79 @@ export function register(api) {
       return { id: e.id };
     }
     throw new Error('Ação inválida');
+  };
+
+  // ---------------------------------------------------------------- V7 (X2): peças do motor (estado, ajustes do mestre)
+  /** Lista de peças do veículo: a salva ou o padrão do tipo (copiado: quem muda grava em e.vehicle.parts). */
+  const partsFor = e => {
+    if (Array.isArray(e.vehicle?.parts)) return e.vehicle.parts;
+    const d = defaultParts(e.primitive, e.params || {});
+    return d ? JSON.parse(JSON.stringify(d)) : null;
+  };
+  // mestre troca/ajusta uma peça: { sceneId, id, partId, state?, level?, brand? }
+  handlers['veh.part.set'] = (client, room, msg) => {
+    const scene = room.state.scenes[msg.sceneId];
+    const e = scene?.entities[msg.id];
+    if (!isGM(client)) throw new Error('Só o mestre mexe nas peças do veículo');
+    if (!isVehicle(e)) throw new Error('Veículo não encontrado');
+    const cur = partsFor(e);
+    if (!cur) throw new Error('Este veículo não tem motor');
+    const p = cur.find(x => x.id === msg.partId);
+    if (!p) throw new Error('Peça não encontrada');
+    const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : null);
+    const st = num(msg.state, 0, 100); if (st !== null) p.state = st;
+    const lv = num(msg.level, 0, 100); if (lv !== null && typeof p.level === 'number') p.level = lv;
+    if (typeof msg.brand === 'string') p.brand = msg.brand.slice(0, 40);
+    p.since = Date.now();
+    e.vehicle ||= {};
+    e.vehicle.parts = cur;
+    scheduleSave(room);
+    sendEntityUpdate(room, msg.sceneId, e, e, { 'vehicle.parts': cur }, { by: client.user.id });
+  };
+  // ações nas peças { sceneId, vehicleId, partId, action }: 'inspect' é de quem pode abrir o motor (dono perto ou mestre);
+  // as de manutenção só o mestre aplica aqui. O minigame de mecânica (pacote X3) entra por cima desta mesma mensagem.
+  const PART_ACTIONS = new Set(['inspect', 'replace', 'tighten', 'clean', 'refill', 'repair']);
+  handlers['veh.part.action'] = (client, room, msg) => {
+    const sid = msg.sceneId || room.state.activeSceneId;
+    const scene = room.state.scenes[sid];
+    const e = scene?.entities[msg.vehicleId];
+    if (!PART_ACTIONS.has(msg.action)) throw new Error('Ação inválida');
+    if (!isVehicle(e)) throw new Error('Veículo não encontrado');
+    const cur = partsFor(e);
+    if (!cur) throw new Error('Este veículo não tem motor');
+    const p = cur.find(x => x.id === msg.partId);
+    if (!p) throw new Error('Peça não encontrada');
+    if (msg.action === 'inspect') {
+      const near = Object.values(scene.entities).some(t => t.kind === 'token' && ownsEntity(client, room, t) && dist2(t.position, e.position) <= 625);
+      if (!isGM(client) && !near) throw new Error('Chegue perto do veículo e use um token seu');
+      return { partId: p.id, kind: p.kind, state: p.state, level: p.level ?? null, brand: p.brand ?? null };
+    }
+    if (!isGM(client)) throw new Error('A manutenção depende do minigame de mecânica (próximo pacote); por enquanto só o mestre aplica');
+    const clampS = v => clamp(v, 0, 100);
+    if (msg.action === 'replace') { p.state = 100; p.since = Date.now(); if (typeof msg.brand === 'string') p.brand = msg.brand.slice(0, 40); }
+    else if (msg.action === 'tighten') p.state = clampS(p.state + 5);
+    else if (msg.action === 'clean') p.state = clampS(p.state + 10);
+    else if (msg.action === 'repair') p.state = Math.max(p.state, 70);
+    else if (msg.action === 'refill') { if (typeof p.level !== 'number') throw new Error('Esta peça não tem nível'); p.level = 100; }
+    e.vehicle ||= {};
+    e.vehicle.parts = cur;
+    scheduleSave(room);
+    sendEntityUpdate(room, sid, e, e, { 'vehicle.parts': cur }, { by: client.user.id });
+    return { partId: p.id, state: p.state, level: p.level ?? null };
+  };
+
+  // mestre ajusta o efeito das peças: { sceneId, id, cfg: { strength, heat, start, consume } } (0 a 2; 1 = padrão)
+  handlers['veh.part.cfg'] = (client, room, msg) => {
+    const scene = room.state.scenes[msg.sceneId];
+    const e = scene?.entities[msg.id];
+    if (!isGM(client)) throw new Error('Só o mestre ajusta as peças do veículo');
+    if (!isVehicle(e)) throw new Error('Veículo não encontrado');
+    const next = { ...(e.vehicle?.partsCfg || {}) };
+    for (const k of ['strength', 'heat', 'start', 'consume']) if (typeof msg.cfg?.[k] === 'number' && Number.isFinite(msg.cfg[k])) next[k] = clamp(msg.cfg[k], 0, 2);
+    e.vehicle ||= {};
+    e.vehicle.partsCfg = next;
+    scheduleSave(room);
+    sendEntityUpdate(room, msg.sceneId, e, e, { 'vehicle.partsCfg': next }, { by: client.user.id });
   };
 
   // ---------------------------------------------------------------- "Usar" no inventário (pacote I)

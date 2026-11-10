@@ -1,0 +1,51 @@
+{
+ "result": {
+  "old": false,
+  "paint": {
+   "mediaMs": 0.038,
+   "frame256": 18.75,
+   "frame448": 22.4,
+   "frame768": 29.64
+  },
+  "spawn": {
+   "readyMs": 3978,
+   "preMax": 25,
+   "postMax": 667,
+   "over50": 4,
+   "frames": 316,
+   "svcBefore": {
+    "frames": 0,
+    "MB": 0,
+    "budgetMB": 256,
+    "queue": 0,
+    "pending": 0,
+    "workers": 3,
+    "painted": 0,
+    "paintMs": 0,
+    "hits": 0,
+    "misses": 0,
+    "evicted": 0,
+    "mainPainted": 0,
+    "avgPaintMs": 0
+   },
+   "svcAfter": {
+    "frames": 750,
+    "MB": 130.7,
+    "budgetMB": 256,
+    "queue": 0,
+    "pending": 0,
+    "workers": 3,
+    "painted": 720,
+    "paintMs": 9992.399999950081,
+    "hits": 1083,
+    "misses": 2831,
+    "evicted": 0,
+    "mainPainted": 30,
+    "avgPaintMs": 13.32
+   }
+  },
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

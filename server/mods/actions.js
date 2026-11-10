@@ -69,6 +69,9 @@ export function register(api) {
   // (move, revive, arrasta), exceto armas: token morto não ataca nem com o mestre (item 37).
   const DEAD_IDS = new Set(['dead', 'morto', 'morta', 'morte', 'unconscious-dead']);
   const DRUNK_DOWN = 0.95; // "caindo de bêbado(a)" (mesmo limiar do pacote de itens)
+  // V6 (24): chaves do token que um morto não muda (fora do mestre) — mexer, virar, animar, sentar, montar, nadar…
+  const DEAD_FROZEN = new Set(['position', 'rotation', 'facing', 'anim', 'expression', 'emote', 'vehicleId', 'seat', 'mountId', 'gait',
+    'climbing', 'furniture', 'carry', 'concealed', 'social', 'walkStyle', 'sitStyle', 'seatStyle', 'dive', 'fishing']);
   const drunkDown = e => (Number(e?.drunk) || 0) >= DRUNK_DOWN;
   function deadTok(room, t) {
     if (!t || t.kind !== 'token') return false;
@@ -131,6 +134,7 @@ export function register(api) {
     if (msg.t === 'drag') {
       const e = tokIn(room, msg, msg.id);
       if (e?.kind === 'token' && drunkDown(e)) return false;
+      if (e?.kind === 'token' && !gm && deadTok(room, e) && !carrierOf(sceneOfMsg(room, msg) || { entities: {} }, e.id)) return false; // V6 (24): corpo não é arrastado pelo dono
       return;
     }
     if (msg.t === 'veh.sync') {
@@ -159,7 +163,13 @@ export function register(api) {
       if (mine && keys.every(k => k === 'position' || k === 'facing')) return true; // quem carrega leva o carregado
       if (!mine && keys.includes('position')) return false;                          // carregado não anda sozinho
     }
-    if (e.pose === 'dead' && keys.includes('position') && !keys.includes('pose')) return false; // morto não se mexe
+    // V6 (24): morto (pose de morte, PV zerado ou condição de morte) não se mexe nem "levanta" pelo dono — só o mestre.
+    // Antes bastava mandar { pose: null } para o corpo ficar de pé e sair andando. Vale gravar a própria morte
+    // (pose 'dead' + limpar móvel/expressão) e PARAR coisas (valor null); quem carrega o corpo já foi liberado acima.
+    if (deadTok(room, e) && changes.pose !== 'dead') {
+      if (keys.includes('pose')) return false;
+      for (const k of Object.keys(changes)) if (DEAD_FROZEN.has(k.split('.')[0]) && (k.includes('.') || changes[k] != null)) return false;
+    }
     // V5 (81): caído de bêbado não anda nem se vira — só o mestre move (quem carrega já foi liberado acima)
     if (drunkDown(e) && keys.some(k => k === 'position' || k === 'rotation' || k === 'facing' || k === 'climbing' || k === 'vehicleId')) return false;
     // V4: valores válidos para modo de andar, fôlego e escalada (o máximo de fôlego, `staminaMax`, é só do mestre)

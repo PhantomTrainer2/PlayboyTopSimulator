@@ -1456,3 +1456,145 @@
   molhado/tom de pele); fora do terreno o barro só vale com `environment.groundSurface` terra/grama; o carretel mostra a
   mangueira sempre enrolada. No headless, objetos novos levam ~15 s para aparecer (pré-aquecimento do núcleo).
 - Para o gerador de cidades: já há `fire-hydrant` nas esquinas (`generators.js`); sugestão: quartel com `veh:firetruck`.
+
+## X — Gerador de mapas personalizado e desenhável, estilo Dungeon Alchemist (item 7) — CONCLUÍDO
+- **Prancheta "✏️ Desenhar mapa"** (aba 🏗️ → botões "✏️ Desenhar mapa" e "🖍️ Desenhar sobre o mapa atual"; só mestre):
+  tela cheia, canvas 2D vista de cima do terreno escolhido (30–600 m; a cena 3D pausa enquanto está aberta), zoom na
+  roda, vista no botão do meio/direito/Espaço. Ferramentas: 🖐️ selecionar/mover (painel edita tudo; Del, R), 🛣️ estrada
+  (à mão suavizada ou clique a clique; terra, pedra ou rua — asfalto/calçamento em trechos de piso + postes; largura),
+  🌊 água (rio com largura, lago/pântano arrastando, mar retângulo que gruda na borda e passa do mapa, com praia),
+  🟩 zonas (retângulo/polígono/laço: casas [tipo e número ou "enche"], estabelecimento do tipo escolhido [os 14 da
+  cidade/vila + os registrados por outros pacotes], praça arborizada ou da feira, floresta [rala/normal/densa/morta],
+  campo/pasto, plantação, cemitério, acampamento de viajantes ou de monstros [T2, se registrado], área de terror,
+  masmorra/catacumbas), 🏠 cômodos (grade de 0,75 m, todos os ROOM_TYPES; encostados = uma construção; recusa
+  sobreposição; arrastar move a construção), 📍 pontos (NPC, monstro do bestiário, baú, fogueira, poço, ponte, árvore,
+  poste, carroça/carro, barraca, estátua, barraca de feira, rochedo, chafariz; arrastar aponta), ⛰️ relevo
+  (elevar/rebaixar, raio e altura em m), 🧽 borracha (clique/arraste), Ctrl+Z/Y; atalhos da mesa bloqueados com ela
+  aberta. Barra de cima: nome, tamanho, estilo, terror, noite, semente, 📄 Novo, 💾 Salvar, 📂 Abrir, 🖍️ Do mapa atual.
+  Painel: "Completar o que não desenhei" com os contadores do T1 (o desenhado conta), árvores soltas, grama, NPCs,
+  mobília, luzes; 👁 Prévia (planta do resultado por cima + resumo) e ✨ Gerar (nova cena / cena atual).
+- **Gerador** (`build/fromDrawing.js`, dados puros, determinístico): grade de ocupação de 1 m com somas acumuladas
+  (retângulo livre em O(1)) e campo "estrada mais próxima" (BFS) para virar as fachadas para a rua; casas/estabelecimentos
+  das zonas e do automático são os do T1 (`makeItem/buildItem/populate`, quintais, vitrines, moradores e vendedores);
+  praças, cemitério, catacumbas e lugares macabros também do T1; estradas pintadas no terreno (traço = os pontos
+  desenhados), ruas em pisos interrompidos sobre o rio, **pontes automáticas** estrada × rio; rio = água com caminho,
+  lago/pântano = água redonda (`lake` do T1), mar = retângulo; relevo em passadas de elevar/rebaixar (altura em metros;
+  `maxHeight` ajustado). **Cômodos**: contorno retangular → `buildFromPlan` (girado para a estrada: energia,
+  interruptores, ar-condicionado); qualquer outro (L, T, U) → `buildDrawnBuilding`: paredes externas no contorno da união,
+  internas nas divisas, `planDoors` (todo cômodo alcançável; isolado ganha porta para fora), entrada na fachada mais virada
+  para a estrada, janelas, pisos, `furnishRoom` + `defaultLights` + `ensurePassable`, telhado por ala. "Sobre o mapa
+  atual": `drawingFromScene` detecta estradas (traços do terreno e ruas), água, construções (zonas), florestas (aglomerados
+  de árvores) e relevo, marcados `src:'scene'`; ao gerar, só o novo é criado, o resto vira obstáculo
+  (`sceneObstacles`), o terreno é ampliado/pintado (`mergeGenerated`) e o que foi gerado passa a ser "da cena" (gerar de
+  novo não duplica).
+- **Salvar/abrir**: `server/mods/mapDraw.js` — `mapdraw.list/get/save/delete` com requireGM, `room.state.mapDrawings`
+  (fora do estado enviado aos jogadores; até 60 por mesa, 2 MB cada; limpeza `normalizeDrawing` do cliente). Importar
+  mesa leva os desenhos (`rooms.js`: chave na lista `keep`).
+- **Arquivos novos**: `public/js/build/drawingData.js`, `public/js/build/fromDrawing.js`, `public/js/ui/mapDraw.js`,
+  `public/js/mods/mapDraw.js`, `server/mods/mapDraw.js`, `tools/qa/tests/v5x_{draw,over,ui,node,perf}.mjs`,
+  `tools/qa/v5/readme_draw.md`. **Alterados (pequeno)**: `build/city.js` (só uma linha de `export` das peças internas),
+  `ui/generatorDialog.js` (2 botões + `export` em `dressNpcs`/`createInBatches`), `server/rooms.js` (`mapDrawings` no
+  import). Não toquei em arquivos do T2/Q2 nem no núcleo (`sceneManager`, `app.js`, `handlers.js`, `app.css`).
+- **Testes (porta 3346, todos `pass`, 0 erro de console)**: `v5x_draw.mjs` (mouse de verdade: estrada em curva, rio,
+  lago, praça, 3 zonas de casa [uma em polígono], loja/taverna, floresta no laço, construção de 3 cômodos, fogueira,
+  goblin, baú, morro; Ctrl+Z/Y; salvar; prévia; gerar em cena nova; conferido por código: 35/35 amostras da estrada pintadas
+  de terra e 26/26 a 12 m do lado com grama, 22/22 amostras do rio dentro d'água e 0 fora, lago 5/5 dentro e 0/4 fora,
+  ponte criada, todas as construções das zonas dentro do polígono, 3 cômodos → 6 paredes, 3 pisos, 2 portas internas nas
+  divisas certas + entrada, mobília 4/7/7, telhado; morro 1,98 m para 2 m pedidos; recarregar a página e abrir o desenho =
+  idêntico; jogadora: servidor recusa list/get/save/delete, sem botão, prancheta não abre, `mapDrawings` fora do estado),
+  `v5x_over.mjs` (vila pequena gerada → 5 estradas, rio, 10 construções e 1 floresta detectados; zona de casas e estrada de
+  pedra desenhadas com o mouse num espaço livre fora do mapa antigo; gerar na cena: casas dentro da zona, mesma água, um
+  só terreno, estrada pintada 11/11, nada recriado; acampamento de monstros do T2 pela zona: 10 monstros),
+  `v5x_ui.mjs` (seleciona zona e troca o tipo no painel, arrasta e gira ponto, Del, move construção na grade, recusa
+  cômodo sobreposto, borracha + desfazer, Esc cancela polígono, zoom/vista, F4 não vaza), `v5x_node.mjs` (Node: desenho
+  de teste medieval/moderno × 3 sementes e "todos os tipos" com terror/noite/mar/pântano/todas as zonas e pontos/cômodos em
+  L — tudo colocado, `validateMap` sem erro nos mapas de teste; só sobra a sobreposição de 2 pontos que o próprio teste pôs
+  a 3 m), `smoke.mjs` (pass). Prints olhados: `out/v5x/x_board.png`, `x_board_preview.png`, `x_result_top.png`,
+  `x_result_rooms.png`, `x_board_reloaded.png`, `x_over_board.png`, `x_over_result.png`, `x_ui_select.png`.
+- **Desempenho**: gerar os dados do desenho de teste (120 m, ~1.000 objetos) 9–16 ms no Node depois de aquecido (sem/com o
+  automático) × vila média 9–12 ms; no navegador 14 × 9 ms (mediana de 5). Criar (v5x_perf, mesmo caminho do diálogo):
+  com os shaders já compilados o desenho levou 1,4–2,0 s (934–1.140 objetos, pior quadro 250–420 ms) × vila média com rio
+  2,0 s (1.356 objetos, 236 ms); como 1ª cena da sessão (compila os shaders) 13,6 s × vila 9,8 s na mesma posição — o
+  desenho de teste tem mais tipos de objeto (lago + rio + monstro + baú + fogueira…), o custo é do aquecimento do núcleo.
+  Quadro parado (vista de cima) 7–12 ms × vila 9–10 ms. Prancheta: só canvas 2D (redesenha sob demanda), cena 3D pausada;
+  `mods/mapDraw.js` não carrega nada até a 1ª abertura (zero custo na entrada e por quadro).
+- **Limitações**: cômodos só retangulares e de um andar (sem escada desenhada); construção de contorno não retangular não
+  tem circuito de energia/interruptores (a retangular tem); água é rio (traço), lago/pântano (elipse) ou mar (retângulo) —
+  sem polígono livre de água; o relevo bloqueia construções em cima (elas não acompanham o morro); zonas de casa "enchem"
+  pelo espaço (empacotamento guloso: numa zona apertada podem caber menos que o máximo estimado — o resumo mostra quantas
+  entraram); a detecção do mapa atual reconhece estradas pintadas compridas, ruas de asfalto, água, construções (como zona
+  de casa/estabelecimento genérico) e florestas por aglomerado (contorno convexo), não pontos soltos; apagar um elemento
+  "da cena" na prancheta não apaga nada da cena; gerar em "Nova cena" de novo cria outra cena (não substitui a anterior);
+  o desenho aberto fica na memória até recarregar a página (salve na mesa para guardar).
+
+## T2 — Acampamentos de monstros, masmorras com enigmas e cidade medieval (itens 66, 62, 67) — CONCLUÍDO
+- **66 acampamentos de monstros — feito.** Tipo de mapa "👺 Acampamento de monstros" (`build/monsterCamp.js`,
+  registrado com `registerEstablishment` → também na ferramenta 🏠; Formato = tribo: goblins, orcs, kobolds, gnolls,
+  bugbears) + menu do chão do mestre "👺 Acampamento de monstros aqui…" (`mods/monsterCamps.js`, pinta terra batida no
+  terreno da cena com `app.terrain.mergeGenerated`). Objetos novos (`build/campAssets.js`, "pack:*", 1 geometria por
+  objeto): paliçada de estacas pontiagudas com crânios, barricada de estacas, tenda de peles, tenda do chefe, totem de
+  crânios, torre de vigia de toras, monte de saque (contêiner com moedas/poções), espeto de assar, tambor, estandarte.
+  Arrumação polar por discos (0 erro de validação em 9 combinações). Monstros = tokens `monster` do bestiário do U
+  (`monsterToken`): ficha automática no servidor e as armas da ficha no inventário (`weaponItemsFor`); chefe com nome,
+  arqueiro na torre, feras perto das jaulas, prisioneiro humano (vestido pelo `dressGenerated`).
+- **62 masmorras com enigmas — feito.** Tipo de mapa "🧩 Masmorra de enigmas" (`build/dungeonPuzzles.js`): corrente
+  de salas (entrada → 1 sala por enigma → cofre) em serpentina; cada sala termina numa grade selada (trancada,
+  `noPick`, indestrutível) que o enigma abre; o último também acende o cofre e revela o baú. O mestre escolhe quais
+  enigmas entram nos contadores do gerador (vazio = sorteio). 8 tipos: alavancas em sequência (ou combinação), placas de
+  pressão (andando — `token.move` — ou E em cima; teleporte de longe não conta), estátuas giratórias, runas, balança e
+  pesos, espelhos + feixe de luz (`traceBeam` na grade, feixe desenhado pela fonte), portas trancadas e chaves (pacote
+  J), armadilha desarmável (painel de fios + zonas armadas; fio errado fere pelo `api.destruction.hurt`). Modelo: nota
+  OCULTA com `puzzle` (a solução nunca vai aos jogadores) + peças `interact.type 'puzzle'`; `server/mods/puzzles.js`
+  decide tudo (token do jogador perto e vivo), aplica os efeitos (porta/luz/revelar/parede/zona; prop com
+  `interact.links` dispara a corrente da V4) com desfazer para o reset; mestre `puzzle.edit/reset/solve` (só mestre,
+  `sanitizeEdit`); permissão: jogador nunca muda peça nem controlador. Cliente `mods/puzzles.js`: rótulos do E, ler a
+  inscrição, escolher o fio, som/brilho ao resolver, janela "🧩 Enigma" (status, título, pista, solução por tipo, efeitos
+  com "➕ Ligar os selecionados", travar, dano ao errar, 🔄 Resetar, ✅ Resolver agora) e "🧩 Enigma aqui…" (enigma
+  avulso em qualquer mapa). Objetos em `build/puzzleAssets.js` (animados pelo estado só com visibilidade/transformação:
+  nenhum shader trocado no meio do jogo).
+- **67 cidade medieval — feito (subagente do T2).** "🏰 Cidade medieval" (`build/medieval.js`, Formato da muralha
+  redonda/octogonal/quadrada): muralha de 7 m com torres, ameias e 4 portões; castelo com muralha interna, pátio
+  (estábulo com cavalos montáveis, ferraria, campo de treino, jardim) e torreão de 2–3 andares feito com `buildFromPlan`
+  + 11 tipos de cômodo (sala do trono, banquete, cozinha, arsenal, quartel, biblioteca, capela, guarda, aposentos reais,
+  solar, servos, tesouro trancado com a chave no inventário do rei) e escada; rei/rainha sentados, cavaleiros do
+  bestiário, guardas, nobres, servos etc.; cidade com mercado de tendas (lojas de verdade), igreja, 6–12
+  estabelecimentos, até 38 casas com famílias, parque; fora: rio com `fish: 2` e ponte, fazendas, pasto, prados,
+  floresta, fauna animada (`build/castleAssets.js`: vaca, ovelha, cervo, javali, coelho, galinha), lobos/urso/bandidos/
+  troll e 1–3 acampamentos de monstros. `mods/medievalCity.js` (`app.medievalCity.generate`).
+- Arquivos novos: `public/js/build/{campAssets,monsterCamp,puzzleDefs,puzzleAssets,dungeonPuzzles,castleAssets,medieval}.js`,
+  `public/js/mods/{monsterCamps,puzzles,medievalCity}.js`, `server/mods/puzzles.js`, testes `tools/qa/tests/v5t2_*.mjs`,
+  `tools/qa/v5/readme_medieval.md` (rascunho do README com as três partes). Alterado: `docs/ARCHITECTURE.md`
+  (1 linha na tabela da V5). Nenhum arquivo do T1/X tocado.
+- Testes (porta 3345, mesa D&D 5e, todos `pass`, sem erro de página): `v5t2_camp.mjs` (acampamento goblin: 27 lanços de
+  paliçada, 6 tendas, 2 torres, jaula, saque; 16 monstros com 16 fichas do bestiário e armas no inventário; ferramenta 🏠
+  sem terreno; orcs postos no meio de uma vila pelo menu do chão), `v5t2_puzzle.mjs` (jogadora: alavancas com a tecla E
+  — errou 1×, voltou —, estátuas com cliques do mouse, balança com cliques nos pesos, placas andando; mestre editou as
+  runas pela janela, a jogadora resolveu com a solução nova, o mestre resetou → grade trancada de novo; console da
+  jogadora: entity.update, interact 'on', de longe, puzzle.solve/reset/edit, abrir a grade, mudar o controlador — tudo
+  recusado; sementes 21 e 5), `v5t2_puzzle2.mjs` (espelhos por cliques → cristal aceso; fio errado feriu 11→8 PV e
+  continuou armado, fio certo desarmou as 3 zonas; chaves: pegou com E e abriu as 3 portas com E, o reset tirou as chaves
+  da mochila e devolveu; enigma avulso ligado a uma luz pelo editor; sementes 33 e 8), `v5t2_links.mjs` (efeito numa
+  alavanca da V4 roda a corrente dela), `v5t2_ui.mjs` (cartões na aba 🏗️, Formato = tribo, ✨ Gerar só com
+  alavancas+estátuas+espelhos), `v5t2_city.mjs` (cidade grande: 4.327 objetos, 201 NPCs vestidos — 30 no castelo, 57 em
+  casas, 29 em lojas, 83 nas ruas —, 36 lanços + 46 torres + 4 portões, torreão de 3 andares/13 cômodos, 5 cavaleiros com
+  ficha, 53 animais, rio com peixes, 3 acampamentos/45 inimigos, LOD do T1 escondendo 52 de 55 interiores, token SOBE a
+  escada do torreão andando, jogadora carrega 4.326 entidades), `v5t2_node.mjs` (geração sem navegador, 0 erro de
+  validação), `v5t2_perf.mjs` (informativo) e `smoke.mjs` + `MAP=city smoke.mjs` (pass). Prints em
+  `tools/qa/out/v5t2/` (t2_camp_*, t2_pz_*, t2_ui_*) e `out/v5t2c3345/` (t2c_*).
+- Desempenho (máquina dividida com os testes de outros pacotes): acampamento grande — geração 4 ms, criação 0,3–0,8 s,
+  pior quadro 0,4–0,6 s (o "Acampamento" antigo: 0,4–0,7 s), 6,9 ms/quadro em alta e 9,3 em ultra (visão geral);
+  masmorra com 8 enigmas — criação 0,55 s, pior quadro 0,17–0,22 s, 7 ms/quadro (alta e ultra), 7 programas novos.
+  Cidade medieval grande — dados 0,15 s, criação 13–30 s em lotes, pior quadro 2–7 s (compilação de shaders do
+  terreno/lago/textura da muralha no núcleo, medido no `v5t2_cityslow.mjs`); alta 36–60 ms/quadro (geral) e 29–56
+  (rua), ultra 50/36–49; no mesmo navegador a cidade moderna grande do T1 deu 34,6/34,4 ms (medieval 35,7/30,4) e pior
+  quadro de 40 s.
+- Limitações: o rótulo dos contadores do gerador é "🏢 Quantas construções" e o "auto" mostra 0 (ver ganchos); as peças
+  travam depois de resolvido (o mestre desmarca); o reset não desfaz o que uma corrente da V4 disparada pelo enigma mudou
+  depois (só o próprio alvo); `token.move` de até 8 m ainda pisa na placa (o servidor não valida o caminho); as placas
+  exigem parar em cima; a pista padrão é gerada da solução (o mestre reescreve); monstros dos acampamentos são billboards
+  do bestiário (1 lado); animais da cidade são decorativos (não andam, sem ficha); casas da cidade em ângulo saem com 1
+  andar; sem passeio no alto da muralha; a cidade grande pesa como a moderna do T1 (~1 M triângulos com sombras) e a
+  criação ainda trava alguns segundos na compilação de shaders do núcleo.
+- Ganchos sugeridos (não feitos — arquivos de outros pacotes): `ui/generatorDialog.js` — rótulo e "auto" dos contadores
+  por tipo de mapa (`meta.countsLabel`, `meta.autoCounts`) em vez do `autoCounts` do `city.js`; `engine/sceneManager.js`
+  — pular o pré-passe de profundidade da água quando toda a água visível está longe.

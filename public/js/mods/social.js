@@ -154,6 +154,7 @@ export function install(app) {
   app.social = {
     DANCES: S.DANCES, WALK_STYLES: S.WALK_STYLES, FLOOR_SITS: S.FLOOR_SITS, SEAT_STYLES: S.SEAT_STYLES, LEAN_STYLES: S.LEAN_STYLES, TALK_MOODS: S.TALK_MOODS, CLASS_FLOOR_SIT: S.CLASS_FLOOR_SIT,
     animFor: (view, e) => S.animFor(app, view, e || view.e),
+    seatAnim: (view, e, base) => S.seatAnim(app, view, e || view.e, base), // V6 (13): conversa sentado
     active: id => { const v = app.scenes.view(id); return !!v && S.socialActive(app, v, v.e); },
     dance: (ids, style) => S.dance(app, ids, style),
     lean: (id, style, opts) => S.lean(app, id, style, opts),

@@ -266,6 +266,8 @@ export function installWaterUI(app) {
           h('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('span', 'Roupas secam em (segundos, depois que a chuva para):'), dry),
           h('label.check-row', noRod, 'Jogadores podem pescar sem vara de pesca'),
         );
+        // V6 (item 6): água congelada (automático com a neve no máximo, congelar ou nunca congelar)
+        if (app.water?.ice?.settingsRow) el.append(app.water.ice.settingsRow(h), h('p.hint', 'Gelo firme: dá para andar por cima (desliza e pode escorregar). Também no botão direito de qualquer água.'));
       }
     },
   });

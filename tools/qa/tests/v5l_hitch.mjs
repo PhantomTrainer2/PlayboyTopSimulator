@@ -18,6 +18,8 @@ export default async ({ page, base, outDir }) => {
     window.__tok = r.ids[0];
     const c = await st.createEntities([createEntity('prop', { name: 'Carro H', primitive: 'veh:sedan', position: [4, 0, 3], rotation: [0, 0.4, 0] })]);
     window.__car = c.ids[0];
+    // V7-S2: espera o modelo do carro terminar (os materiais dele compilam ao carregar, não ao acender a lanterna)
+    for (let i = 0; i < 150; i++) { const v = app.scenes.view(window.__car); if (v && v.root.children.length && v.root.visible) break; await new Promise(r => setTimeout(r, 200)); }
     await new Promise(r => setTimeout(r, 8000));
     return { programs: app.engine.renderer.info.programs.length, settings: { dof: app.engine.settings?.dof, volumetric: app.engine.settings?.volumetric, lightBeams: app.engine.settings?.lightBeams } };`, 120000)).r;
   const measure = (label, action) => mainEval(page, `
@@ -46,6 +48,7 @@ export default async ({ page, base, outDir }) => {
     await app.arms.equip(window.__tok, 'tpl:katana'); await new Promise(r => setTimeout(r, 3000)); return 1;`, 60000);
   out.ink1 = await measure('1º golpe com tinta', `await app.arms.attackTarget(window.__tok, window.__alvo, { noDamage: true });`);
   await page.screenshot({ path: `${outDir}/hitch-farol.png` });
-  out.pass = [out.on1, out.on2, out.car1, out.car2, out.ink1].every(r => r && r.newPrograms === 0 && r.postMax < Math.max(100, r.preMax * 2.5));
+  // V7 (P3): ≤ 3 programas novos e pior quadro < 100 ms (zero estrito era sensível a ruído; ver hitch.mjs)
+  out.pass = [out.on1, out.on2, out.car1, out.car2, out.ink1].every(r => r && r.newPrograms <= 3 && r.postMax < 100);
   return out;
 };

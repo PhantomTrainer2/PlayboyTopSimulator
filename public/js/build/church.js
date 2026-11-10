@@ -325,7 +325,7 @@ export function buildChurch(o = {}) {
   backTypes.forEach((t, k) => { const xe = k === backTypes.length - 1 ? x1 : r3(x + W / backTypes.length); rooms.push({ x0: x, x1: xe, z0, z1: zb, type: t }); x = xe; });
   const material = o.material || (style === 'modern' ? R.pick(['plaster', 'plaster', 'brick', 'concrete']) : R.pick(['stone', 'stone', 'brick']));
   const res = buildFromPlan({
-    style, material, seed: `${o.seed ?? 1}-igreja`, furnish: o.furnish !== false, roof: 'gable', origin: o.origin || [0, 0], rotation: o.rotation || 0,
+    style, material, seed: `${o.seed ?? 1}-igreja`, furnish: o.furnish !== false, roof: 'gable', roofCeiling: true, origin: o.origin || [0, 0], rotation: o.rotation || 0,
     baseY: o.baseY || 0, power: style === 'modern' && o.power !== false, doorType: null,
   }, {
     W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 2.4, name: 'Portal da igreja', doorType: 'double' }, prefix: 'igreja-',
@@ -390,7 +390,7 @@ function genChurch(o, R) {
     // pequeno cemitério ao lado (lápides)
     const sx = -r.towerSide;
     for (let k = 0; k < 6; k++) B.item(R.pick(['tombstone', 'tombstone-cross', 'cross-wood']), sx * (W / 2 + 3 + (k % 2) * 1.6), 0.006, -D / 2 + 3 + Math.floor(k / 2) * 2.4, 0, {});
-    if (o.lights !== false) for (const s of [-1, 1]) { B.item('torch-wall', s * 1.8, 1.8, D / 2 + 0.25, 0, {}); B.light(s * 1.8, 2.0, D / 2 + 0.7, { kelvin: 1900, intensity: 3.5, distance: 8, animation: 'flicker', name: 'Tocha do portal' }); }
+    if (o.lights !== false) for (const s of [-1, 1]) { B.item('torch-wall', s * 1.8, 0, D / 2 + 0.25, 0, {}); /* V6 (16): origem no chão */ B.light(s * 1.8, 2.0, D / 2 + 0.7, { kelvin: 1900, intensity: 3.5, distance: 8, animation: 'flicker', name: 'Tocha do portal' }); }
   }
   B.note(0, D / 2 + 2, { name: 'Entrada', title: r.title, text: `${r.title} — gerada com a semente ${o.seed}.`, icon: '⛪' });
   return {

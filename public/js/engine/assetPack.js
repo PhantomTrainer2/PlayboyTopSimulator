@@ -10,6 +10,8 @@ import { registerPack2 } from './assetPack2.js';
 import { PLANT_SWAY, windSwayMaterial } from './wind.js';
 import { buildShrub } from './nature.js';
 import { signFont } from './signFonts.js';
+import { buildStatue } from './assetStatues.js'; // V7 (W2c, 24): estátuas modeladas
+import { buildStall } from './assetStalls.js'; // V7 (W2c, 16): feirinhas (barraca de feira)
 // V5 (93): lareiras/fogueiras novas (registra 'pack:fireplace'…) e o acende/apaga das brasas
 import { fireToggle as emberToggle } from '../build/assetsFire.js';
 
@@ -214,16 +216,34 @@ function cushion(parent, w, h, d, m, x, y, z, rx = 0) {
     const r = Math.min(h, d) * 0.35, hw = w / 2, hd = d / 2;
     s.moveTo(-hw + r, -hd); s.lineTo(hw - r, -hd); s.quadraticCurveTo(hw, -hd, hw, -hd + r); s.lineTo(hw, hd - r);
     s.quadraticCurveTo(hw, hd, hw - r, hd); s.lineTo(-hw + r, hd); s.quadraticCurveTo(-hw, hd, -hw, hd - r); s.lineTo(-hw, -hd + r); s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
-    const e = new THREE.ExtrudeGeometry(s, { depth: h - 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 3, curveSegments: 4 });
+    // V6 (19): chanfro de 2 cm com 2 faixas em vez de 3 (316 → 236 triângulos por almofada; sofá, poltrona, camas, cadeira)
+    const e = new THREE.ExtrudeGeometry(s, { depth: h - 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2, curveSegments: 4 });
     e.rotateX(-PI / 2); e.translate(0, -(h - 0.04) / 2, 0);
     return e;
   });
   return P(parent, g, m, x, y, z, rx);
 }
+// V6 (19): o "miolo" da chama (esfera de 1,6 cm) ficava inteiro DENTRO da chama de fora (opaca) — nunca aparecia e custava
+// 36 triângulos por vela/tocha/lustre; saiu.
 function flame(parent, x, y, z, s = 1) {
   P(parent, sph(0.03 * s, 8, 6), glow('#ffb347', 6, '#ffaa33'), x, y + 0.03 * s, z, 0, 0, 0, 1, 1.8, 1);
-  P(parent, sph(0.016 * s, 6, 4), glow('#fff3c4', 9, '#ffffff'), x, y + 0.025 * s, z);
 }
+/** V6 (19): caixa sem algumas faces (índices do BoxGeometry: 0 +x, 1 −x, 2 +y, 3 −y, 4 +z, 5 −z) — para faces que
+ *  nunca aparecem (fundo apoiado na prateleira, costas contra o fundo do móvel). Devolve geometria não indexada. */
+function trimBox(w, h, d, skip) {
+  const b = new THREE.BoxGeometry(w, h, d), g = b.toNonIndexed(); b.dispose();
+  const keep = [0, 1, 2, 3, 4, 5].filter(f => !skip.includes(f));
+  for (const k of Object.keys(g.attributes)) {
+    const a = g.attributes[k], n = a.itemSize, out = new Float32Array(keep.length * 6 * n);
+    keep.forEach((f, i) => out.set(a.array.subarray(f * 6 * n, (f + 1) * 6 * n), i * 6 * n));
+    g.setAttribute(k, new THREE.BufferAttribute(out, n));
+  }
+  g.clearGroups();
+  return g;
+}
+/** V6 (19): aro de barril — só a parte de FORA do tubo do antigo toro (6 lados): a de dentro ficava enterrada no corpo.
+ *  Mesmos vértices visíveis (−120°…120°), com s segmentos = os do corpo (o aro acompanha as faces do barril). */
+const hoop = (r, t, s) => lathe(`hoop${r},${t},${s}`, [-120, -60, 0, 60, 120].map(a => [r + t * Math.cos(a * PI / 180), t * Math.sin(a * PI / 180)]), s);
 function candleAt(parent, x, y, z, h = 0.18, r = 0.025) {
   C(parent, r, r, h, std('#efe6d2', 0.6), x, y, z, 10);
   flame(parent, x, y + h, z);
@@ -237,7 +257,8 @@ function books(parent, key, w, h, d, x, y, z, seed) {
       const bw = 0.025 + r() * 0.04;
       const bh = h * (0.7 + r() * 0.3);
       const tilt = r() < 0.08 ? 0.25 : 0;
-      add(new THREE.BoxGeometry(bw, bh, d * (0.8 + r() * 0.2)), palette[Math.floor(r() * palette.length)], cx + bw / 2, bh / 2, 0, 0, 0, tilt);
+      // V6 (19): livro em pé sem o fundo (apoiado na prateleira) e sem as costas (viradas para o fundo da estante)
+      add(tilt ? new THREE.BoxGeometry(bw, bh, d * (0.8 + r() * 0.2)) : trimBox(bw, bh, d * (0.8 + r() * 0.2), [3, 5]), palette[Math.floor(r() * palette.length)], cx + bw / 2, bh / 2, 0, 0, 0, tilt);
       cx += bw + 0.003;
       if (r() < 0.07) cx += 0.08;
     }
@@ -857,7 +878,7 @@ def('ceiling-lamp', {
     const g = grp();
     C(g, 0.006, 0.006, 0.45, M.dark(), 0, 2.55, 0, 6);
     P(g, lathe('pendant', [[0.03, 0.18], [0.06, 0.15], [0.2, 0.0], [0.205, -0.01]], 20), std('#2d2f33', 0.4, 0.6, { side: THREE.DoubleSide }), 0, 2.4, 0);
-    P(g, sph(0.06, 10, 8), glow('#fff1d6', 6, '#ffffff'), 0, 2.43, 0);
+    P(g, sph(0.06, 8, 6), glow('#fff1d6', 6, '#ffffff'), 0, 2.43, 0); // V6 (19): lâmpada de 6 cm quase toda dentro da cúpula (10×8 → 8×6)
     return g;
   },
 });
@@ -871,7 +892,8 @@ def('potted-plant', {
     const leaf = M.leaf('#3f7a35');
     for (let i = 0; i < 9; i++) {
       const a = i / 9 * PI * 2 + r() * 0.4, tilt = 0.4 + r() * 0.5, len = 0.4 + r() * 0.35;
-      const l = P(g, sph(0.5, 10, 6), leaf, Math.cos(a) * 0.12, 0.4 + len * 0.45, Math.sin(a) * 0.12, 0, 0, 0, 0.09, len, 0.025);
+      // V6 (19): folha achatada (2,5 cm de espessura): 10 → 6 segmentos em volta (o contorno vem dos 6 anéis, mantidos)
+      const l = P(g, sph(0.5, 6, 6), leaf, Math.cos(a) * 0.12, 0.4 + len * 0.45, Math.sin(a) * 0.12, 0, 0, 0, 0.09, len, 0.025);
       l.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
     }
     return g;
@@ -973,7 +995,7 @@ def('barrel-wine', {
     const g = grp(); const w = M.woodDark();
     const inner = grp(); inner.rotation.z = PI / 2; inner.position.set(0.45, 0.42, 0); g.add(inner);
     P(inner, lathe('barrel', barrelProfile, 20), w);
-    for (const y of [0.12, 0.3, 0.6, 0.78]) P(inner, tor(barrelProfile[3][0] * (y < 0.2 || y > 0.7 ? 0.89 : 0.985), 0.015, 6, 24), M.iron(), 0, y, 0, PI / 2);
+    for (const y of [0.12, 0.3, 0.6, 0.78]) P(inner, hoop(barrelProfile[3][0] * (y < 0.2 || y > 0.7 ? 0.89 : 0.985), 0.015, 20), M.iron(), 0, y, 0); // V6 (19)
     for (const x of [-0.25, 0.25]) B(g, 0.1, 0.12, 0.8, M.wood(), x, 0, 0);
     P(g, cyl(0.02, 0.02, 0.1, 8), M.metal(), -0.48, 0.3, 0, 0, 0, PI / 2);
     return g;
@@ -985,8 +1007,8 @@ def('keg', {
   build: () => {
     const g = grp(); const w = M.wood();
     P(g, lathe('keg', [[0, 0], [0.22, 0], [0.26, 0.2], [0.27, 0.32], [0.26, 0.45], [0.22, 0.64], [0, 0.64]], 18), w);
-    for (const y of [0.08, 0.56]) P(g, tor(0.235, 0.012, 6, 20), M.iron(), 0, y, 0, PI / 2);
-    for (const y of [0.22, 0.42]) P(g, tor(0.27, 0.012, 6, 20), M.iron(), 0, y, 0, PI / 2);
+    for (const y of [0.08, 0.56]) P(g, hoop(0.235, 0.012, 18), M.iron(), 0, y, 0); // V6 (19): aros sem a metade enterrada
+    for (const y of [0.22, 0.42]) P(g, hoop(0.27, 0.012, 18), M.iron(), 0, y, 0);
     P(g, cyl(0.015, 0.015, 0.08, 8), M.gold(), 0, 0.15, 0.27, PI / 2);
     return g;
   },
@@ -1100,13 +1122,14 @@ def('throne', {
 });
 def('table-long', {
   label: 'Mesa longa (taverna)', category: 'Medieval', icon: '🍖', collider: 'box', surface: 'wood',
-  build: () => {
+  build: (p = {}) => {
     const g = grp(); const w = surf('wood', 2, 1);
     B(g, 2.8, 0.08, 1.0, w, 0, 0.72, 0);
     for (const x of [-1.1, 1.1]) { B(g, 0.1, 0.7, 0.8, M.woodDark(), x, 0, 0); B(g, 0.14, 0.06, 0.95, M.woodDark(), x, 0, 0); }
     rod(g, [-1.1, 0.3, 0], [1.1, 0.3, 0], 0.04, M.woodDark());
     const r = rng(11);
-    for (let i = 0; i < 4; i++) { const x = -1 + i * 0.65; P(g, lathe('mug', [[0, 0], [0.05, 0], [0.055, 0.12], [0.05, 0.12], [0.045, 0.01], [0, 0.01]], 10), M.woodDark(), x, 0.8, (r() - 0.5) * 0.4); }
+    // V6 (2): set:false = sem as canecas de enfeite (o gerador serve comida/cerveja de verdade na mesa)
+    if (p.set !== false) for (let i = 0; i < 4; i++) { const x = -1 + i * 0.65; P(g, lathe('mug', [[0, 0], [0.05, 0], [0.055, 0.12], [0.05, 0.12], [0.045, 0.01], [0, 0.01]], 10), M.woodDark(), x, 0.8, (r() - 0.5) * 0.4); }
     return g;
   },
 });
@@ -1158,6 +1181,26 @@ def('torch-wall', {
     const st = P(g, cyl(0.03, 0.02, 0.42, 8), surf('wood', 1, 1, '#5a3a22'), 0, 1.78, 0.27);
     st.rotation.x = 0.25;
     P(g, cyl(0.05, 0.035, 0.1, 10), std('#3a2a1a', 1), 0, 1.98, 0.31, 0.25);
+    flame(g, 0, 2.02, 0.325, 1.7); // V6 (16): chama fixa (as tochas dos geradores não têm partículas; antes ficavam apagadas)
+    return g;
+  },
+});
+// V6 (16): poste de madeira com lampião pendurado — praças e ruas medievais (antes usavam a tocha de PAREDE solta no ar)
+def('lantern-post', {
+  label: 'Poste com lampião', category: 'Medieval', icon: '🏮', collider: 'box', surface: 'wood',
+  light: { color: '#ffb46b', intensity: 4, distance: 10, offset: [0.42, 2.1, 0], animation: 'flicker' },
+  build: () => {
+    const g = grp(); const iron = M.iron();
+    B(g, 0.34, 0.16, 0.34, M.stone(), 0, 0, 0);
+    B(g, 0.13, 2.45, 0.13, surf('wood', 1, 1, '#5a3a22'), 0, 0.16, 0);
+    B(g, 0.18, 0.05, 0.18, iron, 0, 2.6, 0);
+    rod(g, [0, 2.5, 0], [0.46, 2.5, 0], 0.022, iron, 6);
+    rod(g, [0.03, 2.22, 0], [0.32, 2.49, 0], 0.014, iron, 6);
+    rod(g, [0.42, 2.49, 0], [0.42, 2.36, 0], 0.008, iron, 4);
+    P(g, cone(0.12, 0.09, 4), iron, 0.42, 2.32, 0, 0, PI / 4);
+    B(g, 0.15, 0.21, 0.15, glow('#ffc070', 2.2, '#ffd9a0'), 0.42, 2.07, 0);
+    B(g, 0.17, 0.03, 0.17, iron, 0.42, 2.04, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 0.016, 0.21, 0.016, iron, 0.42 + sx * 0.077, 2.07, sz * 0.077);
     return g;
   },
 });
@@ -1243,34 +1286,15 @@ def('hay-bale', {
   label: 'Fardo de feno', category: 'Medieval', icon: '🌾', collider: 'box', surface: 'grass',
   build: () => { const g = grp(); B(g, 1.0, 0.5, 0.55, surf('thatch', 1, 1), 0, 0, 0); for (const x of [-0.25, 0.25]) B(g, 0.02, 0.52, 0.57, std('#6a5a3a', 1), x, -0.01, 0); return g; },
 });
+// V7 (W2c, 16): feirinhas — 17 tipos de mercadoria × 4 estilos (engine/assetStalls.js; params.kind / style / color)
 def('market-stall', {
   label: 'Barraca de feira', category: 'Medieval', icon: '🏪', defaults: { color: '#b02a2a' }, collider: 'box',
-  build: p => {
-    const g = grp(); const wd = M.woodDark();
-    B(g, 2.2, 0.85, 0.9, M.wood(), 0, 0, 0.3);
-    for (const x of [-1.05, 1.05]) for (const z of [-0.4, 0.7]) B(g, 0.08, z < 0 ? 2.5 : 2.2, 0.08, wd, x, 0, z);
-    const key = 'stall' + p.color;
-    const cloth = mat(key, () => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.95, map: ctex(key, 256, 128, (c, w, h) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#efe6d2' : p.color; c.fillRect(i * w / 8, 0, w / 8, h); } }) }));
-    P(g, box(2.4, 0.03, 1.4), cloth, 0, 2.38, 0.15, 0.22);
-    const r = rng(9);
-    const goods = colored('stallgoods', add => { for (let i = 0; i < 18; i++) add(new THREE.SphereGeometry(0.07, 8, 6), ['#d93a2a', '#f0b020', '#7ab030', '#e07a20'][i % 4], -0.9 + (i % 9) * 0.22, 0.92, 0.1 + Math.floor(i / 9) * 0.35); });
-    P(g, goods, vcol(0.6));
-    void r;
-    return g;
-  },
+  build: p => buildStall(p),
 });
+// V7 (W2c, 24): estátuas modeladas (16 tipos, `params.kind` / `params.material`) em engine/assetStatues.js
 def('statue', {
   label: 'Estátua', category: 'Medieval', icon: '🗿', collider: 'box', surface: 'stone',
-  build: () => {
-    const g = grp(); const st = M.stoneSmooth();
-    B(g, 0.9, 0.6, 0.9, M.stone(), 0, 0, 0);
-    P(g, lathe('robe', [[0.0, 0], [0.34, 0], [0.3, 0.6], [0.22, 1.15], [0.26, 1.3], [0.12, 1.42], [0, 1.43]], 20), st, 0, 0.6, 0);
-    P(g, sph(0.13, 14, 10), st, 0, 2.15, 0);
-    rod(g, [0.22, 1.85, 0], [0.42, 2.35, 0.08], 0.06, st);
-    rod(g, [-0.22, 1.85, 0], [-0.3, 1.5, 0.12], 0.06, st);
-    rod(g, [0.45, 2.0, 0.08], [0.4, 2.9, 0.08], 0.025, st);
-    return g;
-  },
+  build: p => buildStatue(p),
 });
 def('cauldron', {
   label: 'Caldeirão', category: 'Medieval', icon: '🧪', collider: 'box',
@@ -1400,7 +1424,7 @@ def('flowers', {
       const cols = ['#ff4a6a', '#ffd23a', '#ffffff', '#b05aff', '#ff8a2a'];
       for (let i = 0; i < 26; i++) {
         const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.15 + r() * 0.2;
-        add(new THREE.CylinderGeometry(0.006, 0.006, h, 4), '#3a7a2a', x, h / 2, z);
+        add(new THREE.CylinderGeometry(0.006, 0.006, h, 4, 1, true), '#3a7a2a', x, h / 2, z); // V6 (19): haste sem tampas (topo dentro da flor, base no chão)
         add(new THREE.SphereGeometry(0.04, 6, 4), cols[i % cols.length], x, h, z, 0, 0, 0, 1, 0.5, 1);
         add(new THREE.SphereGeometry(0.06, 5, 3), '#3d7a2f', x + 0.03, 0.03, z, 0, 0, 0, 1, 0.3, 1);
       }
@@ -1569,7 +1593,9 @@ def('torture-table', {
     B(g, 0.9, 0.1, 2.1, w, 0, 0.75, 0); legs4(g, 0.9, 2.1, 0.75, 0.05, M.woodDark(), 0.08, true);
     for (const z of [-0.6, 0.3, 0.8]) B(g, 0.94, 0.02, 0.08, std('#2a1a12', 0.8), 0, 0.86, z);
     P(g, tor(0.25, 0.04, 6, 20), M.woodDark(), 0, 1.0, 1.1, 0, PI / 2);
-    for (let i = 0; i < 4; i++) P(g, box(0.48, 0.03, 0.03), M.woodDark(), 0, 1.0, 1.1, i * PI / 4, 0, 0);
+    // V6 (19): os 4 raios eram a MESMA barra girada em volta do próprio eixo (2 pares idênticos, fora do plano da roda) →
+    // raios de verdade, no plano da roda
+    for (let i = 0; i < 4; i++) P(g, box(0.03, 0.03, 0.48), M.woodDark(), 0, 1.0, 1.1, i * PI / 4, 0, 0);
     decal(g, 'tortblood', 0.8, 1.2, drawBlood(31), { y: 0.86 });
     return g;
   },

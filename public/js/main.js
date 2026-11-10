@@ -54,7 +54,7 @@ async function connect(roomId, { name, color, password, gmPassword, asGM = false
     window.vtt = app; // depuração no console
     app.extraModules = [await charP, ...(await modsP)].filter(m => m && typeof m[1] === 'function');
     app.init(welcome);
-    document.title = `${welcome.state.name} — VTT`;
+    document.title = `${welcome.state.name} — PlayboyTop Simulator`;
   } catch (e) {
     lobby.classList.remove('busy');
     console.error(e);
@@ -124,12 +124,12 @@ async function renderLobby() {
   }, '📥 Importar mesa (JSON)');
 
   lobby.append(
-    h('div.lobby-hero', h('div.logo', '🎲'), h('h1', 'VTT Engine'), h('p', 'Mesa virtual 3D para RPG — qualquer sistema, direto no navegador.')),
+    h('div.lobby-hero', h('div.logo', '🎲'), h('h1', 'PlayboyTop Simulator'), h('p', 'Mesa virtual 3D para RPG — qualquer sistema, direto no navegador.')),
     h('div.lobby-grid',
       h('div.panel', h('h2', '🚪 Mesas neste servidor'), list, h('div.panel-toolbar', importBtn)),
       h('div.panel', create),
     ),
-    h('div.lobby-foot', 'Dica: o mestre roda o servidor (', h('code', 'npm start'), ') e compartilha o link com ', h('code', 'npm run share'), '.'),
+    h('div.lobby-foot', 'Dica: o mestre abre o ', h('code', 'PlayboyTop Simulator.exe'), ' (ou ', h('code', 'npm start'), ') e manda o link do ✉️ Convidar. Passo a passo no ', h('code', 'Guia de uso.txt'), '.'),
   );
 }
 
@@ -164,7 +164,7 @@ async function renderJoin(room) {
   h('button.primary.big', { type: 'submit' }, 'Entrar na mesa'),
   back,
   );
-  lobby.append(h('div.lobby-hero.small', h('div.logo', '🎲'), h('h1', 'VTT Engine')), h('div.panel.join-panel', form));
+  lobby.append(h('div.lobby-hero.small', h('div.logo', '🎲'), h('h1', 'PlayboyTop Simulator')), h('div.panel.join-panel', form));
   setTimeout(() => name.focus(), 50);
 }
 

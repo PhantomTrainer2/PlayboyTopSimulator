@@ -19,7 +19,8 @@ export function renderActorsPanel(app, el) {
     clear(list);
     const q = search.value.toLowerCase();
     // V5: fichas com pasta (ex.: '🎲 Automáticas' dos NPCs gerados) ficam num grupo próprio, no fim
-    const actors = Object.values(st.state.actors).filter(a => !q || a.name.toLowerCase().includes(q)).sort((a, b) => (!!a.folder - !!b.folder) || a.name.localeCompare(b.name));
+    // V7 (8): o jogador só lista as fichas que pode abrir (as dele e as que o mestre liberou)
+    const actors = Object.values(st.state.actors).filter(a => (st.isGM || !a.stub) && (!q || a.name.toLowerCase().includes(q))).sort((a, b) => (!!a.folder - !!b.folder) || a.name.localeCompare(b.name));
     const groups = new Map();
     for (const a of actors) {
       const sys = st.system(a.systemId);
@@ -35,7 +36,7 @@ export function renderActorsPanel(app, el) {
         const typeLabel = sys?.actorTypes?.[a.type]?.label || a.type;
         const row = h('div.actor-row', { draggable: true },
           a.img ? h('img.actor-img', { src: a.img, alt: '' }) : h('div.actor-img.ph', (a.name || '?')[0]),
-          h('div.actor-main', h('div.actor-name', a.name), h('div.actor-sub', `${typeLabel}${owners ? ' · ' + owners : ''}${a.visibility === 'owners' ? ' · 🔒' : ''}`)),
+          h('div.actor-main', h('div.actor-name', a.name), h('div.actor-sub', `${typeLabel}${owners ? ' · ' + owners : ''}${a.visibility === 'public' ? ' · 👁️' : st.isGM ? ' · 🔒' : ''}`)),
         );
         row.addEventListener('click', () => app.openSheet(a.id));
         row.addEventListener('dragstart', ev => { ev.dataTransfer.setData('application/x-vtt-actor', a.id); ev.dataTransfer.effectAllowed = 'copy'; });
@@ -67,11 +68,13 @@ export async function permissionsDialog(app, a) {
   const st = app.store;
   const users = Object.values(st.state.users).filter(u => u.role !== 'gm' && !u.stream);
   const checks = users.map(u => h('label.check-row', h('input', { type: 'checkbox', value: u.id, checked: (a.ownerIds || []).includes(u.id) }), u.name));
-  const vis = h('select', h('option', { value: 'all', selected: a.visibility === 'all' }, 'Todos podem ver a ficha'), h('option', { value: 'owners', selected: a.visibility === 'owners' }, 'Apenas donos e mestre'));
-  const ok = await modal({ title: `Permissões — ${a.name}`, content: h('div', h('div.form-section', 'Donos (controlam a ficha e os tokens)'), checks.length ? checks : h('p', 'Nenhum jogador entrou na mesa ainda.'), h('div.form-section', 'Visibilidade'), vis), buttons: [{ label: 'Cancelar', value: false }, { label: 'Salvar', primary: true, value: true }] });
+  // V7 (8): por padrão só o dono (e o mestre) vê a ficha; o mestre libera por ficha ('public') e/ou só as barras
+  const vis = h('select', h('option', { value: 'owners', selected: a.visibility !== 'public' }, '🔒 Apenas donos e mestre'), h('option', { value: 'public', selected: a.visibility === 'public' }, '👁️ Visível para todos os jogadores'));
+  const bars = h('input', { type: 'checkbox', checked: !!a.barsPublic });
+  const ok = await modal({ title: `Permissões — ${a.name}`, content: h('div', h('div.form-section', 'Donos (controlam a ficha e os tokens)'), checks.length ? checks : h('p', 'Nenhum jogador entrou na mesa ainda.'), h('div.form-section', 'Quem vê a ficha'), vis, h('label.check-row', bars, 'Barras do token (PV, PM…) visíveis para todos'), h('p.hint', 'Os outros jogadores sempre veem o nome e o token; a ficha (atributos, inventário, anotações) só com a opção acima.')), buttons: [{ label: 'Cancelar', value: false }, { label: 'Salvar', primary: true, value: true }] });
   if (!ok) return;
   const ownerIds = checks.map(c => c.querySelector('input')).filter(i => i.checked).map(i => i.value);
-  await st.updateActor(a.id, { ownerIds, visibility: vis.value });
+  await st.updateActor(a.id, { ownerIds, visibility: vis.value, barsPublic: bars.checked });
 }
 
 export async function createActorDialog(app, preset = {}) {
@@ -101,7 +104,7 @@ export async function createActorDialog(app, preset = {}) {
   const base = createActorData(sys, typeSel.value);
   const owner = ownerSel?.value;
   const r = await app.socket.request('actor.create', {
-    actor: { name: name.value.trim() || 'Novo personagem', systemId: sys.id, type: base.type, data: base.data, ownerIds: owner ? [owner] : undefined, visibility: owner || !st.isGM ? 'all' : 'owners' },
+    actor: { name: name.value.trim() || 'Novo personagem', systemId: sys.id, type: base.type, data: base.data, ownerIds: owner ? [owner] : undefined, visibility: 'owners' }, // V7 (8): privada até o mestre liberar
   });
   app.openSheet(r.id);
   for (const fn of app.actorCreatedHooks || []) { try { await fn(r.id, { fromDialog: true }); } catch (err) { console.warn('[ficha nova]', err); } }
@@ -119,7 +122,7 @@ async function importSamples(app) {
   const s = st.state.systems[sel.value];
   for (const a of s.sampleActors) {
     const base = createActorData(s, a.type);
-    await app.socket.request('actor.create', { actor: { name: a.name, img: a.img || null, systemId: s.id, type: base.type, data: deepMerge(deepClone(base.data), deepClone(a.data || {})), visibility: 'all' } });
+    await app.socket.request('actor.create', { actor: { name: a.name, img: a.img || null, systemId: s.id, type: base.type, data: deepMerge(deepClone(base.data), deepClone(a.data || {})), visibility: 'owners' } });
   }
   app.toast(`${s.sampleActors.length} ficha(s) importada(s).`, 'ok');
 }

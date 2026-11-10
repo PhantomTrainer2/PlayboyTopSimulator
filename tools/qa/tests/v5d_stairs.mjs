@@ -109,6 +109,7 @@ export default async ({ page, base, outDir, msgs }) => {
     await page.mouse.up();
     await sleep(1500);
     pts.push(await ev(page, `return ${sample};`));
+    pts.picked = r.picked; // V7-Q: o clique pegou o token?
     return pts;
   };
   const E = info.ends, f = info.f;
@@ -121,7 +122,7 @@ export default async ({ page, base, outDir, msgs }) => {
   const d3 = await dragTest(downBot, upTop, 2); // arrasto rápido (2 movimentos)
   const past = [E.top[0] + Math.cos(f) * 0.9, E.top[1], E.top[2] + Math.sin(f) * 0.9]; // ponteiro passa da parede do fundo
   const d4 = await dragTest(downBot, past, 20);
-  out.drag = { up: check(d1), down: check(d2), fast: check(d3), past: check(d4), pastPts: d4.map(s => [s.lx, s.lz, s.y, s.step]), downPts: d2.map(s => [s.lx, s.lz, s.y, s.step]), upPts: d1.map(s => [s.lx, s.lz, s.y, s.step]), fastPts: d3.map(s => [s.lx, s.lz, s.y, s.step]) };
+  out.drag = { picked: [d1.picked, d2.picked, d3.picked, d4.picked], up: check(d1), down: check(d2), fast: check(d3), past: check(d4), pastPts: d4.map(s => [s.lx, s.lz, s.y, s.step]), downPts: d2.map(s => [s.lx, s.lz, s.y, s.step]), upPts: d1.map(s => [s.lx, s.lz, s.y, s.step]), fastPts: d3.map(s => [s.lx, s.lz, s.y, s.step]) };
   // o arrasto rápido não pode terminar dentro da escada (o meio do arrasto pode passar 1 quadro no degrau errado: limitação do arrasto do núcleo)
   // (ao soltar, o token encaixa na grade de 1,5 m — pode parar um ou dois degraus antes/depois do ponteiro)
   out.dragOk = out.drag.up.last.y > 2.7 && out.drag.down.last.y < 1.0 && out.drag.down.below === 0 && out.drag.fast.last.y > 2.7 && (out.drag.fast.last.step == null || out.drag.fast.last.y >= out.drag.fast.last.step - 0.25) && out.drag.past.last.y > 2.9 && out.drag.past.below === 0;

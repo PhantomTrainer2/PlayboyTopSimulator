@@ -2,7 +2,7 @@
   "id": "generic",
   "name": "Genérico",
   "version": "1.0.0",
-  "author": "VTT Engine",
+  "author": "PlayboyTop Simulator",
   "description": "Modelo mínimo e editável (d20). Use como base para sistemas autorais: duplique e edite no editor de sistemas.",
   "theme": "generic",
   "defaultActorType": "personagem",

@@ -7,9 +7,11 @@
 import {
   generateHouse, buildFromPlan, registerMapType, makeRng, bySize, boundsOf, Builder, FLOOR_H, clamp, r3,
 } from '../engine/generators.js';
+import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import { findRooms, decorate, applyDecor } from './horrorDecor.js';
 import { FUSE_ITEM } from './loot.js';
+import { hangedToken, sceneTokens, corpseToken } from '../horror/acts.js'; // V7 (pacote T, 3/20/22)
 
 const NAMES = ['Helena', 'Otávio', 'Lúcia', 'Bernardo', 'Clara', 'Afonso', 'Iolanda', 'Severino', 'Marta', 'Inácio'];
 const PLACES = { modern: ['Mansão Ashford', 'Casa da Rua Toluca', 'Residência Spencer', 'Sobrado dos Valença'], medieval: ['Solar de Ravenmoor', 'Castelo de Blackwood', 'Casa do Alquimista', 'Mosteiro de Santa Ágata'] };
@@ -45,7 +47,9 @@ function haunt(res, o, R, { style, finalRoom = null }) {
     if (!R.chance(0.5)) continue;
     const [x, z] = [R.range(r.x0 + 0.7, r.x1 - 0.7), R.range(r.z0 + 0.7, r.z1 - 0.7)];
     const y0 = r.L * FLOOR_H + (r.L === 0 ? 0.02 : 0);
-    if (modern && R.chance(0.5)) res.builder.light((r.x0 + r.x1) / 2, y0 + 2.5, (r.z0 + r.z1) / 2, { color: '#ff3a26', intensity: 4, distance: 7, animation: 'pulse', animSpeed: 0.5, animStrength: 0.6, level: r.L, name: 'Luz de emergência' }).keepLit = true;
+    // V6 (2): a luz de emergência ficava no centro do cômodo, 13 cm abaixo da luz do teto (duas luzes no mesmo ponto)
+    // → encostada na parede do fundo, no alto
+    if (modern && R.chance(0.5)) res.builder.light((r.x0 + r.x1) / 2, y0 + 2.45, r.z0 + 0.3, { color: '#ff3a26', intensity: 4, distance: 7, animation: 'pulse', animSpeed: 0.5, animStrength: 0.6, level: r.L, name: 'Luz de emergência' }).keepLit = true;
     else { res.builder.item('candles-ritual', x, y0, z, R.range(0, 6.28), { level: r.L, collider: 'none' }); res.builder.light(x, y0 + 0.5, z, { kelvin: 1800, intensity: 4, distance: 6, animation: 'flicker', animStrength: 0.5, level: r.L, name: 'Velas' }).keepLit = true; }
   }
   const by = r => r.L * FLOOR_H + (r.L === 0 ? 0.02 : 0);
@@ -107,7 +111,24 @@ function haunt(res, o, R, { style, finalRoom = null }) {
   const cx = (fin.x0 + fin.x1) / 2, cz = (fin.z0 + fin.z1) / 2;
   deco('occult-symbol', fin, cx, cz, 0);
   deco('candles-ritual', fin, cx + 0.9, cz + 0.4);
-  if (fin.x1 - fin.x0 > 3.5) deco('hanging-body', fin, fin.x0 + 0.9, fin.z0 + 0.9);
+  // V7 (T, 3): o boneco enforcado virou um corpo de verdade (token com física, pendurado no teto); no centro, a
+  // criatura invocada devora a vítima (cena em loop com um monstro aleatório do criador de terror)
+  if (fin.x1 - fin.x0 > 3.5) { const [hx, hy, hz] = B.V(fin.x0 + 0.9, by(fin), fin.z0 + 0.9); B.push(hangedToken(hx, hy, hz, hy + 2.95, R, { level: fin.L, groupId: B.groupId, name: st.victim + ' (enforcado)' })); }
+  if (Math.min(fin.x1 - fin.x0, fin.z1 - fin.z0) > 3.2) {
+    const [sx, sy, sz] = B.V(cx - 0.9, by(fin), cz + 0.6);
+    for (const e of sceneTokens(R.chance(0.6) ? 'feed' : 'stab', sx, sy, sz, R.range(-Math.PI, Math.PI), R, { level: fin.L, groupId: B.groupId })) { if (e.corpse) e.name = st.victim; B.push(e); }
+  }
+  // V7 (T, 22): um sobrevivente perturbado num cômodo qualquer (encolhido, rezando, tentando reanimar alguém…)
+  const sr = R.shuffle(rooms.filter(r => r !== fin && Math.min(r.x1 - r.x0, r.z1 - r.z0) >= 2.6))[0];
+  if (sr) {
+    const k = R.pick(['cower', 'sob', 'pray', 'cpr', 'rock', 'scratch']);
+    const [x, y, z] = B.V(R.range(sr.x0 + 0.9, sr.x1 - 0.9), by(sr), R.range(sr.z0 + 0.9, sr.z1 - 0.9));
+    const f = R.range(-Math.PI, Math.PI);
+    const who = createEntity('token', { name: R.pick(['Sobrevivente', 'Empregada', 'Vizinho', st.culprit + '?']), position: [x, r3(y + 0.02), z], facing: r3(f), disposition: 'neutral', level: sr.L, groupId: B.groupId, npc: { role: 'citizen', seed: R.int(1, 1e9), mood: 'haunted', ...(modern ? {} : { era: 'medieval' }) }, showName: false, vision: { enabled: false, range: 10, mode: 'normal' } });
+    who.hact = { k: k === 'scratch' ? 'mutter' : k, t: 0, p: who.position.slice() };
+    B.push(who);
+    if (k === 'cpr') B.push(corpseToken(x + Math.cos(f) * 0.6, y, z + Math.sin(f) * 0.6, R, { level: sr.L, groupId: B.groupId, style: 'back', decap: false, facing: f + Math.PI / 2 }));
+  }
   B.light(cx, by(fin) + 0.6, cz, { color: '#ff3b2f', intensity: 2.5, distance: 6, animation: 'pulse', animSpeed: 0.6, level: fin.L, name: 'Brilho do ritual' });
   B.note(cx, cz, { name: 'Segredo do mestre', title: 'O que aconteceu aqui', text: `${st.culprit} sacrificou ${st.victim} neste cômodo. O que foi invocado ainda está na casa. (Nota só do mestre.)`, icon: '💀', hidden: true, level: fin.L, y: by(fin) });
   // luzes: piscando e mais fracas
@@ -196,6 +217,7 @@ function genHorror(o, R) {
   if (style === 'modern') hideFuses(res, o, R, { style, powerOff });
   const st = haunt(res, o, R, { style, finalRoom });
   const ents = res.entities;
+  if (style !== 'modern') for (const e of ents) if (e.kind === 'token' && e.npc && !e.npc.era) e.npc.era = 'medieval'; // V7 (T): roupa de época
   const B = new Builder({ groupId: res.groupId });
   B.ents = ents;
   const [W, D] = res.size;

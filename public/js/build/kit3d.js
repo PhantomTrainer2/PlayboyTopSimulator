@@ -62,7 +62,8 @@ export function colored(key, fill) {
     const T = g => { g.userData.temp = true; return g; };
     const k = {
       /** caixa com a base em y0 */
-      box: (w, h, d, color, x = 0, y0 = 0, z = 0, ry = 0, rx = 0, rz = 0) => add(T(new THREE.BoxGeometry(w, h, d)), color, x, y0 + h / 2, z, rx, ry, rz),
+      // V6 (19): skip = faces que nunca aparecem (0 +x, 1 −x, 2 +y, 3 −y, 4 +z, 5 −z) — ver trimBox
+      box: (w, h, d, color, x = 0, y0 = 0, z = 0, ry = 0, rx = 0, rz = 0, skip = null) => add(T(skip ? trimBox(w, h, d, skip) : new THREE.BoxGeometry(w, h, d)), color, x, y0 + h / 2, z, rx, ry, rz),
       cyl: (rt, rb, h, color, x = 0, y0 = 0, z = 0, s = 12, rx = 0, rz = 0) => add(T(new THREE.CylinderGeometry(rt, rb, h, s)), color, x, y0 + h / 2, z, rx, 0, rz),
       sph: (r, color, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, ws = 10, hs = 8) => add(T(new THREE.SphereGeometry(r, ws, hs)), color, x, y, z, 0, 0, 0, sx, sy, sz),
       /** haste entre dois pontos */
@@ -82,6 +83,18 @@ export function colored(key, fill) {
     list.forEach(g => g.dispose());
     return merged;
   });
+}
+/** V6 (19): caixa sem as faces de `skip` (índices do BoxGeometry: 0 +x, 1 −x, 2 +y, 3 −y, 4 +z, 5 −z), não indexada. */
+export function trimBox(w, h, d, skip) {
+  const b = new THREE.BoxGeometry(w, h, d), g = b.toNonIndexed(); b.dispose();
+  const keep = [0, 1, 2, 3, 4, 5].filter(f => !skip.includes(f));
+  for (const k of Object.keys(g.attributes)) {
+    const a = g.attributes[k], n = a.itemSize, out = new Float32Array(keep.length * 6 * n);
+    keep.forEach((f, i) => out.set(a.array.subarray(f * 6 * n, (f + 1) * 6 * n), i * 6 * n));
+    g.setAttribute(k, new THREE.BufferAttribute(out, n));
+  }
+  g.clearGroups();
+  return g;
 }
 /** Mesh de uma geometria "colored". */
 export const CM = (parent, key, fill, rough = 0.7, metal = 0, x = 0, y = 0, z = 0) => M(parent, colored(key, fill), vcol(rough, metal), x, y, z);

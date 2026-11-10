@@ -155,6 +155,8 @@ const REGISTRY = {};
 export function registerComponent(type, builder) { REGISTRY[type] = builder; }
 /** Lista os tipos de componentes registrados. */
 export function componentTypes() { return Object.keys(REGISTRY); }
+/** V7: construtor registrado de um tipo (para módulos que estendem um componente sem copiá-lo). */
+export function getComponent(type) { return REGISTRY[type] || null; }
 
 /** Constrói um componente (com suporte a "if" condicional). */
 export function buildComponent(node, env) {

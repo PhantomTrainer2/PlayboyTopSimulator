@@ -1,0 +1,136 @@
+==========================================================================
+  PLAYBOYTOP SIMULATOR — GUIA DE USO (passo a passo)
+==========================================================================
+
+O jogo tem duas partes:
+  • a MESA (servidor), que roda no computador do MESTRE;
+  • o NAVEGADOR (Chrome ou Edge), por onde o mestre e os jogadores jogam.
+Os jogadores NÃO instalam nada: só abrem um link no navegador.
+
+
+--------------------------------------------------------------------------
+  1) PREPARAR O COMPUTADOR DO MESTRE (só na primeira vez)
+--------------------------------------------------------------------------
+
+  1. Instale o Node.js (versão LTS): https://nodejs.org
+     (ou, no Prompt de Comando:  winget install OpenJS.NodeJS.LTS )
+  2. Para jogar com amigos em OUTRAS casas (pela internet), instale também o
+     cloudflared. Abra o Prompt de Comando (tecla Windows, digite "cmd") e rode:
+         winget install --id Cloudflare.cloudflared
+     (é gratuito; cria um link seguro https para a sua mesa, sem mexer no roteador)
+  3. Use o Google Chrome ou o Microsoft Edge atualizados.
+
+  Na primeira vez que abrir a mesa, ela baixa os arquivos que faltam (precisa
+  de internet, leva 1 a 2 minutos).
+
+
+--------------------------------------------------------------------------
+  2) ABRIR A MESA (mestre)
+--------------------------------------------------------------------------
+
+  1. Na pasta do projeto, dê dois cliques em:
+         PlayboyTop Simulator.exe
+     (se o Windows perguntar "O Windows protegeu o computador", clique em
+      "Mais informações" → "Executar assim mesmo"; se o Firewall perguntar,
+      clique em "Permitir")
+  2. Abre uma janela preta com o status. Quando aparecer
+         ✅ Mesa ligada: http://localhost:3000
+     o navegador abre sozinho na tela inicial.
+  3. Com o cloudflared instalado, alguns segundos depois a janela preta mostra
+     um quadro "🎲 Mesa online!" com um link  https://....trycloudflare.com
+  4. DEIXE A JANELA PRETA ABERTA enquanto jogam. Fechar a janela = desligar a mesa.
+
+  (Alternativa sem o .exe: dois cliques em "iniciar.bat", ou "npm start" num
+   terminal, e "npm run share" em outro terminal para o link de internet.)
+
+
+--------------------------------------------------------------------------
+  3) CRIAR A MESA (mestre, só na primeira vez de cada campanha)
+--------------------------------------------------------------------------
+
+  Na tela inicial, no quadro "✨ Criar nova mesa":
+  1. Nome da mesa (ex.: "Ordem — O Segredo na Floresta").
+  2. Seu nome (mestre) e Sua cor.
+  3. Senha do mestre (obrigatória). GUARDE ESTA SENHA: é ela que te deixa entrar
+     como mestre depois.
+  4. Senha da mesa (opcional): se preencher, os jogadores vão precisar dela.
+  5. Sistema padrão (Ordem Paranormal, D&D 5e, Tormenta20, Chamado de Cthulhu,
+     Genérico...).
+  6. Clique em "Criar e entrar como mestre".
+
+  Nas próximas vezes: a mesa aparece na lista "🚪 Mesas neste servidor".
+  Clique nela, digite seu nome, marque "Entrar como mestre", digite a senha do
+  mestre e clique em "Entrar".
+
+
+--------------------------------------------------------------------------
+  4) CONVIDAR OS JOGADORES (mestre)
+--------------------------------------------------------------------------
+
+  1. Dentro da mesa, clique em  ✉️ Convidar  (barra de cima).
+  2. Copie o link certo e mande para os jogadores (WhatsApp, Discord...):
+       • 🌍 Internet ........ amigos em outras casas (aparece quando o
+                               cloudflared está instalado e o link da janela
+                               preta já abriu). Exemplo:
+                               https://palavras-aleatorias.trycloudflare.com/?room=XXXX
+       • Rede local (Wi-Fi) .. amigos na mesma casa/rede. Exemplo:
+                               http://192.168.0.10:3000/?room=XXXX
+  3. Se definiu senha da mesa, mande a senha também.
+
+  ⚠️ O link de internet MUDA toda vez que você abre a mesa de novo. Mande o
+     link novo a cada sessão.
+  🎙️ O chat de voz funciona pelo link de internet (https) e no próprio
+     computador do mestre.
+
+
+--------------------------------------------------------------------------
+  5) ENTRAR COMO JOGADOR (passo a passo para os jogadores)
+--------------------------------------------------------------------------
+
+  1. Abra o link que o mestre mandou no Chrome ou no Edge (no computador).
+  2. Digite Seu nome e escolha Sua cor.
+  3. Se o mestre definiu senha da mesa, digite a Senha da mesa.
+  4. NÃO marque "Entrar como mestre".
+  5. Clique em "Entrar na mesa".
+  6. Pronto! Espere o mestre te dar um personagem (token/ficha).
+  7. Para falar por voz: clique no 🎙️ da barra de cima e permita o microfone.
+
+  Voltar depois: abra o mesmo link de novo e use o MESMO nome — o navegador
+  lembra de você, da sua ficha e das suas permissões. Apertar F5 na mesma aba
+  volta direto para a mesa.
+
+
+--------------------------------------------------------------------------
+  6) CONTROLES BÁSICOS
+--------------------------------------------------------------------------
+
+  • Mover a câmera: botão direito arrastando (girar), rodinha (zoom).
+  • Mover seu token: arraste com o botão esquerdo, ou tecla 3 (3ª pessoa) e
+    W A S D para andar, Shift corre, Espaço pula, Ctrl/C agacha.
+  • Tecla Y em 3ª pessoa: olhar/mirar com o mouse.
+  • E: interagir (portas, baús, sentar, pegar). B: guardar na mochila.
+  • Tela cheia do jogo: botão ⛶ (ou F11). Nela o Ctrl+W não fecha a aba sem
+    querer. Para sair da tela cheia, SEGURE a tecla Esc.
+  • Todos os atalhos podem ser trocados em ⚙️ Ajustes → Atalhos.
+  • Jogo pesado? ⚙️ Ajustes → Gráficos → escolha "médio" ou "baixo".
+
+
+--------------------------------------------------------------------------
+  7) PROBLEMAS COMUNS
+--------------------------------------------------------------------------
+
+  • "Node.js não encontrado": instale o Node.js LTS (passo 1) e abra de novo.
+  • O jogador não consegue entrar pelo link de internet:
+      – a janela preta do mestre está aberta? (fechar = desligar);
+      – o link é o da sessão de HOJE? (ele muda a cada vez);
+      – espere 10 segundos depois que o link aparece e tente de novo.
+  • O jogador na mesma casa não entra pelo link "Rede local": libere o
+    programa no Firewall do Windows (rede privada) ou use o link de internet.
+  • "A porta 3000 está em uso": já tem uma mesa aberta (feche a outra janela
+    preta) ou outro programa usa essa porta.
+  • Microfone não funciona para o jogador: use o link de internet (https),
+    permita o microfone no cadeado ao lado do endereço do navegador.
+  • Onde ficam as mesas salvas: pasta "data" do projeto. Faça cópia (backup)
+    dessa pasta de vez em quando.
+
+==========================================================================

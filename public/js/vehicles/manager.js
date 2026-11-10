@@ -16,12 +16,20 @@ import { ENGINES } from './sound.js';
 import { collectGlass, applyGlass, glassCenter, nearestGlass, glassTowards } from './glass.js';
 import { buildCargo, disposeCargo, cargoWarmMaterial } from './cargo.js';
 import { skillOf } from './handling.js';
+import { partsOf, partsEffects, partsCfgOf } from '../shared/vehicleParts.js';
+import { engineGeometry, engineMaterial, engineWarmMaterial } from './engine.js'; // V7 (X2): motor sob o capô
 import { interferenceAt, lightFactor } from './flicker.js';
+import { getPrimitive } from '../engine/primitives.js';
+import { logLimited } from '../core/util.js';
 
 const SYNC_MS = 80;
+// V7 (X2-fix): faróis dos carros usam um pool FIXO de spots (criado com a cena, intensidade 0 quando livre).
+// Nº de luzes do shader não depende de quantos carros existem; só os 2 carros ligados mais perto ganham luz real.
+const HL_POOL = 2;
+const TEMPLATE_KINDS = ['veh:sedan']; // V7 (X2-fix): modelos pré-aquecidos fora da cena (como o token-modelo)
 const DELAY = 0.13;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
-const _vel = new THREE.Vector3(), _lvel = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0), _off = new THREE.Vector3();
+const _vel = new THREE.Vector3(), _lvel = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0), _off = new THREE.Vector3(), _cw = new THREE.Vector3();
 const angLerp = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const now = () => performance.now() / 1000;
 const ease = t => t * t * (3 - 2 * t);
@@ -50,7 +58,7 @@ export class VehicleManager {
     const sc = app.scenes;
     sc.on('entity.added', e => { if (isVehicleEntity(e)) this.ids.add(e.id); if (e.kind === 'token') this._ridersDirty = true; });
     sc.on('entity.removed', id => this._removed(id));
-    sc.on('loaded', () => this._rescan());
+    sc.on('loaded', () => { this._rescan(); this._warmTemplates(); });
     sc.on('entity.changed', (e, changes, msg) => this._changed(e, changes, msg));
     app.socket.on('veh.sync', m => this._onSync(m));
     app.store.on('interact', m => this._onInteract(m));
@@ -226,7 +234,7 @@ export class VehicleManager {
   _drop(id) {
     const rt = this.rt.get(id);
     if (!rt) return;
-    if (rt.light) this.app.scenes.ctx.unregisterLight(rt.light);
+    this._releaseHl(rt);
     this.audio.stop(id);
     disposeCargo(rt);
     this.rt.delete(id);
@@ -239,13 +247,116 @@ export class VehicleManager {
     this._warmed = true;
     const g = new THREE.Group();
     const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
-    for (const m of [M.glassBroken(), M.burnt(), M.lamp('head1'), cargoWarmMaterial(), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })]) g.add(new THREE.Mesh(box, m));
+    for (const m of [M.glassBroken(), M.burnt(), M.lamp('head1'), cargoWarmMaterial(), engineWarmMaterial(), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })]) g.add(new THREE.Mesh(box, m));
     g.position.copy(this.app.engine.camera.position);
     this.app.scenes.warmObject(g).catch?.(() => { });
   }
+  /** V7 (X2-fix): pré-compila (fora da cena, em segundo plano) o modelo de cada tipo de carro logo que a cena
+   * carrega — o 1º carro da sessão não compila os programas dos materiais dele no meio do jogo. */
+  _warmTemplates() {
+    clearTimeout(this._tplT);
+    this._tplT = setTimeout(async () => {
+      if (!this.app.scenes.warmObject) return;
+      this._warmOnce(); // materiais de vidro/carga/motor/laser: antes só no 1º carro
+      for (const id of TEMPLATE_KINDS) {
+        try {
+          const root = getPrimitive(id)?.build({}, null);
+          if (!root) continue;
+          root.updateMatrixWorld(true);
+          await this.app.scenes.warmObject(root);
+        } catch (err) { logLimited('warn', '[veículos] modelo de aquecimento', err); }
+      }
+    }, 1500);
+  }
+
+  /** V7 (X2-fix): cria UMA vez os spots do pool de faróis (fora do grupo de carros; a cena os registra). */
+  _initHeadlightPool() {
+    if (this._hl) return;
+    const scene = this.app.engine.scene;
+    this._hl = { slots: [], cand: [], tick: 0, w: new THREE.Vector3(), t: new THREE.Vector3(), rev: [] };
+    for (let i = 0; i < HL_POOL; i++) {
+      const l = new THREE.SpotLight(0xfff0d8, 0, 38, 0.62, 0.55, 1.3);
+      l.position.set(0, -9999, 0); l.target.position.set(0, -10000, 0);
+      l.castShadow = false;
+      l.userData.baseIntensity = 0; l.userData.wantsShadow = false; l.userData.reveals = true; l.userData.beamSpread = 0;
+      scene.add(l, l.target);
+      this._hl.slots.push({ light: l, owner: null });
+    }
+  }
+
+  /** Solta o farol de um carro (remoção, troca de modelo, descarregar): o spot volta ao pool e as âncoras saem. */
+  _releaseHl(rt) {
+    const s = rt.hlSlot;
+    if (s && s.owner === rt) s.owner = null;
+    rt.hlSlot = null; rt.hlOn = false; rt.hlI = 0;
+    rt.hlA?.parent?.remove(rt.hlA); rt.hlT?.parent?.remove(rt.hlT);
+    rt.hlA = null; rt.hlT = null;
+  }
+
+  /** V7 (X2-fix): dá os spots do pool aos carros ligados mais perto da câmera (refeito a cada 6 quadros) e
+   * copia para eles a posição do farol de cada um. Os demais carros ligados não têm spot: a visão deles
+   * entra por `scenes.vehicleReveals` (névoa), e o brilho do farol fica nas lâmpadas emissivas. */
+  _assignHeadlights(cam) {
+    this._initHeadlightPool();
+    const H = this._hl, sc = this.app.scenes, lights = sc.lights;
+    for (const s of H.slots) if (!lights.has(s.light)) sc.ctx.registerLight(s.light); // a cena limpa o registro ao trocar de mapa
+    const cp = cam.position;
+    if (--H.tick <= 0) {
+      H.tick = 6;
+      const cand = H.cand; cand.length = 0;
+      for (const rt of this.rt.values()) {
+        if (!rt.hlA || !rt.hlOn) continue;
+        rt.hlA.updateWorldMatrix(true, false);
+        rt.hlA.getWorldPosition(H.w);
+        rt.hlD2 = H.w.distanceToSquared(cp);
+        cand.push(rt);
+      }
+      cand.sort((a, b) => a.hlD2 - b.hlD2);
+      // quem já tem spot continua enquanto estiver entre os mais perto (sem trocar o foco à toa)
+      for (const s of H.slots) {
+        const o = s.owner;
+        if (o && (!o.hlOn || !cand.slice(0, HL_POOL).includes(o))) { o.hlSlot = null; s.owner = null; }
+      }
+      for (const rt of cand.slice(0, HL_POOL)) {
+        if (rt.hlSlot) continue;
+        const s = H.slots.find(x => !x.owner);
+        if (!s) break;
+        s.owner = rt; rt.hlSlot = s;
+      }
+    }
+    for (const s of H.slots) {
+      const rt = s.owner, l = s.light;
+      if (rt && rt.hlOn && rt.hlA) {
+        rt.hlA.updateWorldMatrix(true, false); rt.hlT.updateWorldMatrix(true, false);
+        rt.hlA.getWorldPosition(H.w); rt.hlT.getWorldPosition(H.t);
+        l.position.copy(H.w); l.target.position.copy(H.t);
+        l.intensity = rt.hlI; l.userData.baseIntensity = rt.hlI;
+        l.distance = rt.hlRange; l.angle = rt.hlAngle; l.userData.beamSpread = rt.hlSpread;
+      } else {
+        if (rt) { rt.hlSlot = null; s.owner = null; }
+        l.intensity = 0; l.userData.baseIntensity = 0;
+      }
+      l.updateMatrixWorld(); l.target.updateMatrixWorld();
+    }
+    // névoa: carros ligados sem spot (a visão de quem tem spot já vem da luz do pool)
+    const rev = H.rev; let n = 0;
+    for (const rt of this.rt.values()) {
+      if (!rt.hlOn || rt.hlSlot || !rt.hlA) continue;
+      rt.hlA.updateWorldMatrix(true, false); rt.hlT.updateWorldMatrix(true, false);
+      rt.hlA.getWorldPosition(H.w); rt.hlT.getWorldPosition(H.t);
+      const it = rev[n] || (rev[n] = { x: 0, z: 0, radius: 3, intensity: 1, dir: null, angle: 0 });
+      it.x = H.w.x; it.z = H.w.z; it.radius = Math.max(3, rt.hlRange || 20);
+      const dx = H.t.x - H.w.x, dz = H.t.z - H.w.z;
+      if (Math.hypot(dx, dz) > 0.2) { it.dir = [dx, dz]; it.angle = (rt.hlAngle || 0.62) * 2 * 1.15; } else it.dir = null;
+      n++;
+    }
+    rev.length = n;
+    sc.vehicleReveals = rev;
+  }
+
   _attach(rt, view, h) {
     this._warmOnce();
-    if (rt.light) { this.app.scenes.ctx.unregisterLight(rt.light); rt.light = null; }
+    this._releaseHl(rt);
     disposeCargo(rt);
     rt.handle = h;
     rt.dentsRef = undefined;
@@ -265,17 +376,15 @@ export class VehicleManager {
       if (o.material?.isMeshPhysicalMaterial && o.material.clearcoat > 0) rt.paint.push({ mesh: o, mat: o.material });
     });
     if (m.headlight) {
-      const l = new THREE.SpotLight(0xfff0d8, 0, m.lightRange || 38, m.lightAngle || 0.62, 0.55, 1.3);
-      l.position.set(...m.headlight);
-      l.target.position.set(m.headlight[0], 0, m.headlight[2] + 14);
-      l.castShadow = false;
-      l.userData.baseIntensity = 0;
-      l.userData.wantsShadow = false;
-      l.userData.reveals = true; // faróis clareiam a névoa de guerra (visionLights do núcleo)
-      l.userData.beamSpread = Math.max(0.3, (m.size?.[0] || 1.8) * 0.36); // V5 (1): dois fachos visíveis (farol esq./dir.)
-      view.content.add(l, l.target);
-      this.app.scenes.ctx.registerLight(l);
-      rt.light = l;
+      // V7 (X2-fix): só âncoras (farol e alvo, presos ao carro); o spot é do pool (_assignHeadlights)
+      const A = new THREE.Object3D(), T = new THREE.Object3D();
+      A.position.set(...m.headlight);
+      T.position.set(m.headlight[0], 0, m.headlight[2] + 14);
+      view.content.add(A, T);
+      rt.hlA = A; rt.hlT = T;
+      rt.hlRange = m.lightRange || 38;
+      rt.hlAngle = m.lightAngle || 0.62;
+      rt.hlSpread = Math.max(0.3, (m.size?.[0] || 1.8) * 0.36); // V5 (1): dois fachos visíveis (farol esq./dir.)
     }
     // colisores: caixas do meta (acompanham o veículo; sem reconstruir os segmentos da cena)
     this._initSegs(rt, view, m);
@@ -421,6 +530,7 @@ export class VehicleManager {
     if (mine) { const r = this.rt.get(mine.vehicleId); if (r) { const y = this.app.scenes.view(mine.vehicleId)?.root.rotation.y || 0; _lvel.set(Math.sin(y) * r.speed, 0, Math.cos(y) * r.speed); } }
     this._lvel = _lvel;
     this._lp = lp;
+    this._assignHeadlights(cam);
     for (const id of this.ids) {
       const view = this.app.scenes.view(id);
       const h = view?.content?.userData.veh;
@@ -479,6 +589,37 @@ export class VehicleManager {
     return inp;
   }
 
+  /** V7 (X2): malha do motor sob o capô (show = capô aberto e câmera perto). Troca a geometria quando as peças mudam. */
+  _engineBay(rt, view, meta, e, show) {
+    if (!show) { if (rt.engMesh) rt.engMesh.visible = false; return; }
+    const parts = partsOf(e), bay = meta.engineBay;
+    if (!parts || !bay || !view.content) return;
+    if (!rt.engMesh) {
+      rt.engMesh = new THREE.Mesh(engineGeometry(bay, bay.engine, parts), engineMaterial());
+      rt.engMesh.castShadow = false; rt.engMesh.receiveShadow = false; rt.engMesh.name = 'engineBay';
+      view.content.add(rt.engMesh);
+      rt.engKey = e.vehicle?.parts;
+    } else if (rt.engKey !== e.vehicle?.parts) {
+      rt.engKey = e.vehicle?.parts;
+      rt.engMesh.geometry = engineGeometry(bay, bay.engine, parts);
+    }
+    rt.engMesh.visible = true;
+  }
+
+  /** V7 (X2): efeitos das peças sobre a física. Cache por lista de peças e ajustes (troca de referência = recalcula). */
+  _partsFx(rt, e, meta) {
+    const key = e.vehicle?.parts, ckey = e.vehicle?.partsCfg;
+    if (rt.pfxKey === key && rt.pfxCfg === ckey && rt.pfxMeta === meta) return rt.pfx;
+    rt.pfxKey = key; rt.pfxCfg = ckey; rt.pfxMeta = meta;
+    const parts = partsOf(e);
+    if (!parts) { rt.pfx = null; rt.metaEff = meta; rt.metaHot = meta; return null; }
+    const f = partsEffects(parts, partsCfgOf(e));
+    const P = meta.phys || {};
+    const mk = hot => ({ ...meta, phys: { ...P, maxSpeed: (P.maxSpeed ?? 40) * f.top, accel: (P.accel ?? 6) * f.accel * (hot ? 0.4 : 1), brake: (P.brake ?? 8) * f.brake, grip: (P.grip ?? 7) * f.grip } });
+    rt.pfx = f; rt.metaEff = mk(false); rt.metaHot = mk(true);
+    return f;
+  }
+
   _simulate(rt, e, view, h, dt, t) {
     const meta = h.meta;
     if (!rt.sim) { rt.sim = newSim(e); rt.buf.length = 0; }
@@ -495,13 +636,24 @@ export class VehicleManager {
     env.fuel = meta.fuel ? (V.fuel ?? null) : null;
     env.wreck = !!V.wreck;
     env.engine = !meta.sound || !ENGINES[meta.sound] ? true : this.engineOn(e, meta);
+    // V7 (X2): peças do motor (potência, freio, aderência, bateria, superaquecimento, consumo)
+    const pfx = this._partsFx(rt, e, meta);
+    let mEff = meta;
+    if (pfx) {
+      if (pfx.noStart) env.engine = false; // bateria morta: não pega
+      const load = (sim.rpm || 0) * (0.35 + 0.65 * (sim.throttle || 0));
+      rt.heat = Math.max(0, Math.min(2, (rt.heat || 0) + dt * (0.1 * load * pfx.heat) - dt * 0.25));
+      if (!rt.hot && rt.heat > 1) { rt.hot = true; this.app.toast('🌡️ Motor superaquecendo: a potência caiu. Deixe esfriar.', 'error'); }
+      else if (rt.hot && rt.heat < 0.6) rt.hot = false;
+      mEff = rt.hot ? rt.metaHot : rt.metaEff;
+    }
     env.starting = (rt.startUntil || 0) > now();
     env.t = this.app.engine.elapsed;
     const drv = this.driverOf(e.id);
     env.skill = skillOf(this.app, drv, meta).c;
     const sub = dt > 0.034 ? 2 : 1;
     let res = null;
-    for (let i = 0; i < sub; i++) res = step(sim, inp, meta, env, dt / sub) || res;
+    for (let i = 0; i < sub; i++) res = step(sim, inp, mEff, env, dt / sub) || res;
     // colisões (paredes próximas, outros veículos, tokens a pé)
     if (meta.type !== 'plane' || !sim.air) {
       const others = rt.others;
@@ -546,7 +698,7 @@ export class VehicleManager {
     e.rotation[0] = sim.pitch; e.rotation[1] = sim.yaw; e.rotation[2] = sim.roll;
     // combustível
     if (typeof e.vehicle?.fuel === 'number' && meta.fuel && env.engine) {
-      const use = (0.002 + 0.05 * (sim.throttle || 0) * (0.4 + 0.6 * Math.min(1, sim.rpm))) * (this.app.vehicles?.fuelRate ?? 1) * dt * (meta.fuel / 55);
+      const use = (0.002 + 0.05 * (sim.throttle || 0) * (0.4 + 0.6 * Math.min(1, sim.rpm))) * (this.app.vehicles?.fuelRate ?? 1) * (rt.pfx?.consume ?? 1) * dt * (meta.fuel / 55);
       const before = e.vehicle.fuel;
       e.vehicle.fuel = Math.max(0, before - use);
       if (before > 0 && e.vehicle.fuel === 0) { this.app.toast('⛽ Acabou o combustível!', 'error'); rt.engineEvt = 'stop'; }
@@ -702,6 +854,8 @@ export class VehicleManager {
       if (parts.trunkAnim) parts.trunkAnim(rt.trunkA);
       else { const ax = parts.trunkAxis || 1; parts.trunk.rotation.x = rt.trunkA * (ax < 0 ? 1.55 : 1.15) * ax; }
     }
+    // V7 (41): a carga do porta-malas só se vê com a tampa aberta
+    if (rt.cargo?.trunk) { const vis = rt.trunkA > 0.2; if (rt.cargo.group.visible !== vis) rt.cargo.group.visible = vis; }
     if (parts.tip) { const want = V.tip ? 1 : 0; if (Math.abs(rt.tipA - want) > 0.001) { rt.tipA += Math.sign(want - rt.tipA) * Math.min(Math.abs(want - rt.tipA), dt * 0.35); parts.tip(rt.tipA); } }
     if (rt.closedRep) {
       const closed = !rt.hoodA && !rt.trunkA && (parts.doors || []).every((_, i) => !(rt.doorA[i] > 0));
@@ -724,7 +878,8 @@ export class VehicleManager {
     }
     if (L.lamp) setM(L.lamp, on && lf > 0.4 ? 'lamp1' : 'lamp0');
     if (L.beaconR && meta.siren) { const ph = (t * 3) % 1; setM(L.beaconR, V.siren && ph < 0.5 ? 'red1' : 'red0'); setM(L.beaconB, V.siren && ph >= 0.5 ? 'blue1' : 'blue0'); }
-    if (rt.light) { const I = on ? (meta.lightPower || 90) * lf : 0; if (Math.abs(rt.light.intensity - I) > 0.01) { rt.light.intensity = I; rt.light.userData.baseIntensity = I; } }
+    // V7 (X2-fix): o pool de faróis lê isto no próximo quadro (_assignHeadlights); só quem tem âncora acende
+    if (rt.hlA) { rt.hlI = on ? (meta.lightPower || 90) * lf : 0; rt.hlOn = rt.hlI > 0.05; }
     // tique do pisca para quem está dentro
     if (V.signal && meta.signals !== false && this.myDriving()?.vehicleId === e.id) { const b = blink ? 1 : 0; if (b !== rt._blk) { rt._blk = b; this.app.audio.playOneShot('lever', { volume: 0.12 }); } }
     // peças específicas (rotores, hélices, velas, galope, levitação...)
@@ -746,7 +901,9 @@ export class VehicleManager {
       parts.animate(S);
     }
     // carga visível
-    if (rt.cargoDirty && meta.cargo && near) { rt.cargoDirty = false; buildCargo(rt, view, meta, e.inventory?.items || [], this.app.scenes.warmObject ? o => this.app.scenes.warmObject(o) : null); }
+    // V7 (X2): motor sob o capô: a malha só existe com o capô aberto e a câmera perto (LOD); some ao fechar
+    if (meta.engineBay) this._engineBay(rt, view, meta, e, rt.hoodA > 0.02 && near);
+    if (rt.cargoDirty && (meta.cargo || meta.trunkCargo) && near) { rt.cargoDirty = false; buildCargo(rt, view, meta, e.inventory?.items || [], this.app.scenes.warmObject ? o => this.app.scenes.warmObject(o) : null); }
     // fumaça do cavalo de pau
     if (rt.extra.donut && dist < 60) { rt.smokeT = (rt.smokeT || 0) - dt; if (rt.smokeT <= 0) { rt.smokeT = 0.1; view.root.localToWorld(_v.set((Math.random() - 0.5) * 0.4, 0.15, meta.rearAxle ?? -(meta.size[2] * 0.3))); this.app.vfx.spawn('smoke', { position: _v.toArray(), duration: 1.4, scale: 0.55, color: '#d8d8d8' }); } }
     // som
@@ -1035,6 +1192,16 @@ export class VehicleManager {
         }
         tv.body.scale.setScalar(k);
         tv.body.position.y = custom ? 0 : fit.bodyY;
+        // V6 (F): cavaleiro 2,5D (imagem, boneco ou PNG) numa montaria: a mídia vai para o flanco do lado da câmera, na
+        // proporção de quanto a câmera está de lado — de perfil as pernas aparecem por cima do flanco (antes ficavam
+        // dentro do cavalo); de frente/de trás fica no meio como antes. Só a mídia anda (a posição do token não muda).
+        const side = !tv.model && seat.pose === 'ride' && h.meta.type === 'mount' ? (seat.side ?? (!seat.anchor || seat.anchor === 'saddle' ? h.meta.riderSide ?? 0 : 0)) : 0;
+        if (side > 0) {
+          this.app.engine.camera.getWorldPosition(_cw);
+          let dx = _cw.x - _v.x, dz = _cw.z - _v.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+          const m = side * Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) * Math.min(1, k);
+          tv.body.position.x = dx * m; tv.body.position.z = dz * m;
+        } else if (tv.body.position.x || tv.body.position.z) { tv.body.position.x = 0; tv.body.position.z = 0; }
         tv.root.visible = !seat.hidden;
         if (tv.plate) tv.plate.visible = false;
         // piloto de moto/bicicleta/skate inclina junto
@@ -1077,7 +1244,7 @@ export class VehicleManager {
       tv.fall = null; tv.hovering = true;
       const k0 = fit.k;
       tv.body.scale.setScalar(u < 0.6 ? k0 + (1 - k0) * (u / 0.6) : 1);
-      tv.body.position.y = 0;
+      tv.body.position.set(tv.body.position.x * 0.85, 0, tv.body.position.z * 0.85); // V6 (F): sai do flanco aos poucos
       tv.root.visible = true;
       if (tv._lean) { tv.anim.quaternion.identity(); tv._lean = false; }
     }
@@ -1088,7 +1255,7 @@ export class VehicleManager {
     if (!tv._veh) return;
     tv.baseRing.visible = tv._veh.ring; tv.disc.visible = tv._veh.disc;
     if (tv.plate) tv.plate.visible = true;
-    tv.body.scale.setScalar(1); tv.body.position.y = 0;
+    tv.body.scale.setScalar(1); tv.body.position.set(0, 0, 0);
     tv.root.visible = true; tv.hovering = false;
     tv._veh = null;
   }
@@ -1156,7 +1323,12 @@ export class VehicleManager {
     const vp = view.root.position;
     const yaw = view.root.rotation.y;
     if (!this._camOn) { this._camOn = true; this.camPos = camera.position.clone(); this.lastVp = vp.clone(); this._lastFY = cam.followYaw; this.camOff = 0; this._dragT = 0; }
-    const dyaw = cam.followYaw - this._lastFY; this._lastFY = cam.followYaw;
+    // V7-Q: trocar o modo da câmera ou "seguir" o token de novo (setMode('follow') põe o followYaw atrás do TOKEN, que
+    // no assento olha para outro lado) não é o jogador girando a câmera: antes esse salto entrava no desvio (camOff) e,
+    // parado, nunca voltava — a câmera ficava virada ~90° de lado. Arrastar o mouse gira aos poucos (< 0,75 rad/quadro).
+    if (this._camMode !== cam.mode) { this._camMode = cam.mode; this._lastFY = cam.followYaw; }
+    let dyaw = cam.followYaw - this._lastFY; this._lastFY = cam.followYaw;
+    if (Math.abs(dyaw) > 0.75) dyaw = 0;
     if (Math.abs(dyaw) > 1e-5) { this.camOff += dyaw; this._dragT = 1.2; }
     this._dragT -= dt;
     if (this._dragT < 0 && Math.abs(rt?.speed || 0) > 1.5) this.camOff *= Math.exp(-dt * 1.4);

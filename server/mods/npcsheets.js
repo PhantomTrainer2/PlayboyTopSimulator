@@ -26,6 +26,9 @@ export function register(api) {
   const cfg = room => ({ actors: true, tokens: true, ...(room.state.settings?.autoSheets || {}) });
   const systemOf = (room, id) => room.state.systems?.[id] || BUILTIN_SYSTEMS[id] || null;
   const sig = data => { const s = JSON.stringify(data || {}); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + s.length; };
+  // V7 (10): o inventário único (server/mods/invlink.js) escreve na ficha automática; se ela estava intocada, continua
+  // "intocada" (a limpeza ao apagar o token ainda a reconhece)
+  api.autoSheets = { pristine: a => !!a?.auto && a.auto.sig === sig(a.data), touch: a => { if (a?.auto) a.auto.sig = sig(a.data); } };
 
   // ---------------------------------------------------------------- 40: ficha nova com atributos aleatórios
   if (origActorCreate) handlers['actor.create'] = (client, room, msg) => {
@@ -63,7 +66,7 @@ export function register(api) {
       if (got?.data) { data = got.data; type = got.type || type; break; }
     }
     data ||= rollSheet(sys, type, { npc: !pc, disposition: disp, name: raw.name, role: mount ? 'animal' : raw.npc?.role });
-    const r = origActorCreate(client, room, { actor: { name: String(raw.name || (pc ? 'Personagem' : 'NPC')).slice(0, 120), img: null, type, systemId: sys.id, data, ownerIds: owners, visibility: pc ? 'all' : 'owners', folder: AUTO_FOLDER } });
+    const r = origActorCreate(client, room, { actor: { name: String(raw.name || (pc ? 'Personagem' : 'NPC')).slice(0, 120), img: null, type, systemId: sys.id, data, ownerIds: owners, visibility: 'owners', folder: AUTO_FOLDER } });
     const a = room.state.actors[r.id];
     if (a) a.auto = { tokenId: raw.id, sig: sig(a.data), at: Date.now() };
     return r.id;

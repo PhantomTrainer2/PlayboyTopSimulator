@@ -95,15 +95,22 @@ function pickSlot(app, view, list, toLocal, near, tokenId) {
   return best;
 }
 
-/** Vai até o ponto antes de usar o móvel (se estiver longe). */
-async function approach(app, tok, stand) {
+/** Vai até o ponto antes de usar o móvel (se estiver longe). V6 (20): vai andando (sem atravessar parede) e, se o
+ *  móvel ficou do outro lado de uma parede/porta fechada, avisa e devolve false. */
+async function approach(app, tok, stand, propId = null) {
   const d = flatDist(tok.position, stand);
-  if (d < 1.6) return;
-  B.suppressStand.add(tok.id);
-  try {
-    await app.store.moveToken(tok.id, stand.map(r3), Math.atan2(stand[2] - tok.position[2], stand[0] - tok.position[0]));
-    await sleep(Math.min(1200, 250 + d * 120));
-  } finally { setTimeout(() => B.suppressStand.delete(tok.id), 800); }
+  if (d >= 1.6) {
+    B.suppressStand.add(tok.id);
+    try {
+      let to = stand;
+      try { to = app.physics.constrain(tok, tok.position, stand).pos || stand; } catch { /* sem física */ }
+      await app.store.moveToken(tok.id, to.map(r3), Math.atan2(stand[2] - tok.position[2], stand[0] - tok.position[0]));
+      await sleep(Math.min(1200, 250 + d * 120));
+    } finally { setTimeout(() => B.suppressStand.delete(tok.id), 800); }
+  }
+  const msg = propId && app.reach?.check(app.store.entity(propId), tok.id);
+  if (msg) { app.toast(msg, 'info'); return false; }
+  return true;
 }
 
 const surfaceTop = (app, x, z, top) => app.scenes.surfaceHeightAt(x, z, top + 0.2);
@@ -136,7 +143,7 @@ export async function sit(app, tokenId, propId = null, near = null) {
   if (face.lengthSq() < 1e-4) face.set(1, 0, 0);
   const stand = seat.clone().addScaledVector(face, 0.75);
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
-  await approach(app, tok, standArr);
+  if (!(await approach(app, tok, standArr, propId))) return;
   await updateToken(app, tokenId, {
     position: [r3(seat.x), r3(base), r3(seat.z)], facing: r3(Math.atan2(face.z, face.x)), pose: 'sit',
     furniture: { id: propId, slot, mode: 'sit', h: r3(hgt), recline: spec.recline || 0, stand: standArr }, anim: { name: 'sit', t: Date.now() },
@@ -168,7 +175,7 @@ export async function useBed(app, tokenId, propId, mode, near = null) {
   const sideDir = alongX ? worldDir(view, 0, sideSign) : worldDir(view, sideSign, 0);
   const stand = center.clone().addScaledVector(sideDir, halfW + 0.45);
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
-  await approach(app, tok, standArr);
+  if (!(await approach(app, tok, standArr, propId))) return;
   const fur = { id: propId, slot, mode, h: r3(top), dir: [r3(head.x), r3(head.z)], tilt: 0.12, stand: standArr };
   let changes;
   if (mode === 'sit') {
@@ -206,7 +213,7 @@ export async function hideIn(app, tokenId, propId) {
   const stand = toWorld(view, 0, 0, box.max.z + 0.5);
   const base = view.root.position.y;
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
-  await approach(app, tok, standArr);
+  if (!(await approach(app, tok, standArr, propId))) return;
   app.audio?.playOneShot('door-open', { position: [c.x, base + 1, c.z], volume: 0.6 });
   await updateToken(app, tokenId, {
     position: [r3(c.x), r3(base), r3(c.z)], facing: r3(Math.atan2(front.z, front.x)), pose: 'hidden', concealed: true,

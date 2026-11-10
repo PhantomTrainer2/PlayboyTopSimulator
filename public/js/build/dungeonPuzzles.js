@@ -242,7 +242,7 @@ function roomShell(B, R, { exit, entryOpen = true, torchesOff = false, lights = 
   const lightIds = [];
   if (lights) for (const sz of [-1, 1]) {
     const z = sz * (H - 0.2), x = -2.6;
-    B.item('torch-wall', x, 1.8, z, sz < 0 ? 0 : PI, {});
+    B.item('torch-wall', x, 0, z, sz < 0 ? 0 : PI, {}); // V6 (16): origem no chão (o modelo já sobe 1,55 m)
     const l = B.light(x, 2.0, z - sz * 0.45, { kelvin: 1900, intensity: 4, distance: 9, animation: 'flicker', castShadow: sz < 0, name: `Tocha (${name})`, off: torchesOff });
     lightIds.push(l);
   }
@@ -359,6 +359,8 @@ function genPuzzleDungeon(o, R) {
 export const PUZZLE_COUNTS = PUZZLE_IDS.map(id => [id, PUZZLE_KINDS[id].label, PUZZLE_KINDS[id].icon]);
 registerMapType({
   id: 'puzzle-dungeon', label: 'Masmorra de enigmas', icon: '🧩', cat: 'mapa', counts: PUZZLE_COUNTS,
+  countsLabel: '🧩 Quantos enigmas de cada tipo', autoText: 'sorteio',
+  countsHint: 'Vazio = sorteio pelo tamanho (pequena 3, média 4, grande 6 enigmas). Até 4 de cada tipo; 0 tira o tipo do sorteio.',
   desc: 'Salas em sequência, cada uma trancada por um enigma interativo (alavancas, placas de pressão, estátuas, runas, balança, espelhos e luz, chaves, armadilha desarmável) — escolha quais em "Quantas…" (vazio = sorteio); o mestre edita a solução e reseta',
 }, genPuzzleDungeon);
 export { genPuzzleDungeon };

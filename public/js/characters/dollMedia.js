@@ -11,12 +11,17 @@ import { handLocalFromJoints } from '../engine/handAnchor.js';
 import { normalize, applyOutfit } from './catalog.js';
 import { hashStr } from './paint/util.js';
 import { horrorAnimFor } from './horrorAnims.js'; // V5 (W, 115): animações do monstro de terror
+import { airSignals } from './airSignals.js'; // V7 (14): rampa/ponte/degrau não é pulo
+import { applyAimPose, flashlightHand } from './aimPose.js'; // V7 (1): mira/olhar e lanterna na mão (objeto 3D)
+import { attackAnimFor, hurtAnimFor } from './combatAnims.js'; // V7 (44): golpe por arma, reação pelo lado
+import { weaponCategory } from '../gore/config.js';
 
 export const DOLL_POSES = ['crouch', 'sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry'];
 const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', cast: 'cast', hit: 'hurt', 'hit-heavy': 'hurt', dodge: 'dodge', victory: 'cheer', jump: 'jump', fear: 'hurt', bow: 'wave' };
 /** Animações de locomoção/estado que o próprio boneco escolhe (não são "de uma vez"). */
 const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
 const _v = new THREE.Vector3();
+const FLASH_LOCO = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'talk', 'hold', 'carry_back', 'fall', 'land', 'jump']); // = LOCO do painter.js
 
 /** Preferências locais (qualidade/memória) — por navegador. */
 export const prefs = (() => {
@@ -86,9 +91,18 @@ export class DollController {
       } catch { armed = 'blade'; }
     }
     this.armed = armed || armedKind(r);
+    // V7 (44): categoria da arma (golpes e finalizações próprios)
+    let wdef = null;
+    if (eq?.weaponId && eq.drawn !== false) { try { wdef = this.app.arms?.resolve?.(eq.weaponId) || null; } catch { wdef = null; } }
+    this.weaponCat = wdef ? weaponCategory(wdef) : ({ blade: 'long', gun: 'pistol', gun2: 'rifle', bow: 'rifle', pole: 'spear' }[this.armed] || 'unarmed');
     // membros perdidos (pacote E) e lanterna (pacote I) entram na chave do quadro
     this.limbs = limbsKey(e.limbs);
-    this.flash = flashKey(e.gear?.flashlight);
+    // V7 (1): lanterna NA MÃO é um objeto 3D (items/gear.js); o quadro só leva a pose do braço ('hl'/'hr', sem
+    // ligada/cor — ligar não repinta). Com arma na direita ela passa para a esquerda; arma longa: presa no cano.
+    const fl = e.gear?.flashlight;
+    const fh = fl ? flashlightHand(fl.mount, this.armed) : null;
+    this.flashHand = fh;
+    this.flash = fh === 'R' ? 'hr' : fh === 'L' ? 'hl' : fh === 'H' || fh === 'C' ? flashKey(fl) : '';
     this.flags = (this.noWeapons ? 'w' : '') + (this.armed || '-') + (this.limbs ? '|L' + this.limbs : '') + (this.flash ? '|F' + this.flash : '');
     this.offsets.clear();
     this._handCache?.clear();
@@ -150,9 +164,9 @@ export class DollController {
     const v = this.view;
     const st = v.animState;
     const addonAir = !v.oneShot && (st === 'jump' || st === 'fall');
-    // subindo/descendo escada (V5, 28): o degrau muda a altura de repente, mas é andar — não pulo nem queda
-    const stairs = !v.fall && !!this.app.levels?.onStairs?.(v.displayPos.x, v.displayPos.y, v.displayPos.z);
-    const rising = this.vy > 1.0 && !stairs, falling = (this.vy < -1.5 && !stairs) || !!v.fall;
+    // V7 (14): escada, rampa, ponte e degrau são andar (V5, 28: escada) — airSignals.js
+    const sig = airSignals(this.app, v, this.vy, this.speed, dt, this._airMem ||= {});
+    const rising = sig.rising, falling = sig.falling;
     const y = v.displayPos?.y ?? 0;
     if (!this.air && (trigger || rising || falling || addonAir)) {
       this.air = { t: 0, still: 0, takeoff: trigger || rising || st === 'jump', y0: y, fell: false };
@@ -161,8 +175,8 @@ export class DollController {
     const A = this.air;
     if (!A) return null;
     A.t += dt;
-    if (this.vy < -0.8 || falling) A.fell = true;
-    const airborne = rising || falling || addonAir || Math.abs(this.vy) > 0.6;
+    if ((this.vy < -0.8 && sig.moving) || falling) A.fell = true;
+    const airborne = rising || falling || addonAir || sig.moving;
     if (airborne) A.still = 0; else A.still += dt;
     const takeoffDur = ANIMS.jump.frames / ANIMS.jump.fps * 0.45;
     // tocou o chão: parou DEPOIS de cair (o topo do salto também tem velocidade ~0, mas não conta),
@@ -184,10 +198,10 @@ export class DollController {
   _chooseAnim(dt) {
     const v = this.view, e = v.e;
     const pose = e.pose || '';
-    const moving = this.speed > 0.25 || (v.dragging && this.speed > 0.05);
+    const moving = !v._gkFly && (this.speed > 0.25 || (v.dragging && this.speed > 0.05)); // V7 (44): arremessado na finalização não anda
     // combate (TokenAnimator): toca o equivalente no boneco
     const st = this.app.arms?.animator?.state?.get?.(e.id);
-    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = TRACK_MAP[tr.name]; if (m && m !== 'jump') this.play(m); }
+    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m && m !== 'jump') this.play(m); } // V7 (44)
     const animatorDown = !!st?.down && st.down.target === 1;
     // uma vez (contrato: view.oneShot + view.animState = token.anim)
     let jumpTrigger = false;
@@ -235,8 +249,8 @@ export class DollController {
     if (e.climbing) return { anim: e.climbing.hang ? 'hang' : (moving || (v.act?.climbMove > 0)) ? 'climb' : 'climb_idle' };
     switch (pose) {
       case 'crouch': return { anim: moving ? 'crouch_walk' : 'crouch' };
-      case 'sit': return { anim: e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit' };
-      case 'sit_floor': return { anim: floorSitAnim(e) }; // V5 (97)
+      case 'sit': { const b = e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit'; return { anim: this.app.social?.seatAnim?.(v, e, b) || b }; } // V6 (13): conversando sentado · V7 (W1b): cliente comendo (sem social, o hook decide)
+      case 'sit_floor': { const b = floorSitAnim(e); return { anim: e.social ? (this.app.social?.seatAnim?.(v, e, b) || b) : b }; } // V5 (97) · V6 (13)
       case 'lie': case 'sleep': case 'swim': case 'ride': case 'drive': return { anim: pose };
       case 'carry': { const mode = e.carry?.mode || e.carry?.style; return { anim: mode === 'shoulder' ? 'carry_shoulder' : mode === 'back' ? 'carry_back' : 'carry' }; }
       default: break;
@@ -283,6 +297,7 @@ export class DollController {
     const mesh = view.mesh;
     if (!mesh) return;
     dt = Math.min(0.1, Math.max(0, dt));
+    if (view._hitStop && performance.now() < view._hitStop) dt = 0; // V7 (44): "hit stop" no impacto
     // velocidade (suavizada)
     const p = view.displayPos;
     if (this.lastPos && dt > 0) {
@@ -308,11 +323,17 @@ export class DollController {
     else frame = Math.min(def.frames - 1, Math.floor(at * def.fps));
     // muito longe: metade dos quadros nos ciclos longos (ninguém percebe a 100 px, economiza pintura)
     if (this.lod <= LODS[0] && def.loop && def.frames >= 12) frame -= frame % 2;
+    // V7 (1): andando para trás mirando — o ciclo da passada toca ao contrário (pés recuando)
+    if (def.loop && def.speed && this.app.aim?.backOf?.(view.e.id)) frame = def.frames - 1 - frame;
+    // V7 (1): mira/olhar (tronco, cabeça, braço) — código só quando há mira; entra na chave do quadro
+    const aimC = this.app.aim?.codeFor?.(view, this) || '';
+    const flags = aimC ? this.flags + '|' + aimC : this.flags;
     // direção relativa câmera × para onde o token olha
     camera.getWorldPosition(_v);
     const f = view.e.facing || 0;
     const pose = view.e.pose || '';
-    const lyingAnim = (!!def.lying && (pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
+    // V7 (T, 20): freeLie = vítima viva no chão (cena em loop)
+    const lyingAnim = (!!def.lying && (def.freeLie || pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
     let dir = 0, flip = false;
     if (def.lying && def.prone) dir = 4; // V5 (82): de bruços — vista de costas no plano deitado
     else if (!def.lying) {
@@ -321,7 +342,7 @@ export class DollController {
       while (th > Math.PI) th -= Math.PI * 2;
       while (th < -Math.PI) th += Math.PI * 2;
       dir = ((Math.round(th / (Math.PI / 4)) % 8) + 8) % 8;
-      if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha
+      if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && !aimC && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha · V7: mira não espelha
     }
     // expressão: override (auras) > token > bêbado > receita
     const expr = view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
@@ -330,25 +351,25 @@ export class DollController {
     if (lod !== this.lod) this._makeTexture(lod);
     // quadro
     // quadro atual (V5, 32: a arma fica na mão pintada — handLocal)
-    const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false });
-    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip;
-    const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, this.flags);
-    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash };
+    const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false, aim: '' });
+    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip; HF.aim = aimC;
+    const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, flags);
+    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC };
     const fullKey = key + (flip ? '|f' : '');
     if (fullKey !== this.drawnKey) {
       let e = this.svc.get(key);
       if (!e) {
         this.svc.request(job, 0);
         // primeiríssimo quadro: pinta já em baixa resolução (o token nunca nasce invisível)
-        if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], this.flags) }; e = this.svc.paintNow(small); }
+        if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], flags) }; e = this.svc.paintNow(small); }
       }
       if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey = e.w === lodSize(this.lod).W ? null : e; this.drawnKey = e.w === lodSize(this.lod).W ? fullKey : ''; this.everDrawn = true; }
-      else this._fallback(dir, frame, expr, flip);
+      else this._fallback(dir, frame, expr, flip, flags);
     }
     // pré-carrega os próximos quadros
     if (def.frames > 1) for (let k = 1; k <= 2; k++) {
       const nf = def.loop ? (frame + k) % def.frames : Math.min(def.frames - 1, frame + k);
-      const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, this.flags);
+      const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, flags);
       if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, k);
     }
     if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
@@ -361,11 +382,15 @@ export class DollController {
   handLocal(side = 'R') {
     const H = this._hf;
     if (!H || !this.prep || !ANIMS[H.anim]) return null;
-    const ck = H.anim + '|' + H.frame + '|' + side;
+    const ck = H.anim + '|' + H.frame + '|' + side + '|' + (H.aim || '') + '|' + this.flash;
     this._handCache ||= new Map();
     let J = this._handCache.get(ck);
     if (!J) {
-      const S = solve(this.prep.D, frameData(H.anim, H.frame, { armed: this.armed, D: this.prep.D }).pose)[side === 'L' ? 'armL' : 'armR'];
+      const fd = frameData(H.anim, H.frame, { armed: this.armed, D: this.prep.D }), pose = fd.pose;
+      // mesma pose do quadro pintado: lanterna (braço à frente nas locomoções, painter.js) e mira (V7)
+      if (((this.flash === 'hl' && side === 'L') || (this.flash === 'hr' && side === 'R')) && FLASH_LOCO.has(fd.name)) { const k2 = side === 'L' ? 'armL' : 'armR'; pose[k2] = { ...pose[k2], pitch: fd.name === 'run' ? 1.05 : 1.32, roll: 0.06, elbow: fd.name === 'run' ? 0.6 : 0.22, twist: -0.25, wrist: -0.05 }; }
+      if (H.aim) applyAimPose(pose, H.aim);
+      const S = solve(this.prep.D, pose)[side === 'L' ? 'armL' : 'armR'];
       J = { W: S.W, T: S.T, Rw: S.Rw };
       if (this._handCache.size > 400) this._handCache.clear();
       this._handCache.set(ck, J);
@@ -373,7 +398,7 @@ export class DollController {
     return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, FRAME.ground, this._hl || (this._hl = {}));
   }
 
-  _fallback(dir, frame, expr, flip) {
+  _fallback(dir, frame, expr, flip, flags = this.flags) {
     // enquanto o quadro certo não chega: o vizinho mais próximo da mesma animação, depois outro nível de detalhe
     const def = ANIMS[this.curAnim];
     const n = def.frames;
@@ -381,7 +406,7 @@ export class DollController {
     for (const d of [-1, -2, 1, -3, 2, -4]) { const f = def.loop ? ((frame + d) % n + n) % n : frame + d; if (f >= 0 && f < n) tries.push([f, this.lod]); }
     for (const L of LODS) if (L !== this.lod) tries.push([frame, L]);
     for (const [f, L] of tries) {
-      const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, this.flags);
+      const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, flags);
       const e = this.svc.cache.get(k);
       if (e) { if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; return; }
     }

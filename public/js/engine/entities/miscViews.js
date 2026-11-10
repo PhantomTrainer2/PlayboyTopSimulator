@@ -396,8 +396,10 @@ export class WaterView extends BaseView {
   infoAt(x, z) { return waterInfo(this.e, x, z); }
   /** O ponto está dentro do volume de água? (para passos/superfície) */
   containsPoint(x, y, z) {
+    // V6: congelada (gelo firme) não é água para os passos; em cima de ponte/píer (pés acima do nível) também não
+    if (this.frozen) return false;
     const i = waterInfo(this.e, x, z);
-    return !!i && y < i.level + 1.2 && y > i.level - Math.max(1.5, i.bed + 0.5);
+    return !!i && y < i.level + 0.2 && y > i.level - Math.max(1.5, i.bed + 0.5);
   }
   tick(dt, t, cam) {
     if (!this.water) return;

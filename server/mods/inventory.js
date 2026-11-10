@@ -110,8 +110,13 @@ export function register(api) {
     const inv = invOf(e) || {};
     const reach = REACH + (inv.reach ?? (e.kind === 'token' ? 0.3 : 0.6)) + 0.3; // tolerância: tamanho do objeto + rede
     const cands = asId && sc.entities[asId] ? [sc.entities[asId]] : tokensOf(client, room, sc);
-    return cands.filter(t => t && t.kind === 'token' && t.id !== e.id && ownsEntity(client, room, t)
+    const near = cands.filter(t => t && t.kind === 'token' && t.id !== e.id && ownsEntity(client, room, t)
       && distXZ(t.position, e.position) <= reach && Math.abs((t.position[1] || 0) - (e.position[1] || 0)) <= 2.6);
+    // V6 (20): perto, mas do outro lado de uma parede/porta fechada, não alcança (aviso próprio em access)
+    if (!api.reach || isGM(client) || !near.length) return near;
+    const ok = near.filter(t => !api.reach.blocked(room, c.sceneId, t, e));
+    if (!ok.length) c._wallMsg = api.reach.message(api.reach.blocked(room, c.sceneId, near[0], e));
+    return ok;
   }
   function hasKeyFor(room, sc, client, e) {
     for (const t of tokensOf(client, room, sc)) {
@@ -151,7 +156,7 @@ export function register(api) {
     if ((e.ownerIds || []).includes(uid)) return true;
     if (isLocked(e, inv) && !hasKeyFor(room, c.sc, client, e)) throw new Error('🔒 Está trancado');
     if (nearTokens(client, room, c, asId).length) return true;
-    throw new Error('Longe demais — chegue a até 2 m');
+    throw new Error(c._wallMsg || 'Longe demais — chegue a até 2 m');
   }
   /** Só leitura/escrita do PRÓPRIO inventário (remover, adicionar natural). */
   function ownsContainer(client, room, c) {
@@ -228,10 +233,10 @@ export function register(api) {
 
   // equipamento ligado a um item (lanterna/óculos): ao tirar o item do token, desequipa
   function unequipIfGear(client, room, c, itemId, movedItem) {
-    if (c.type !== 'entity' || c.e.kind !== 'token' || !c.e.gear) return movedItem;
+    if (c.type !== 'entity' || c.e.kind !== 'token' || !(c.e.gear || c.e.equipped)) return movedItem;
     const ch = {};
     for (const slot of ['flashlight', 'nvg']) {
-      const g = c.e.gear[slot];
+      const g = c.e.gear?.[slot];
       if (g?.itemId === itemId) {
         const now = Date.now();
         const life = Math.max(0.1, Number(g.life) || 60) * 60000;
@@ -241,6 +246,10 @@ export function register(api) {
         if (g.on && g.restore && typeof g.restore === 'object') for (const [k, v] of Object.entries(g.restore)) if (/^[\w.]+$/.test(k)) ch[k] = v;
       }
     }
+    // V7 (10): arma empunhada é um estado do item — saiu a última cópia dela do inventário, guarda a arma
+    const wid = movedItem?.kind === 'weapon' ? movedItem.data?.weaponId : null;
+    const eq = c.e.equipped?.weaponId;
+    if (wid && eq && String(eq).replace(/^tpl:/, '') === String(wid).replace(/^tpl:/, '') && !(c._items || invOf(c.e)?.items || []).some(x => x.kind === 'weapon' && String(x.data?.weaponId || '').replace(/^tpl:/, '') === String(wid).replace(/^tpl:/, ''))) ch.equipped = null;
     if (Object.keys(ch).length) applyEntityChanges(client, room, c.sceneId, c.e, ch);
     return movedItem;
   }
@@ -514,7 +523,7 @@ export function register(api) {
     const held = t.held;
     if (!held) throw new Error('Nada na mão');
     const c = { type: 'entity', e: t, sc, sceneId: msg.sceneId, ref: t.id };
-    const base = held.item ? { ...held.item, qty: 1 } : { name: held.name, icon: held.icon, qty: 1, data: { ...(held.entity ? { prop: held.entity } : {}), ...(held.consumable ? { consumable: held.consumable } : {}) } };
+    const base = held.item ? { ...held.item, qty: 1 } : { name: held.name, icon: held.icon, qty: 1, ...(held.weight > 0 ? { weight: held.weight } : {}) /* V6 (11): peso estimado (mods/stow.js) */, data: { ...(held.entity ? { prop: held.entity } : {}), ...(held.consumable ? { consumable: held.consumable } : {}) } };
     if (held.left != null && held.left < 1) base.data = { ...(base.data || {}), left: held.left };
     if (!invOf(t)) applyEntityChanges(client, room, msg.sceneId, t, { inventory: { slots: DEFAULT_SLOTS, items: [] } });
     put(client, room, c, base);

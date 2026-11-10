@@ -70,6 +70,22 @@ export const ART = [
   ['kapnudo', 'Kap Nudo', 'カップヌードル', 'noodle', '#f4f4f2', '#e3262e', '#1a1a1a'],
   ['neokola', 'Neo-Kola', 'SYNTH COLA', 'claw', '#1a0d2a', '#ff2fb0', '#00e5ff'],
   ['synthup', 'Synth-Up', 'NEURO BOOST', 'energy', '#0d1a2a', '#00e5ff', '#b6ff00'],
+  ['racao', 'Pata Feliz', 'RAÇÃO CÃO ADULTO', 'snack', '#8a5a2b', '#ffffff', '#ffd400'],
+  ['racaog', 'Gatu Feliz', 'RAÇÃO GATO', 'snack', '#3a6fb0', '#ffffff', '#ffd400'],
+  ['areia', 'Miau Areia', 'AREIA HIGIÊNICA', 'snack', '#e8e0c8', '#3a2a1a', '#2e8b57'],
+  ['cel', 'Telefonia Zero', 'SMARTPHONE', 'hyg', '#1a1d24', '#3ad1ff', '#ffffff'],
+  ['somzao', 'Somzão', 'CAIXA DE SOM BT', 'cereal', '#111111', '#ff2fb0', '#f4f4f2'],
+  ['carreg', 'Carregabem', 'CARREGADOR USB-C', 'bar', '#2b2f36', '#ffd400', '#ffffff'],
+  ['boneco', 'Herói Tupiniquim', 'BONECO 30 cm', 'cereal', '#ffd400', '#1d3a8a', '#e3262e'],
+  ['caderno', 'Caderno Dez Matérias', '10 MATÉRIAS', 'bar', '#1d4fa8', '#ffffff', '#f2c230'],
+  ['toalha', 'Toalhão Nem Tanto', 'BANHO', 'snack', '#7ec8e3', '#1d3a8a', '#ffffff'],
+  ['lencol', 'Lençol Sonhador', 'CASAL BORDADO', 'snack', '#f4f4f2', '#7a4a9a', '#e8c66a'],
+  ['pilha', 'Pilhão Duracel', 'AA ALCALINA', 'bar', '#1d2a4a', '#e8c66a', '#ffffff'],
+  ['pizzacong', 'Pizza Gelada', 'MUÇARELA', 'snack', '#d8ecf7', '#1d3a8a', '#e3262e'],
+  ['sorvpote', 'Sorveteria da Vila', 'CREME 1 L', 'jar', '#f8c8dc', '#ffffff', '#c8102e'],
+  ['banana', 'Bananas do Bairro', 'PRATA', 'fruit', '#f4e04d', '#1a1a1a', '#2e8b2e'],
+  ['paofor', 'Pão Forma Fofinho', 'INTEGRAL', 'snack', '#c69255', '#ffffff', '#5a2e1c'],
+  ['paofranc', 'Pão Francês do Seu Zé', 'CROCANTE', 'snack', '#e8b86b', '#5a2e1c', '#ffffff'],
 ];
 export const ART_INDEX = Object.fromEntries(ART.map((a, i) => [a[0], i + 1])); // célula (0 = branca)
 
@@ -155,6 +171,23 @@ const L = [
   ['kapnudo', 'kapnudo', 'Kap Nudo (lámen de copo)', 'pantry', 'cup', 'food', '🍜', [null, 7], { nutri: D(25, 5, 20, { temp: 'hot' }) }],
   ['neokola', 'neokola', 'Neo-Kola sintética', 'soda', 'can', 'drink', '🥤', [null, 6], { temp: 'cold' }],
   ['synthup', 'synthup', 'Energético Synth-Up', 'energy', 'tallcan', 'drink', '⚡', [null, 14], { temp: 'cold', nutri: D(0, 10, 8, { fatigue: 24 }) }],
+  ['racao-cao', 'racao', 'Ração Pata Feliz 1 kg', 'pet', 'bag', 'generic', '🦴', [null, 39], {}],
+  ['racao-gato', 'racaog', 'Ração Gatu Feliz 1 kg', 'pet', 'bag', 'generic', '🐟', [null, 36], {}],
+  ['areia-gato', 'areia', 'Areia Miau 4 kg', 'pet', 'washbox', 'generic', '🐈', [null, 22], {}],
+  ['petisco-cao', 'racao', 'Petisco Osso Bom', 'pet', 'pack', 'generic', '🦴', [null, 9], {}],
+  ['cel-smart', 'cel', 'Smartphone Telefonia Zero', 'elec', 'flat', 'generic', '📱', [null, 899], {}],
+  ['caixa-som', 'somzao', 'Caixa de Som Somzão BT', 'elec', 'washbox', 'generic', '🔊', [null, 149], {}],
+  ['carregador', 'carreg', 'Carregador USB-C Carregabem', 'elec', 'pill', 'generic', '🔌', [null, 39], {}],
+  ['boneco-heroi', 'boneco', 'Boneco Herói Tupiniquim', 'toy', 'cereal', 'generic', '🦸', [null, 59], {}],
+  ['caderno-10', 'caderno', 'Caderno Dez Matérias', 'toy', 'flat', 'generic', '📓', [null, 14], {}],
+  ['toalha-banho', 'toalha', 'Toalhão Nem Tanto', 'bed', 'bag', 'generic', '🛁', [null, 39], {}],
+  ['lencol-casal', 'lencol', 'Lençol Casal Bordado', 'bed', 'bag', 'generic', '🛏️', [null, 69], {}],
+  ['pilha-aa', 'pilha', 'Pilhão AA (cartela 2)', 'util', 'pill', 'battery', '🔋', [null, 12], {}],
+  ['pizza-cong', 'pizzacong', 'Pizza Congelada Muçarela', 'frozen', 'bag', 'food', '🍕', [null, 18], { nutri: D(9, -2, 7), temp: 'cold' }],
+  ['sorvete-pote', 'sorvpote', 'Sorvete Creme 1 L', 'frozen', 'jar', 'food', '🍨', [null, 24], { nutri: D(6, -1, 4), temp: 'cold' }],
+  ['banana-prata', 'banana', 'Banana Prata (1 kg)', 'produce', 'bag', 'food', '🍌', [null, 7], { nutri: D(5, -1, 3) }],
+  ['pao-forma', 'paofor', 'Pão de Forma Integral', 'bread', 'cereal', 'food', '🍞', [null, 9], { nutri: D(8, -3, 5) }],
+  ['pao-frances', 'paofranc', 'Pão Francês Crocante', 'bread', 'bag', 'food', '🥖', [null, 2], { nutri: D(6, -2, 4) }],
 ];
 
 const WEIGHT = { can: 0.37, tallcan: 0.5, pet: 2.1, pet600: 0.62, beer: 0.55, beerg: 0.55, spirit: 1.3, wine: 1.2, tube: 0.2, jar: 0.4, bottle: 0.4, spray: 0.2, cup: 0.1, milkcan: 0.45, carton: 1.05, bag: 0.15, bigbag: 5, cereal: 0.4, pack: 0.15, bar: 0.05, brick: 0.5, pill: 0.03, flat: 0.12, soap: 0.09, washbox: 1 };
@@ -167,6 +200,8 @@ export const byCat = cat => PRODUCT_LIST.filter(p => p.cat === cat);
 export const SHELF_GROUPS = {
   drinks: ['soda', 'energy', 'water', 'juice'], beer: ['beer'], spirits: ['spirit'], snacks: ['snack', 'sweet'], pantry: ['pantry'],
   meds: ['med'], hygiene: ['hyg', 'clean'], japan: ['jp'], cyber: ['cy'],
+  // V7 (W1e, 27/28): seções novas do supermercado grande (pegáveis em gôndola)
+  pet: ['pet'], elec: ['elec'], toy: ['toy'], bed: ['bed'], util: ['util'], frozen: ['frozen'], produce: ['produce'], bread: ['bread'],
 };
 const JP = ['pokari', 'kirim', 'poky', 'kapnudo', 'agua-500', 'monstrao', 'miojinho'];
 const CY = ['neokola', 'synthup', 'redboi', 'kapnudo', 'monstrao', 'koka-lata'];
@@ -292,5 +327,73 @@ export function onsenMenu() {
 }
 /** Produtos que a loja de mercado/farmácia passa a vender (vão para o inventário com tipo/nutrição/valor). */
 export function shopProducts(ids, mark = 1.0) {
-  return ids.map(id => { const p = PRODUCTS[id]; const item = productItem(id); return it('pp-' + id, p.full, p.icon, Math.max(1, Math.round(p.price[1] * mark)), { soda: 'Bebidas', energy: 'Bebidas', water: 'Bebidas', juice: 'Bebidas', beer: 'Bebidas alcoólicas', spirit: 'Bebidas alcoólicas', snack: 'Salgadinhos', sweet: 'Doces', pantry: 'Mercearia', med: 'Remédios', hyg: 'Higiene', clean: 'Limpeza' }[p.cat] || 'Produtos', { item }); });
+  return ids.map(id => { const p = PRODUCTS[id]; const item = productItem(id); return it('pp-' + id, p.full, p.icon, Math.max(1, Math.round(p.price[1] * mark)), { soda: 'Bebidas', energy: 'Bebidas', water: 'Bebidas', juice: 'Bebidas', beer: 'Bebidas alcoólicas', spirit: 'Bebidas alcoólicas', snack: 'Salgadinhos', sweet: 'Doces', pantry: 'Mercearia', med: 'Remédios', hyg: 'Higiene', clean: 'Limpeza', pet: 'Pet shop', elec: 'Eletrônicos', toy: 'Brinquedos e papelaria', bed: 'Cama, mesa e banho', util: 'Utilidades', frozen: 'Congelados', produce: 'Hortifrúti', bread: 'Padaria' }[p.cat] || 'Produtos', { item }); });
+}
+
+// ---------------------------------------------------------------- V7 (27): tirar produtos das prateleiras
+// Mesma escolha de produtos que o desenho dos móveis (places/assets.js: hash do id + SETS da gôndola), em dados puros
+// para o cliente E o servidor conferirem o que existe em cada prateleira.
+const shelfHash = s => { let h = 2166136261; for (const ch of String(s || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const GONDOLA_SETS = [['drinks', 'drinks', 'snacks', 'pantry'], ['pantry', 'pantry', 'snacks', 'drinks'], ['beer', 'spirits', 'drinks', 'snacks'], ['hygiene', 'hygiene', 'meds', 'pantry'], ['snacks', 'snacks', 'pantry', 'drinks'], ['drinks', 'beer', 'hygiene', 'snacks']];
+/** Primitivas de móvel com produtos de verdade (dá para pegar). */
+export const SHELF_PRIMS = new Set(['pack:grocery-shelf', 'pack:product-shelf', 'pack:bottle-wall', 'pack:display-fridge']);
+/** Ids dos produtos que aparecem num móvel (vazio = não é prateleira de produtos). */
+export function shelfProductIds(e) {
+  const prim = e?.primitive, p = e?.params || {};
+  if (!SHELF_PRIMS.has(prim)) return [];
+  let list = [];
+  if (prim === 'pack:grocery-shelf') {
+    if (p.group) list = groupProducts(p.group);
+    else {
+      const v = +p.v >= 0 ? (+p.v | 0) % 6 : shelfHash(e.id || 'x') % 6;
+      const groups = new Set([...GONDOLA_SETS[v % 6], ...GONDOLA_SETS[(v + 3) % 6]]);
+      for (const g of groups) list.push(...groupProducts(g));
+    }
+  } else if (prim === 'pack:product-shelf') list = groupProducts(p.group || 'pantry');
+  else if (prim === 'pack:bottle-wall') list = groupProducts('spirits');
+  else list = [...groupProducts('drinks'), ...groupProducts('beer'), PRODUCTS['agua-500'], PRODUCTS['delvale'], PRODUCTS['parmalada']];
+  return [...new Set(list.filter(Boolean).map(x => x.id))];
+}
+/** Quantas unidades de cada produto um móvel tem (o mestre repõe). */
+export const SHELF_STOCK = 12;
+/** Item do produto tirado da prateleira (com o formato 3D para segurar na mão). unpaid = id da prateleira. */
+export function shelfItem(id, qty, unpaid = null) {
+  const it = productItem(id, qty);
+  if (!it) return null;
+  it.data.prop = { primitive: 'pack:product', params: { id } };
+  if (unpaid) it.data.unpaid = String(unpaid);
+  return it;
+}
+
+// ------------------------------------------------------------------ V7 (W1d): padaria, pizzaria e lanchonete
+// Cardápios próprios (paródias; nenhuma marca real). Preço em R$; `spawn` = comida do mod food.js (ids de FOODS).
+export function bakeryMenu() {
+  return [
+    it('pao-cabecao', 'Pão Cabeção Sem Glúten (promessa)', '🥖', 2, 'Pães', { spawn: 'food-bread', portions: 2 }),
+    it('pao-leite', 'Pãozinho de Leite Dramático', '🥐', 1, 'Pães', { spawn: 'food-croissant', portions: 2 }),
+    it('bolo-fuba', 'Bolo de Fubá com Goiabada', '🍰', 10, 'Bolos', { spawn: 'food-cake', portions: 3 }),
+    it('torta-liq', 'Torta de Liquidificador', '🥧', 14, 'Bolos', { spawn: 'food-cake', portions: 3 }),
+    it('sonho', 'Sonho de Creme Sem Pressa', '🍩', 6, 'Doces', { spawn: 'food-croissant', portions: 2 }),
+    it('coxinha', 'Coxinha de Padaria (sem coragem)', '🍗', 7, 'Salgados', { spawn: 'food-croissant', portions: 2 }),
+    it('cafe-vovo', 'Café com Leite da Vovó', '☕', 6, 'Bebidas', { spawn: 'food-coffee-latte', portions: 2, drink: true, nutri: { ...HOT, fatigue: 8 } }),
+  ];
+}
+export function pizzaMenu() {
+  return [
+    it('pizza-marg', 'Pizza Marguerita Sem Frescura', '🍕', 42, 'Pizzas', { spawn: 'food-pizza', portions: 3 }),
+    it('pizza-calab', 'Pizza Calabresa do Seu Joca', '🍕', 46, 'Pizzas', { spawn: 'food-pizza', portions: 3 }),
+    it('pizza-4q', 'Pizza Quatro Quejos', '🍕', 49, 'Pizzas', { spawn: 'food-pizza', portions: 3 }),
+    it('calzone', 'Calzone de Presunto Dramático', '🥟', 38, 'Pizzas', { spawn: 'food-bread', portions: 2 }),
+    it('vinho-casa', 'Vinho da Casa (taça)', '🍷', 18, 'Bebidas', { spawn: 'food-wine', portions: 1, drink: true, nutri: COLD }),
+    it('chopp', 'Chopp Gelado de Lata', '🍺', 9, 'Bebidas', { spawn: 'food-beer', portions: 1, drink: true, nutri: COLD }),
+  ];
+}
+export function fastfoodMenu() {
+  return [
+    it('x-tudo', 'X-Tudo Hiper Mega', '🍔', 29, 'Lanches', { spawn: 'food-burger', portions: 2 }),
+    it('combo-batatudo', 'Combo Batatudo Família Feliz', '🍟', 34, 'Combos', { spawn: 'food-steak', portions: 3 }),
+    it('nuggets', 'Nuggets dos Caçadores de Galinha', '🍗', 22, 'Lanches', { spawn: 'food-steak', portions: 2 }),
+    it('milk-doce', 'Milkshake de Doce de Leite', '🥤', 15, 'Bebidas', { spawn: 'food-milkshake', portions: 2, drink: true, nutri: COLD }),
+    it('refresco', 'Refresco de Limão Sem Limão', '🧃', 9, 'Bebidas', { spawn: 'food-coffee-iced', portions: 2, drink: true, nutri: COLD }),
+  ];
 }

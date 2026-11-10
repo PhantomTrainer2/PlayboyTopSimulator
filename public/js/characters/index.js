@@ -23,7 +23,7 @@ export function renderFrame(recipe, opts = {}) {
   const c = makeCanvas(W, H);
   const ctx = c.getContext('2d');
   const theta = opts.theta ?? DIR_THETA[((opts.dir || 0) % 8 + 8) % 8];
-  paintFrame(ctx, prepare(C.normalize(recipe)), { theta, anim: opts.anim || 'idle', frame: opts.frame || 0, expr: opts.expr, W, H, limbs: opts.limbs, flash: opts.flash });
+  paintFrame(ctx, prepare(C.normalize(recipe)), { theta, anim: opts.anim || 'idle', frame: opts.frame || 0, expr: opts.expr, W, H, limbs: opts.limbs, flash: opts.flash, armed: opts.armed, aim: opts.aim }); // V7: armed/aim (folhas de revisão)
   solidify(ctx, c);
   return c;
 }

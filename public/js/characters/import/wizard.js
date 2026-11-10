@@ -262,7 +262,7 @@ export function openImportWizard(app, opts = {}) {
       const img = await imageToData(src);
       S.orig = { w: img.w, h: img.h, data: new Uint8ClampedArray(img.data) };
       const r = await svc.cutout(img, { tolerance: null, remove: !already });
-      S.img = r.img; S.hadAlpha = r.hadAlpha;
+      S.img = r.img; S.hadAlpha = r.hadAlpha; S.smart = !!r.smart; S.vignette = !!r.vignette;
       if (r.tol != null) S.cutTol = +r.tol.toFixed(3);
       if (!S.img.data.length) throw new Error('imagem vazia');
       S.det = r.det;
@@ -399,10 +399,12 @@ export function openImportWizard(app, opts = {}) {
           app.pickAsset ? h('button', { onclick: async () => { const a = await app.pickAsset('image'); const url = a?.url || a; if (typeof url === 'string') loadImage(url); } }, '📚 Da biblioteca') : null)));
       if (!S.img) { put(h('div.pi-note', { style: { marginTop: '10px' } }, 'Funciona melhor com: personagem inteiro de frente, braços um pouco afastados do corpo, pernas visíveis, sem objetos grandes na frente do corpo. Fundo liso ou transparente.')); return; }
       put(h('div.pi-h', 'Fundo'),
-        h('div.pi-note', S.hadAlpha ? '✔ A imagem já tinha fundo transparente.' : '✔ Fundo removido automaticamente (cor das bordas, tolerância calculada pelo ruído do fundo). Se sobrou fundo, aumente; se comeu parte do personagem (pele clara em fundo claro), diminua e clique em “Remover o fundo de novo”.'),
+        h('div.pi-note', S.smart ? (S.vignette ? '✔ A imagem tinha uma moldura transparente com a foto dentro: o fundo da foto foi separado do personagem pelo recorte inteligente (cores do personagem × cores do fundo).' : '✔ Fundo difícil (foto, degradê ou desenho atrás): usei o recorte inteligente (cores do personagem × cores do fundo, contornos). Confira as bordas; a borracha/restaurar corrigem o resto.') : S.hadAlpha ? '✔ A imagem já tinha fundo transparente.' : '✔ Fundo removido automaticamente (cor das bordas, tolerância calculada pelo ruído do fundo). Se sobrou fundo, aumente; se comeu parte do personagem (pele clara em fundo claro), diminua e clique em “Remover o fundo de novo”.'),
         range('Tolerância do fundo', () => S.cutTol ?? 0.12, v => { S.cutTol = v; }, 0.02, 0.4, 0.005, v => v.toFixed(3), () => { }),
         h('div.pi-row', h('button', { onclick: async () => { if (!S.orig) return; setBusy('⏳ removendo o fundo…'); pushUndo(); const r = await svc.cutout({ w: S.orig.w, h: S.orig.h, data: new Uint8ClampedArray(S.orig.data) }, { tolerance: S.cutTol, force: true }); S.img = r.img; imgDirty = true; setBusy(''); drawEdit(); changedModel(); } }, '🧹 Remover o fundo de novo'),
           h('button', { onclick: () => { if (!S.orig) return; pushUndo(); S.img = { w: S.orig.w, h: S.orig.h, data: new Uint8ClampedArray(S.orig.data) }; imgDirty = true; drawEdit(); changedModel(); } }, '↩ Imagem original')),
+        // V7: recorte por cor do personagem × cor do fundo (fundo de foto, degradê, desenho atrás, moldura oval)
+        h('div.pi-row', h('button', { title: 'Para fundos que não são lisos: foto, degradê, cenário desenhado, moldura oval', onclick: async () => { if (!S.orig) return; setBusy('⏳ recorte inteligente…'); pushUndo(); const r = await svc.cutout({ w: S.orig.w, h: S.orig.h, data: new Uint8ClampedArray(S.orig.data) }, { smart: true }); S.img = r.img; S.smart = !!r.smart; if (r.det) { S.det = r.det; S.joints = r.det.joints; S.hem = r.det.info.hem ?? null; } imgDirty = true; setBusy(''); drawEdit(); changedModel(); renderTab(); } }, '✂️ Recorte inteligente (fundo difícil)')),
         h('div.pi-h', 'Ferramentas (clique/arraste na imagem)'),
         h('div.pi-row', toolBtn('wand', '🪄 Varinha'), toolBtn('erase', '🧽 Borracha'), toolBtn('restore', '🩹 Restaurar'), toolBtn('paint', '🖌️ Pincel'), toolBtn('pick', '💧 Conta-gotas')),
         S.tool === 'wand' ? range('Tolerância da varinha', () => S.wandTol, v => { S.wandTol = v; }, 0.02, 0.4, 0.01, v => v.toFixed(2), () => { }) : null,

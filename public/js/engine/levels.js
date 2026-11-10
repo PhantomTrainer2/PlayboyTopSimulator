@@ -123,6 +123,8 @@ export class LevelManager {
       if (!e.groupId) continue;
       let f = map.get(e.groupId);
       if (!f) map.set(e.groupId, f = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity, fixed: false });
+      // V7 (6): altura da base do telhado (token acima dela está EM CIMA do telhado, não dentro da casa)
+      if (e.roof && e.position) f.roofY = Math.min(f.roofY ?? Infinity, e.position[1]);
       if (e.footprint && !f.fixed) Object.assign(f, { minX: e.footprint.minX, minZ: e.footprint.minZ, maxX: e.footprint.maxX, maxZ: e.footprint.maxZ, fixed: true });
       else if (!f.fixed && e.kind === 'wall') for (const p of [e.a, e.b]) { f.minX = Math.min(f.minX, p[0]); f.maxX = Math.max(f.maxX, p[0]); f.minZ = Math.min(f.minZ, p[1]); f.maxZ = Math.max(f.maxZ, p[1]); }
     }
@@ -164,6 +166,9 @@ export class LevelManager {
     const myL = levelOf(tv.e, tv.displayPos.y);
     for (const [gid, f] of this.footprints()) {
       if (tx < f.minX - 0.2 || tx > f.maxX + 0.2 || tz < f.minZ - 0.2 || tz > f.maxZ + 0.2) continue;
+      // V7 (6): em cima do telhado (pés na altura da base dele ou acima) o token está FORA da casa: o telhado continua
+      // visível e sólido (escondido ele virava "só sombra", saía do chão e o token caía dentro da casa)
+      if (Number.isFinite(f.roofY) && tv.displayPos.y >= f.roofY - 0.35) continue;
       // dentro desta construção: some o telhado e o que está acima do meu andar
       for (const e of Object.values(ents)) {
         if (e.groupId !== gid) continue;

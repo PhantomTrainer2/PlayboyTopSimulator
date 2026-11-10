@@ -277,8 +277,9 @@ export function drawTusks(S, HC) {
   for (const s of [-1, 1]) {
     let pts;
     if (kind === 'fangs') pts = [[s * 0.1, -0.29, zf + 0.06, 0.016], [s * 0.095, -0.37, zf + 0.06, 0.002]];
-    else if (kind === 'small') pts = [[s * 0.24, -0.36, zf, 0.026], [s * 0.27, -0.24, zf + 0.04, 0.016], [s * 0.26, -0.15, zf + 0.06, 0.003]];
-    else pts = [[s * 0.26, -0.38, zf, 0.04], [s * 0.33, -0.22, zf + 0.08, 0.028], [s * 0.36, -0.04, zf + 0.12, 0.016], [s * 0.32, 0.06, zf + 0.12, 0.003]];
+    // V7 (46): presas saem da mandíbula inferior (lábio de baixo) e apontam para cima; antes subiam até a bochecha
+    else if (kind === 'small') pts = [[s * 0.17, -0.4, zf, 0.03], [s * 0.2, -0.35, zf + 0.04, 0.018], [s * 0.21, -0.3, zf + 0.05, 0.004]];
+    else pts = [[s * 0.18, -0.41, zf, 0.04], [s * 0.22, -0.33, zf + 0.06, 0.028], [s * 0.22, -0.25, zf + 0.09, 0.012], [s * 0.21, -0.22, zf + 0.09, 0.003]];
     const P = projH(S, HC, pts);
     if (HC.cos < -0.1 || P.some(p => !Number.isFinite(p.x))) continue;
     cone(S, P, '#efe6d0', { gloss: 0.6 });

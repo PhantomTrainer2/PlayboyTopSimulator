@@ -58,61 +58,74 @@ export const HAND_PRESETS = {
   cup: { curl: 0.45, spread: 0.0, thumb: 0.5 },
 };
 
+/** V7 (46): estilo Anime/Toon (padrão)? Monstros de terror continuam no estilo pintado. */
+export const isToon = r => !!r && r.style?.art !== 'classic' && !r.horror;
+
 /** Todas as medidas do corpo (unidades de altura) — calculado uma vez por receita. */
 export function measure(r) {
   const b = r.body, f = r.face;
   const hm = b.height || 1.76;
   const mu = b.muscle, fa = b.weight, age = b.age;
   const fem = r.base === 'fem' ? 1 : r.base === 'andro' ? 0.5 : 0;
-  const headH = 0.1326 * 1.04 * Math.pow(1.76 / hm, 0.6);
+  // V7 (46): Anime/Toon — cabeça maior (~6,3 cabeças em vez de 7,3), pescoço mais fino, mãos e pés menores, pernas
+  // um pouco mais longas: proporção "heroica estilizada" (Zelda/Genshin), que lê melhor no tamanho do token
+  const toon = isToon(r);
+  const headH = 0.1326 * 1.04 * Math.pow(1.76 / hm, 0.6) * (toon ? 1.15 : 1);
   const fs = FACE_SHAPES[f.shape] || FACE_SHAPES.oval;
-  const headW = headH * (fs.w + fa * 0.05 - fem * 0.015);
-  const headD = headW * 1.26;
+  const headW = headH * (fs.w + fa * 0.05 - fem * 0.015) * (toon ? 1.03 : 1);
+  const headD = headW * (toon ? 1.18 : 1.26);
   const ankleH = 0.042;
   const Ls = 0.94 + b.legs * 0.12;
   const shin = 0.236 * Ls, thigh = 0.243 * Ls;
-  const hipY = ankleH + shin + thigh;
+  // V7 (46): a junta do quadril fica 1,8 cm abaixo de hipY (solve) — no toon a perna de pé fica quase esticada
+  // (antes os joelhos ficavam sempre dobrados ~30° e o quadril jogado para trás: a "postura de pato" de perfil)
+  const hipY = toon ? ankleH + shin + thigh + 0.016 : ankleH + shin + thigh;
   // pescoço visível (queixo → fúrcula) e altura dos ombros (acrômio)
-  const neckVis = 0.041 + (b.neck - 0.5) * 0.026 - fa * 0.006;
+  const neckVis = (0.041 + (b.neck - 0.5) * 0.026 - fa * 0.006) * (toon ? 0.88 : 1);
   const shY = 1 - headH - neckVis;
   const torsoLen = shY - hipY;
-  const SW = 0.112 * (0.86 + 0.26 * b.shoulders) * (1 + 0.12 * mu + 0.05 * fa) * (1 - 0.03 * fem);
+  // V7 (46, C3c): toon — ombros e cintura com mais faixa (magro ↔ atlético/robusto) para o tipo de corpo ler na tela
+  const SW = 0.112 * (toon ? 0.74 + 0.4 * b.shoulders : 0.86 + 0.26 * b.shoulders) * (1 + 0.12 * mu + 0.05 * fa) * (1 - 0.03 * fem);
   const HW = 0.084 * (0.86 + 0.3 * b.hips) * (1 + 0.28 * fa) * (1 + 0.04 * mu);
-  const WW = 0.064 * (0.84 + 0.32 * b.waist) * (1 + 0.78 * fa) * (1 + 0.06 * mu);
+  const WW = 0.064 * (toon ? 0.72 + 0.56 * b.waist : 0.84 + 0.32 * b.waist) * (1 + 0.78 * fa) * (1 + 0.06 * mu);
   const breasts = b.breasts;
-  const neckW = headW * (0.6 + 0.16 * mu + 0.1 * fa - 0.08 * fem);
+  // V7 (46, C3c): toon — pescoço acompanha a musculatura (fino no magro, mais grosso no atlético) em vez de fixo
+  const neckW = headW * (0.6 + 0.16 * mu + 0.1 * fa - 0.08 * fem) * (toon ? 0.74 + 0.1 * mu : 1);
   const D = {
     hm, headH, headW, headD, neckVis, shY, hipY, torsoLen, ankleH, shin, thigh, fem, mu, fa, age, fs,
     SW, HW, WW, breasts, butt: b.butt, neckW,
     // comprimento do pescoço entre juntas (base no trapézio → atlas); cabeça em pé termina em y = 1
     neckLen: (0.3 * headH + neckVis - 0.024) / Math.cos(0.2),
-    upper: 0.178, fore: 0.15, hand: 0.104,
-    armW: 0.047 * (1 + 0.4 * mu + 0.45 * fa - 0.1 * fem),
-    foreW: 0.041 * (1 + 0.32 * mu + 0.3 * fa - 0.1 * fem),
+    upper: toon ? 0.174 : 0.178, fore: toon ? 0.147 : 0.15, hand: toon ? 0.094 : 0.104,
+    armW: 0.047 * (1 + 0.4 * mu + 0.45 * fa - 0.1 * fem) * (toon ? 0.9 : 1),
+    foreW: 0.041 * (1 + 0.32 * mu + 0.3 * fa - 0.1 * fem) * (toon ? 0.92 : 1),
     wristW: 0.027 * (1 + 0.12 * mu + 0.1 * fa - 0.1 * fem),
     thighW: 0.088 * (1 + 0.2 * mu + 0.5 * fa + 0.08 * fem),
     kneeW: 0.05 * (1 + 0.1 * mu + 0.3 * fa),
     calfW: 0.057 * (1 + 0.22 * mu + 0.3 * fa),
     ankleW: 0.03 * (1 + 0.08 * mu + 0.15 * fa),
-    footL: 0.148 * (1 - 0.05 * fem), footW: 0.044 * (1 - 0.06 * fem),
+    footL: 0.148 * (1 - 0.05 * fem) * (toon ? 0.93 : 1), footW: 0.044 * (1 - 0.06 * fem),
     hipJX: HW * 0.56,
-    palmL: 0.104 * 0.47, palmW: 0.027 * (1 + 0.12 * mu + 0.1 * fa - 0.1 * fem) * 1.5,
+    palmL: (toon ? 0.094 : 0.104) * 0.47, palmW: 0.027 * (1 + 0.12 * mu + 0.1 * fa - 0.1 * fem) * (toon ? 1.4 : 1.5),
+    toon,
   };
   D.fingerW = D.palmW * 0.24;
   // seções do tronco: y, meia-largura (x), profundidade frente (zf), costas (zb), deslocamento do centro (oz)
   const chestZ = 0.056 + 0.017 * mu + 0.028 * fa;
   const bz = breasts * 0.052;
+  // V7 (46): no toon o tronco fica um pouco mais curto (cabeça maior) — as seções acompanham a proporção
+  const tk = toon ? torsoLen / 0.3 : 1;
   D.levels = [
     { y: shY + 0.024, hw: neckW * 0.5, zf: neckW * 0.44, zb: neckW * 0.48, oz: -0.004, t: 'neck' },
-    { y: shY + 0.006, hw: SW * 0.58 + neckW * 0.24, zf: 0.04, zb: 0.05, oz: -0.008, t: 'trap' },
-    { y: shY - 0.02, hw: SW * 0.9, zf: chestZ * 0.8, zb: 0.056, oz: -0.006, t: 'shoulder' },
-    { y: shY - 0.072, hw: SW * (0.86 + 0.04 * mu) + bz * 0.25, zf: chestZ + bz * 0.62, zb: 0.062, oz: 0, t: 'chest' },
-    { y: shY - 0.116, hw: lerp(SW * 0.82, WW * 1.08, 0.35) + bz * 0.12, zf: chestZ * 0.9 + bz * 0.78, zb: 0.058, oz: 0.002, t: 'bust' },
-    { y: shY - 0.162, hw: lerp(SW * 0.8, WW, 0.62), zf: 0.05 + 0.042 * fa, zb: 0.052, oz: 0.004, t: 'ribs' },
-    { y: hipY + 0.104, hw: WW, zf: 0.046 + 0.072 * fa, zb: 0.043 + 0.01 * fa, oz: 0.006, t: 'waist' },
-    { y: hipY + 0.055, hw: lerp(WW, HW, 0.64), zf: 0.05 + 0.078 * fa, zb: 0.05 + 0.03 * b.butt, oz: 0.003, t: 'belly' },
-    { y: hipY + 0.008, hw: HW, zf: 0.052 + 0.04 * fa, zb: 0.064 + 0.052 * b.butt + 0.02 * fa, oz: -0.003, t: 'hips' },
-    { y: hipY - 0.045, hw: HW * 0.86, zf: 0.045 + 0.02 * fa, zb: 0.058 + 0.052 * b.butt + 0.015 * fa, oz: -0.004, t: 'crotch' },
+    { y: shY + 0.006, hw: SW * (toon ? 0.64 : 0.58) + neckW * 0.24, zf: 0.04, zb: 0.05, oz: -0.008, t: 'trap' }, // V7 (46, C3c): trapézio mais largo no toon (ombro com caimento)
+    { y: shY - 0.02 * tk, hw: SW * 0.9, zf: chestZ * 0.8, zb: 0.056, oz: -0.006, t: 'shoulder' },
+    { y: shY - 0.072 * tk, hw: SW * (0.86 + 0.04 * mu) + bz * 0.25, zf: chestZ + bz * 0.62, zb: 0.062, oz: 0, t: 'chest' },
+    { y: shY - 0.116 * tk, hw: lerp(SW * 0.82, WW * 1.08, 0.35) + bz * 0.12, zf: chestZ * 0.9 + bz * 0.78, zb: 0.058, oz: 0.002, t: 'bust' },
+    { y: shY - 0.162 * tk, hw: lerp(SW * 0.8, WW, 0.62), zf: 0.05 + 0.042 * fa, zb: 0.052, oz: 0.004, t: 'ribs' },
+    { y: hipY + (toon ? 0.09 : 0.104) * tk, hw: WW, zf: 0.046 + 0.072 * fa, zb: 0.043 + 0.01 * fa, oz: 0.006, t: 'waist' },
+    { y: hipY + 0.055 * tk, hw: lerp(WW, HW, 0.64), zf: 0.05 + 0.078 * fa, zb: 0.05 + 0.03 * b.butt * (toon ? 0.7 : 1), oz: 0.003, t: 'belly' },
+    { y: hipY + 0.008, hw: HW, zf: 0.052 + 0.04 * fa, zb: 0.064 + 0.052 * b.butt * (toon ? 0.6 : 1) + 0.02 * fa, oz: -0.003, t: 'hips' },
+    { y: hipY - 0.045, hw: HW * 0.86, zf: 0.045 + 0.02 * fa, zb: 0.058 + 0.052 * b.butt * (toon ? 0.6 : 1) + 0.015 * fa, oz: -0.004, t: 'crotch' },
   ];
   if (r.horror) horrorMeasure(D, r.horror);
   return D;

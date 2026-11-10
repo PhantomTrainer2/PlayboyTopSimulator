@@ -67,6 +67,23 @@ export function install(app) {
     return x * x + y * y + z * z;
   };
   const wp = new THREE.Vector3();
+  // V7 (4): candidatos a tapar o token (paredes/objetos/portas/janelas/modelos) com a posição no mundo guardada —
+  // antes, a cada 80 ms, todas as vistas da cena pediam getWorldPosition (~3 mil numa cidade). Refeito a cada 1 s.
+  const KINDS = new Set(['wall', 'prop', 'door', 'window', 'model']);
+  let cand = [], candT = -1e9, candN = -1;
+  const candidates = () => {
+    const now = performance.now(), n = app.scenes.views.size;
+    if (now - candT < 1000 && n === candN) return cand;
+    candT = now; candN = n; cand = [];
+    for (const vw of app.scenes.views.values()) {
+      const k = vw.e?.kind;
+      if (!KINDS.has(k)) continue;
+      vw.root.getWorldPosition(wp);
+      const reach = k === 'wall' ? 2 + 0.5 * Math.hypot((vw.e.b?.[0] ?? 0) - (vw.e.a?.[0] ?? 0), (vw.e.b?.[1] ?? 0) - (vw.e.a?.[1] ?? 0)) : (vw.e.roof || k === 'model' ? 40 : 8);
+      cand.push({ vw, x: wp.x, y: wp.y, z: wp.z, r2: reach * reach });
+    }
+    return cand;
+  };
 
   app.frameHooks.push(dt => {
     const cams = app.cameras;
@@ -94,13 +111,11 @@ export function install(app) {
     t = 0;
     const now = performance.now();
     const objs = [];
-    for (const vw of app.scenes.views.values()) {
-      const k = vw.e?.kind;
-      if (!vw.root.visible || vw._shadowOnly || !['wall', 'prop', 'door', 'window', 'model'].includes(k)) continue;
+    for (const c of candidates()) {
+      const vw = c.vw;
+      if (!vw.root.visible || vw._shadowOnly) continue;
       // só o que está perto da linha câmera→token (mapas grandes: centenas de objetos)
-      vw.root.getWorldPosition(wp);
-      const reach = k === 'wall' ? 2 + 0.5 * Math.hypot((vw.e.b?.[0] ?? 0) - (vw.e.a?.[0] ?? 0), (vw.e.b?.[1] ?? 0) - (vw.e.a?.[1] ?? 0)) : (vw.e.roof || k === 'model' ? 40 : 8);
-      if (segDist2(wp, camPos, head) > reach * reach) continue;
+      if (segDist2(c, camPos, head) > c.r2) continue;
       objs.push(vw.root);
     }
     // janelas fechadas iguais são instâncias de uma malha só (batcher)
@@ -117,6 +132,8 @@ export function install(app) {
         if (!mesh.isMesh || mesh.userData.helper || Array.isArray(mesh.material) || !mesh.material || mesh.material.transparent && mesh.material.opacity < 0.6) continue;
         const f = faded.get(mesh);
         if (f) { f.until = now + 400; continue; }
+        // V7 (P3): parede em lote estático não pode ficar opaca atrás do token: sai do lote e volta a ser malha própria
+        if (mesh.userData.lotHidden) { app.scenes._lots?.unlotMesh(mesh); app.scenes._inst?.unlot(mesh); } // V7 (P5): também sai do grupo de instâncias
         const orig = mesh.material;
         mesh.material = xrayMaterial(orig, cache);
         faded.set(mesh, { orig, until: now + 400 });

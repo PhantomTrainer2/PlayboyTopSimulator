@@ -29,6 +29,24 @@ export function holeAtCPU(x, z, y = 0) {
   return H.data[i] > 127 && y < H.yMin + H.data[i + 1] / 255 * H.yRange + 0.03;
 }
 
+/**
+ * V6 (item 4): onde há ÁGUA de qualquer tipo (mar com a costa da ilha, rio, lago, piscina, pântano, rasa, poça do
+ * mestre — funda ou não), vista de cima: R = água, G = nível normalizado em yMin/yRange. Preenchida por
+ * water/cover.js (refeita só quando uma água ou o terreno mudam). A grama/flores do terreno e a grama animada não
+ * nascem onde o chão fica abaixo do nível da água.
+ */
+export const COVER_CPU = { data: null, N: 0, minX: 0, minZ: 0, invS: 1, yMin: 0, yRange: 1, version: 0 };
+
+/** Há água cobrindo o chão na altura y em (x, z)? (margem: a borda da água/ondas cobre um pouco acima do nível) */
+export function waterCoverAt(x, z, y = -1e9, margin = 0.06) {
+  const H = COVER_CPU;
+  if (!H.data) return false;
+  const u = (x - H.minX) * H.invS, v = (z - H.minZ) * H.invS;
+  if (u < 0 || v < 0 || u >= 1 || v >= 1) return false;
+  const i = ((Math.floor(v * H.N) * H.N) + Math.floor(u * H.N)) * 4;
+  return H.data[i] > 127 && y < H.yMin + H.data[i + 1] / 255 * H.yRange + margin;
+}
+
 /** GLSL: vttWaterHole(posição do mundo) → 1 dentro do recorte (abaixo do nível), 0 fora. */
 export const HOLE_GLSL = /* glsl */`
 uniform sampler2D tWaterHole; uniform vec4 uWaterHole; uniform vec2 uWaterHoleY;

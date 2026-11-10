@@ -1,4 +1,4 @@
-# Rascunho para o README (seção Versão 5) — Livros, notas, estantes, calendário e examinar (pacote I)
+# 📚 Livros, notas, estantes, calendário e examinar
 
 ### 🔍 Examinar objetos
 - Botão direito num objeto do mapa → **🔍 Examinar (ver em 3D)**. O objeto flutua no centro da **sua** tela

@@ -99,7 +99,7 @@ export function createRoom({ name, gmPassword, playerPassword, system }) {
 export function importRoom(json, { gmPassword }) {
   const room = createRoom({ name: json.name || 'Mesa importada', gmPassword });
   // + estado dos módulos: biblioteca, diário, celulares/rádios, receitas e destruição
-  const keep = ['settings', 'systems', 'activeSceneId', 'scenes', 'actors', 'macros', 'scripts', 'audio', 'assets', 'director', 'combat', 'library', 'journal', 'comms', 'recipes', 'recipesKnown', 'destruction', 'sounds', 'books', 'calendar', 'horror'];
+  const keep = ['settings', 'systems', 'activeSceneId', 'scenes', 'actors', 'macros', 'scripts', 'audio', 'assets', 'director', 'combat', 'library', 'journal', 'comms', 'recipes', 'recipesKnown', 'destruction', 'sounds', 'books', 'calendar', 'horror', 'mapDrawings'];
   for (const k of keep) if (json[k] !== undefined) room.state[k] = json[k];
   room.state.users = {};
   room.state.chat = [];

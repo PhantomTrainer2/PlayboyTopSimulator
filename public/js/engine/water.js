@@ -400,6 +400,7 @@ uniform float uWaveFade;
 uniform vec2 uFadeCenter;
 uniform float uLevel;
 uniform float uGroundY;
+uniform float uIce;        // V6 (item 6): 0 água · 1 gelo (superfície lisa, sem ondas)
 #ifdef WATER_PATH
 attribute vec2 aRiver;
 attribute vec2 aFlowDir;
@@ -427,7 +428,7 @@ vec3 gerstner(vec2 xz, vec2 dir, float L, float A, float Q, float t, inout vec3 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   float t = uTime * uWaveSpeed;
-  float h = uWaveHeight;
+  float h = uWaveHeight * (1.0 - uIce);
   if (uWaveFade > 0.0) h *= 1.0 - smoothstep(uWaveFade * 0.55, uWaveFade, distance(wp.xz, uFadeCenter));
   vec3 n = vec3(0.0, 1.0, 0.0);
   vec3 disp = vec3(0.0);
@@ -500,6 +501,8 @@ uniform vec3 uBedTint;
 uniform vec3 uWallTint;
 uniform float uBedScale;
 uniform float uBedKind;    // 0 lago · 1 rio · 2 mar · 3 piscina · 4 pântano
+uniform float uIce;        // V6 (item 6): gelo (0..1, transição suave por uniform — o shader é sempre o mesmo)
+uniform float uIceSnow;    // V6: neve por cima do gelo (0..1)
 
 #if defined(ENVMAP_TYPE_CUBE_UV)
   uniform sampler2D envMap;
@@ -690,6 +693,9 @@ void main() {
     // reflexo interno claro e translúcido, não a tampa escura de quem está mergulhado
     ucol = mix(ucol, mix(uShallow, uDeep, 0.3) * (uAmbient + uSunColor * 0.5) * 1.25 + uSkyColor * 0.12, uCamOut);
     ua = mix(ua, 0.5, uCamOut);
+    // V6: gelo visto de baixo — teto leitoso, quase opaco
+    ucol = mix(ucol, vec3(0.5, 0.64, 0.72) * (uAmbient + uSunColor * 0.3), uIce * 0.85);
+    ua = mix(ua, 0.96, uIce);
     gl_FragColor = vec4(ucol, ua);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -845,6 +851,27 @@ void main() {
   col = mix(col, foamCol, foam);
   alpha = max(alpha, foam * 0.95);
 
+  // V6 (item 6): GELO — branco-azulado com veios/rachaduras, quase opaco, brilho liso; neve por cima com a nevasca
+  if (uIce > 0.001) {
+    vec2 ip = vWorld.xz;
+    float in1 = vnoise(ip * 0.35), in2 = vnoise(ip * 1.7 + 3.1);
+    float crack = 1.0 - smoothstep(0.0, 0.04, abs(vnoise(ip * 0.8 + 7.0) - 0.5));
+    crack = max(crack, 1.0 - smoothstep(0.0, 0.03, abs(vnoise(ip * 2.3 - 4.0) - 0.5))) * (1.0 - farK);
+    vec3 iceCol = mix(vec3(0.5, 0.68, 0.78), vec3(0.84, 0.92, 0.97), in1 * 0.7 + in2 * 0.3);
+    iceCol = mix(iceCol, vec3(0.3, 0.45, 0.55), crack * 0.4);
+    iceCol = mix(iceCol, vec3(0.96, 0.97, 1.0), uIceSnow * smoothstep(0.3, 0.7, in1 * 0.8 + in2 * 0.4));
+    vec3 Ni = normalize(vec3((in2 - 0.5) * 0.06, 1.0, (in1 - 0.5) * 0.06));
+    float ifr = 0.03 + 0.97 * pow(1.0 - max(dot(Ni, V), 0.0), 5.0);
+    vec3 Ri = reflect(-V, Ni);
+    Ri.y = abs(Ri.y);
+    vec3 iceLit = iceCol * (uAmbient * 1.1 + uSunColor * (0.3 + 0.55 * max(dot(Ni, uSunDir), 0.0)));
+    iceLit = mix(iceLit, envSample(Ri) * uEnvIntensity, ifr * 0.55 * (1.0 - uIceSnow * 0.6)) + uSunColor * pow(max(dot(Ri, uSunDir), 0.0), 160.0) * 1.5 * (1.0 - uIceSnow);
+    float ik = smoothstep(0.0, 1.0, uIce);
+    col = mix(col, iceLit, ik);
+    alpha = mix(alpha, 0.97, ik);
+    kOpaque = max(kOpaque, ik);
+  }
+
   // contato suave com a margem / objetos
   alpha *= mix(1.0, smoothstep(0.0, 0.05, thickness), hasUnder * (1.0 - kOpaque));
   // borda do retângulo/rio esmaece (sem quina dura)
@@ -866,12 +893,18 @@ void main() {
 
 const _size = new THREE.Vector2();
 
+/** V6 (item 3): a grade do oceano anda em passos de OCEAN_SNAP m (múltiplo de 1 m: os vértices continuam nos inteiros e as
+ *  ondas não "deslizam"); a cada passo os quadrados cobertos por terra são tirados do índice. */
+export const OCEAN_SNAP = 8;
+let _oceanAx = null;
+
 /** Grade do oceano: densa perto do centro (ondas), espaçamento geométrico até o horizonte. */
 function oceanGeometry(inner = 64, innerSeg = 128, outer = 4500, outerSeg = 26) {
   const ax = [];
   for (let i = outerSeg; i >= 1; i--) ax.push(-inner * Math.pow(outer / inner, i / outerSeg));
   for (let i = 0; i <= innerSeg; i++) ax.push(-inner + 2 * inner * i / innerSeg);
   for (let i = 1; i <= outerSeg; i++) ax.push(inner * Math.pow(outer / inner, i / outerSeg));
+  _oceanAx = Float64Array.from(ax);
   const n = ax.length;
   const pos = new Float32Array(n * n * 3), nrm = new Float32Array(n * n * 3);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -966,6 +999,8 @@ export class WaterSurface extends THREE.Mesh {
         uWallTint: { value: new THREE.Color(1, 1, 1) },
         uBedScale: { value: 3 },
         uBedKind: { value: 0 },
+        uIce: { value: 0 },
+        uIceSnow: { value: 0 },
       },
       defines,
       vertexShader: VERT,
@@ -976,6 +1011,11 @@ export class WaterSurface extends THREE.Mesh {
       forceSinglePass: true, // de baixo (câmera submersa) usa a face de trás; uma passada só
     });
     super(WaterSurface._geometryFor(shape, o), material);
+    // V6 (item 3): recorte do que fica embaixo de terra (ilha do oceano; terreno acima do nível — teste de fora)
+    this._cover = null;      // (x0, z0, x1, z1, nível) → true se a terra cobre o quadrado inteiro
+    this._coverVer = 0;
+    this._oc = { cx: NaN, cz: NaN, ver: -1, level: NaN };
+    this.culled = { total: 0, drawn: 0 };
     // material PRÓPRIO: passes como o SSR trocam `this.material` temporariamente por um material deles —
     // tudo aqui usa `_mat`, e o onBeforeRender ignora desenhos com material de outro passe
     this._mat = material;
@@ -1008,7 +1048,8 @@ export class WaterSurface extends THREE.Mesh {
   }
 
   static _geometryFor(shape, o) {
-    if (shape === 'ocean') return (_oceanGeo ||= oceanGeometry());
+    // V6 (item 3): cada oceano tem o próprio índice (recortado pela terra); a grade base fica só na CPU
+    if (shape === 'ocean') return (_oceanGeo ||= oceanGeometry()).clone();
     if (shape === 'path') return riverGeometry(o.path, o.riverWidth);
     return WaterSurface._makeGeometry(o.width, o.depth);
   }
@@ -1072,11 +1113,126 @@ export class WaterSurface extends THREE.Mesh {
     u.uSeeThrough.value = o.seeThrough ? 1 : 0;
     this._applyShapeUniforms();
     this._applyLook();
+    // V6 (item 3): forma/ilha/posição podem ter mudado — refaz o recorte da terra
+    this._coverVer++;
+    if (this.shape !== 'ocean' && this._cover) this._cullStatic();
     return this;
   }
 
   /** Qualidade (0 = sem cáusticas, 1 = completa). */
   setQuality(q) { this._mat.uniforms.uQuality.value = q; return this; }
+
+  /**
+   * V6 (item 3): teste de "terra por cima" (terreno acima do nível): fn(x0, z0, x1, z1, nível) → true se cobre o
+   * quadrado/triângulo inteiro. Oceano: refeito no próximo passo da grade; retângulo/rio: refeito agora.
+   */
+  setCoverTest(fn) {
+    this._cover = fn || null;
+    this._coverVer++;
+    if (this.shape !== 'ocean') this._cullStatic();
+    return this;
+  }
+
+  /**
+   * Teste "terra firme" da ilha com os parâmetros calculados uma vez: f(mx, mz, hd, exact) → true se o quadrado
+   * (centro, meia-diagonal) está todo em terra com folga. Sem `exact`, só os limites do ruído (barato); com ele, o ruído
+   * da costa de verdade (islandDist) quando os limites não decidem.
+   */
+  _islandTest() {
+    const o = this.options, isl = o.island;
+    const shp = islandShapeIdx(isl);
+    if (!shp) return null;
+    const hw = Math.max(1, (isl.size?.[0] ?? 60) / 2), hh = Math.max(1, (isl.size?.[1] ?? 60) / 2);
+    const nw = Math.max(1, (isl.sizeNeg?.[0] ?? isl.size?.[0] ?? 60) / 2), nd = Math.max(1, (isl.sizeNeg?.[1] ?? isl.size?.[1] ?? 60) / 2);
+    const ry = o.islandRot || 0, c = Math.cos(ry), sn = Math.sin(ry), icx = o.islandCenter[0], icz = o.islandCenter[1];
+    const r = Math.min(hw, hh), coast = isl.coast ?? 0.5, ampK = Math.max(0, Math.min(1.5, isl.amp ?? 0.3));
+    const cAmp = (shp === 3 ? 0.5 * coast * Math.min(r, 30) * 0.3 : 0.5 * coast * r * 0.6) + 0.01;
+    const ent = { position: [icx, 0, icz], rotation: [0, ry, 0], island: isl };
+    return (mx, mz, hd, exact) => {
+      const M = hd * 1.3 + 1.5;
+      const dx = mx - icx, dz = mz - icz;
+      const lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+      let base, amp = 0;
+      if (shp === 3) {
+        const ax = lx >= 0 ? hw : nw, az = lz >= 0 ? hh : nd, m0 = ax < az ? ax : az;
+        base = (Math.sqrt((lx / ax) * (lx / ax) + (lz / az) * (lz / az)) - 1) * m0;
+        amp = ampK * m0;
+      } else if (shp === 1) base = (Math.sqrt((lx / hw) * (lx / hw) + (lz / hh) * (lz / hh)) - 1) * r;
+      else { const qx = Math.abs(lx) - hw, qz = Math.abs(lz) - hh; base = Math.sqrt(Math.max(qx, 0) ** 2 + Math.max(qz, 0) ** 2) + Math.min(Math.max(qx, qz), 0); }
+      if (base + cAmp < -M) return true;          // mesmo com o pior ruído da costa: terra firme
+      if (!exact || base - amp - cAmp > -M) return false; // nem com o ruído mais favorável chega a terra firme
+      return islandDist(ent, mx, mz) < -M;
+    };
+  }
+
+  /**
+   * Oceano: índice só com os quadrados que não ficam inteiros embaixo de terra (ilha ou terreno acima do nível).
+   * A parte densa (1 m) decide a ilha por blocos de 4×4 quadrados (1 conta de ruído por bloco): ~2 ms por passo.
+   */
+  _cullOcean(cx, cz, level) {
+    const A = _oceanAx, n = A.length, g = this.geometry, idx = g.index.array;
+    const cover = this._cover;
+    const isl = this._islandTest();
+    // parte densa: índices [i0, i1) com espaçamento de 1 m
+    let i0 = 0;
+    while (i0 < n - 1 && A[i0 + 1] - A[i0] > 1.01) i0++;
+    let i1 = i0;
+    while (i1 < n - 1 && A[i1 + 1] - A[i1] <= 1.01) i1++;
+    const B = 4, nb = Math.ceil((i1 - i0) / B);
+    let deep = this._ocDeep;
+    if (!deep || deep.length < nb * nb) deep = this._ocDeep = new Uint8Array(nb * nb);
+    if (isl) for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+      const a0 = i0 + bi * B, a1 = Math.min(i1, a0 + B), b0 = i0 + bj * B, b1 = Math.min(i1, b0 + B);
+      const x0 = cx + A[a0], x1 = cx + A[a1], z0 = cz + A[b0], z1 = cz + A[b1];
+      deep[bj * nb + bi] = isl((x0 + x1) / 2, (z0 + z1) / 2, 0.5 * Math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2), true) ? 1 : 0;
+    }
+    let m = 0;
+    for (let j = 0; j < n - 1; j++) {
+      const z0 = cz + A[j], z1 = cz + A[j + 1];
+      const inJ = j >= i0 && j < i1;
+      for (let i = 0; i < n - 1; i++) {
+        const x0 = cx + A[i], x1 = cx + A[i + 1];
+        const hd = 0.5 * Math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2);
+        if (isl) {
+          if (inJ && i >= i0 && i < i1) {
+            if (deep[((j - i0) / B | 0) * nb + ((i - i0) / B | 0)] || isl((x0 + x1) / 2, (z0 + z1) / 2, hd, false)) continue;
+          } else if (isl((x0 + x1) / 2, (z0 + z1) / 2, hd, true)) continue;
+        }
+        if (cover && hd < 3 && cover(x0, z0, x1, z1, level)) continue;
+        const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+        idx[m++] = a; idx[m++] = c; idx[m++] = b; idx[m++] = b; idx[m++] = c; idx[m++] = d;
+      }
+    }
+    g.setDrawRange(0, m);
+    g.index.clearUpdateRanges?.();
+    g.index.addUpdateRange?.(0, Math.max(m, 1));
+    g.index.needsUpdate = true;
+    this.culled.total = (n - 1) * (n - 1) * 2; this.culled.drawn = m / 3;
+  }
+
+  /** Retângulo/rio: triângulos inteiros embaixo de terreno acima do nível saem do índice (geometria fixa). */
+  _cullStatic() {
+    const g = this.geometry;
+    if (!g?.index) return;
+    if (!this._fullIndex || this._fullIndexGeo !== g) { this._fullIndex = g.index.array.slice(); this._fullIndexGeo = g; }
+    const full = this._fullIndex, idx = g.index.array, cover = this._cover;
+    let m = 0;
+    if (!cover) { idx.set(full); m = full.length; }
+    else {
+      this.updateWorldMatrix(true, false);
+      const me = this.matrixWorld.elements, pos = g.attributes.position.array, level = me[13];
+      const wx = k => me[0] * pos[k * 3] + me[8] * pos[k * 3 + 2] + me[12], wz = k => me[2] * pos[k * 3] + me[10] * pos[k * 3 + 2] + me[14];
+      for (let t = 0; t < full.length; t += 3) {
+        const a = full[t], b = full[t + 1], c = full[t + 2];
+        const xa = wx(a), za = wz(a), xb = wx(b), zb = wz(b), xc = wx(c), zc = wz(c);
+        if (cover(Math.min(xa, xb, xc), Math.min(za, zb, zc), Math.max(xa, xb, xc), Math.max(za, zb, zc), level)) continue;
+        idx[m++] = a; idx[m++] = b; idx[m++] = c;
+      }
+    }
+    g.setDrawRange(0, m);
+    g.index.needsUpdate = true;
+    this.culled.total = full.length / 3; this.culled.drawn = m / 3;
+  }
 
   update(elapsed) {
     this._mat.uniforms.uTime.value = elapsed % 3600;
@@ -1085,10 +1241,17 @@ export class WaterSurface extends THREE.Mesh {
   /** Oceano: centraliza a grade sob a câmera (em passos de 1 m: as ondas não "deslizam"). */
   follow(camera) {
     if (this.shape !== 'ocean' || !camera) return;
-    const cx = Math.round(camera.position.x), cz = Math.round(camera.position.z);
+    // V6 (item 3): passos de OCEAN_SNAP m (a parte densa da grade fica no máximo ~6 m fora do centro, ainda dentro da
+    // faixa em que as ondas já se apagam); a cada passo o índice é refeito sem os quadrados embaixo de terra
+    const cx = Math.round(camera.position.x / OCEAN_SNAP) * OCEAN_SNAP, cz = Math.round(camera.position.z / OCEAN_SNAP) * OCEAN_SNAP;
     const par = this.parent;
     const px = par ? par.matrixWorld.elements[12] : 0, pz = par ? par.matrixWorld.elements[14] : 0;
     this.position.set(cx - px, 0, cz - pz);
+    const oc = this._oc, level = par ? par.matrixWorld.elements[13] : 0;
+    if (cx !== oc.cx || cz !== oc.cz || oc.ver !== this._coverVer || oc.level !== level) {
+      oc.cx = cx; oc.cz = cz; oc.ver = this._coverVer; oc.level = level;
+      this._cullOcean(cx, cz, level);
+    }
     this._mat.uniforms.uFadeCenter.value.set(camera.position.x, camera.position.z);
     // horizonte proporcional à altura da câmera (de longe o mar some mais cedo na névoa do céu)
     const hgt = Math.max(2, Math.abs(camera.position.y - this._mat.uniforms.uLevel.value));

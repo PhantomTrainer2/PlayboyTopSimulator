@@ -219,6 +219,14 @@ export class Environment {
 
   /** Névoa volumétrica de altura (configuração da cena + neblina automática do clima). */
   _applyFog(env, p, day, flash) {
+    // V7 (U): limiar do bloom por cena (cyberpunk: néon magenta só brilha com limiar mais baixo). Sem a chave, volta ao padrão.
+    const bp = this.engine.postfx?.bloomPass;
+    // (o UnrealBloomPass não tem userData: guarda o limiar padrão aqui; antes isto dava erro a cada quadro e cortava a névoa e o reflexo do céu)
+    if (bp) {
+      const bt = Number(env.bloomThreshold);
+      // sem valor na cena: o limiar é o do ⚙️ Ajustes → Gráficos (o mesmo que renderer.js aplica)
+      bp.threshold = Number.isFinite(bt) ? bt : (this.engine.settings?.bloomThreshold ?? bp.threshold);
+    }
     const u = this.engine.postfx?.atmosphere?.uniforms;
     if (!u) return;
     const f = env.fog || {};
@@ -239,7 +247,8 @@ export class Environment {
       u.fogNoise.value = 0.6;
     }
     // a névoa é iluminada pelo dia/noite e pelos relâmpagos (e apaga com a escuridão da cena)
-    const lit = lerp(0.07, 1, day) * (1 - (p.gray || 0) * 0.35) * (this.lightK ?? 1) + flash * 1.2;
+    // V7 (U): fog.lit (cyberpunk) reforça a névoa de noite; sem a chave, igual ao de antes
+    const lit = lerp(0.07, 1, day) * (1 - (p.gray || 0) * 0.35) * (this.lightK ?? 1) * (manual && f.lit ? f.lit : 1) + flash * 1.2;
     u.fogLight.value.setScalar(lit);
   }
 

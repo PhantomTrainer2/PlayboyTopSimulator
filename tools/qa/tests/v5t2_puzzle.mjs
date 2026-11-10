@@ -15,7 +15,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const roomId = await joinGMsys(page, base, 'dnd5e');
   await mainEval(page, T2);
   const g = await mainEval(page, `
-    const r = await __t2.gen('puzzle-dungeon', { size: 'large', seed: 21, counts: { levers: 1, statues: 1, scale: 1, runes: 1, plates: 1 } });
+    const r = await __t2.gen('puzzle-dungeon', { size: 'large', seed: Number(${JSON.stringify(process.env.SEED || '21')}), counts: { levers: 1, statues: 1, scale: 1, runes: 1, plates: 1 } });
     const st = window.vtt.store;
     await st.updateScene(st.viewSceneId, { 'vision.fogOfWar': false, 'vision.globalLight': true, 'environment.ambient': 1.5, 'environment.timeOfDay': 13 });
     const ctrls = Object.values(st.scene.entities).filter(e => e.kind === 'note' && e.puzzle);

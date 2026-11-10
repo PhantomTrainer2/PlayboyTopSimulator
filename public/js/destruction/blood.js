@@ -16,38 +16,69 @@ const G = 9.8;
 const DEAD = new Set(['morto', 'morta', 'morte', 'dead']);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+// V7 (44): gotas com física de verdade — velocidade herdada do golpe/projétil, gravidade e arrasto do ar (as finas
+// freiam mais), esticadas no sentido do voo; ao bater no chão as maiores soltam uma coroa de gotículas. Pool fixo
+// (InstancedMesh, sem alocar por gota: os objetos das gotas mortas são reaproveitados).
 class Droplets {
-  constructor(scene, cap = 900) {
-    const geo = new THREE.SphereGeometry(0.5, 6, 4);
-    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x7a0008, roughness: 0.12, metalness: 0, emissive: 0x1a0000 }), cap);
+  constructor(scene, cap = 1400) {
+    const geo = new THREE.SphereGeometry(0.5, 7, 5);
+    geo.translate(0, -0.18, 0); // gota: o "peso" atrás, a cauda esticada para trás do voo
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x5c0006, roughness: 0.08, metalness: 0, emissive: 0x160000 }), cap);
     this.mesh.frustumCulled = false;
     this.mesh.userData.noPick = true;
     this.mesh.count = 0;
     scene.add(this.mesh);
     this.cap = cap;
     this.list = [];
+    this.free = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._v = new THREE.Vector3();
   }
-  add(o, v, T, size, floor = null) { if (this.list.length < this.cap) this.list.push({ o, v, T, size, floor, t: 0 }); }
+  /** o = origem, v = velocidade (m/s), T = vida máx., size (m), floor = altura do chão (null = some no fim), delay (s), drag (1/s) */
+  add(o, v, T, size, floor = null, delay = 0, drag = null) {
+    if (this.list.length >= this.cap) return null;
+    const d = this.free.pop() || { p: new THREE.Vector3(), v: new THREE.Vector3() };
+    d.p.copy(o); d.v.copy(v); d.T = T; d.size = size; d.floor = floor; d.t = -delay; d.gen = 0;
+    d.drag = drag ?? (size < 0.012 ? 2.6 : size < 0.025 ? 0.9 : 0.35);
+    this.list.push(d);
+    return d;
+  }
   update(dt) {
     if (!this.list.length) { if (this.mesh.count) { this.mesh.count = 0; } return; }
+    dt = Math.min(dt, 0.05);
     const { _m, _q, _p, _s, _v } = this;
     let n = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const d = this.list[i];
       d.t += dt;
-      if (d.t >= d.T) { this.list.splice(i, 1); continue; }
-      _p.set(d.o.x + d.v.x * d.t, d.o.y + d.v.y * d.t - 0.5 * G * d.t * d.t, d.o.z + d.v.z * d.t);
-      if (d.floor !== null && _p.y < d.floor) { this.list.splice(i, 1); continue; }
-      _v.set(d.v.x, d.v.y - G * d.t, d.v.z);
-      const sp = _v.length();
-      _q.setFromUnitVectors(UPV, _v.normalize());
-      _s.set(d.size, d.size * (1 + Math.min(4, sp * 0.35)), d.size);
-      this.mesh.setMatrixAt(n++, _m.compose(_p, _q, _s));
+      if (d.t < 0) continue; // ainda não saiu (escorrido com atraso)
+      if (d.t >= d.T) { this._kill(i); continue; }
+      const k = Math.exp(-d.drag * dt);
+      d.v.x *= k; d.v.z *= k; d.v.y = d.v.y * k - G * dt;
+      d.p.addScaledVector(d.v, dt);
+      if (d.floor !== null && d.p.y <= d.floor) {
+        // coroa: a gota grande se parte em gotículas que quicam baixo, no sentido em que vinha
+        if (d.gen === 0 && d.size >= 0.016 && this.list.length < this.cap - 4) {
+          const c = 2 + (d.size > 0.03 ? 2 : 0);
+          for (let j = 0; j < c; j++) {
+            _v.set(d.v.x * 0.18 + (Math.random() - 0.5) * 0.9, 0.5 + Math.random() * 0.9, d.v.z * 0.18 + (Math.random() - 0.5) * 0.9);
+            _p.set(d.p.x, d.floor + 0.01, d.p.z);
+            const s2 = this.add(_p, _v, 0.35, d.size * (0.22 + Math.random() * 0.18), d.floor, 0, 1.2);
+            if (s2) s2.gen = 1;
+          }
+        }
+        this._kill(i); continue;
+      }
+      const sp = d.v.length();
+      _v.copy(d.v);
+      if (sp > 1e-4) _q.setFromUnitVectors(UPV, _v.multiplyScalar(-1 / sp)); else _q.identity();
+      const st = 1 + Math.min(3.5, sp * 0.32);
+      _s.set(d.size / Math.sqrt(st), d.size * st, d.size / Math.sqrt(st));
+      this.mesh.setMatrixAt(n++, _m.compose(d.p, _q, _s));
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
+  _kill(i) { const d = this.list[i]; const last = this.list.pop(); if (i < this.list.length) this.list[i] = last; this.free.push(d); }
 }
 const UPV = new THREE.Vector3(0, 1, 0);
 const dz0 = d => d.z;
@@ -168,34 +199,59 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
     clearWounds: tokenId => req('gore.clear', { tokenId }),
     clearAll: () => req('gore.clear', {}),
     _drops: drops,
+    /** V7 (44): jato local com física (sem decalques nem rede) — glory kills, desmembramento. */
+    emit: (o, d, n = 1, opts) => emit(o.isVector3 ? o : _o.set(...o), d.isVector3 ? d : _sd.set(...d), n, opts),
   };
 
   // ------------------------------------------------------------ efeitos sincronizados
+  // V7 (44): jato com física — sai do ferimento no sentido do golpe/projétil (cone), com retrocesso pela entrada,
+  // névoa fina que freia no ar, gotas grossas que caem nos decalques (chegam quando a mancha aparece) e um
+  // escorrido que pinga do ferimento logo depois. Antes: uma "explosão" esférica de quadradinhos (vfx 'blood').
+  const _o = new THREE.Vector3(), _dv = new THREE.Vector3(), _sd = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  function emit(o, d, n, { floor = null, fan = 0.35, k = gore(), back = 0.16, drip = true } = {}) {
+    if (!(k > 0)) return;
+    const hl = Math.hypot(d.x, d.z) || 1, hx = d.x / hl, hz = d.z / hl;
+    const el0 = Math.atan2(d.y, hl);
+    const fl = floor ?? ((app.scenes.surfaceHeightAt?.(o.x, o.z, o.y + 0.2) ?? (o.y - 1.6)));
+    const jet = (count, sp0, sp1, s0, s1, life, spreadY, spreadE, dir = 1) => {
+      for (let i = 0; i < count; i++) {
+        const yaw = Math.atan2(hz, hx) + (Math.random() - 0.5) * 2 * spreadY;
+        const el = el0 * dir + (Math.random() - 0.35) * spreadE;
+        const sp = rnd(sp0, sp1) * (0.7 + 0.3 * n);
+        _dv.set(Math.cos(yaw) * Math.cos(el) * dir, Math.sin(el), Math.sin(yaw) * Math.cos(el) * dir).multiplyScalar(sp);
+        drops.add(o, _dv, life, rnd(s0, s1), fl);
+      }
+    };
+    // jato principal (gotas médias e grossas) e névoa fina (rápida, freia no ar)
+    jet(Math.round((9 + n * 12) * k), 2.4, 6.2, 0.012, 0.034 + 0.008 * n, 2.2, fan, 0.45);
+    jet(Math.round((14 + n * 18) * k), 3, 7.5, 0.004, 0.011, 0.7, fan * 1.4, 0.6);
+    // retrocesso (entrada do ferimento): poucas, lentas, para trás
+    if (back > 0) jet(Math.round((3 + n * 4) * k * back / 0.16), 0.8, 2.2, 0.006, 0.018, 1.5, 0.6, 0.5, -1);
+    // escorrido: gotas grossas pingando do ferimento nos instantes seguintes
+    if (drip) for (let i = 0; i < Math.round((2 + n * 2) * k); i++) {
+      _o.set(o.x + rnd(-0.05, 0.05), o.y + rnd(-0.12, 0.02), o.z + rnd(-0.05, 0.05));
+      _dv.set(hx * rnd(0.05, 0.35), rnd(-0.2, 0.15), hz * rnd(0.05, 0.35));
+      drops.add(_o, _dv, 2.5, rnd(0.016, 0.03), fl, rnd(0.15, 1.1), 0.2);
+    }
+  }
   app.registerFx('gore.spray', fx => {
     if (hidden() || !fx.o) return;
     const o = new THREE.Vector3(...fx.o);
     const d = new THREE.Vector3(...(fx.d || [0, 0.3, 1]));
     const n = fx.n || 1;
     playSplat(app, fx.o, n);
-    // gotas que caem nos decalques (chegam exatamente quando o decalque aparece)
+    // gotas que caem nos decalques (chegam exatamente quando o decalque aparece) — sem arrasto (trajetória exata)
     for (const l of fx.l || []) {
       const T = Math.max(0.12, (l[3] || 300) / 1000);
-      const v = new THREE.Vector3((l[0] - o.x) / T, (l[1] - o.y + 0.5 * G * T * T) / T, (l[2] - o.z) / T);
-      drops.add(o.clone(), v, T, rnd(0.03, 0.06));
+      _dv.set((l[0] - o.x) / T, (l[1] - o.y + 0.5 * G * T * T) / T, (l[2] - o.z) / T);
+      drops.add(o, _dv, T, rnd(0.022, 0.045), null, 0, 0);
     }
-    // névoa: gotículas no sentido do golpe (e um pouco para trás — saída do ferimento)
-    const k = gore();
-    const count = Math.round((16 + n * 22) * k);
-    for (let i = 0; i < count; i++) {
-      const sp = rnd(1.5, 5) * (0.6 + n * 0.35);
-      const back = i % 5 === 0 ? -0.6 : 1;
-      const v = new THREE.Vector3(d.x * back + rnd(-0.5, 0.5), d.y + rnd(-0.2, 0.7), d.z * back + rnd(-0.5, 0.5)).normalize().multiplyScalar(sp);
-      drops.add(o.clone(), v, rnd(0.25, 0.75), rnd(0.012, 0.035), o.y - 1.8);
-    }
-    // névoa de sangue (partículas na GPU, sem material novo)
-    if (trails) for (let i = 0; i < 2 + Math.round(n * 2); i++) trails.smokePuff(o.clone().add(new THREE.Vector3(rnd(-0.1, 0.1), rnd(-0.1, 0.1), rnd(-0.1, 0.1))), { v: [d.x * rnd(0.6, 1.4), rnd(0, 0.4), d.z * rnd(0.6, 1.4)], life: rnd(0.5, 0.9), s0: 0.12, s1: 0.55 + n * 0.2, c: [0.42, 0.015, 0.02], a: 0.42 });
-    if (n >= 1.5 && debris) debris.burst(o, { count: Math.round(3 + n * 2), speed: [1.2, 3], up: 0.5, size: [0.02, 0.05], color: ['#5a0606', '#7a1010', '#3a0404'], floor: o.y - 1.6, planks: 0, life: 18 });
-    app.vfx.spawn('blood', { position: [o.x, o.y - 1, o.z], scale: 0.5 + n * 0.25 });
+    const tv = fx.id ? app.scenes.view(fx.id) : null;
+    const floor = tv ? (app.scenes.surfaceHeightAt?.(o.x, o.z, tv.displayPos.y + 0.4, fx.id) ?? tv.displayPos.y) : null;
+    emit(o, d, n, { floor });
+    // névoa de sangue (partículas na GPU, sem material novo) — escura e baixa
+    if (trails) for (let i = 0; i < 1 + Math.round(n * 1.5); i++) trails.smokePuff(_sd.set(o.x + rnd(-0.08, 0.08), o.y + rnd(-0.08, 0.08), o.z + rnd(-0.08, 0.08)).clone(), { v: [d.x * rnd(0.5, 1.2), rnd(-0.1, 0.25), d.z * rnd(0.5, 1.2)], life: rnd(0.35, 0.7), s0: 0.08, s1: 0.35 + n * 0.15, c: [0.3, 0.01, 0.015], a: 0.32 });
+    if (n >= 1.5 && debris) debris.burst(o, { count: Math.round(3 + n * 2), speed: [1.2, 3], up: 0.5, size: [0.02, 0.05], color: ['#5a0606', '#7a1010', '#3a0404'], floor: floor ?? o.y - 1.6, planks: 0, life: 18 });
   });
   app.registerFx('gore.pool', fx => { if (!hidden() && fx.p) playPool(app, fx.p); });
 
@@ -216,10 +272,20 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
     } catch (err) { console.warn('[sangue]', err); }
   });
   // o sangue antigo do módulo de armas (decalques que não secam, manchas soltas) dá lugar a este
+  // V7 (44): e a "explosão" esférica de quadradinhos ('blood'/'blood-burst') vira um jato curto com física (o jato
+  // grande do golpe chega pelo 'gore.spray'); o efeito avulso do mestre (paleta de efeitos) também fica assim
   const vspawn = app.vfx.spawn.bind(app.vfx);
   app.vfx.spawn = (type, opts = {}) => {
     if (type === 'blood-decal') return 0;
-    if (type === 'blood-burst') opts = { ...opts, decal: false };
+    if ((type === 'blood' || type === 'blood-burst') && opts.position && !opts.legacy) {
+      if (hidden()) return 0;
+      const p = opts.position, sc = opts.scale ?? 1;
+      _o.set(p[0], p[1] + 1.0 * sc, p[2]);
+      const t = opts.target;
+      if (t) _sd.set(t[0] - p[0], 0.25, t[2] - p[2]); else _sd.set(Math.random() - 0.5, 0.6, Math.random() - 0.5);
+      emit(_o, _sd, (type === 'blood-burst' ? 0.3 : 0.22) * sc, { k: 0.5, back: 0, drip: false, fan: t ? 0.35 : 1.4, floor: p[1] });
+      return 0;
+    }
     return vspawn(type, opts);
   };
   if (app.arms?.marks) app.arms.marks.addBlood = () => { };

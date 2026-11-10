@@ -11,6 +11,8 @@ import { LightView, SoundView, ReverbView, NoteView, ZoneView, EmitterView, Temp
 import { effectiveRadius } from './entities/lightUtil.js';
 import { TerrainView } from './terrain.js';
 import { InstanceBatcher } from './batcher.js';
+import { StaticLots } from './staticLots.js';
+import { Instancing } from './instancing.js'; // V7 (P5)
 import { getPrimitive } from './primitives.js';
 import { computeDerived, getBars as sheetBars } from '../ui/sheet.js';
 
@@ -25,7 +27,14 @@ const STRUCTURAL = new Set(['wall', 'door', 'window', 'prop', 'model']);
 const OPENING_KINDS = new Set(['door', 'window', 'wall']);
 const DEAD_IDS = new Set(['dead', 'morto', 'morta', 'morte', 'unconscious-dead']);
 const MAX_SHADOW_LIGHTS = 4;
+const EMPTY_REVEALS = []; // V7 (X2-fix): sem faróis extra na névoa
 const SHADOW_REFRESH = 12; // quadros entre redesenhos "de garantia" das sombras de luzes pontuais paradas
+// V7 (4): índice espacial das superfícies caminháveis (consultas de altura/superfície num ponto)
+const SURF_KINDS = new Set(['prop', 'model', 'terrain']);
+const SURF_CELL = 8;
+const SURF_KEY = (ix, iz) => (ix + 32768) * 65536 + (iz + 32768);
+// V7 (4): tipos que podem sair do pré-passe de profundidade da água quando estão longe dela
+const WATER_CULL_KINDS = new Set(['prop', 'wall', 'door', 'window', 'model']);
 
 const GridShader = {
   uniforms: {
@@ -184,6 +193,10 @@ export class SceneManager extends Emitter {
       envFor: p => this.envFor(p),
       openingsFor: w => (this._wallOpenings?.get(w.id) && !this._wallsDirty ? this._wallOpenings.get(w.id) : this.openingsFor(w)),
       batcher: () => (this.batcher ||= new InstanceBatcher(this.root)),
+      // V7 (P3): lote estático de paredes (engine/staticLots.js)
+      staticLots: () => (this._lots ||= new StaticLots(this)),
+      // V7 (P5): instanciamento de props idênticos (engine/instancing.js)
+      instancing: () => (this._inst ||= new Instancing(this)),
       surfaceHeightAt: (x, z, fromY) => this.surfaceHeightAt(x, z, fromY),
       hostWallFor: e => this.hostWallFor(e),
       onMediaReady: v => this.emit('token.media', v),
@@ -251,6 +264,7 @@ export class SceneManager extends Emitter {
     this.batcher?.clear();
     this.lights.clear();
     this._barsCache.clear();
+    this._surfIdx = null; this._surfDirty = null;
     this.segments = [];
     this.weather?.setWeather({ type: 'none' });
     this.audio?.clearSpots?.();
@@ -271,6 +285,7 @@ export class SceneManager extends Emitter {
     if (v.helper) v.helper.visible = this.ctx.helpersVisible();
     if (e.kind !== 'prop' && e.kind !== 'token') this._hideUntilWarm(v.root);
     if (STRUCTURAL.has(e.kind)) this._segDirty = true;
+    if (SURF_KINDS.has(e.kind)) this._surfMark(e.id);
     if (OPENING_KINDS.has(e.kind)) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
     if (e.kind === 'probe') this._reflectDirty = true;
     // objetos se pré-compilam sozinhos (warmObject antes de aparecer); o resto passa pela compilação geral
@@ -295,6 +310,8 @@ export class SceneManager extends Emitter {
       if (e.gravity !== false && msg.from && msg.from[1] > e.position[1] + 0.3 && !v.dragging && v.displayPos.y > e.position[1] + 0.3) v.startFall(Math.min(msg.from[1], v.displayPos.y));
     }
     if (STRUCTURAL.has(e.kind)) this._segDirty = true;
+    if (SURF_KINDS.has(e.kind)) this._surfMark(e.id);
+    v._wVer = (v._wVer || 0) + 1; // V7: caixa do recorte do pré-passe da água refeita
     if (OPENING_KINDS.has(e.kind) && (!changes || Object.keys(changes).some(k => /^(a|b|height|sill|thickness|bottom)$/.test(k.split('.')[0])))) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
     if (e.kind === 'probe') this._reflectDirty = true;
     this.emit('entity.changed', e, changes, msg);
@@ -309,6 +326,7 @@ export class SceneManager extends Emitter {
     const kc = this._kindCache.get(kind);
     if (kc) { const i = kc.indexOf(v); if (i >= 0) kc.splice(i, 1); else this._kindCache.delete(kind); }
     this._barsCache.delete(id);
+    this._surfDrop(id);
     if (STRUCTURAL.has(kind)) this._segDirty = true;
     if (OPENING_KINDS.has(kind)) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
     this.emit('entity.removed', id, kind);
@@ -366,8 +384,11 @@ export class SceneManager extends Emitter {
     if (this._barsCache.has(e.id)) return this._barsCache.get(e.id);
     let bars = [];
     const actor = this.store.actor(e.actorId);
-    const canSee = this.store.isGM || this.store.ownsEntity(e) || (actor && !actor.stub && actor.visibility === 'all');
-    if (actor && !actor.stub && canSee && e.bars !== false) {
+    // V7 (8): ficha liberada pelo mestre ('public') ou só as barras (pubBars no resumo da ficha alheia)
+    const canSee = this.store.isGM || this.store.ownsEntity(e) || (actor && (actor.barsPublic || actor.visibility === 'public'));
+    if (actor?.stub && Array.isArray(actor.pubBars) && e.bars !== false) {
+      bars = actor.pubBars.filter(b => b && (b.max > 0 || b.value)).map(b => ({ label: b.label, value: b.value, max: b.max, color: b.color }));
+    } else if (actor && !actor.stub && canSee && e.bars !== false) {
       const sys = this.store.system(actor.systemId);
       try {
         bars = sheetBars(actor, sys, this.getActorData(actor)).filter(b => b.max > 0 || b.value).map(b => ({ label: b.label, value: b.value, max: b.max, color: b.color }));
@@ -437,11 +458,13 @@ export class SceneManager extends Emitter {
   /** Luzes para a máscara de iluminação da névoa de guerra. */
   visionLights() {
     const out = [];
-    for (const v of this.views.values()) {
+    // V7: só as vistas de luz e de token (antes: todas as vistas da cena, todo quadro, com a névoa ligada)
+    const p = this._vlPos || (this._vlPos = new THREE.Vector3());
+    for (const list of [this.viewsOf('light'), this.viewsOf('token')]) for (const v of list) {
       const e = v.e;
       if (!e) continue;
       if (e.kind === 'light' && e.type !== 'directional' && (e.intensity || 0) > 0 && !e.off) {
-        const p = v.root.getWorldPosition(new THREE.Vector3());
+        v.root.getWorldPosition(p);
         const item = { x: p.x, z: p.z, radius: effectiveRadius(e), intensity: Math.min(1, (v.light?.intensity ?? 1) / Math.max(1e-3, v.light?.userData.baseIntensity || 1)) };
         if (e.type === 'spot') {
           const t = e.target || [e.position[0], 0, e.position[2]];
@@ -466,6 +489,8 @@ export class SceneManager extends Emitter {
       }
       out.push(item);
     }
+    // V7 (X2-fix): faróis de carros ligados sem spot do pool (manager preenche `vehicleReveals` a cada quadro)
+    for (const it of this.vehicleReveals || EMPTY_REVEALS) out.push(it);
     return out;
   }
 
@@ -643,18 +668,98 @@ export class SceneManager extends Emitter {
   }
 
   isVisibleObject(o) {
-    while (o) { if (!o.visible) return false; o = o.parent; }
+    // V7 (P3): malha original de parede dentro de um lote estático fica invisível de propósito, mas segue clicável
+    while (o) { if (!o.visible && !o.userData?.lotHidden) return false; o = o.parent; }
     return true;
   }
 
-  /** Superfícies "caminháveis" (chão, mapa, props, modelos). */
-  surfaces(excludeId = null) {
+  /**
+   * Superfícies "caminháveis" (chão, mapa, props, modelos). V7 (4): com `at` = [x, z], só as que podem estar sob/sobre
+   * esse ponto (raios verticais: altura do chão, tipo de piso, teto) — pelo índice espacial, em vez de todos os
+   * objetos da cena (arrastar e andar em 3ª pessoa consultavam a altura a cada movimento/quadro).
+   */
+  surfaces(excludeId = null, at = null) {
+    if (at) return this._surfacesAt(at[0], at[1], excludeId);
     const list = [this.ground];
     if (this.mapPlane.visible) list.push(this.mapPlane);
     for (const v of this.views.values()) {
       const k = v.e?.kind;
       // V5 (28): escada é chão (sobe/desce andando); os degraus também valem pelo gancho de altura (levels.js)
       if ((k === 'prop' || k === 'model' || k === 'terrain') && v.e.id !== excludeId && v.content && v.root.visible && !v._shadowOnly) list.push(v.content);
+    }
+    return list;
+  }
+
+  _surfMark(id) { (this._surfDirty ||= new Set()).add(id); }
+  _surfDrop(id) {
+    this._surfDirty?.delete(id);
+    const S = this._surfIdx, en = S?.entries.get(id);
+    if (!en) return;
+    this._surfUncell(S, en);
+    S.entries.delete(id);
+  }
+  _surfUncell(S, en) {
+    for (const k of en.cells) S.cells.get(k)?.delete(en.v);
+    en.cells.length = 0;
+    S.big.delete(en.v); S.pending.delete(en.v);
+  }
+  /** (Re)põe uma vista no índice: caixa XZ do conteúdo → células de 8 m (grande demais = lista "sempre testa"). */
+  _surfIndexView(S, v) {
+    const id = v.e?.id;
+    let en = S.entries.get(id);
+    if (en) this._surfUncell(S, en);
+    else S.entries.set(id, en = { v, content: null, cells: [], tryAt: 0 });
+    en.v = v; en.content = v.content || null;
+    if (!v.content) { S.pending.add(v); return; }
+    const box = (this._surfBox ||= new THREE.Box3()).setFromObject(v.content);
+    if (box.isEmpty()) { en.tryAt = performance.now(); S.pending.add(v); return; }
+    const x0 = Math.floor((box.min.x - 0.05) / SURF_CELL), x1 = Math.floor((box.max.x + 0.05) / SURF_CELL);
+    const z0 = Math.floor((box.min.z - 0.05) / SURF_CELL), z1 = Math.floor((box.max.z + 0.05) / SURF_CELL);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 256) { S.big.add(v); return; }
+    for (let ix = x0; ix <= x1; ix++) for (let iz = z0; iz <= z1; iz++) {
+      const k = SURF_KEY(ix, iz);
+      let c = S.cells.get(k);
+      if (!c) S.cells.set(k, c = new Set());
+      c.add(v); en.cells.push(k);
+    }
+  }
+  _surfacesAt(x, z, excludeId) {
+    const S = (this._surfIdx ||= { cells: new Map(), entries: new Map(), big: new Set(), pending: new Set(), q: 0 });
+    const dirty = this._surfDirty;
+    const list = [this.ground];
+    if (this.mapPlane.visible) list.push(this.mapPlane);
+    const q = ++S.q;
+    const push = v => {
+      if (!v || v._surfQ === q) return;
+      v._surfQ = q;
+      if (v.e?.id === excludeId || !v.content || !v.root.visible || v._shadowOnly || !SURF_KINDS.has(v.e?.kind)) return;
+      list.push(v.content);
+    };
+    // o que mudou: no máximo ~200 por consulta entram no índice; o resto é testado direto (correto, só mais lento)
+    if (dirty?.size) {
+      let n = 0;
+      for (const id of dirty) {
+        const v = this.views.get(id);
+        if (n < 200) { dirty.delete(id); if (v) { this._surfIndexView(S, v); n++; } else this._surfDrop(id); }
+        else push(v);
+      }
+    }
+    // pendentes (sem conteúdo ainda / sem malha): entram no índice quando o conteúdo aparece
+    if (S.pending.size) {
+      const now = performance.now();
+      for (const v of [...S.pending]) {
+        const en = S.entries.get(v.e?.id);
+        if (v.content && (!en || en.content !== v.content || now - en.tryAt > 1000)) this._surfIndexView(S, v);
+        if (S.pending.has(v)) push(v);
+      }
+    }
+    for (const v of S.big) push(v);
+    const c = S.cells.get(SURF_KEY(Math.floor(x / SURF_CELL), Math.floor(z / SURF_CELL)));
+    if (c) for (const v of c) {
+      const en = S.entries.get(v.e?.id);
+      // conteúdo trocado sem aviso (mídia recarregada, LOD): testa agora e refaz a caixa na próxima consulta
+      if (en && en.content !== v.content) this._surfMark(v.e.id);
+      push(v);
     }
     return list;
   }
@@ -697,7 +802,7 @@ export class SceneManager extends Emitter {
     const rc = this._surfRc || (this._surfRc = new THREE.Raycaster());
     rc.set(new THREE.Vector3(x, y + 0.6, z), new THREE.Vector3(0, -1, 0));
     rc.far = 2.5;
-    const hits = rc.intersectObjects(this.surfaces(), true);
+    const hits = rc.intersectObjects(this.surfaces(null, [x, z]), true);
     for (const h of hits) {
       if (h.object !== this.ground && !this.isVisibleObject(h.object)) continue;
       if (h.object === this.ground || h.object === this.mapPlane) break;
@@ -742,7 +847,7 @@ export class SceneManager extends Emitter {
   /** Altura da superfície mais alta abaixo de (x, yTop, z). */
   surfaceHeightAt(x, z, fromY = 50, excludeId = null) {
     const rc = new THREE.Raycaster(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0), 0, fromY + 10);
-    const hits = rc.intersectObjects(this.surfaces(excludeId), true);
+    const hits = rc.intersectObjects(this.surfaces(excludeId, [x, z]), true);
     let y = 0;
     for (const h of hits) if (h.object === this.ground || this.isVisibleObject(h.object)) { y = h.point.y; break; }
     for (const fn of this.heightHooks) { try { const r = fn(x, z, fromY, y, excludeId); if (Number.isFinite(r)) y = r; } catch { /* gancho com erro não derruba o movimento */ } }
@@ -945,7 +1050,12 @@ export class SceneManager extends Emitter {
     const cam = this.engine.camera;
     for (const v of this.views.values()) {
       if (v.tick && !v._lodSleep) { // _lodSleep: NPC dentro de construção escondida pelo LOD (mods/cityLod.js)
-        try { v.tick(dt, t, cam); } catch (err) { logLimited('error', '[tick] ' + (v.e?.kind || ''), err); }
+        // V7 (P6): prop tirado da cena pelo LOD não é desenhado; anda só a cada ~0,5 s, com o tempo acumulado (a volta
+        // à vista recebe o estado certo de uma vez). Antes, ~2.100 props fora da cena eram chamados todo quadro.
+        let d = dt;
+        // (fase inicial aleatória: sem ela, todos os props saídos juntos batiam no mesmo quadro — um pico de chamadas)
+        if (v._lodDetached && v.e?.kind === 'prop') { if ((v._lodAcc = (v._lodAcc ?? Math.random() * 0.5) + dt) < 0.5) continue; d = v._lodAcc; v._lodAcc = 0; }
+        try { v.tick(d, t, cam); } catch (err) { logLimited('error', '[tick] ' + (v.e?.kind || ''), err); }
       }
     }
     // luzes presas a tokens
@@ -1054,6 +1164,31 @@ export class SceneManager extends Emitter {
    * (ou a câmera, se há token perto — o billboard gira com ela), uma porta/janela abrindo; e, por
    * garantia, a cada SHADOW_REFRESH quadros (animações de objetos).
    */
+  /**
+   * V7 (4): vistas que podem mexer e afetar sombras (tokens, portas, janelas, água, objetos com animação/veículos) e
+   * as árvores (vento). Antes, as duas checagens de sombra varriam TODAS as vistas por quadro (e por luz com sombra),
+   * pedindo a posição no mundo de cada uma — ~3 mil objetos parados numa cidade. Refeita a cada ~0,5 s ou se o nº de
+   * vistas mudar; um objeto parado que o mestre move entra pela atualização "de garantia" das sombras.
+   */
+  _moverList() {
+    const now = performance.now();
+    if (this._movers && this._moversN === this.views.size && now - this._moversT < 500) return this._movers;
+    const movers = [], trees = [];
+    for (const v of this.views.values()) {
+      const e = v.e, k = e?.kind;
+      if (k === 'token') { movers.push(v); continue; }
+      if (!v.tick || k === 'light' || k === 'note' || v._lodDetached) continue; // V7 (P6): fora da cena não projeta sombra
+      if (k === 'prop') {
+        if (e.primitive === 'tree') trees.push(v);
+        const p = v.parts;
+        if (!(v._primTick || v.mixer || (p && (p.lid || p.glow || p.stick || p.button)) || /^(veh|mount):/.test(e.primitive || ''))) continue;
+      }
+      movers.push(v);
+    }
+    this._movers = movers; this._trees = trees; this._moversN = this.views.size; this._moversT = now;
+    return movers;
+  }
+
   _throttlePointShadows() {
     const f = (this._shF = (this._shF || 0) + 1);
     const lp = (this._shLp ||= new THREE.Vector3()), tp = (this._shTp ||= new THREE.Vector3());
@@ -1067,7 +1202,7 @@ export class SceneManager extends Emitter {
       l.getWorldPosition(lp);
       const r = (l.distance || 15) + 1.5, r2 = r * r;
       let sig = lp.x * 7.13 + lp.y * 13.37 + lp.z * 3.71 + sh.mapSize.x, near = false;
-      for (const v of this.views.values()) {
+      for (const v of this._moverList()) {
         const tok = v.e?.kind === 'token';
         if (!tok && !v.tick) continue;
         v.root.getWorldPosition(tp);
@@ -1110,13 +1245,12 @@ export class SceneManager extends Emitter {
     let sig = sc.right * 11.7;
     const r2 = (sc.right * 1.2) ** 2, w = (this._sunW ||= new THREE.Vector3());
     let movers = false, trees = false;
-    for (const v of this.views.values()) {
+    const list = this._moverList();
+    // árvores balançam com o vento também na sombra
+    for (const v of this._trees) if (v.e?.position && (v.e.position[0] - tp.x) ** 2 + (v.e.position[2] - tp.z) ** 2 <= r2) { trees = true; break; }
+    for (const v of list) {
       const tok = v.e?.kind === 'token';
-      if (!tok && !v.tick) {
-        // árvores balançam com o vento também na sombra
-        if (!trees && v.e?.primitive === 'tree' && (v.e.position[0] - tp.x) ** 2 + (v.e.position[2] - tp.z) ** 2 <= r2) trees = true;
-        continue;
-      }
+      if (!tok && !v.tick) continue;
       if (!v.root.visible) continue;
       v.root.getWorldPosition(w);
       if ((w.x - tp.x) ** 2 + (w.z - tp.z) ** 2 > r2) continue;
@@ -1125,9 +1259,14 @@ export class SceneManager extends Emitter {
     }
     if (movers) { const c = this.engine.camera; sig += c.position.x * 0.37 + c.position.y * 0.91 + c.position.z * 0.53 + c.rotation.y * 3.3; }
     const wind = this.environment.wind;
-    const period = movers || (trees && wind && Math.hypot(wind[0] || 0, wind[1] || 0) > 0.05) ? 2 : 8;
+    // V7 (P3): com token perto, a garantia era a cada 2 quadros (metade dos quadros); agora a cada 4 (medido 50% → 25%)
+    const period = movers ? 4 : (trees && wind && Math.hypot(wind[0] || 0, wind[1] || 0) > 0.05) ? 2 : 8;
     const gap = f - (this._sunLast || 0);
-    if (sig !== this._sunSig || (sunSig !== this._sunDirSig && (!run || gap >= 3)) || gap >= period) {
+    // V7 (P3): com alguém se mexendo perto da sombra, a assinatura muda quase todo quadro (posição/giro de NPC e
+    // câmera) e o sol era redesenhado em ~metade dos quadros (medido 50%). Agora essa mudança espera 3 quadros; a
+    // direção do sol e a garantia de período continuam como antes.
+    const minGap = movers ? 3 : 1;
+    if ((sig !== this._sunSig && gap >= minGap) || (sunSig !== this._sunDirSig && (!run || gap >= 3)) || gap >= period) {
       this._sunSig = sig; this._sunDirSig = sunSig; this._sunLast = f;
       sh.needsUpdate = true;
     }
@@ -1175,8 +1314,58 @@ export class SceneManager extends Emitter {
     pick(spots, maxS);
   }
 
+  /**
+   * V7 (4): raízes de objetos/paredes/portas/janelas/modelos cuja caixa não toca a região da água na tela (com
+   * folga) — escondidas só durante o pré-passe (quem chama devolve `visible`). Caixas em cache por vista (refeitas
+   * quando a entidade muda ou o conteúdo troca; no máximo 300 por quadro). Raiz com luz dentro nunca sai (mudaria a
+   * contagem de luzes do shader); veículos/montarias e animados também ficam.
+   */
+  _waterCull(waters) {
+    const out = [];
+    if (this.waterCull === false || waters.some(v => v.water.shape === 'ocean')) return out; // waterCull = false: tudo (comparação)
+    const box = (this._wBox ||= new THREE.Box3()).makeEmpty(), tmp = (this._wBox2 ||= new THREE.Box3());
+    for (const v of waters) box.union(tmp.setFromObject(v.root));
+    if (box.isEmpty()) return out;
+    box.min.x -= 2; box.min.z -= 2; box.max.x += 2; box.max.z += 2; box.min.y -= 10; box.max.y += 3;
+    let budget = 300;
+    for (const v of this.views.values()) {
+      if (!WATER_CULL_KINDS.has(v.e?.kind) || !v.root.visible || !v.root.parent) continue;
+      let c = v._wCull;
+      if (!c || c.content !== v.content || c.ver !== v._wVer) {
+        if (budget-- <= 0) continue;
+        if (v.mixer || v._primTick || /^(veh|mount):/.test(v.e.primitive || '')) { v._wCull = { skip: true, content: v.content, ver: v._wVer }; continue; }
+        let light = false;
+        v.root.traverse(o => { if (o.isLight) light = true; });
+        const b = tmp.setFromObject(v.root);
+        c = v._wCull = { content: v.content, ver: v._wVer, skip: light || b.isEmpty(), box: b.isEmpty() ? null : b.clone() };
+      }
+      if (c.skip || c.box.intersectsBox(box)) continue;
+      v.root.visible = false;
+      out.push(v.root);
+    }
+    return out;
+  }
+
+  /** V7 (4): caixa XZ (com folga) de cada água, em cache por vista (refeita quando a entidade muda). */
+  _waterBoxes(waters) {
+    const out = (this._wbOut ||= []);
+    out.length = 0;
+    const tmp = (this._wBox3 ||= new THREE.Box3());
+    for (const v of waters) {
+      if (!v._wbox || v._wboxVer !== v._wVer || v._wboxW !== v.water) {
+        tmp.setFromObject(v.root);
+        v._wbox = tmp.isEmpty() || v.water?.shape === 'ocean' ? null : [tmp.min.x - 1, tmp.min.z - 1, tmp.max.x + 1, tmp.max.z + 1]; // oceano: sem caixa (segue a câmera)
+        v._wboxVer = v._wVer; v._wboxW = v.water;
+      }
+      out.push(v._wbox);
+    }
+    return out;
+  }
+
   /** Pré-passe de profundidade (sem água/partículas) para espuma e cáusticas da água. */
   _preRender() {
+    this._lots?.sync(); // V7 (P3): lotes de paredes refeitos antes de desenhar
+    this._inst?.sync(); // V7 (P5): instâncias de props refeitas antes de desenhar
     this._padLights();
     this._throttleSunShadow();
     const cam = this.engine.camera;
@@ -1188,7 +1377,16 @@ export class SceneManager extends Emitter {
     // com GTAO ligado, o g-buffer dele (profundidade sem água/partículas) já serve à água: desenhado agora e
     // reaproveitado pelo GTAO — um desenho da cena inteira a menos por quadro. Ele não tem os billboards dos tokens
     // (noAO), então com alguém DENTRO d'água (espuma em volta, parte submersa) usa o pré-passe completo abaixo.
-    const wading = this.tokens().some(t => t.root.visible && waters.some(v => v.containsPoint?.(t.displayPos.x, t.displayPos.y + 0.1, t.displayPos.z)));
+    // V7 (4): caixa da água antes do teste exato (rio = distância a cada trecho do traçado; ~190 NPCs × cada água por quadro)
+    const wb = this._waterBoxes(waters);
+    let wading = false, wsig = 0;
+    for (const t of this.tokens()) {
+      if (!t.root.visible) continue;
+      const p = t.displayPos;
+      if (waters.some((v, i) => { const b = wb[i]; return (!b || (p.x >= b[0] && p.x <= b[2] && p.z >= b[1] && p.z <= b[3])) && v.containsPoint?.(p.x, p.y + 0.1, p.z); })) {
+        wading = true; wsig += p.x * 7.13 + p.y * 3.31 + p.z * 1.79 + (t.e.facing || 0) * 0.37;
+      }
+    }
     const gb = wading ? null : this.engine.postfx?.renderAOGBufferEarly?.();
     if (gb) {
       for (const v of waters) v.water.setSceneDepth?.(gb.depthTexture, cam, gb.width, gb.height);
@@ -1204,8 +1402,26 @@ export class SceneManager extends Emitter {
       this._depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
     }
     if (this._depthRT.width !== w || this._depthRT.height !== h) this._depthRT.setSize(w, h);
-    const hidden = [];
-    this.engine.scene.traverse(o => {
+    // V7 (4): só o que está em volta da água entra no pré-passe (a espuma e a cor comparam, pixel a pixel, a
+    // profundidade da cena com a da superfície: o que está longe dela não muda nada) — antes a cena inteira era
+    // desenhada de novo, ~1/6 do quadro andando perto de um chafariz numa cidade. Oceano: tudo, como antes.
+    // V7 (4): câmera parada e ninguém mexendo dentro d'água → a profundidade do pré-passe anterior continua valendo
+    // (refeita a cada 6 quadros por garantia: barcos, NPCs, portas perto da água). Parado olhando um rio, era a cena 2×
+    // por quadro.
+    const ck = (this._wCam ||= new Float64Array(27)), cp = cam.position, cq = cam.quaternion, pe = cam.projectionMatrix.elements;
+    let same = this.waterReuse !== false && Math.abs(wsig - ck[26]) < 0.01 && ck[23] === w && ck[24] === h && ck[25] === waters.length && ck[0] === cp.x && ck[1] === cp.y && ck[2] === cp.z &&
+      ck[3] === cq.x && ck[4] === cq.y && ck[5] === cq.z && ck[6] === cq.w;
+    for (let i = 0; i < 16 && same; i++) if (ck[7 + i] !== pe[i]) same = false;
+    if (same && ++this._wSkip < 6) {
+      for (const v of waters) v.water.setSceneDepth?.(this._depthRT.depthTexture, cam, w, h);
+      return;
+    }
+    this._wSkip = 0;
+    ck[0] = cp.x; ck[1] = cp.y; ck[2] = cp.z; ck[3] = cq.x; ck[4] = cq.y; ck[5] = cq.z; ck[6] = cq.w;
+    for (let i = 0; i < 16; i++) ck[7 + i] = pe[i];
+    ck[23] = w; ck[24] = h; ck[25] = waters.length; ck[26] = wsig;
+    const hidden = this._waterCull(waters);
+    this.engine.scene.traverseVisible(o => {
       if (o.visible && (o.userData.isWater || o.userData.isSky || o.isPoints || o.isSprite || o.userData.helper || o.userData.noDepth)) { o.visible = false; hidden.push(o); }
     });
     // malhas com recorte por alfa (tokens, folhagem): fora do passe com material único e desenhadas

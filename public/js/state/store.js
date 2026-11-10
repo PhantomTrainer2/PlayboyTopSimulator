@@ -11,6 +11,7 @@ export class Store extends Emitter {
     this.cid = null;
     this.hostCid = null;
     this.peers = new Map(); // cid → { cid, userId }
+    this._tokRev = 0; // V7: versão de "quem é dono de qual token" (cache do myTokens)
     this.viewSceneId = null; // cena que ESTE cliente está vendo (mestre pode pré-visualizar outras)
     this._bind();
   }
@@ -48,7 +49,13 @@ export class Store extends Emitter {
   myTokens(sceneId = this.viewSceneId) {
     const sc = this.state?.scenes[sceneId];
     if (!sc) return [];
-    return Object.values(sc.entities).filter(e => e.kind === 'token' && !this.isGMOnlyOwner(e) && this.ownsEntityStrict(e));
+    // V7 (4): em cache até algum token/ficha/usuário mudar — era chamado várias vezes por quadro (barra de armas,
+    // ouvinte, raio-X, andares…) varrendo a cena inteira (~3 mil entidades numa cidade)
+    const c = this._myTokC;
+    if (c && c.sc === sc && c.rev === this._tokRev && c.uid === this.user?.id) return c.list.slice();
+    const list = Object.values(sc.entities).filter(e => e.kind === 'token' && !this.isGMOnlyOwner(e) && this.ownsEntityStrict(e));
+    this._myTokC = { sc, rev: this._tokRev, uid: this.user?.id, list };
+    return list.slice();
   }
   ownsEntityStrict(e) {
     if ((e.ownerIds || []).includes(this.user.id)) return true;
@@ -58,6 +65,7 @@ export class Store extends Emitter {
   isGMOnlyOwner() { return false; }
 
   load(welcome) {
+    this._tokRev++;
     this.state = welcome.state;
     this.user = welcome.user;
     this.cid = welcome.cid;
@@ -83,12 +91,14 @@ export class Store extends Emitter {
       const sc = this.state.scenes[m.sceneId];
       if (!sc) return;
       sc.entities[m.entity.id] = m.entity;
+      if (m.entity.kind === 'token') this._tokRev++;
       this.emit('entity.created', m.sceneId, m.entity, m);
     });
     on('entity.updated', m => {
       const e = this.state.scenes[m.sceneId]?.entities[m.id];
       if (!e) return;
       const before = m.moved ? { position: m.from } : null;
+      if (m.changes && !m.moved) for (const k in m.changes) if (/^(ownerIds|actorId|kind)\b/.test(k)) { this._tokRev++; break; }
       applyChanges(e, m.changes);
       this.emit('entity.updated', m.sceneId, e, m.changes, m, before);
     });
@@ -97,6 +107,7 @@ export class Store extends Emitter {
       if (!sc) return;
       const removed = [];
       for (const id of m.ids) { if (sc.entities[id]) removed.push(sc.entities[id]); delete sc.entities[id]; }
+      this._tokRev++;
       this.emit('entity.deleted', m.sceneId, m.ids, removed);
     });
     on('drag', m => this.emit('drag', m));
@@ -115,6 +126,7 @@ export class Store extends Emitter {
       this.emit('scenes');
     });
     on('scene.activated', m => {
+      this._tokRev++;
       if (m.scene) this.state.scenes[m.sceneId] = m.scene;
       // jogadores só mantêm a cena ativa
       if (!this.isGM) for (const id of Object.keys(this.state.scenes)) if (id !== m.sceneId) delete this.state.scenes[id];
@@ -123,16 +135,17 @@ export class Store extends Emitter {
       if (!this.isGM || this.viewSceneId === m.sceneId || this.followActive) this.viewScene(m.sceneId);
     });
 
-    on('actor.created', m => { this.state.actors[m.actor.id] = m.actor; this.emit('actors'); this.emit('actor.created', m.actor, m); });
+    on('actor.created', m => { this._tokRev++; this.state.actors[m.actor.id] = m.actor; this.emit('actors'); this.emit('actor.created', m.actor, m); });
     on('actor.updated', m => {
       const a = this.state.actors[m.id];
       if (!a) return;
+      if (!m.changes || Object.keys(m.changes).some(k => /^ownerIds/.test(k))) this._tokRev++;
       applyChanges(a, m.changes);
       this.emit('actor.updated', a, m.changes);
       if (Object.keys(m.changes).some(k => /^(name|img|ownerIds|folder|visibility)/.test(k))) this.emit('actors');
     });
-    on('actor.replaced', m => { this.state.actors[m.actor.id] = m.actor; this.emit('actor.updated', m.actor, null); this.emit('actors'); });
-    on('actor.deleted', m => { delete this.state.actors[m.id]; this.emit('actor.deleted', m.id); this.emit('actors'); });
+    on('actor.replaced', m => { this._tokRev++; this.state.actors[m.actor.id] = m.actor; this.emit('actor.updated', m.actor, null); this.emit('actors'); });
+    on('actor.deleted', m => { this._tokRev++; delete this.state.actors[m.id]; this.emit('actor.deleted', m.id); this.emit('actors'); });
 
     on('chat.message', m => {
       this.state.chat.push(m.message);

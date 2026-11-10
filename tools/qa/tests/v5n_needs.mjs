@@ -34,7 +34,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await sleep(1500);
   const t0 = await tok();
   const npc0 = await ev(page, `return window.vtt.store.entity('${ids.npc}').needs || null;`);
-  S.born = { ana: t0.needs, npc: npc0, ok: !!t0.needs && npc0 === null };
+  // V7-Q: o banheiro (V5, pacote Q) liga "NPCs também" por padrão — todo token gerado nasce com as barras; a fome/sede do
+  // N para NPC continua desligada (passo "npcs" abaixo). Sem o padrão do banheiro, o NPC nasce sem barras.
+  const bathNpcs = await ev(page, `return !!(await import('/js/bathroom/model.js')).BATH_DEFAULT?.npcs;`);
+  S.born = { ana: t0.needs, npc: npc0, bathNpcs, ok: !!t0.needs && (bathNpcs ? !!npc0 : npc0 === null) };
   // 2) avançar 4 h → fome/sede/cansaço sobem, estômago digere
   await ev(page, `await window.vtt.socket.request('needs.advance', { hours: 4 });`);
   await sleep(1300);

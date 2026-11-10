@@ -41,7 +41,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   // não-escolhedor (mestre pela jogadora? não): jogadora tentando gravar glory/ko direto → recusado
   out.playerSetKo = await req(J.page, 'entity.update', { id: I.Goblin, changes: { ko: true } });
   await look(page, [0.8, 0, 0], { yaw: 25, dist: 4, height: 1.6, ty: 0.6, wait: 200 });
-  await J.page.click('.gk-choice button[data-choice=glory]');
+  await J.page.click('.gk-choice button[data-choice=decap]'); // V6 (15): finalizações — decapitar (antes: GLORY KILL)
   await sleep(1150);
   await J.page.screenshot({ path: `${outDir}/r-glory-small-player.png` });
   await page.screenshot({ path: `${outDir}/r-glory-small-gm.png` });
@@ -69,7 +69,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await attack(I.Bandido);
   await sleep(3000);
   out.banditBox = await J.page.evaluate(() => document.querySelectorAll('.gk-choice').length);
-  await J.page.click('.gk-choice button[data-choice=spare]').catch(() => { });
+  await ev(J.page, `return await window.vtt.glory.choose(${JSON.stringify(I.Bandido)}, 'spare');`).catch(() => { }); // V6: 'Poupar' saiu da tela, segue na API
   await sleep(4000);
   out.bandit = await state(page, I.Bandido);
   out.banditFled = +Math.hypot(out.bandit.pos[0] - b0.pos[0], out.bandit.pos[2] - b0.pos[2]).toFixed(2);
@@ -80,7 +80,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await attack(I.Guarda);
   await sleep(3000);
   const dk1 = (await decals(page)).n;
-  await J.page.keyboard.press('3');
+  await J.page.keyboard.press('1'); // V6 (15): 1 = 🥊 Nocautear (antes 3 = Desmaiar)
   await sleep(3500);
   out.guard = await state(page, I.Guarda);
   out.guardAnim = await ev(page, `const v = window.vtt.scenes.view(${JSON.stringify(I.Guarda)}); return v.custom?.controller?.curAnim || null;`);
@@ -100,7 +100,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await J.ctx.close();
   out.pageErrors = msgs.filter(m => /pageerror/.test(m));
   out.playerErrors = pm.filter(m => /pageerror/.test(m));
-  out.pass = out.choiceBox.join() === 'glory,spare,faint' && out.goblinWaiting.glory === 'choose' && !out.goblinWaiting.dead && !out.goblinWaitingGM.dead && out.goblinWaiting.hp <= 0 && out.gmNoBox === 0
+  out.pass = out.choiceBox.join() === 'ko,kill,disarm,dismember,decap' && out.goblinWaiting.glory === 'choose' && !out.goblinWaiting.dead && !out.goblinWaitingGM.dead && out.goblinWaiting.hp <= 0 && out.gmNoBox === 0
     && !out.playerSetKo.ok
     && out.goblin.dead && out.goblin.pose === 'dead' && !out.goblin.glory && (out.goblin.limbs?.head || out.goblin.limbs?.armL) && out.goblinPlayer.dead
     && out.ogreWaiting.glory === 'choose' && out.ogre.dead && out.leapMaxY > 0.8 && Object.keys(out.ogre.limbs || {}).length >= 1

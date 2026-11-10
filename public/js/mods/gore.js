@@ -1,7 +1,7 @@
 // V5 (pacote R) — Morte e gore (cliente). Pedidos 82, 83, 84, 96, 117. Ver server/mods/gore.js.
 //   app.gore (estende o do pacote E): deathStyleFor/deathStyleOf, noteHit, noRagdoll, dismemberDialog(tokenId), strike(a, t, parte)
 //   app.deathAnims(view) / app.deathPose(view): morte por cenário (boneco/PNG e imagem comum)
-//   app.glory = { check, prompt, choose(targetId, 'glory'|'spare'|'faint') }
+//   app.glory = { check, prompt, choose(targetId, 'ko'|'kill'|'disarm'|'dismember'|'decap' — V6; antigos: 'glory'|'spare'|'faint') }
 //   app.goreSettingsUI() → seção "⚔️ Gore em combate" na aba 💥 (room.state.settings.gore, só o mestre)
 import { h, buildForm } from '../ui/dom.js';
 import { goreSettings } from '../gore/config.js';
@@ -18,6 +18,15 @@ export function install(app) {
   // pré-aquecimento: as gotas de sangue (malha instanciada do pacote E) entram nos moldes recompilados a cada mudança de
   // qualidade/luzes (destruction/warm.js) — o 1º jato depois de trocar para "ultra" não compila nada no meio da luta
   try { const dm = app.blood?._drops?.mesh?.material; if (dm) moldMaterial(dm, { instanced: true }); } catch { /* sem o pacote E */ }
+
+  // V7 (44): "hit stop" nos golpes comuns — quem bate e quem apanha congelam ~60–110 ms no impacto (peso do golpe)
+  const prevW = app.fxHandlers?.get?.('weapon');
+  if (prevW) app.registerFx('weapon', (fx, meta) => {
+    prevW(fx, meta);
+    if (fx?.act !== 'impact' || !fx.targetId) return;
+    const until = performance.now() + (fx.impactFrame > 0.6 || fx.style === 'overhead' ? 110 : 65);
+    for (const id of [fx.targetId, fx.atk]) { const v = id && app.scenes.view(id); if (v) v._hitStop = Math.max(v._hitStop || 0, until); }
+  });
 
   // desmembramento automático em combate: respeita a opção do mestre para jogadores (o servidor também recusa)
   const md = app.gore?.maybeDismember;
@@ -36,10 +45,10 @@ export function install(app) {
       { section: '⚔️ Gore em combate' },
       { path: 'players', label: 'Jogadores podem desmembrar (golpes cortantes/explosões em tokens com desmembramento ligado)', type: 'checkbox' },
       { path: 'ragdoll', label: 'Corpos caem e deslizam com física (rampas, mesas) deixando rastro de sangue', type: 'checkbox' },
-      { path: 'glory', label: '💀 GLORY KILLS: quando um golpe zeraria o PV, quem bateu escolhe GLORY KILL / Poupar / Desmaiar', type: 'checkbox' },
-      { path: 'gloryWho', label: 'Glory kills valem para', type: 'select', options: [['players', 'Só jogadores'], ['all', 'Todos (o mestre também escolhe)']], show: x => x.glory },
+      { path: 'glory', label: '💀 FINALIZAÇÕES: quando um golpe zeraria o PV, quem bateu escolhe 🥊 Nocautear / 💀 Matar / 🗡️ Desarmar / 🦵 Desmembrar / 🪓 Decapitar (teclas 1–5)', type: 'checkbox' },
+      { path: 'gloryWho', label: 'Finalizações valem para', type: 'select', options: [['players', 'Só ataques de jogadores'], ['all', 'Todos (ataque de NPC: o mestre escolhe)']], show: x => x.glory },
       { path: 'gloryCam', label: 'Câmera cinematográfica na execução (para quem escolheu)', type: 'checkbox', show: x => x.glory },
-      { path: 'gloryTimeout', label: 'Segundos para escolher (depois: morte comum)', type: 'number', min: 5, max: 120, step: 1, show: x => x.glory },
+      { path: 'gloryTimeout', label: 'Segundos para escolher (sem escolha: morte comum)', type: 'number', min: 5, max: 120, step: 1, show: x => x.glory },
     ], (p, v) => { o[p] = v; send(p, v); form.refresh?.(); });
     return [form];
   };

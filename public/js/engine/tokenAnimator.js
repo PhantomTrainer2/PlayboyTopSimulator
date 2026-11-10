@@ -108,6 +108,8 @@ export class TokenAnimator {
 
   _isDownByState(e) {
     try {
+      // V7 (T, 3): corpo pendurado (corda/gancho) não deita no chão — a física e a pose dele cuidam disso
+      if (e.rig && (e.rig.m === 'hang' || e.rig.m === 'feet')) return false;
       if (this.app.scenes.isDead(e)) return true;
       const fx = this.app.scenes.getEffects(e) || [];
       return fx.some(f => DOWN_CONDITIONS.includes(String(f.conditionId).toLowerCase()));

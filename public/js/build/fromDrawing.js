@@ -28,6 +28,7 @@ import { monsterTokenFields } from '../dnd/build.js';
 import {
   normalizeDrawing, emptyDrawing, ZONE_TYPES, COMMON_ROOMS, pointInPoly, polyArea, polyBox, polyCentroid, polyDist, polyLength, inEllipse, segHit, segDist,
 } from './drawingData.js';
+import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
 
 export { MONSTERS };
 const PI = Math.PI;
@@ -117,9 +118,11 @@ class Grid {
     const c = key && this._sats.get(key);
     if (c && (c.stable || c.ver === this.ver)) return c.S;
     const n = this.n, S = new Int32Array((n + 1) * (n + 1));
+    const m = this.m, W = n + 1;
     for (let j = 0; j < n; j++) {
       let row = 0;
-      for (let i = 0; i < n; i++) { const k = j * n + i; row += pred(this.m[k], k) ? 1 : 0; S[(j + 1) * (n + 1) + i + 1] = S[j * (n + 1) + i + 1] + row; }
+      if (pred) for (let i = 0; i < n; i++) { const k = j * n + i; row += pred(m[k], k) ? 1 : 0; S[(j + 1) * W + i + 1] = S[j * W + i + 1] + row; }
+      else for (let i = 0; i < n; i++) { row += m[j * n + i] !== FREE ? 1 : 0; S[(j + 1) * W + i + 1] = S[j * W + i + 1] + row; } // null = qualquer ocupação
     }
     if (key) this._sats.set(key, { S, stable, ver: this.ver });
     return S;
@@ -147,13 +150,18 @@ class Grid {
       }
     }
     this.road = t ? src : null;
+    // distância (m) e giro da fachada (graus) de cada célula até a estrada mais próxima — consultas O(1)
+    if (this.road) {
+      this.rdist = new Float32Array(n * n); this.rrot = new Int16Array(n * n);
+      for (let k = 0; k < n * n; k++) {
+        const s = src[k], dx = this.cx(s % n) - this.cx(k % n), dz = this.cz((s / n) | 0) - this.cz((k / n) | 0);
+        this.rdist[k] = Math.hypot(dx, dz); this.rrot[k] = rotToward(dx, dz + 1e-6);
+      }
+    }
     return this.road;
   }
-  roadDist(x, z) {
-    if (!this.road) return Infinity;
-    const i = clamp(this.ci(x), 0, this.n - 1), j = clamp(this.cj(z), 0, this.n - 1), s = this.road[j * this.n + i];
-    return s < 0 ? Infinity : Math.hypot(this.cx(s % this.n) - x, this.cz((s / this.n) | 0) - z);
-  }
+  at(x, z) { return clamp(this.cj(z), 0, this.n - 1) * this.n + clamp(this.ci(x), 0, this.n - 1); }
+  roadDist(x, z) { return this.road ? this.rdist[this.at(x, z)] : Infinity; }
   roadDir(x, z) {
     if (!this.road) return null;
     const i = clamp(this.ci(x), 0, this.n - 1), j = clamp(this.cj(z), 0, this.n - 1), s = this.road[j * this.n + i];
@@ -541,7 +549,15 @@ export function generateFromDrawing(drawing, o = {}) {
     cityLake(ents, ops, R, w.cx, w.cz, w.rx * 2, w.rz * 2, { rot: -w.rot, bridge: false, horror, name: w.kind === 'swamp' ? 'Pântano' : 'Lago', kind: w.kind === 'swamp' ? 'swamp' : 'lake' });
     const wat = ents.slice(before).find(e => e.kind === 'water');
     if (wat && w.kind === 'swamp') Object.assign(wat, { shallowColor: '#4b5a2c', deepColor: '#1f2610', floorColor: '#3d3522', opacity: 0.95, depth: 1.2, waveHeight: 0.01, foam: false });
-    if (w.kind === 'swamp') for (let k = 0; k < Math.round((w.rx + w.rz) * 0.8); k++) { const a = R.range(0, PI * 2), u = Math.cos(a) * (w.rx + 0.8), v = Math.sin(a) * (w.rz + 0.8), c = Math.cos(w.rot), s = Math.sin(w.rot); cityItem(ents, R.pick(['bush', 'mushroom', 'log', 'stump']), w.cx + u * c - v * s, 0, w.cz + u * s + v * c, R.range(0, 6.28), {}); }
+    if (w.kind === 'swamp') {
+      const boxes = [];
+      for (let k = 0; k < Math.round((w.rx + w.rz) * 0.8); k++) {
+        const a = R.range(0, PI * 2), u = Math.cos(a) * (w.rx + 0.8), v = Math.sin(a) * (w.rz + 0.8), c = Math.cos(w.rot), s = Math.sin(w.rot);
+        const id = R.pick(['bush', 'mushroom', 'log', 'stump']), x = w.cx + u * c - v * s, z = w.cz + u * s + v * c, rr = R.range(0, 6.28), bx = itemBox(id, x, z, rr, 0.15);
+        if (boxes.some(q => bx.x0 < q.x1 && bx.x1 > q.x0 && bx.z0 < q.z1 && bx.z1 > q.z0)) continue;
+        boxes.push(bx); cityItem(ents, id, x, 0, z, rr, {});
+      }
+    }
   }
   for (const w of d.waters.filter(q => q.kind === 'sea')) {
     G.markRect({ x0: w.x0 - 3, x1: w.x1 + 3, z0: w.z0 - 3, z1: w.z1 + 3 }, WATER);
@@ -650,30 +666,37 @@ export function generateFromDrawing(drawing, o = {}) {
     });
   }
   // ---------------------------------------------------------------- colocação de construções (zonas e automático)
-  const blockedS = () => G.sat(c => BLOCK_BUILD(c), 'build');
+  const blockedS = () => G.sat(null, 'build'); // BLOCK_BUILD = qualquer código ocupado
   const counter = {};
   const nextK = kind => (counter[kind] = (counter[kind] || 0) + 1);
-  /** Melhor lugar para um retângulo W×D (frente para a estrada). inside(rect) → bool. */
+  /** Melhor lugar para um retângulo W×D (frente para a estrada). inside(rect) → bool. Lembra o que não coube (mesma
+   *  ocupação: nada maior cabe) para não varrer de novo. Desempate: encosta no canto inicial da área (fileiras). */
+  const failed = new Map();
   function findSpot(W, D, { box, inside, step = 1, gap = 1.6, setback = 2, centroid, near = null }) {
+    const memo = failed.get(inside) || [];
+    if (memo.some(f => f.ver === G.ver && Math.min(W, D) >= Math.min(f.W, f.D) && Math.max(W, D) >= Math.max(f.W, f.D) && gap >= f.gap)) return null;
     const Sb = blockedS();
     let best = null, bestS = Infinity;
     const hasRoad = !!G.road;
     for (let z = box.z0; z <= box.z1; z += step) for (let x = box.x0; x <= box.x1; x += step) {
-      if (near && G.roadDist(x, z) > near) continue;
-      const dir = G.roadDir(x, z) || [centroid[0] - x, centroid[1] - z + 1e-3];
-      const main = rotToward(dir[0], dir[1]);
+      const k = G.at(x, z);
+      if (near && G.rdist[k] > near) continue;
+      if (BLOCK_BUILD(G.m[k])) continue; // centro ocupado: nenhuma rotação cabe
+      const main = hasRoad ? G.rrot[k] : rotToward(centroid[0] - x, centroid[1] - z + 1e-3);
       for (const [rot, pen] of [[main, 0], [(main + 90) % 360, 4], [(main + 270) % 360, 4], [(main + 180) % 360, 8]]) {
         const ww = rot % 180 ? D : W, dd = rot % 180 ? W : D;
-        const rect = { x0: x - ww / 2, x1: x + ww / 2, z0: z - dd / 2, z1: z + dd / 2 };
-        if (G.count(Sb, rect.x0 - gap, rect.x1 + gap, rect.z0 - gap, rect.z1 + gap) > 0) continue;
+        const x0 = x - ww / 2, x1 = x + ww / 2, z0 = z - dd / 2, z1 = z + dd / 2;
+        if (G.count(Sb, x0 - gap, x1 + gap, z0 - gap, z1 + gap) > 0) continue;
+        const rect = { x0, x1, z0, z1 };
         if (!inside(rect)) continue;
-        let s = pen + R.next() * 0.7;
-        if (hasRoad) { const fx = x + Math.sin(rot * DEG) * D / 2, fz = z + Math.cos(rot * DEG) * D / 2; const dr = G.roadDist(fx, fz); s += Math.abs(dr - setback) + (dr > 30 ? 15 : 0); }
+        let s = pen + R.next() * 0.25 + 0.04 * ((x - box.x0) + (z - box.z0));
+        if (hasRoad) { const dr = G.roadDist(x + Math.sin(rot * DEG) * D / 2, z + Math.cos(rot * DEG) * D / 2); s += Math.abs(dr - setback) + (dr > 30 ? 15 : 0); }
         else s += Math.hypot(x - centroid[0], z - centroid[1]) * 0.4;
         if (s < bestS) { bestS = s; best = { cx: r3(x), cz: r3(z), rot, rect }; }
         break; // a melhor rotação que cabe neste ponto
       }
     }
+    if (!best) { memo.push({ W, D, gap, ver: G.ver }); failed.set(inside, memo); }
     return best;
   }
   /** Constrói o item já posicionado e registra (grade, quintal, NPCs depois). */
@@ -701,7 +724,8 @@ export function generateFromDrawing(drawing, o = {}) {
     G.markRect({ x0: spot.rect.x0 - 1, x1: spot.rect.x1 + 1, z0: spot.rect.z0 - 1, z1: spot.rect.z1 + 1 }, BUILT);
     return { res, rect: spot.rect, generic: true };
   }
-  const zoneInside = zi => { const S2 = G.sat((c, k) => G.zone[k] !== zi + 1, 'zone' + zi, true); return rect => G.count(S2, rect.x0 + 0.5, rect.x1 - 0.5, rect.z0 + 0.5, rect.z1 - 0.5) === 0; };
+  // dentro da zona (tol = quanto o retângulo pode passar do contorno desenhado)
+  const zoneInside = (zi, tol = 0.5) => { const S2 = G.sat((c, k) => G.zone[k] !== zi + 1, 'zone' + zi, true); return rect => G.count(S2, rect.x0 + tol, rect.x1 - tol, rect.z0 + tol, rect.z1 - tol) === 0; };
   const drawn = {}; // quantas de cada tipo foram desenhadas (contam no automático)
   const houseKind = (z, area, k) => {
     const want = z.house && z.house !== 'auto' ? z.house : null;
@@ -712,7 +736,7 @@ export function generateFromDrawing(drawing, o = {}) {
   const zoneList = d.zones.map((z, zi) => ({ z, zi })).filter(({ z }) => live(z)).sort((a, b) => order[a.z.type] - order[b.z.type]);
   for (const { z, zi } of zoneList) {
     const area = polyArea(z.pts), box = polyBox(z.pts), cen = polyCentroid(z.pts);
-    const zr = { id: z.id, type: z.type, wanted: 0, placed: 0, groups: [] };
+    const zr = { id: z.id, type: z.type, wanted: 0, placed: 0, groups: [], fill: z.type === 'house' && z.count == null };
     report.zones.push(zr);
     const inside = zoneInside(zi);
     const step = clamp(Math.sqrt(area) / 45, 0.75, 2);
@@ -735,10 +759,12 @@ export function generateFromDrawing(drawing, o = {}) {
       zr.wanted = n;
       for (let k = 0; k < n; k++) {
         if (CITY_KINDS[kind] && !CITY_KINDS[kind].house) {
+          // o maior que couber; aperta a folga e aceita passar um pouco do contorno antes de desistir
           let done = null;
-          for (const bs of ['large', 'medium', 'small']) {
+          const loose = zoneInside(zi, 2);
+          for (const [bs, gap, ins] of [['large', 1.2, inside], ['medium', 1.2, inside], ['small', 1.2, inside], ['small', 0.4, inside], ['small', 0.4, loose]]) {
             const it = makeItem(kind, { ...O, bsize: bs }, R, nextK(kind));
-            const spot = findSpot(it.W + (it.extW || 0), it.D, { box, inside, step, gap: 1.2, setback: 1.2, centroid: cen });
+            const spot = findSpot(it.W + (it.extW || 0), it.D, { box: { x0: box.x0 - 2, x1: box.x1 + 2, z0: box.z0 - 2, z1: box.z1 + 2 }, inside: ins, step, gap, setback: 1.2, centroid: cen });
             if (spot) { done = place(it, spot, { zoneId: z.id }); break; }
           }
           if (!done) { report.warnings.push(`${CITY_KINDS[kind].label}: não coube na zona desenhada`); break; }
@@ -843,7 +869,7 @@ export function generateFromDrawing(drawing, o = {}) {
     if (p.drawn || !p.side) continue;
     const K = CITY_KINDS[p.it.kind];
     if (K?.house && medieval) villageYard(ents, p, O, R, used);
-    else if (!K?.house) storefront(ents, p, O, R);
+    else if (K && !K.house && (K.est || K.custom)) storefront(ents, p, O, R);
   }
   // ---------------------------------------------------------------- árvores soltas (fora das zonas)
   const perTree = { none: 0, few: 900, normal: 420, many: 190 }[d.auto.trees] || 0;
@@ -930,7 +956,7 @@ function marketPlaza(ents, ops, R, F, poly, cen, o) {
     const a = k / n * PI * 2 + 0.6, x = px + Math.cos(a) * rr, z = pz + Math.sin(a) * rr, rot = -a - PI / 2;
     if (!pointInPoly(x, z, poly)) continue;
     const goods = R.pick([['Frutas e verduras', '🍎'], ['Pães e queijos', '🧀'], ['Tecidos', '🧵'], ['Ferramentas', '🔨'], ['Ervas e poções', '🌿'], ['Peixe fresco', '🐟']]);
-    const st = cityItem(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, extra: o.horror ? {} : { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: o.medieval ? 'medieval' : 'modern', items: stallGoods(goods[0]) } } } });
+    const st = cityItem(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, o.medieval ? 'medieval' : 'modern', goods[0]), extra: o.horror ? {} : { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: o.medieval ? 'medieval' : 'modern', items: stallGoods(goods[0]) } } } });
     if (o.horror) continue;
     const fx = Math.sin(rot), fz = Math.cos(rot);
     const v = F.add(x - fx * 1.3, 0, z - fz * 1.3, { role: 'vendor', name: `${F.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), extra: { shop: st.interact?.shop } });
@@ -985,7 +1011,7 @@ function farm(ents, ops, R, F, poly, box, o, G) {
     fenceLine(ents, a[0], a[1], b[0], b[1], o.style === 'modern' ? 'picket' : 'wood', 1.0, gate);
   }
   const cen = polyCentroid(poly);
-  for (let k = 0; k < 2; k++) { const x = box.x0 + 1.5 + k * 1.6, z = box.z0 + 1.5; if (pointInPoly(x, z, poly)) cityItem(ents, 'hay-bale', x, 0, z, R.range(-0.3, 0.3), {}); }
+  for (let k = 0; k < 2; k++) { const x = cen[0] + (k ? 2.2 : -2.2), z = cen[1] + 2.5; if (pointInPoly(x, z, poly) && polyDist([x, z], [...poly, poly[0]]) > 2) cityItem(ents, 'hay-bale', x, 0, z, 0, {}); }
   F.add(cen[0], 0, cen[1], { role: o.style === 'modern' ? 'farmer' : 'villager', name: `${F.first(R.chance(0.5))} (lavrador)` });
 }
 /** Campo: grama alta, flores e pedras (pasto: feno e cerca). */
@@ -995,7 +1021,7 @@ function field(ents, ops, R, poly, box, variant, o, G) {
   const ids = variant === 'pasture' ? ['hay-bale', 'rock', 'bush'] : ['flowers', 'flowers', 'bush', 'rock', 'flowers'];
   for (let k = 0, t = 0; k < n && t < n * 10; t++) {
     const x = R.range(box.x0, box.x1), z = R.range(box.z0, box.z1);
-    if (!pointInPoly(x, z, poly) || BLOCK_TREE(G.code(x, z))) continue;
+    if (!pointInPoly(x, z, poly) || BLOCK_TREE(G.code(x, z)) || polyDist([x, z], [...poly, poly[0]]) < 1.8) continue;
     cityItem(ents, R.pick(ids), x, 0, z, R.range(0, 6.28), {});
     k++;
   }
@@ -1031,12 +1057,13 @@ function forest(ents, ops, R, poly, box, variant, o, G, horror) {
 /** Marcador desenhado → entidade(s). */
 function pointEntity(p, { ents, R, F, O, rivers, modern, horror, night }) {
   const x = p.x, z = p.z, rot = (p.rot || 0) * DEG;
+  const facing = Math.atan2(Math.cos(rot), Math.sin(rot)); // token: ângulo (x→z) da frente (sen θ, cos θ)
   switch (p.type) {
-    case 'npc': return F.add(x, 0, z, { role: modern ? 'citizen' : 'villager', name: p.name || undefined, facing: rot, force: true, show: !!p.name });
+    case 'npc': return F.add(x, 0, z, { role: modern ? 'citizen' : 'villager', name: p.name || undefined, facing, force: true, show: !!p.name });
     case 'monster': {
       const m = monsterById(p.monster || 'goblin') || monsterById('goblin');
       if (!m) return null;
-      const t = createEntity('token', { ...monsterTokenFields(m, { position: [r3(x), 0, r3(z)], name: p.name || m.name }), facing: r3(rot), level: 0, showName: !!p.name });
+      const t = createEntity('token', { ...monsterTokenFields(m, { position: [r3(x), 0, r3(z)], name: p.name || m.name }), facing: r3(facing), level: 0, showName: !!p.name });
       ents.push(t);
       return t;
     }
@@ -1065,8 +1092,9 @@ function pointEntity(p, { ents, R, F, O, rivers, modern, horror, night }) {
     }
     case 'tree': cityTree(ents, R, x, z, horror ? 'dead' : R.pick(['oak', 'pine', 'birch']), horror ? 'autumn' : O.season); return true;
     case 'lamp': {
-      if (modern) { cityItem(ents, 'streetlight', x, 0, z, rot, {}); if (O.lights !== false) cityLight(ents, x, 5.3, z, { name: 'Poste' }); }
-      else { cityItem(ents, 'torch-wall', x, 1.6, z, rot, { name: 'Lampião' }); if (O.lights !== false) cityLight(ents, x, 2.1, z, { kelvin: 1900, intensity: 4, distance: 10, animation: 'flicker', name: 'Lampião' }); }
+      if (modern) { cityItem(ents, 'streetlight', x, 0, z, rot, {}); if (O.lights !== false) cityLight(ents, x + Math.cos(rot) * 1.05, 5.3, z - Math.sin(rot) * 1.05, { name: 'Poste' }); }
+      // V6 (16): era a tocha de PAREDE solta no ar (a 3,2 m) → poste com lampião; luz no lampião (braço de 0,42 m)
+      else { cityItem(ents, 'lantern-post', x, 0, z, rot, { name: 'Lampião' }); if (O.lights !== false) cityLight(ents, x + Math.cos(rot) * 0.42, 2.1, z - Math.sin(rot) * 0.42, { kelvin: 1900, intensity: 4, distance: 10, animation: 'flicker', name: 'Lampião' }); }
       return true;
     }
     case 'cart': {
@@ -1080,7 +1108,7 @@ function pointEntity(p, { ents, R, F, O, rivers, modern, horror, night }) {
     case 'boulder': return cityItem(ents, 'boulder', x, 0, z, rot, {});
     case 'stall': {
       const goods = R.pick([['Frutas e verduras', '🍎'], ['Pães e queijos', '🧀'], ['Tecidos', '🧵'], ['Ferramentas', '🔨']]);
-      const st = cityItem(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: modern ? 'modern' : 'medieval', items: stallGoods(goods[0]) } } } });
+      const st = cityItem(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, modern ? 'modern' : 'medieval', goods[0]), extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: modern ? 'modern' : 'medieval', items: stallGoods(goods[0]) } } } });
       const fx = Math.sin(rot), fz = Math.cos(rot);
       F.add(x - fx * 1.3, 0, z - fz * 1.3, { role: 'vendor', name: `${F.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), extra: { shop: st.interact?.shop }, force: true });
       return st;

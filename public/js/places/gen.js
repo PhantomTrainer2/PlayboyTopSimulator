@@ -13,6 +13,8 @@ import { SHOPS } from '../build/catalog.js';
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import { iceCreamMenu, cafeMenu, clubBarMenu, onsenMenu, shopProducts, PRODUCT_LIST } from './products.js';
+import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (34): baristas e clientes vestidos
+import { applyFacade } from '../build/facades.js'; // V7 (35): identidade de fachada
 import { seatsOf, SEAT_H } from './onsenData.js';
 import { DEFAULT_CLUB } from './showCfg.js';
 
@@ -39,6 +41,8 @@ export const PLACE_FOODS = {
   'food-coffee-iced': { label: 'Café gelado', portions: 3, drink: true }, 'food-croissant': { label: 'Croissant', portions: 3 }, 'food-cocktail': { label: 'Drinque', portions: 3, drink: true, alcohol: true },
 };
 for (const [id, f] of Object.entries(PLACE_FOODS)) { FOOD[id] ||= f; PACK[id] ||= [0.2, 0.2, 0, f.label, 'none']; }
+registerFootprints({ 'fog-low': [1, 1, 0, 'Neblina baixa', 'none'], 'dj-stage-big': [10, 2.6, 0, 'Palco do DJ (grande)'], 'speaker-stack': [1.3, 1.1, 1, 'Pilha de caixas de som'], 'bottle-shelf-big': [3.6, 0.4, 1, 'Prateleira de garrafas (bar grande)'], 'led-screen': [4, 0.1, 0, 'Telão de LED', 'none'] }); // V7 (W2e)
+registerFootprints({ 'gelato-freezer': [1.6, 0.8, 0, 'Freezer de sorvetes'], 'diner-jukebox': [0.62, 0.42, 1, 'Jukebox'] }); // V7 (37)
 
 // ------------------------------------------------------------------ produtos-paródia nas lojas que já existem (91)
 const addItems = (list, items) => { for (const x of items) if (!list.some(y => y.id === x.id)) list.push(x); };
@@ -62,9 +66,11 @@ function npc(ctx, x, z, rot, name, role, shop = null, extra = {}) {
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
   const era = ctx.o?.theme === 'cyber' || ctx.plan?.cyber ? 'cyberpunk' : null;
+  // V7 (34): baristas e garçons de uniforme (só em salões modernos; o resto segue o gerador de NPCs)
+  const npcSeed = Math.floor(ctx.R.next() * 1e9), sm = ctx.modern !== false && !era ? serviceMedia(role, npcSeed, name) : null;
   return B.push(createEntity('token', {
     name, position: [r3(X), r3((by || 0) + B.baseY + (L === 0 ? 0.02 : 0)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level: L || 0, groupId: B.groupId,
-    npc: { role, seed: Math.floor(ctx.R.next() * 1e9), ...(era ? { era } : {}) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, ...(shop ? { shop } : {}), ...extra,
+    npc: { role, seed: npcSeed, ...(era ? { era } : {}) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, ...(shop ? { shop } : {}), ...(sm ? { media: sm } : {}), ...extra,
   }));
 }
 const fwd = rot => [Math.sin(rot), Math.cos(rot)];   // frente (+Z local) do objeto girado, no plano do cômodo
@@ -97,6 +103,7 @@ function counterAt(ctx, id, opts = {}, sides = ['back', 'left', 'right']) {
 function bistroTables(ctx, r, { max = 6, color = '#f8c8dc', chair = '#f8c8dc', food = [] } = {}) {
   const { F } = ctx;
   let n = 0;
+  const placed = []; // V7 (36/37): mesas colocadas
   const nx = Math.max(1, Math.floor((r.x1 - r.x0) / 1.9)), nz = Math.max(1, Math.floor((r.z1 - r.z0) / 1.9));
   for (let a = 0; a < nx && n < max; a++) for (let b = 0; b < nz && n < max; b++) {
     const x = r.x0 + (a + 0.5) * (r.x1 - r.x0) / nx, z = r.z0 + (b + 0.5) * (r.z1 - r.z0) / nz;
@@ -104,7 +111,28 @@ function bistroTables(ctx, r, { max = 6, color = '#f8c8dc', chair = '#f8c8dc', f
     if (!F.fits(box)) continue;
     F.reserve(box);
     const rot90 = (a + b) % 2 === 1;
-    if (F.tableSet('bistro-table', 'bistro-chair', 2, { x, z, rot: rot90 ? Math.PI / 2 : 0, rot90 }, { tableParams: { color }, seatParams: { color: chair }, food: n < food.length ? [food[n]] : [], tableTop: 0.75 })) n++;
+    const tr = F.tableSet('bistro-table', 'bistro-chair', 2, { x, z, rot: rot90 ? Math.PI / 2 : 0, rot90 }, { tableParams: { color }, seatParams: { color: chair }, food: n < food.length ? [food[n]] : [], tableTop: 0.75 });
+    if (tr) { n++; placed.push({ x, z, rot: rot90 ? Math.PI / 2 : 0, seats: (tr.ents || []).filter(en => /bistro-chair/.test(en?.primitive || '')) }); }
+  }
+  return placed;
+}
+/** V7 (36/37): clientes sentados nas mesinhas (de frente para a mesa), até `max` pessoas. */
+function seatDiners(ctx, tables, { max = 4, off = 0.725 } = {}) {
+  const { R } = ctx;
+  let n = 0;
+  for (const t of tables) {
+    if (n >= max) break;
+    if (!R.chance(0.6)) continue;
+    const side = R.chance(0.5) ? 1 : -1;
+    const x = t.x + Math.sin(t.rot) * off * side, z = t.z + Math.cos(t.rot) * off * side;
+    const face = t.rot + (side > 0 ? Math.PI : 0);
+    // a cadeira de verdade (a do lado escolhido): o cliente fica ligado a ela (furniture.id), como ao sentar
+    const seat = (t.seats || [])[side > 0 ? 0 : 1];
+    if (!seat) continue;
+    seat.id ||= uid('seat');
+    const name = `Cliente ${R.pick(NAMES)}`, seed = Math.floor(R.next() * 1e9);
+    npc(ctx, x, z, face, name, 'customer', null, { pose: 'sit', furniture: { id: seat.id, kind: 'chair' }, media: serviceMedia('customer', seed, name, { force: true }) });
+    n++;
   }
   return n;
 }
@@ -138,10 +166,22 @@ function furnishIceCream(ctx) {
     F.place('topping-bar', p.c.x + sx * 1.65, p.c.z + sz * 1.65, p.rot, { pad: 0.05 }) || F.place('topping-bar', p.c.x - sx * 1.65, p.c.z - sz * 1.65, p.rot, { pad: 0.05 });
   }
   if (R.chance(0.7)) F.wallItem('freezer-chest', { sides: ['left', 'right', 'front'] });
+  // V7 (37): freezers com caixas (potes) de sabores — mais de um, nas paredes
+  // V7 (W1d): mais cubas e cores — até 6 freezers (salão grande), cada um com a cor de um sabor da paleta
+  for (let k = 0; k < (ctx.area > 40 ? 6 : 3); k++) F.wallItem('gelato-freezer', { sides: ['left', 'right', 'front'], params: { color: k % 2 ? '#f4f1ea' : PASTELS[k % PASTELS.length][0] } });
+  // sofás vermelhos de sorveteria americana (cantos)
+  if (ctx.area > 30) for (let k = 0; k < 2; k++) F.wallItem('sofa', { sides: ['left', 'right'], params: { color: '#c8102e' } });
+  // V7 (37): jukebox de sorveteria americana (cabine vermelha, luzes de neon)
+  F.wallItem('diner-jukebox', { sides: ['left', 'right', 'front'], params: { color: '#c8102e' } });
+  // V7 (W1c): piso xadrez (plano por cima do azulejo), letreiro de neon em inglês
+  F.deco('checker-floor', (i.x0 + i.x1) / 2, (i.z0 + i.z1) / 2, 0, { y: 0.006, params: { w: i.x1 - i.x0, d: i.z1 - i.z0 } });
+  const nn = F.wallSpot(1.4, 0.06, false, ['back', 'left', 'right']);
+  if (nn) F.deco('neon-sign', nn.x, nn.z, nn.rot, { params: { text: 'ICE CREAM', color: strong } });
   const m = F.wallSpot(1.2, 0.05, false, ['left', 'right']);
   if (m) F.deco('menu-board', m.x, m.z, m.rot, { params: { title: 'Sorvetes', text: 'Casquinha  R$ 9\nCopinho  R$ 11\nSundae  R$ 18\nMilkshake  R$ 16', color: strong } });
   const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
-  bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: 6, color: pastel, chair: R.chance(0.5) ? pastel : '#ffffff', food: ['food-icecream-cup', 'food-icecream-cone'] });
+  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 10 : 6, color: pastel, chair: R.chance(0.5) ? pastel : '#ffffff', food: ['food-icecream-cup', 'food-icecream-cone', 'food-icecream-cup', 'food-icecream-cone'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 5 : 3 });
   F.wallItem('potted-plant'); if (ctx.area > 30) F.wallItem('trash-can');
 }
 function iceCreamLights(ctx) {
@@ -163,7 +203,15 @@ function furnishCafe(ctx) {
   const shop = { kind: 'cafe', name, style: 'modern', items: cafeMenu() };
   const p = counterAt(ctx, 'cafe-counter', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Balcão da cafeteria' });
   if (p) {
-    npc(ctx, p.nx, p.nz, p.rot, `Barista ${R.pick(NAMES)}`, 'vendor', shop);
+    npc(ctx, p.nx, p.nz, p.rot, `Barista ${R.pick(NAMES)}`, 'barista', shop);
+    // V7 (36): segunda barista do outro lado do balcão (balcão maior, mais atendentes)
+    { const [bx, bz] = side(p.rot); npc(ctx, p.nx + bx * 0.9, p.nz + bz * 0.9, p.rot, `Barista ${R.pick(NAMES)}`, 'barista', null); }
+    // V7 (W1c): balcão maior — segundo módulo colado ao primeiro (se couber) e terceira barista na ponta
+    { const [bx, bz] = side(p.rot);
+      for (const sg of [1, -1]) { // do lado que couber (o outro lado pode ter a vitrine de doces)
+        if (!F.place('cafe-counter', p.c.x + sg * bx * 2.46, p.c.z + sg * bz * 2.46, p.rot, { pad: 0.05 })) continue;
+        npc(ctx, p.nx + sg * bx * 3.36, p.nz + sg * bz * 3.36, p.rot, `Barista ${R.pick(NAMES)}`, 'barista', null); break;
+      } }
     const [sx, sz] = side(p.rot), [fx, fz] = fwd(p.rot);
     F.place('espresso-machine', p.c.x - sx * 0.25 - fx * 0.05, p.c.z - sz * 0.25 - fz * 0.05, p.rot, { y: 1.025, force: true, noBlock: true, name: 'Máquina de espresso' });
     F.place('coffee-grinder', p.c.x + sx * 0.42 + fx * 0.14, p.c.z + sz * 0.42 + fz * 0.14, p.rot, { y: 1.025, force: true, noBlock: true });
@@ -178,7 +226,8 @@ function furnishCafe(ctx) {
     if (s) { const [fx, fz] = fwd(s.rot); F.place('coffee-table', s.x + fx * 1.0, s.z + fz * 1.0, s.rot, { pad: 0.05 }); const [sx, sz] = side(s.rot); F.place('armchair', s.x + sx * 1.6 + fx * 0.9, s.z + sz * 1.6 + fz * 0.9, s.rot - Math.PI / 2, { pad: 0.02 }); }
   }
   const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
-  bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: 6, color: '#6b4a2e', chair: '#2b2b2b', food: ['food-coffee-cappuccino', 'food-croissant', 'food-coffee-latte'] });
+  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 10 : 6, color: '#6b4a2e', chair: '#2b2b2b', food: ['food-coffee-cappuccino', 'food-croissant', 'food-coffee-latte', 'food-croissant', 'food-coffee-latte', 'food-coffee-cappuccino'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 5 : 3 });
   F.wallItem('potted-plant');
 }
 function cafeLights(ctx) {
@@ -315,6 +364,167 @@ export function buildClub(o = {}) {
 }
 EXTRA_BUILDINGS.nightclub = o => buildClub({ ...o, theme: o.theme === 'cyber' ? 'cyber' : 'modern' });
 
+// ------------------------------------------------------------------ boate grande (V7 W2e, item 38)
+// Mapa da boate (ferramenta 🏠 e tipo de mapa): salão amplo com pista central, palco do DJ (mesa, toca-discos,
+// caixas empilhadas, telão), bares dos dois lados, VIP na frente, banheiros e depósito atrás, área de fumantes e fila.
+// O lote da cidade continua usando buildClub (tamanho fixo, dentro de EXTRA_DIMS). Pequena 30×24, média 45×34,
+// grande 60×45 m. Só a sala do salão tem as 3 luzes do show (clubLights); o resto é emissivo ou material do show.
+const BIG_CLUB = { W: [30, 45, 60], D: [24, 34, 45], lobbyD: [4, 5, 6], backD: [4, 4.5, 5], restW: [6, 7, 8], dancers: [16, 26, 36], mezD: [5, 6, 7], camW: [4.5, 5, 5.5] };
+// V7 (W2i, 38): mezanino — 2º andar só nas laterais do fundo do salão (camarotes), com uma escada em cada lado.
+// O centro (palco do DJ, telão, treliças) fica sem laje: a altura é o telhado do 2º andar (6 m).
+const MEZ_STAIR_LEN = 5; // comprimento da escada (3 m de altura); a rampa sai da pista e sobe para −Z até o camarote
+const DJS = ['Nico', 'Lua', 'Kairo', 'Mia', 'Bento', 'Sol', 'Rafa', 'Vera'];
+function furnishHall(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner, w = i.x1 - i.x0, d = i.z1 - i.z0, cx = (i.x0 + i.x1) / 2;
+  const cyber = ctx.o?.theme === 'cyber' || !!ctx.plan?.cyber;
+  const title = ctx.plan?.clubName || ctx.plan?.title || 'Boate';
+  const dancers = ctx.plan?.dancers ?? 16;
+  const stageZ = i.z0 + 1.32; // palco encostado na parede (a caixa de 2,6 m começa em z0)
+  // V7 (W2i, 38): as duas escadas do mezanino ficam livres (mais 0,8 m de folga em cada ponta), antes de bares e pista
+  const mz = ctx.plan?.mezz;
+  if (mz) for (const [xa, xb] of [[mz.x1 - 1.9, mz.x1 - 0.1], [mz.x0 + 0.1, mz.x0 + 1.9]]) F.reserve({ x0: xa, x1: xb, z0: mz.zm1 - 0.8, z1: mz.zm1 + mz.stair + 0.8 });
+  // palco do DJ no fundo, centralizado; o DJ fica atrás da mesa, de frente para a pista (rot 0 = +Z)
+  // o palco procura o lugar livre mais perto do centro (uma porta de banheiro/depósito pode estar na parede)
+  let stage = null;
+  for (const off of [0, 3, -3, 6, -6, 1.5, -1.5, 9, -9]) if ((stage = F.place('dj-stage-big', cx + off, stageZ, 0, { params: { w: 10 } }))) break;
+  const cxs = stage ? stage.x : cx; // eixo da pista, das treliças e do DJ: acompanha o palco
+  if (stage) {
+    const dj = npc(ctx, cxs, i.z0 + 0.95, 0, `DJ ${R.pick(DJS)}`, 'dj');
+    dj.position[1] = 0.37; // em cima do palco (0,35 m)
+    for (const s of [-1, 1]) F.deco('led-screen', cxs + s * 7.2, i.z0 + 0.08, 0, { y: 1.6, params: { w: 4, h: 2.4 } });
+    for (const s of [-1, 1]) F.place('speaker-stack', cxs + s * 5.9, i.z0 + 0.75, 0, { pad: 0.02 });
+    for (const s of [-1, 1]) F.deco('laser-fx', cxs + s * 4.4, i.z0 + 0.9, 0, { params: { y: 2.9 } });
+  }
+  // pista: retângulo central na frente do palco; o resto do salão fica para bares, VIP e passagem
+  const top = i.z0 + 3.0, bottom = i.z1 - 3.4;
+  const fw = clamp(w - 9.6, 6, 22), fd = clamp(bottom - top, 4, 16), fcz = (top + bottom) / 2;
+  const box = { x0: cxs - fw / 2, x1: cxs + fw / 2, z0: fcz - fd / 2, z1: fcz + fd / 2 };
+  const floor = F.fits(box) ? F.reserve(box) : null;
+  if (floor) {
+    F.deco('dance-floor', cxs, fcz, 0, { params: { w: r3(fw), d: r3(fd) }, name: 'Pista de dança' });
+    for (const s of [-1, 1]) {
+      const tz = fcz + s * fd * 0.3;
+      F.deco('truss', cxs, tz, 0, { params: { l: r3(fw), y: 2.88 } });
+      for (const xs of [-0.4, -0.14, 0.14, 0.4]) F.deco('moving-head', cxs + xs * fw, tz, 0, { params: { y: 2.66 } });
+      F.deco('strobe-light', cxs + s * fw * 0.47, tz, 0, { params: { y: 2.66 } });
+    }
+    F.deco('mirror-ball', cxs, fcz, 0, { params: { y: 2.62, r: r3(clamp(Math.max(fw, fd) * 0.6, 3, 7)) } });
+    // V7 (W2e): neblina baixa sobre a pista (opacidade pelo show)
+    F.deco('fog-low', cxs, fcz, 0, { params: { w: r3(fw + 2), d: r3(fd + 2) } });
+    // caixas de som grandes nos cantos da pista
+    for (const [x, z] of [[floor.x0 - 0.9, floor.z0 - 0.4], [floor.x1 + 0.9, floor.z0 - 0.4], [floor.x0 - 0.9, floor.z1 + 0.4], [floor.x1 + 0.9, floor.z1 + 0.4]]) F.place('speaker-stack', x, z, 0, { pad: 0.02 });
+    // gente dançando: uma pessoa por célula da grade (sem sobreposição); quais células é sorteado
+    const cell = 1.7, nx = Math.max(1, Math.floor((fw - 0.8) / cell)), nz = Math.max(1, Math.floor((fd - 0.8) / cell));
+    const cells = [];
+    for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) cells.push([a, b]);
+    R.shuffle(cells);
+    if (ctx.o?.npcs !== false) for (const [a, b] of cells.slice(0, Math.min(dancers, cells.length))) {
+      const x = floor.x0 + 0.4 + a * cell + cell / 2 + R.range(-0.25, 0.25), z = floor.z0 + 0.4 + b * cell + cell / 2 + R.range(-0.25, 0.25);
+      const e = npc(ctx, x, z, Math.atan2(cxs - x, stageZ - z), `${R.pick(['Dançarino(a)', 'Clubber', 'Frequentador(a)'])} ${R.pick(NAMES)}`, 'dancer');
+      e.social = { k: 'dance', s: R.pick(DANCES), t: 0, p: e.position.slice() };
+    }
+  }
+  // bares nas duas paredes laterais: prateleira de garrafas, baristas e banquetas
+  for (const wl of [['left'], ['right']]) {
+    const bar = counterAt(ctx, 'bar-counter', { extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'restaurant', name: 'Bar — ' + title, style: 'modern', items: clubBarMenu(cyber) } } }, name: 'Bar' }, wl);
+    if (!bar) continue;
+    const [fx, fz] = fwd(bar.rot), [sx, sz] = side(bar.rot);
+    F.place('bottle-shelf-big', bar.wall[0] + fx * 0.2, bar.wall[1] + fz * 0.2, bar.rot, { force: true, params: { l: 3.6 } });
+    npc(ctx, bar.nx + fx * 0.15, bar.nz + fz * 0.15, bar.rot, `Barista ${R.pick(NAMES)}`, 'barista', { kind: 'restaurant', name: 'Bar — ' + title, style: 'modern', items: clubBarMenu(cyber) });
+    for (let k = -2.5; k <= 2.5; k += 1) F.place('stool', bar.c.x + sx * k * 0.6 + fx * 0.75, bar.c.z + sz * k * 0.6 + fz * 0.75, bar.rot, {});
+  }
+  // VIP na frente (dos dois lados da porta do salão): sofá, mesinha com espumante, corda e garçom
+  for (let s = 0; s < 2; s++) {
+    const sofa = F.wallItem('sofa', { sides: ['front'], params: { color: cyber ? '#2b1d3a' : '#5a0b1a' } });
+    if (!sofa) continue;
+    const [fx, fz] = fwd(sofa.rot), [sx, sz] = side(sofa.rot);
+    const t = F.place('coffee-table', sofa.x + fx * 1.0, sofa.z + fz * 1.0, sofa.rot, { pad: 0.02 });
+    if (t) for (const k of [-0.25, 0.25]) F.deco('food-wine', t.x + sx * k, t.z + sz * k, 0, { y: 0.45 });
+    F.deco('velvet-rope', sofa.x + fx * 2.0 + sx * 1.2, sofa.z + fz * 2.0 + sz * 1.2, sofa.rot, { params: { l: 2.4 } });
+    npc(ctx, sofa.x + sx * 1.5 + fx * 1.2, sofa.z + sz * 1.5 + fz * 1.2, sofa.rot + Math.PI, `Garçom ${R.pick(NAMES)}`, 'waiter');
+  }
+  // seguranças perto da porta do salão (a da bilheteria tem os seus, no lobby)
+  for (const s of [-1, 1]) npc(ctx, cx + s * 2.1, i.z1 - 0.7, Math.PI, `Segurança ${R.pick(['Brutus', 'Tanque', 'Rocha', 'Muralha', 'Gigante'])}`, 'guard');
+  ensureMin(ctx);
+}
+
+/** Boate grande (mapa e ferramenta 🏠). Mesmo formato de retorno que buildClub. */
+export function buildBigClub(o = {}) {
+  const R = makeRng(`boate-big-${o.seed ?? 1}`);
+  const cyber = o.theme === 'cyber' || o.layout === 'cyber';
+  const so = { size: o.size || 'medium' };
+  const W = bySize(so, BIG_CLUB.W), D = bySize(so, BIG_CLUB.D);
+  const lobbyD = bySize(so, BIG_CLUB.lobbyD), backD = bySize(so, BIG_CLUB.backD), restW = bySize(so, BIG_CLUB.restW);
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const rooms = [{ x0, x1, z0: z1 - lobbyD, z1, type: 'club-lobby' }, { x0, x1, z0: z0 + backD, z1: z1 - lobbyD, type: 'club-hall' }];
+  // atrás: banheiro masculino, feminino e depósito (o resto da largura)
+  const xm = x0 + restW, xf = xm + restW;
+  rooms.push({ x0, x1: xm, z0, z1: z0 + backD, type: 'restroom', label: 'Banheiro masculino' });
+  rooms.push({ x0: xm, x1: xf, z0, z1: z0 + backD, type: 'restroom', label: 'Banheiro feminino' });
+  rooms.push({ x0: xf, x1, z0, z1: z0 + backD, type: 'stockroom', label: 'Depósito' });
+  const title = cyber ? R.pick(['Neon Pulse', 'Club Sintético', 'Vórtex 2088', 'Cromo Club']) : R.pick(['Boate Fênix', 'Club Eclipse', 'Discoteca Galáxia', 'Vibe Club', 'Boate Pulsar']);
+  const dancers = bySize(so, BIG_CLUB.dancers);
+  // V7 (W2i, 38): 2º andar só sobre as laterais do fundo do salão (camarotes); o resto do 2º andar é vazio (sem laje)
+  const mezD = bySize(so, BIG_CLUB.mezD), camW = bySize(so, BIG_CLUB.camW);
+  const zh0 = z0 + backD, zm1 = zh0 + mezD;
+  const upRooms = [
+    { x0, x1: x0 + camW, z0: zh0, z1: zm1, type: 'club-camarote', label: 'Camarote esquerdo' },
+    { x0: x1 - camW, x1, z0: zh0, z1: zm1, type: 'club-camarote', label: 'Camarote direito' },
+    { x0: x0 + camW, x1: x1 - camW, z0: zh0, z1: zm1, type: 'club-void' },
+    { x0, x1, z0, z1: zh0, type: 'club-void' },
+    { x0, x1, z0: zm1, z1, type: 'club-void' },
+  ];
+  // sem paredes internas no 2º andar (é tudo aberto para o salão); as grades ficam por conta própria
+  const upOpen = [[0, 2], [1, 2], [0, 3], [1, 3], [0, 4], [1, 4], [2, 3], [2, 4]];
+  const mezz = { x0, x1, zm1, stair: MEZ_STAIR_LEN, camW };
+  const res = buildFromPlan({ style: 'modern', material: o.material || (cyber ? R.pick(['concrete', 'metal']) : R.pick(['concrete', 'brick', 'plaster'])), seed: `${o.seed ?? 1}-boate-big`, furnish: o.furnish !== false, roof: 'flat', origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0, power: true, theme: cyber ? 'cyber' : 'modern', doorType: cyber ? 'metal' : null },
+    { W, D, prefix: 'boate-', floors: [{ rooms, doorWidth: (a, b) => ((a.type === 'club-lobby' && b.type === 'club-hall') || (b.type === 'club-lobby' && a.type === 'club-hall') ? 2.4 : null) }, { rooms: upRooms, open: upOpen }], entrance: { x: W / 2, width: 2.2, name: 'Entrada da boate', doorType: cyber ? 'metal' : 'double' }, title, clubName: title, cyber, dancers, mezz });
+  const B = new Builder({ groupId: res.groupId, origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0 });
+  B.ents = res.entities;
+  // V7 (W2i, 38): escadas andáveis (mesmo contrato da escada rolante do shopping) e grades dos camarotes
+  for (const cx of [x1 - 1.0, x0 + 1.0]) {
+    const zStart = zm1 + MEZ_STAIR_LEN;
+    B.prop('stairs', cx, 0.02, zStart, Math.PI, {
+      name: 'Escada do mezanino', collider: 'box', level: 0, surface: 'stone',
+      params: { w: 1.2, length: MEZ_STAIR_LEN, height: 3, steps: 14, material: 'concrete', rail: true },
+      extra: { stairs: { fromLevel: 0, toLevel: 1, bottom: B.V(cx, 0.02, zStart + 0.55), top: B.V(cx, 3, zm1 - 0.55) } },
+    });
+  }
+  const grade = (x, z, rot, length) => B.prop('fence', x, 3, z, rot, { name: 'Grade do camarote', level: 1, surface: 'wood', params: { length: r3(length), height: 1.0, style: 'iron' } });
+  // frente de cada camarote (com vão de 1,7 m no pouso da escada) e as laterais/fundo que dão para o salão
+  grade((x0 + camW + x0 + 1.7) / 2, zm1 + 0.05, 0, camW - 1.7); // esquerdo: vão à esquerda (pouso da escada)
+  grade((x1 - camW + x1 - 1.7) / 2, zm1 + 0.05, 0, camW - 1.7);
+  grade(x0 + camW, (zh0 + zm1) / 2, Math.PI / 2, mezD);
+  grade(x1 - camW, (zh0 + zm1) / 2, Math.PI / 2, mezD);
+  grade((x0 + x0 + camW) / 2, zh0 + 0.05, 0, camW);
+  grade((x1 - camW + x1) / 2, zh0 + 0.05, 0, camW);
+  // fachada: toldo e letreiro do tipo, neon grande, fita de LED e cordas da fila
+  applyFacade(B, 'nightclub', { W, D, text: title });
+  B.item('neon-anim', 0, 0, z1 + 0.28, 0, { collider: 'none', name: 'Letreiro da boate', params: { text: title.toUpperCase().slice(0, 14), color: R.pick(NEONS), mode: R.pick(['cycle', 'flicker', 'scroll']), w: 4.6, y: 3.6 } });
+  B.item('led-bar', 0, 0, z1 + 0.18, 0, { collider: 'none', params: { l: r3(W - 0.4), y: 2.9 } });
+  for (const x of [-4.2, 4.2]) B.item('velvet-rope', x, 0, z1 + 1.6, Math.PI / 2, { collider: 'none', params: { l: 2.4 } });
+  // fila na calçada (clientes parados, de frente para a porta)
+  for (let k = 0; k < 7; k++) B.push(createEntity('token', { name: `Cliente ${R.pick(NAMES)}`, position: [r3(-5.5 - k * 1.1), 0.02, r3(z1 + 2.2 + (k % 2) * 0.5)], facing: r3(Math.PI), disposition: 'neutral', level: 0, npc: { role: 'customer', seed: Math.floor(R.next() * 1e9) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' } }));
+  // área de fumantes do lado de fora: banco e vasos (decoração)
+  B.item('bench-wood', W / 2 + 3.2, 0, z1 + 3.0, Math.PI / 2, { name: 'Banco (fumantes)' });
+  for (const x of [W / 2 + 2.4, W / 2 + 4.2]) B.item('potted-plant', x, 0, z1 + 5.2, 0, {});
+  const [fx, fz] = B.P(0, z1 + 3);
+  return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
+}
+T('club-hall', { label: 'Salão da boate (grande)', hub: true, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, furnish: furnishHall, lights: clubLights });
+// V7 (W2i, 38): camarote do mezanino (sofá e mesa com espumante, dois convidados) e vazio do 2º andar (sem laje, sem luz real)
+T('club-camarote', { label: 'Camarote (mezanino)', hub: false, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, lights: () => {}, furnish(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner, cx = (i.x0 + i.x1) / 2, zf = i.z1; // a grade fica em zf; o sofá de costas para a grade, virado para o salão (rot 0 = +Z)
+  const sofa = F.place('sofa', cx, zf - 1.0, 0, { pad: 0.02 });
+  const t = F.place('coffee-table', cx, zf - 2.3, 0, { pad: 0.02 });
+  if (t) for (const k of [-0.25, 0.25]) F.deco('food-wine', t.x + k, t.z, 0, { y: 0.45 });
+  if (sofa) npc(ctx, cx - 1.1, zf - 0.6, 0, `Convidado ${R.pick(NAMES)}`, 'vip');
+  npc(ctx, cx + 1.1, zf - 0.6, 0, `Convidado ${R.pick(NAMES)}`, 'vip');
+} });
+T('club-void', { label: 'Vazio do salão (2º andar)', noFloor: true, leaf: true, windows: false, lights: () => {}, furnish() {} });
+
 /** Loja de rua pequena (sorveteria/cafeteria) para a cidade. */
 function buildShopfront(kind, o = {}) {
   const R = makeRng(`${kind}-${o.seed ?? 1}`);
@@ -327,7 +537,8 @@ function buildShopfront(kind, o = {}) {
     { W, D, prefix: 'loja-', floors: [{ rooms: rooms.map(r => (r.type === front ? { ...r, storefront: true } : r)) }], entrance: { x: W / 2, width: 1.4, name: 'Entrada — ' + title }, title, shopName: title });
   const B = new Builder({ groupId: res.groupId, origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0 });
   B.ents = res.entities;
-  B.item('store-sign', 0, 0.3, z1 + 0.17, 0, { collider: 'none', params: { text: title.toUpperCase().slice(0, 18), color: kind === 'cafe' ? '#e8c66a' : '#ff4f8b', bg: kind === 'cafe' ? '#2a1a12' : '#fff8f0' } });
+  // V7 (35): fachada do tipo (toldo, letreiro e marco) — a cidade não passa por assemble
+  if (!applyFacade(B, kind, { W, D, text: title })) B.item('store-sign', 0, 0.3, z1 + 0.17, 0, { collider: 'none', params: { text: title.toUpperCase().slice(0, 18), color: kind === 'cafe' ? '#e8c66a' : '#ff4f8b', bg: kind === 'cafe' ? '#2a1a12' : '#fff8f0' } });
   if (kind === 'cafe') for (const s of [-1, 1]) { B.item('bistro-table', s * 3, 0, z1 + 1.4, 0, { params: { color: '#6b4a2e' } }); B.item('bistro-chair', s * 3 + 0.5, 0, z1 + 1.4, -Math.PI / 2, { params: { color: '#2b2b2b' } }); }
   else B.item('icecream-cart', 3.2, 0, z1 + 1.6, 0, { extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'icecream', name: 'Carrinho de picolé', style: 'modern', items: iceCreamMenu().filter(x => /Picol/.test(x.name)) } } }, name: 'Carrinho de sorvete' });
   const [fx, fz] = B.P(0, z1 + 3);
@@ -341,17 +552,18 @@ const SHOP_LAYOUTS = [['street', 'Loja de rua'], ['mall', 'Loja de shopping']];
 function genShopKind(kind) {
   return (o, R) => {
     if (o.layout === 'mall') return generateMap('mall', { ...o, mustStores: [kind === 'cafe' ? 'store-cafe' : 'store-icecream'] });
-    const W = bySize(o, [9, 10.5, 12]), D = bySize(o, [9, 10.5, 12]);
+    // V7 (36/37): cafeteria e sorveteria de rua maiores (balcão, mesas, freezers e sofás)
+    const W = bySize(o, [13, 15.5, 18]), D = bySize(o, [15, 18, 21]);
     const front = kind === 'cafe' ? 'cafe-floor' : 'icecream-floor';
     const title = kind === 'cafe' ? R.pick(['Café Grão Nobre', 'Cafeteria Aroma', 'Coffee & Prosa', 'Café do Largo']) : R.pick(['Sorveteria Polo Norte', 'Gelateria Bella', 'Sorvetes da Praça', 'Pinguim Gelado']);
     const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2, zb = z0 + 3.75;
     const rooms = [{ x0, x1, z0: zb, z1, type: front, storefront: true }, { x0, x1: 0, z0, z1: zb, type: 'stockroom' }, { x0: 0, x1, z0, z1: zb, type: 'restroom' }];
-    return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, shopName: title, signColor: kind === 'cafe' ? '#e8c66a' : '#ff4f8b' }, { title });
+    return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, shopName: title, facade: kind, signColor: kind === 'cafe' ? '#e8c66a' : '#ff4f8b' }, { title });
   };
 }
 function genClub(o, R) {
   const cyber = o.layout === 'cyber';
-  const c = buildClub({ ...o, theme: cyber ? 'cyber' : 'modern', origin: [0, 0], rotation: 0, baseY: 0 });
+  const c = buildBigClub({ ...o, theme: cyber ? 'cyber' : 'modern', origin: [0, 0], rotation: 0, baseY: 0 }); // V7 (W2e, 38): mapa com o salão grande (a cidade usa buildClub)
   const B = new Builder({ groupId: c.groupId });
   B.ents = c.entities;
   const [W, D] = c.size, big = Math.max(W, D) + 12;
@@ -476,3 +688,5 @@ registerEstablishment({ id: 'nightclub', label: 'Boate', icon: '🪩', desc: 'Pi
 registerEstablishment({ id: 'onsen', label: 'Fonte termal (onsen)', icon: '♨️', desc: 'Casa de banho japonesa: recepção, vestiários, fontes de água quente ao ar livre com pedras, vapor e cerca de bambu', fn: genOnsen, cat: 'tema', modernOnly: true, noTool: true, layouts: [['feudal', 'Japão feudal'], ['modern', 'Japão moderno']] });
 
 export { genOnsen, genClub, buildShopfront, ROOM_TYPES, circlePts, snapTo, PRODUCT_LIST };
+// V7 (W1d): auxiliares usados pelos tipos de comida novos (places/foodTypes.js)
+export { counterAt, npc, bistroTables, seatDiners, warm, fwd, side, NAMES };

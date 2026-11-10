@@ -567,17 +567,36 @@ export class PostFX {
       this.volPass = new VolumetricPass(this.renderer, this.camera);
       this.volPass.setSize(w, h);
       c.insertPass(this.volPass, c.passes.indexOf(this.atmosphere));
-    } else if (!wantVol && this.volPass) { c.removePass(this.volPass); this.volPass.dispose(); this.volPass = null; }
+      this._prepPass(this.volPass);
+    } else if (!wantVol && this.volPass) { this._drop(this.volPass); this.volPass = null; }
     if (s.dof && !this.dofPass) {
       this.dofPass = new DoFPass(this.renderer, this.camera);
       this.dofPass.setSize(w, h);
       c.insertPass(this.dofPass, c.passes.indexOf(this.atmosphere) + 1);
-    } else if (!s.dof && this.dofPass) { c.removePass(this.dofPass); this.dofPass.dispose(); this.dofPass = null; }
+      this._prepPass(this.dofPass);
+    } else if (!s.dof && this.dofPass) { this._drop(this.dofPass); this.dofPass = null; }
     this.dofPass?.setParams(s.dofStrength ?? 0.45, s.dofRange ?? 0.35);
   }
 
+  /**
+   * V7-P2: o passe novo nasce DESLIGADO e só liga quando os programas dele terminaram de compilar em segundo plano
+   * (prepare → compileAsync). Antes, o 1º quadro com DoF/volumétrica compilava ~40 programas de uma vez (travava).
+   * Se o passe for removido enquanto compila, não liga.
+   */
+  _prepPass(pass) {
+    pass.enabled = false;
+    const on = () => { if (pass === this.volPass || pass === this.dofPass) pass.enabled = true; };
+    Promise.resolve(pass.prepare?.()).then(on, on);
+  }
+
+  /** V7-P2: tira o passe da cadeia já; o dispose espera a compilação dele (senão o compileAsync consulta programa apagado). */
+  _drop(pass) {
+    this.composer.removePass(pass);
+    Promise.resolve(pass._ready).then(() => pass.dispose());
+  }
+
   /** Os fachos de spot (lanterna/faróis) estão sendo desenhados pelo passe volumétrico? (o cone antigo some) */
-  get beamsActive() { return !!(this.volPass && this.settings.lightBeams); }
+  get beamsActive() { return !!(this.volPass?.enabled && this.settings.lightBeams); }
 
   /** Luz ambiente extra deste cliente (óculos de visão noturna amplificam a luz residual). */
   get fxAmbient() { return (this._resolved?.nv || 0) * 0.55; }

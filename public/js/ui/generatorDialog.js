@@ -13,22 +13,26 @@ import '../build/horror.js'; // registra o gerador de terror
 import '../build/church.js'; // V5 (60): igreja (sozinha e nas vilas/cidades)
 import { autoCounts } from '../build/city.js'; // V5 (T1): cidades/vilas inteiras, formatos, contadores, vila e cidade de terror
 import '../build/themes.js'; // registra Japão feudal, Tóquio e cyberpunk
+import '../build/themeCity.js'; // V6 (25): Tóquio, cyberpunk e Japão feudal no padrão das cidades/vilas (por cima dos de themes.js)
 import '../build/assetsAsia.js';
 import '../build/assetsCyber.js';
+import '../build/cyberBlockAssets.js'; // V7 (U, 1-2): contêiner, horta, caixa d'água, chaminé, casa empilhada, telhados
 import '../build/assetsHorror.js';
+import '../build/assetsSilent.js'; // V7 (T, 21): cartazes de desaparecido, fita, abismo, papéis, barricada
 import { install as installDoors } from '../build/doorsClient.js';
 import { DOOR_TYPES } from '../build/doorTypes.js';
 import { findRooms, roomAt, decorate, DARK_SCENE } from '../build/horrorDecor.js';
 import { analyzeImage, planToEntities, drawAnalysis } from '../build/imageMap.js';
 import { WATER_KINDS, decorateWaterFallback } from '../build/waterDecor.js';
 import { validateMap } from '../build/validate.js';
+import { linkCave } from '../build/caveLink.js'; // V7-Y (3, item 40): caverna gerada e ligada por ATP à entrada do morro
 import { MEDIA_TYPES } from '../engine/entities/tokenView.js';
 
 const CATS = [['mapa', '🗺️ Mapas'], ['estab', '🏪 Estabelecimentos'], ['tema', '🌏 Temas'], ['terror', '🩸 Terror']];
 const SHOP_KINDS = [['', 'Aleatória'], ['clothes', 'Roupas'], ['weapons', 'Armas'], ['accessories', 'Joias e acessórios'], ['barber', 'Cabeleireiro'], ['general', 'Armazém']];
 
 /** NPCs gerados (vendedores, cabeleireiro…) ganham um visual aleatório: boneco do pacote A ou folha 2D. */
-async function dressNpcs(app, sceneId, ids) {
+export async function dressNpcs(app, sceneId, ids) {
   const st = app.store;
   if (MEDIA_TYPES.doll && app.shops?.importStyles) for (const id of ids) {
     const e = st.entity(id, sceneId), sh = e?.kind === 'token' ? e.shop : e?.interact?.shop;
@@ -68,7 +72,12 @@ const randSeed = () => Math.floor(Math.random() * 999999) + 1;
 const THEMES = {
   dungeon: { key: 'material', label: 'Paredes', options: [['stone', 'Pedra'], ['brick', 'Tijolo'], ['rock', 'Rocha bruta']] },
   tavern: { key: 'material', label: 'Construção', options: [['wood', 'Madeira'], ['stone', 'Pedra'], ['brick', 'Tijolo'], ['plaster', 'Reboco']] },
+  // V7-Y (1): relevo das vilas (colinas é o padrão; plano = como era antes)
+  village: { key: 'relief', label: 'Relevo', options: [['hills', 'Colinas e morros'], ['soft', 'Suave'], ['plain', 'Plano']] },
+  // V7-Y (1): a cidade medieval também tem relevo (muralha, castelo em morro, rio num vale)
+  'medieval-city': { key: 'relief', label: 'Relevo', options: [['hills', 'Colinas e morros'], ['soft', 'Suave'], ['plain', 'Plano']] },
   city: { key: 'night', label: 'Horário', options: [['auto', 'Aleatório'], ['day', 'Dia'], ['night', 'Noite']] },
+  'japan-modern': { key: 'night', label: 'Horário', options: [['auto', 'Aleatório'], ['day', 'Dia'], ['night', 'Noite']] }, // V6 (25)
 };
 
 // ------------------------------------------------------------------ pré-visualização 2D
@@ -228,7 +237,7 @@ function flattenScene(sc, keys = ['environment', 'weather']) {
   return out;
 }
 
-async function createInBatches(app, ents, sceneId, onProgress) {
+export async function createInBatches(app, ents, sceneId, onProgress) {
   const ids = [];
   for (let i = 0; i < ents.length; i += BATCH) {
     const r = await app.store.createEntities(ents.slice(i, i + BATCH), sceneId);
@@ -250,8 +259,9 @@ export function install(app) {
   const st = app.store;
   const S = {
     type: 'dungeon', cat: 'mapa', style: 'modern', culture: '', shopKind: '', layout: '', size: 'medium', theme: {}, seed: randSeed(), building: 'house', furnish: true, lights: true, traps: true, sky: true, dest: 'new', water: 'none',
+    moat: 'auto', cave: true, // V7-Y (2, 3): fosso com água ('auto' = só cidade grande) e entrada de caverna (cidade medieval)
     decor: { dirt: true, destruction: true, blood: true, monsters: true, darker: true, intensity: 0.7 }, lastDecor: [],
-    img: { file: null, an: null, ppm: 20, ppmAuto: true, threshold: 0, doors: true, colors: true, furnish: true, asFloor: false, style: 'modern', dest: 'new', res: null },
+    img: { file: null, an: null, ppm: 20, ppmAuto: true, threshold: 0, doors: true, colors: true, furnish: true, asFloor: false, style: 'modern', dest: 'new', res: null, mode: 'auto', outside: 'auto', asFloorSet: false, furnishSet: false },
     house: { style: 'medieval', material: 'wood', width: 9, depth: 7.5, floors: 1, roof: 'gable', rotation: 0, seed: randSeed(), furnish: true, interiorWalls: true },
     grass: { amt: 'normal', h: 0 }, // V5 (46): quantidade e altura da grama dos mapas gerados
     counts: {}, // V5 (58): quantas construções de cada tipo, por tipo de mapa (vazio = automático)
@@ -271,6 +281,7 @@ export function install(app) {
     if (meta?.shop && S.shopKind) o.shopKind = S.shopKind;
     if (meta?.layouts && S.layout) o.layout = S.layout;
     if (meta?.counts) { const c = S.counts[S.type]; if (c && Object.keys(c).length) o.counts = { ...c }; }
+    if (S.type === 'medieval-city') { o.moat = S.moat; o.cave = S.cave; }
     const th = THEMES[S.type];
     if (th) {
       const v = S.theme[S.type] ?? th.options[0][0];
@@ -323,6 +334,8 @@ export function install(app) {
       target = [r];
     }
     const res = decorate(ents, target, { ...S.decor, seed: Date.now() });
+    // V7 (T, 3): monstros aleatórios e corpos (tokens) da decoração ficam prontos e vestidos antes de criar
+    try { const { dressGenerated } = await import('../npc/cityFolk.js'); await dressGenerated(app, res.create); } catch (err) { console.warn('[decorar] tokens', err); }
     try {
       const ups = res.update.filter(u => u.id).map(u => ({ id: u.id, changes: u.changes }));
       if (ups.length) await st.updateEntities(ups);
@@ -340,20 +353,21 @@ export function install(app) {
     if (!I.file) return;
     stat.textContent = '🔎 Lendo a imagem (worker)…';
     try {
-      I.an = await analyzeImage(I.file, { ppm: I.ppm, threshold: I.threshold || null, doors: I.doors, colors: I.colors });
-      // escala automática pela espessura das paredes (~20 cm), até o mestre digitar a dele
-      const sg = I.an.result.suggestPpm ? Math.round(I.an.result.suggestPpm / I.an.scale) : null;
-      if (I.ppmAuto && sg && sg >= 6 && sg <= 300 && Math.abs(sg - I.ppm) / I.ppm > 0.25) {
-        I.ppm = sg; I.onPpm?.(sg);
-        stat.textContent = `🔎 Escala estimada: ${sg} px/m — relendo…`;
-        I.an = await analyzeImage(I.file, { ppm: I.ppm, threshold: I.threshold || null, doors: I.doors, colors: I.colors });
-      }
+      // V7: escala automática no worker (grade da imagem = 1,5 m por quadrado; senão o tamanho do desenho), calculada
+      // UMA vez — antes a "sugerida" realimentava a si mesma (e ficava presa entre imagens) e o mapa saía com 3–6 m
+      I.an = await analyzeImage(I.file, { ppm: I.ppmAuto ? null : I.ppm, threshold: I.threshold || null, doors: I.doors, colors: I.colors, mode: I.mode, outside: I.outside });
+      const r = I.an.result;
+      if (I.ppmAuto) { I.ppm = Math.round(I.an.ppmUsed * 10) / 10; I.onPpm?.(I.ppm); }
+      // battlemap: a própria imagem é o chão e já traz os móveis desenhados (o mestre pode mudar)
+      if (!I.asFloorSet) I.setAsFloor?.(r.mode === 'map');
+      if (!I.furnishSet) I.setFurnish?.(r.mode !== 'map');
       drawAnalysis(prev, I.an);
       I.res = planToEntities(I.an, { ppm: I.ppm, style: I.style, furnish: I.furnish, useAsFloor: I.asFloor, seed: S.seed });
       const v = validateMap(I.res.entities);
-      const r = I.an.result, s = I.res.stats;
-      const sug = r.suggestPpm ? Math.round(r.suggestPpm / I.an.scale) : null;
-      stat.textContent = `${s.walls} paredes · ${s.doors} portas · ${s.rooms} cômodos${s.water ? ` · ${s.water} água` : ''}${s.grass ? ` · ${s.grass} grama` : ''} · ${I.res.size[0]}×${I.res.size[1]} m${sug && Math.abs(sug - I.ppm) / I.ppm > 0.35 ? ` · escala sugerida ≈ ${sug} px/m` : ''}${v.errors.length ? ` · ⚠️ ${v.errors.length} problema(s)` : ' · ✔ ok'}`;
+      const s = I.res.stats;
+      const kind = r.mode === 'map' ? '🗺️ battlemap' : '📐 planta';
+      const scl = r.ppmSrc === 'grid' ? `grade da imagem: 1 quadrado = 1,5 m (${Math.round(r.grid.period / I.an.scale)} px)` : r.ppmSrc === 'auto' ? `escala estimada: ${I.ppm} px/m (ajuste se precisar)` : `${I.ppm} px/m`;
+      stat.textContent = `${kind} · ${s.walls} paredes · ${s.doors} portas · ${s.rooms} cômodos${s.water ? ` · ${s.water} água` : ''}${s.grass ? ` · ${s.grass} grama` : ''} · ${I.res.size[0]}×${I.res.size[1]} m · ${scl}${v.errors.length ? ` · ⚠️ ${v.errors.length} problema(s)` : ' · ✔ ok'}`;
       if (v.errors.length) console.warn('[planta] validação', v.errors);
     } catch (err) { console.error('[planta]', err); stat.textContent = 'Falha ao ler a imagem: ' + err.message; }
   }
@@ -365,10 +379,11 @@ export function install(app) {
       const res = planToEntities(I.an, { ppm: I.ppm, style: I.style, furnish: I.furnish, useAsFloor: I.asFloor, seed: S.seed, name: I.file?.name?.replace(/\.[^.]+$/, '') });
       let sceneId, ents = res.entities;
       let bg = null;
+      const [ox, oz] = res.offset || [0, 0]; // V7: deslocamento que alinha a grade da imagem com a da mesa
       if (I.asFloor && app.uploadFile) {
         stat.textContent = 'Enviando a imagem…';
         const asset = await app.uploadFile(I.file);
-        bg = { image: asset.url, width: res.size[0], height: res.size[1], offsetX: 0, offsetZ: 0, color: '#3b3d40' };
+        bg = { image: asset.url, width: res.size[0], height: res.size[1], offsetX: ox, offsetZ: oz, color: '#3b3d40' };
       }
       if (I.dest === 'new') {
         const sc = { ...res.scene, ...(bg ? { background: bg } : {}) };
@@ -379,7 +394,7 @@ export function install(app) {
         const t = app.cameras.target, cs = cellMeters(st.scene);
         const dx = Math.round(t.x / cs) * cs, dz = Math.round(t.z / cs) * cs;
         offsetEntities(ents, dx, dz);
-        if (bg) await st.updateScene(sceneId, { 'background.image': bg.image, 'background.width': bg.width, 'background.height': bg.height, 'background.offsetX': dx, 'background.offsetZ': dz });
+        if (bg) await st.updateScene(sceneId, { 'background.image': bg.image, 'background.width': bg.width, 'background.height': bg.height, 'background.offsetX': dx + ox, 'background.offsetZ': dz + oz });
       }
       stat.textContent = 'Criando objetos…';
       await createInBatches(app, ents, sceneId, (n, total) => { stat.textContent = `Criando objetos ${n}/${total}…`; });
@@ -417,10 +432,22 @@ export function install(app) {
         }
         if (S.sky) await st.updateScene(sceneId, flattenScene(res.scene));
       }
+      // V6 (26): NPCs easter egg (raros, 1 de cada por mapa) — ponto central: npc/easterEggs.js
+      try { const { eggsForGenerated } = await import('../npc/easterEggs.js'); await eggsForGenerated(app, ents, { sceneId: S.dest === 'new' ? null : sceneId }); } catch (err) { console.warn('[gerador] easter eggs', err); }
       // V5 (T1): NPCs vestidos antes de criar (elenco de receitas compartilhadas — npc/cityFolk.js)
       try { const { dressGenerated } = await import('../npc/cityFolk.js'); await dressGenerated(app, ents); } catch (err) { console.warn('[gerador] NPCs', err); }
       status.textContent = 'Criando objetos…';
       const ids = await createInBatches(app, ents, sceneId, (n, total) => { status.textContent = `Criando objetos ${n}/${total}…`; });
+      // V7-Y (3, item 40): a entrada da caverna do morro vira um par de ATPs com uma caverna gerada (cena nova)
+      const caveIdx = res.city?.cave ? ents.findIndex(e => e.kind === 'gmarea' && e.name === 'Entrada da caverna') : -1;
+      if (caveIdx >= 0 && S.cave !== false) {
+        const cityAtp = ids.length === ents.length ? ids[caveIdx] : Object.values(st.state.scenes[sceneId]?.entities || {}).find(e => e.kind === 'gmarea' && e.name === 'Entrada da caverna')?.id;
+        if (cityAtp) {
+          status.textContent = 'Gerando a caverna…';
+          try { await linkCave(app, { seed: S.seed, citySid: sceneId, cityAtp, createInBatches }); app.toast('🕳️ Caverna gerada: a entrada do morro leva a ela (ATP).', 'ok'); }
+          catch (err) { console.warn('[gerador] caverna', err); app.toast('Caverna não ligada: ' + err.message, 'error'); }
+        }
+      }
       if (S.dest === 'new') st.viewScene(sceneId);
       setTimeout(() => dressNpcs(app, sceneId, ids), 300);
       status.textContent = '';
@@ -451,6 +478,8 @@ export function install(app) {
     S.busy = true;
     try {
       const res = buildOne(origin, baseY);
+      // V6 (26): NPCs easter egg também na construção avulsa
+      try { const { eggsForGenerated } = await import('../npc/easterEggs.js'); await eggsForGenerated(app, res.entities, { sceneId: st.viewSceneId }); } catch (err) { console.warn('[casa] easter eggs', err); }
       const ids = await createInBatches(app, res.entities, st.viewSceneId);
       app.toast(`🏠 ${S.building !== 'house' ? (ESTABLISHMENTS.find(x => x.id === S.building)?.label || 'Estabelecimento') : S.house.floors >= 6 ? 'Prédio' : 'Casa'} criado(a) (${ids.length} objetos)`, 'ok');
       setTimeout(() => dressNpcs(app, st.viewSceneId, ids), 300);
@@ -598,24 +627,29 @@ export function install(app) {
     return { el: box, draw };
   }
 
-  /** V5 (58): quantas construções de cada tipo (vazio = automático pelo tamanho; o número sugerido aparece apagado). */
+  /**
+   * V5 (58): quantas construções de cada tipo (vazio = automático pelo tamanho; o número sugerido aparece apagado).
+   * Tipos de mapa com outra coisa para contar (ex.: enigmas da masmorra) informam countsLabel/countsHint e
+   * autoText (texto no lugar do número automático, ex. "sorteio").
+   */
   function countsBox(meta) {
     const cs = (S.counts[S.type] ||= {});
-    const auto = autoCounts(S.type, S.size);
+    const auto = meta.autoText ? {} : autoCounts(S.type, S.size);
+    const autoLabel = id => meta.autoText || `${auto[id] ?? 0} auto`;
     const grid = h('div.gen-grid', { style: { gridTemplateColumns: 'auto 58px auto 58px', marginTop: '4px' } });
     for (const [id, label, icon] of meta.counts) {
       const inp = h('input', {
-        type: 'number', min: '0', max: id.startsWith('house') ? '80' : '30', step: '1', placeholder: `${auto[id] ?? 0} auto`, value: cs[id] ?? '', title: `${label} — vazio = automático (${auto[id] ?? 0})`,
+        type: 'number', min: '0', max: id.startsWith('house') ? '80' : '30', step: '1', placeholder: autoLabel(id), value: cs[id] ?? '', title: `${label} — vazio = ${meta.autoText || `automático (${auto[id] ?? 0})`}`,
         onchange: e => { const v = e.target.value; if (v === '') delete cs[id]; else cs[id] = Math.max(0, Math.round(+v) || 0); refreshMapRef?.(); },
       });
       grid.append(h('span', { title: label }, `${icon} ${label}`), inp);
     }
     const n = Object.keys(cs).length;
     const det = h('details', { style: { gridColumn: '1 / -1' }, ...(n ? { open: true } : {}) },
-      h('summary', `🏢 Quantas construções${n ? ` (${n} escolhida(s))` : ' (automático)'}`),
+      h('summary', `${meta.countsLabel || '🏢 Quantas construções'}${n ? ` (${n} escolhida(s))` : ` (${meta.autoText || 'automático'})`}`),
       grid,
       h('div.gen-actions', h('button.mini', { onclick: () => { S.counts[S.type] = {}; drawThemeRef?.(); refreshMapRef?.(); } }, '↺ Tudo automático')),
-      h('div.hint', 'Vazio = automático pelo tamanho do mapa. Muitas construções deixam o mapa maior (ele cresce para caber) e mais pesado.'));
+      h('div.hint', meta.countsHint || 'Vazio = automático pelo tamanho do mapa. Muitas construções deixam o mapa maior (ele cresce para caber) e mais pesado.'));
     return det;
   }
   let refreshMapRef = null, drawThemeRef = null;
@@ -657,6 +691,8 @@ export function install(app) {
         const th = THEMES[S.type];
         const meta = MAP_TYPES.find(t => t.id === S.type) || {};
         if (th) themeRow.append(h('span', th.label), selectEl(th.options, S.theme[S.type] ?? th.options[0][0], v => { S.theme[S.type] = v; refreshMap(); }));
+        // V7-Y (2, 3): fosso com água em volta da muralha (cidades médias e grandes) e entrada de caverna no morro
+        if (S.type === 'medieval-city') themeRow.append(h('span', 'Fosso'), selectEl([['auto', 'Automático (cidade grande)'], ['on', 'Ligado'], ['off', 'Desligado']], S.moat, v => { S.moat = v; refreshMap(); }), check('Caverna ligada (ATP)', S.cave, v => { S.cave = v; refreshMap(); }));
         if (meta.styles) themeRow.append(h('span', 'Época'), selectEl(meta.styles, S.style, v => { S.style = v; refreshMap(); }));
         if (meta.culture) themeRow.append(h('span', 'Cozinha'), selectEl([['', 'Aleatória'], ...CULTURES.map(c => [c.id, c.label])], S.culture, v => { S.culture = v; refreshMap(); }));
         if (meta.shop) themeRow.append(h('span', 'Loja'), selectEl(SHOP_KINDS, S.shopKind, v => { S.shopKind = v; refreshMap(); }));
@@ -726,6 +762,11 @@ export function install(app) {
         mapPrev.el,
         h('div.gen-actions', h('button', { title: 'Nova semente', onclick: () => { S.seed = randSeed(); seed.sync(); refreshMap(); } }, '🎲 Outra versão'), genBtn),
         status,
+        // V5 (pacote X, pedido 7): prancheta para desenhar o mapa (estradas, água, zonas, cômodos, pontos, relevo)
+        h('div.gen-actions',
+          h('button', { 'data-act': 'mapdraw-open', title: 'Prancheta vista de cima: desenhe estradas, rios, lagos, zonas (casas, lojas, praça, floresta…), cômodos, pontos e relevo; o gerador cria o mapa a partir do desenho', onclick: () => app.mapDraw?.open({ size: { small: 80, medium: 120, large: 160 }[S.size] || 120, style: /city/.test(S.type) ? 'modern' : 'medieval', horror: /horror/.test(S.type), counts: S.counts[/city/.test(S.type) ? S.type : 'village'] || {}, grass: { ...S.grass }, sky: S.sky, seed: S.seed }) }, '✏️ Desenhar mapa'),
+          h('button', { 'data-act': 'mapdraw-over', title: 'Abre a prancheta com o mapa desta cena (estradas, água, construções e florestas detectadas) para desenhar por cima', onclick: () => app.mapDraw?.open({ over: true, grass: { ...S.grass } }) }, '🖍️ Desenhar sobre o mapa atual'),
+        ),
 
         grassUi.el,
 
@@ -773,16 +814,23 @@ export function install(app) {
           const I = S.img;
           const prev = h('canvas.gen-preview');
           const stat = h('span.gen-stat');
-          const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: e => { I.file = e.target.files?.[0] || null; I.ppmAuto = true; analyzePlan(prev, stat); } });
+          // V7: arquivo novo volta para o automático (escala, chão de imagem, mobília)
+          const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: e => { I.file = e.target.files?.[0] || null; I.ppmAuto = true; I.asFloorSet = false; I.furnishSet = false; analyzePlan(prev, stat); } });
           const reanalyze = () => { clearTimeout(I._t); I._t = setTimeout(() => analyzePlan(prev, stat), 250); };
           const ppmIn = numberEl(I.ppm, 2, 400, 1, v => { I.ppm = Math.max(2, v || 20); I.ppmAuto = false; reanalyze(); });
           I.onPpm = v => { ppmIn.value = String(v); };
           const createBtn = h('button.primary', { onclick: () => createPlan(createBtn, stat) }, '🧱 Criar mapa da planta');
+          const furnishChk = check('Mobiliar cômodos', I.furnish, v => { I.furnish = v; I.furnishSet = true; reanalyze(); });
+          const floorChk = check('Usar a imagem como chão', I.asFloor, v => { I.asFloor = v; I.asFloorSet = true; reanalyze(); });
+          I.setFurnish = v => { I.furnish = v; furnishChk.querySelector('input').checked = v; };
+          I.setAsFloor = v => { I.asFloor = v; floorChk.querySelector('input').checked = v; };
           return [
             h('div.lp-section', h('span', '🖼️ Planta de imagem (PNG)')),
             file,
             h('div.gen-grid',
-              h('span', 'Escala (px/m)'), h('div.gen-row', ppmIn, h('button.mini', { title: 'Escala automática (pela espessura das paredes)', onclick: () => { I.ppmAuto = true; const r = I.an?.result; if (r?.suggestPpm) { I.ppm = Math.round(r.suggestPpm / I.an.scale); ppmIn.value = String(I.ppm); } reanalyze(); } }, '✨')),
+              h('span', 'Tipo'), selectEl([['auto', 'Automático'], ['lines', 'Planta (traços no papel)'], ['map', 'Battlemap (colorida)']], I.mode, v => { I.mode = v; reanalyze(); }),
+              h('span', 'Fora do desenho'), selectEl([['auto', 'Automático'], ['wall', 'Rocha / vazio (parede)'], ['floor', 'Chão (terreno)']], I.outside, v => { I.outside = v; reanalyze(); }),
+              h('span', 'Escala (px/m)'), h('div.gen-row', ppmIn, h('button.mini', { title: 'Escala automática (grade da imagem = 1,5 m por quadrado; senão o tamanho do desenho)', onclick: () => { I.ppmAuto = true; reanalyze(); } }, '✨')),
               h('span', 'Escuro (limiar)'), h('input', { type: 'range', min: 0, max: 200, step: 5, value: I.threshold, title: '0 = automático', onchange: e => { I.threshold = +e.target.value; reanalyze(); } }),
               h('span', 'Estilo'), selectEl([['modern', 'Moderno'], ['medieval', 'Medieval']], I.style, v => { I.style = v; reanalyze(); }),
               h('span', 'Destino'), selectEl([['new', 'Nova cena'], ['here', 'Cena atual (no centro da vista)']], I.dest, v => { I.dest = v; }),
@@ -790,12 +838,12 @@ export function install(app) {
             h('div.gen-checks',
               check('Portas nos vãos', I.doors, v => { I.doors = v; reanalyze(); }),
               check('Água/grama pela cor', I.colors, v => { I.colors = v; reanalyze(); }),
-              check('Mobiliar cômodos', I.furnish, v => { I.furnish = v; reanalyze(); }),
-              check('Usar a imagem como chão', I.asFloor, v => { I.asFloor = v; reanalyze(); }),
+              furnishChk,
+              floorChk,
             ),
             prev, stat,
             h('div.gen-actions', createBtn),
-            h('div.hint', 'Linhas escuras viram paredes (traços finos como cotas e arcos de porta são ignorados), vãos viram portas, regiões fechadas viram cômodos com piso e mobília; azul = água e verde = grama. Ajuste a escala: quantos pixels da imagem valem 1 metro.'),
+            h('div.hint', 'Planta (traços no papel): paredes cheias, hachuradas ou contornadas viram paredes (texto, cotas e arcos de porta são ignorados), vãos viram portas, regiões fechadas viram cômodos com piso e mobília. Battlemap (mapa colorido visto de cima): o fundo preto/pergaminho vira rocha, a grama em volta é chão, paredes desenhadas escuras viram paredes, azul vira água; a imagem vira o chão e a grade dela (1 quadrado = 1,5 m) é alinhada com a da mesa. Escala: quantos pixels da imagem valem 1 metro (✨ = automático).'),
           ];
         })(),
 

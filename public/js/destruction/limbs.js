@@ -159,6 +159,8 @@ export function installLimbs(app, { drops, trails, debris } = {}) {
 
   /** Jato de sangue (gotas que caem) — usado no toco e nos golpes fortes. */
   function spurt(o, dir, n = 1) {
+    // V7 (44): jato arterial com física (cone estreito, névoa, gotas grossas que caem no chão de verdade)
+    if (app.blood?.emit) { app.blood.emit(o, dir, Math.max(0.25, n * 0.6), { back: 0, drip: n > 0.6, fan: 0.22 }); trails?.smokePuff(o.clone(), { v: [dir.x * 0.5, 0.15, dir.z * 0.5], life: 0.6, s0: 0.1, s1: 0.4, c: [0.32, 0.01, 0.015], a: 0.3 }); return; }
     if (!drops) return;
     const count = Math.round(14 * n);
     for (let i = 0; i < count; i++) {

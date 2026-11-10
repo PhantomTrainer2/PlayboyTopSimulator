@@ -88,7 +88,10 @@ export function createInventoryApi(app) {
     }
     if ((e.ownerIds || []).includes(uid)) return { ok: true, own: true };
     if (isLocked(e, inv) && !hasKeyFor(e)) return { ok: false, reason: '🔒 Está trancado', locked: true };
-    if (nearOK(e, tok)) return { ok: true };
+    if (nearOK(e, tok)) {
+      const wall = app.reach?.check(e, tok?.id); // V6 (20): do outro lado da parede/porta fechada não alcança
+      return wall ? { ok: false, reason: wall, wall: true } : { ok: true };
+    }
     return { ok: false, reason: 'Longe demais — chegue a até 2 m', far: true };
   }
 

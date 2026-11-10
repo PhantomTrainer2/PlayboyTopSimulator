@@ -5,6 +5,8 @@
 // (açougueiro, médico, enfermeira, cabeleireiro, padre, encapuzado…). Sem o tipo 'doll' instalado, não mexe em nada
 // (o diálogo continua vestindo do jeito antigo).
 import { MEDIA_TYPES } from '../engine/entities/tokenView.js';
+import { applyOutfit } from '../characters/catalog.js'; // V7 (V2): uniforme de estudante
+import { cyberFolkRecipe, folkIndex, CYBER_FOLK } from './cyberFolk.js'; // V7 (U-gente, 2): moradores do cyberpunk (só era 'cyberpunk')
 
 const hash = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const ERA_OF = e => e.npc?.era === 'medieval' || e.shop?.style === 'medieval' ? 'medieval' : e.npc?.era === 'feudal' ? 'feudal' : e.npc?.era === 'cyberpunk' ? 'cyberpunk' : 'moderno';
@@ -20,6 +22,8 @@ const UNIFORM = {
  * opts: { poolDiv (NPCs por receita, padrão 3), maxPool (receitas por grupo, padrão 12) }
  */
 export async function dressGenerated(app, ents, opts = {}) {
+  // V7 (T, 3): monstros aleatórios (hxSpawn) e ferramentas das cenas de terror viram tokens prontos antes de vestir
+  try { await app?.horrorScenes?.prepare?.(ents); } catch (err) { console.warn('[terror] preparar', err); }
   if (!MEDIA_TYPES.doll) return 0;
   const C = app?.characters?.randomRecipe ? { randomRecipe: app.characters.randomRecipe, normalize: app.characters.normalize } : await import('../characters/catalog.js');
   const { dollTokenSize } = await import('../characters/dollMedia.js');
@@ -44,16 +48,20 @@ export async function dressGenerated(app, ents, opts = {}) {
     const pool = Math.max(1, Math.min(maxPool, Math.ceil(groups.get(g.k) / div)));
     const idx = hash(`${e.npc.seed}|${e.name}`) % pool;
     const role = e.npc.role || '';
-    const uni = UNIFORM[role] || null;
-    const ck = `${g.k}|${idx}|${uni ? role : ''}`;
+    const cyber = g.era === 'cyberpunk'; // V7 (U-gente, 2): mapa cyberpunk — arquétipos próprios e nada de uniforme normal
+    const uni = cyber ? null : (UNIFORM[role] || null);
+    const ck = `${g.k}|${idx}|${uni || role === 'student' ? role : ''}`; // V7 (V2): estudante tem receita própria (uniforme)
     let recipe = cache.get(ck);
+    if (!recipe && cyber) { recipe = cyberFolkRecipe(C, folkIndex(`${g.k}|${idx}`, g.age), `${g.k}|${idx}`, g.base === 'fem' ? 'fem' : 'masc').recipe; cache.set(ck, recipe); }
     if (!recipe) {
       let r = C.randomRecipe(hash(`elenco|${g.k}|${idx}`), { era: g.era, base: g.base === 'fem' ? 'fem' : 'masc' });
       r = JSON.parse(JSON.stringify(r));
       r.name = '';
       r.weapons = [];
+      // V7 (V2): estudantes de Tóquio vestem o uniforme da escola (marinheiro ou gakuran)
+      if (role === 'student' && g.era === 'moderno' && g.age !== 'elder') r = applyOutfit(r, g.base === 'fem' ? 'estudante_marinheiro' : 'estudante_gakuran');
       if (g.age === 'child') { r.body.height = +(1.08 + (hash(ck) % 30) / 100).toFixed(2); r.body.age = 0; r.body.muscle = 0.1; r.hair.facial = 'none'; r.body.breasts = 0; }
-      else if (g.age === 'elder') { r.body.age = 0.92; r.hair.color = ['#c9c9c9', '#8a8a8a', '#f4efe6'][hash(ck) % 3]; }
+      else if (g.age === 'elder') { r.body.age = 0.92; r.hair.color = ['#c9c9c9', '#8a8a8a', '#f4efe6', '#a8a29a', '#8a8078'][hash(ck) % 5]; if (r.hair.facialColor) r.hair.facialColor = ''; if (g.base !== 'fem' && hash(ck + 'c') % 3 === 0) r.hair.style = ['balding', 'receding_short', 'bald'][hash(ck) % 3]; } // V7 (46): grisalhos e calvície
       if (uni && r.clothes?.top) {
         r.clothes.top = { ...(r.clothes.top.id === 'none' ? { id: 'shirt' } : r.clothes.top), color: uni[0] };
         if (uni[1] && r.clothes.outer?.id !== 'none') r.clothes.outer = { ...r.clothes.outer, color: uni[1] };
@@ -62,6 +70,7 @@ export async function dressGenerated(app, ents, opts = {}) {
       cache.set(ck, recipe);
     }
     e.media = { type: 'doll', recipe };
+    if (cyber) e.npc.folk = CYBER_FOLK[folkIndex(`${g.k}|${idx}`, g.age)].id; // V7 (U-gente, 2): arquétipo do morador
     e.size = dollTokenSize(recipe);
     e.collider = { ...(e.collider || {}), radius: 0.25, height: +(recipe.body.height).toFixed(2) };
     n++;

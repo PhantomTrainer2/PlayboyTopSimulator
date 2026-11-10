@@ -5,10 +5,10 @@ import { logLimited } from '../core/util.js';
 import { PostFX } from './postfx.js';
 
 export const QUALITY_PRESETS = {
-  baixa: { pixelRatio: 0.75, shadows: false, shadowRes: 1024, ssao: false, ssr: false, bloom: false, vignette: true, msaa: 0, particles: 0.5, fowRes: 512, maxLights: 6, maxShadowLights: 0, dof: false, volumetric: false, lightBeams: false, inkTrails: false },
-  media: { pixelRatio: 1, shadows: true, shadowRes: 1024, ssao: false, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 0.8, fowRes: 1024, maxLights: 8, maxShadowLights: 1, dof: false, volumetric: false, lightBeams: true, inkTrails: true },
-  alta: { pixelRatio: 1, shadows: true, shadowRes: 2048, ssao: true, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 1024, maxLights: 12, maxShadowLights: 2, dof: false, volumetric: false, lightBeams: true, inkTrails: true },
-  ultra: { pixelRatio: 1.5, shadows: true, shadowRes: 4096, ssao: true, ssr: true, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 2048, maxLights: 16, maxShadowLights: 3, dof: true, volumetric: true, lightBeams: true, inkTrails: true },
+  baixa: { pixelRatio: 0.75, shadows: false, shadowRes: 1024, ssao: false, ssr: false, bloom: false, vignette: true, msaa: 0, particles: 0.5, fowRes: 512, maxLights: 6, maxShadowLights: 0, dof: false, volumetric: false, lightBeams: false, inkTrails: false, staticLots: false, instancing: false },
+  media: { pixelRatio: 1, shadows: true, shadowRes: 1024, ssao: false, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 0.8, fowRes: 1024, maxLights: 8, maxShadowLights: 1, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: true, instancing: false },
+  alta: { pixelRatio: 1, shadows: true, shadowRes: 2048, ssao: true, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 1024, maxLights: 12, maxShadowLights: 2, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: true, instancing: false },
+  ultra: { pixelRatio: 1.5, shadows: true, shadowRes: 4096, ssao: true, ssr: true, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 2048, maxLights: 16, maxShadowLights: 3, dof: true, volumetric: true, lightBeams: true, inkTrails: true, staticLots: true, instancing: false },
 };
 /** V5 (1, 41): efeitos novos (por cliente). DoF e luz volumétrica só no "ultra" (em "alta" custavam ~1–2 ms: ficam
  *  opcionais em Ajustes); fachos só custam com lanterna/farol aceso na tela; nada no "baixa". Quem já tinha ajustes

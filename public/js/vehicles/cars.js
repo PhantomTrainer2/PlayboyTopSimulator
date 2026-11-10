@@ -7,6 +7,8 @@ import {
   PI, M, clamp, lerp, smooth, extrude, surface, panel, tubeGeo, rbox, box, cyl, plane, P, part, mergePart, noShadow,
   arc, bez, wheelSet, plateTex, gaugeTex, textTex, decalMat, ctex, geo,
 } from './kit.js';
+import { ENGINE_LAYOUT } from './engine.js'; // V7 (X2)
+import { engineOf } from '../shared/vehicleParts.js';
 
 // ------------------------------------------------------------------ especificações
 // L comprimento, W largura, wb entre-eixos, fo balanço dianteiro, wr/ww raio/largura do pneu,
@@ -91,15 +93,7 @@ export function buildCar(kind, params = {}) {
   const hoodMesh = paintMesh(hood, extrude(key(S, 'hood'), band(hoodCurve.slice(1), hoodT), -hw + 0.04, hw - 0.04, { bevel: 0.012, deform }), paint, parts);
   hoodMesh.position.set(0, -S.hood, -zFW);
   parts.hood = hood;
-  // motor (visível com o capô aberto)
-  const eng = new THREE.Group(); eng.position.set(0, 0, 0); body.add(eng);
-  { const ze = zFW + 0.42, ye = hoodAt(ze) - hoodT - 0.1;
-    P(eng, rbox(S.W * 0.42, 0.12, 0.5, 0.03), M.steel(), 0, ye, ze);
-    P(eng, rbox(S.W * 0.3, 0.04, 0.34, 0.015), M.trim(), 0, ye + 0.07, ze);
-    P(eng, rbox(0.1, 0.012, 0.25, 0.005), M.plastic('#a3121a'), 0, ye + 0.092, ze);
-    P(eng, rbox(0.22, 0.13, 0.16, 0.015), M.trim(), hw * 0.6, ye - 0.02, ze - 0.12);
-    P(eng, cyl(0.04, 0.04, 0.05, 12), M.plastic('#d8c12a'), -hw * 0.55, ye + 0.04, ze - 0.2);
-    eng.traverse(c => { c.castShadow = false; }); }
+  // V7 (X2): motor sob o capô: malha montada pelo gerenciador (vehicles/engine.js) só com o capô aberto e perto.
 
   // ---------------- bloco traseiro (porta-malas ou tampa traseira)
   let deckCurve, rZ = () => zR;
@@ -318,6 +312,22 @@ export function buildCar(kind, params = {}) {
   }
 
   const meta = carMeta(S, { dx, zRows: rows, seatY, zFW, zRS, gTop, steerAt: [dx, S.belt - 0.03, S.ws0 - 0.58] });
+  // V7 (X2): vão do motor. zc = centro do motor (logo atrás do radiador), yb = base do motor (sob o capô, em
+  // hoodAt - espessura), radZ/radBase/radTop = radiador e ventoinha na frente, bat = bateria na lateral.
+  {
+    const eng = engineOf('veh:' + S.kind, {});
+    if (eng) {
+      const Lg = ENGINE_LAYOUT[eng];
+      const zRad = Math.min(zFW + 0.45 + Lg.D / 2 + 0.1, zF - 0.2);
+      const zc = Math.min(zFW + 0.45, zRad - Lg.D / 2 - 0.1);
+      // o piso do vão é a face de baixo do capô (carroceria sólida): o motor apoia nele e sobe acima da linha do
+      // capô; a malha só aparece com o capô aberto, então não há conflito quando fechado.
+      const floorAt = z => hoodAt(z) - hoodT;
+      const yb = floorAt(zc) - 0.01;
+      const radBase = floorAt(zRad) - 0.02, radTop = radBase + 0.2;
+      meta.engineBay = { key: S.kind, engine: eng, zc, yb, hw: hw, radZ: zRad, radBase, radTop, batX: -hw * 0.62, batZ: zc - 0.05, batBase: floorAt(zc) - 0.02 };
+    }
+  }
   return { root, parts, meta, spec: S };
 }
 
@@ -483,6 +493,11 @@ function carMeta(S, { dx, zRows, seatY, zFW, zRS: zRS0, gTop = null, steerAt = n
     horn: { sports: 'car-hi', suv: 'car-lo', pickup: 'car-lo', van: 'car-lo', hatch: 'compact' }[S.kind] || 'car',
     key: true, lights: true, signals: true, gears: S.kind === 'sports' ? 6 : 5,
     boxes, cargo, trunkSlots: S.kind === 'van' ? 24 : big ? 16 : S.kind === 'hatch' ? 8 : 12, noLid: false,
+    // V7 (41): área de carga do porta-malas (sedã/esportivo: assoalho sobre o deck; hatch/SUV/van: assoalho da tampa).
+    // Só aparece com a tampa aberta (manager: rt.cargo.group.visible = trunkA > 0.2).
+    trunkCargo: S.bed ? null : S.tailgate
+      ? { x0: -hw + 0.12, x1: hw - 0.12, z0: zR + 0.14, z1: Math.min(zRS - 0.06, zR + 1.9), y: S.sill + 0.32, h: S.belt + 0.25 - S.sill - 0.32 }
+      : { x0: -hw + 0.16, x1: hw - 0.16, z0: zR + 0.1, z1: S.rr0 - 0.04, y: S.deck + 0.01, h: 0.3 },
     boardTime: big ? 1.3 : 1.1, boardAnim: 'enter_car', exitAnim: 'exit_car',
   };
 }

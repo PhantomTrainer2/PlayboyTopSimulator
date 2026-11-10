@@ -47,6 +47,14 @@ const ANIM_FALLBACK = {
   grab: ['attack'], throw: ['attack'], carry_shoulder: ['carry', 'walk'], carry_back: ['carry', 'walk'], carry: ['walk'], cast: ['attack'], ride: ['sit'], drive: ['sit'],
 };
 const _v = new THREE.Vector3();
+/**
+ * V7 (4): token LONGE (> 25 m da câmera) e FORA da tela anima a mídia (boneco de papel, folha de animação) a 1/8 dos
+ * quadros — numa cidade/vila grande são dezenas de NPCs pintando e subindo textura todo quadro sem ninguém ver. O
+ * tempo pulado entra no quadro seguinte (ciclos e velocidade seguem certos). `TOKEN_LOD.on = false` desliga.
+ */
+export const TOKEN_LOD = { on: true, dist: 25 };
+const _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere();
+let _frusT = -1;
 
 /**
  * Complementos de token (módulos): cada um pode ter
@@ -451,7 +459,11 @@ export class TokenView {
     const geo = new THREE.PlaneGeometry(w, h);
     if (e.billboard === 'plane') geo.translate(0, 0, 0);
     else geo.translate(0, h / 2, 0);
-    const blend = e.alphaMode === 'blend';
+    // V6 (22): monstro de terror translúcido (fantasma) nasce já com mistura de verdade (opacidade por uniform no mod
+    // de terror). O pontilhado (tokGhost) abria buracos na profundidade e o contorno/GTAO do pós-processamento desenhava
+    // uma grade de linhas pretas atravessando o corpo.
+    const hxGhost = (e.media?.recipe?.horror?.ghost || 0) > 0.02;
+    const blend = e.alphaMode === 'blend' || hxGhost;
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: tex ? 0xffffff : (e.color || 0x5aa0ff),
@@ -460,11 +472,14 @@ export class TokenView {
       side: THREE.DoubleSide,
       transparent: blend,
       alphaTest: blend ? 0.02 : (e.alphaTest ?? 0.5),
-      depthWrite: blend ? !!e.depthWrite : true,
+      depthWrite: hxGhost ? false : blend ? !!e.depthWrite : true,
       emissive: 0xffffff,
       emissiveIntensity: e.glow ?? 0, // sem brilho próprio: o token escurece no escuro e na sombra (só "brilho" do mestre)
     });
     mat.emissiveMap = tex;
+    // V6 (22): plano com mistura em uma passada só (o three desenha DoubleSide transparente em 2 passadas, costas e
+    // frente, e compilava 2 programas extras no meio do jogo — o pré-aquecimento só vê a variante dos dois lados)
+    if (blend) mat.forceSinglePass = true;
     litBillboard(mat);
     if (!tex) {
       // token sem imagem: disco colorido com inicial
@@ -745,14 +760,25 @@ export class TokenView {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.body.rotation.y = cur + diff * Math.min(1, dt * 10);
     }
-    if (this.custom) { try { this.custom.tick?.(this, dt, t, camera); } catch (err) { console.warn('[token] mídia tick', err); } }
-    else if (this.mesh && mode !== 'plane') this._updateSide(camera);
+    // V7 (4): longe e fora da tela, a mídia anima 1 quadro a cada 8 (com o tempo acumulado: velocidade, ciclo e pose
+    // continuam certos quando ele volta à tela); perto ou na tela, todo quadro
+    let adt = dt;
+    if (TOKEN_LOD.on && this._offscreen(camera, t)) {
+      this._skipDt = Math.min(0.5, (this._skipDt || 0) + dt);
+      if (this._skipN === undefined) { const id = String(this.e.id || ''); this._skipN = (id.charCodeAt(0) + id.charCodeAt(id.length - 1)) % 8 || 0; } // espalha os NPCs pelos 8 quadros
+      if (++this._skipN < 8) adt = -1;
+      else { adt = this._skipDt; this._skipDt = 0; this._skipN = 0; }
+    } else { if (this._skipDt) { adt = dt + this._skipDt; this._skipDt = 0; } this._skipN = undefined; }
+    if (adt >= 0) {
+      if (this.custom) { try { this.custom.tick?.(this, adt, t, camera); } catch (err) { console.warn('[token] mídia tick', err); } }
+      else if (this.mesh && mode !== 'plane') this._updateSide(camera);
+    }
     // nome/barras somem quando a câmera está colada no token (3ª pessoa, câmera cinematográfica)
     if (this.plate) {
       const d = camera.position.distanceTo(this.root.position);
       this.plate.material.opacity = Math.min(1, Math.max(0, (d - 2.6) / 2.4));
     }
-    this._tickAnimation(dt, t);
+    if (adt >= 0) this._tickAnimation(adt, t);
 
     // efeitos visuais de estado
     this.targetMarker.visible = this.targetedBy.length > 0;
@@ -768,6 +794,18 @@ export class TokenView {
     if (this.superAura.visible) this.superAura.material.opacity = 0.12 + Math.sin(t * 3) * 0.08;
     if (this.light) animateLight(this.light, t);
     if (TOKEN_ADDONS.length) runAddons('tick', this, dt, t, camera);
+  }
+
+  /** V7 (4): longe da câmera e fora do campo de visão (frustum do quadro, calculado 1× por quadro)? */
+  _offscreen(camera, t) {
+    const p = this.displayPos, c = camera.position;
+    const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, far = TOKEN_LOD.dist;
+    if (dx * dx + dy * dy + dz * dz < far * far) return false;
+    if (_frusT !== t) { _frusT = t; _frus.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+    const h = this.e.size?.[1] ?? 1.7;
+    _sph.center.set(p.x, p.y + h / 2, p.z);
+    _sph.radius = Math.max(2, h) * 1.5;
+    return !_frus.intersectsSphere(_sph);
   }
 
   /** Inicia queda com gravidade até a altura alvo. */

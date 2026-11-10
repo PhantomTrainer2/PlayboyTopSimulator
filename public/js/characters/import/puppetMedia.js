@@ -12,6 +12,10 @@ import { poseBones } from './pose.js';
 import { BONES } from './model.js';
 import { handLocalFromJoints } from '../../engine/handAnchor.js';
 import { hashStr } from './geom.js';
+import { airSignals } from '../airSignals.js'; // V7 (14): rampa/ponte/degrau não é pulo
+import { applyAimPose } from '../aimPose.js'; // V7 (1): mira/olhar ("jogo de cintura")
+import { attackAnimFor, hurtAnimFor } from '../combatAnims.js'; // V7 (44)
+import { weaponCategory } from '../../gore/config.js';
 
 export const PUPPET_POSES = ['crouch', 'sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry'];
 export const FRAME = { units: 1.25, ground: 0.025 };
@@ -93,6 +97,10 @@ export class PuppetController {
       } catch { armed = 'blade'; }
     }
     this.armed = armed || this.media.armed || null;
+    // V7 (44): categoria da arma (golpes e finalizações próprios)
+    let wdef = null;
+    if (eq?.weaponId && eq.drawn !== false) { try { wdef = this.app.arms?.resolve?.(eq.weaponId) || null; } catch { wdef = null; } }
+    this.weaponCat = wdef ? weaponCategory(wdef) : ({ blade: 'long', gun: 'pistol', gun2: 'rifle', bow: 'rifle', pole: 'spear' }[this.armed] || 'unarmed');
     // membros perdidos (pacote E): a parte some do desenho ('aL,aR,lL,lR,h' ou objeto)
     const lb = parseLimbs(e.limbs);
     this.hide = ['armL', 'armR', 'legL', 'legR'].filter(k => lb[k]);
@@ -162,16 +170,16 @@ export class PuppetController {
     const v = this.view;
     const st = v.animState;
     const addonAir = !v.oneShot && (st === 'jump' || st === 'fall');
-    // subindo/descendo escada (V5, 28): o degrau muda a altura de repente, mas é andar — não pulo nem queda
-    const stairs = !v.fall && !!this.app.levels?.onStairs?.(v.displayPos.x, v.displayPos.y, v.displayPos.z);
-    const rising = this.vy > 1.0 && !stairs, falling = (this.vy < -1.5 && !stairs) || !!v.fall;
+    // V7 (14): escada, rampa, ponte e degrau são andar (V5, 28: escada) — airSignals.js
+    const sig = airSignals(this.app, v, this.vy, this.speed, dt, this._airMem ||= {});
+    const rising = sig.rising, falling = sig.falling;
     const y = v.displayPos?.y ?? 0;
     if (!this.air && (trigger || rising || falling || addonAir)) { this.air = { t: 0, still: 0, takeoff: trigger || rising || st === 'jump', y0: y, fell: false }; this.local = null; }
     const A = this.air;
     if (!A) return null;
     A.t += dt;
-    if (this.vy < -0.8 || falling) A.fell = true;
-    const airborne = rising || falling || addonAir || Math.abs(this.vy) > 0.6;
+    if ((this.vy < -0.8 && sig.moving) || falling) A.fell = true;
+    const airborne = rising || falling || addonAir || sig.moving;
     if (airborne) A.still = 0; else A.still += dt;
     const takeoffDur = ANIMS.jump.frames / ANIMS.jump.fps * 0.45;
     const grounded = A.still > 0.09 && A.t > takeoffDur + 0.06 && (A.fell || y <= A.y0 + 0.05);
@@ -189,9 +197,9 @@ export class PuppetController {
   _chooseAnim(dt) {
     const v = this.view, e = v.e;
     const pose = e.pose || '';
-    const moving = this.speed > 0.25 || (v.dragging && this.speed > 0.05);
+    const moving = !v._gkFly && (this.speed > 0.25 || (v.dragging && this.speed > 0.05)); // V7 (44): arremessado na finalização não anda
     const st = this.app.arms?.animator?.state?.get?.(e.id);
-    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = TRACK_MAP[tr.name]; if (m) this.play(m); }
+    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m) this.play(m); } // V7 (44)
     const animatorDown = !!st?.down && st.down.target === 1;
     let jumpTrigger = false;
     if (v.oneShot && v.animState && !['death', 'idle', 'walk'].includes(v.animState)) {
@@ -234,8 +242,8 @@ export class PuppetController {
     if (e.climbing) return { anim: resolveAnim(e.climbing.hang ? 'hang' : (moving || (v.act?.climbMove > 0)) ? 'climb' : 'climb_idle') };
     switch (pose) {
       case 'crouch': return { anim: moving ? 'crouch_walk' : 'crouch' };
-      case 'sit': return { anim: e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit' };
-      case 'sit_floor': return { anim: floorSitAnim(e) }; // V5 (97)
+      case 'sit': { const b = e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit'; return { anim: this.app.social?.seatAnim?.(v, e, b) || b }; } // V6 (13): conversando sentado · V7 (W1b): cliente comendo (sem social, o hook decide)
+      case 'sit_floor': { const b = floorSitAnim(e); return { anim: e.social ? (this.app.social?.seatAnim?.(v, e, b) || b) : b }; } // V5 (97) · V6 (13)
       case 'lie': case 'sleep': case 'swim': case 'ride': case 'drive': return { anim: resolveAnim(pose) };
       case 'carry': { const mode = e.carry?.mode || e.carry?.style; return { anim: resolveAnim(mode === 'shoulder' ? 'carry_shoulder' : mode === 'back' ? 'carry_back' : 'carry') }; }
       default: break;
@@ -256,8 +264,9 @@ export class PuppetController {
   }
 
   /** Pose de um quadro (com o IK das pernas nas medidas deste boneco). */
-  poseOf(anim, frame) {
-    return frameData(anim, frame, { armed: this.armed, D: this.D }).pose;
+  poseOf(anim, frame, aim = '') {
+    const pose = frameData(anim, frame, { armed: this.armed, D: this.D }).pose;
+    return aim ? applyAimPose(pose, aim) : pose; // V7 (1)
   }
 
   _offsets(anim) {
@@ -283,6 +292,7 @@ export class PuppetController {
     const mesh = view.mesh;
     if (!mesh) return;
     dt = Math.min(0.1, Math.max(0, dt));
+    if (view._hitStop && performance.now() < view._hitStop) dt = 0; // V7 (44): "hit stop" no impacto
     const p = view.displayPos;
     if (this.lastPos && dt > 0) {
       const dx = p.x - this.lastPos.x, dz = p.z - this.lastPos.z, dy = p.y - this.lastPos.y;
@@ -301,10 +311,16 @@ export class PuppetController {
     if (def.loop) frame = Math.floor((at + (def.phase || ['idle', 'sit', 'sit_arms', 'crouch', 'drunk_idle'].includes(this.curAnim) ? this.phase : 0)) * def.fps) % def.frames;
     else frame = Math.min(def.frames - 1, Math.floor(at * def.fps));
     if (this.lod <= LODS[0] && def.loop && def.frames >= 12) frame -= frame % 2;
+    // V7 (1): andando para trás mirando, o ciclo da passada toca ao contrário; mira/olhar entram na chave do quadro
+    if (def.loop && def.speed && this.app.aim?.backOf?.(view.e.id)) frame = def.frames - 1 - frame;
+    const aimC = this.app.aim?.codeFor?.(view, this) || '';
+    this._aimNow = aimC;
+    this._flagsNow = aimC ? this.flags + '|' + aimC : this.flags;
     camera.getWorldPosition(_v);
     const f = view.e.facing || 0;
     const pose = view.e.pose || '';
-    const lyingAnim = (!!def.lying && (pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
+    // V7 (T, 20): freeLie = vítima viva no chão (cena em loop)
+    const lyingAnim = (!!def.lying && (def.freeLie || pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
     let dir = 0;
     if (def.lying && def.prone) dir = 4; // V5 (82): de bruços — vista de costas
     else if (!def.lying) {
@@ -316,9 +332,9 @@ export class PuppetController {
     const lod = this._chooseLod(view, camera, dt);
     if (lod !== this.lod) this._makeTexture(lod);
     const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0 });
-    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; // V5 (32): mão do quadro atual (handLocal)
+    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.aim = aimC; // V5 (32): mão do quadro atual (handLocal)
     if (this.model.state === 'ready') {
-      const key = PuppetService.frameKey(this.mk, dir, this.curAnim, frame, this.lod, this.flags);
+      const key = PuppetService.frameKey(this.mk, dir, this.curAnim, frame, this.lod, this._flagsNow);
       if (key !== this.drawnKey) {
         const e = this.svc.get(key);
         if (e) { this._draw(e); this.drawnKey = key; this.everDrawn = true; }
@@ -326,7 +342,7 @@ export class PuppetController {
       }
       if (def.frames > 1) for (let k = 1; k <= 2; k++) {
         const nf = def.loop ? (frame + k) % def.frames : Math.min(def.frames - 1, frame + k);
-        const nk = PuppetService.frameKey(this.mk, dir, this.curAnim, nf, this.lod, this.flags);
+        const nk = PuppetService.frameKey(this.mk, dir, this.curAnim, nf, this.lod, this._flagsNow);
         if (!this.svc.has(nk)) this.svc.request(this._job(nk, dir, this.curAnim, nf), k);
       }
     }
@@ -337,11 +353,11 @@ export class PuppetController {
   handLocal(side = 'R') {
     const H = this._hf, rig = this.model?.rig;
     if (!H || !rig || !ANIMS[H.anim]) return null;
-    const ck = H.anim + '|' + H.frame + '|' + side;
+    const ck = H.anim + '|' + H.frame + '|' + side + '|' + (H.aim || '');
     this._handCache ||= new Map();
     let J = this._handCache.get(ck);
     if (!J) {
-      const bones = poseBones(rig, this.poseOf(H.anim, H.frame));
+      const bones = poseBones(rig, this.poseOf(H.anim, H.frame, H.aim || ''));
       const i = BONES.indexOf(side === 'L' ? 'handL' : 'handR');
       if (i < 0) return null;
       const W = bones.O[i], r = bones.R[i], len = rig.lens?.[side === 'L' ? 'handL' : 'handR'] || 0.1;
@@ -354,7 +370,7 @@ export class PuppetController {
 
   _job(key, dir, anim, frame) {
     const H = this.lod, W = Math.round(H * this.aspect);
-    return { key, model: this.mk, theta: DIR_THETA[dir], pose: this.poseOf(anim, frame), W, H, adjust: this.adjust, hide: this.hide, acc: this.acc };
+    return { key, model: this.mk, theta: DIR_THETA[dir], pose: this.poseOf(anim, frame, this._aimNow || ''), W, H, adjust: this.adjust, hide: this.hide, acc: this.acc };
   }
 
   _fallback(dir, frame) {
@@ -365,7 +381,7 @@ export class PuppetController {
     for (const L of LODS) if (L !== this.lod) tries.push([dir, frame, L]);
     tries.push([dir, 0, this.lod]);
     for (const [d, ff, L] of tries) {
-      const k = PuppetService.frameKey(this.mk, d, this.curAnim, ff, L, this.flags);
+      const k = PuppetService.frameKey(this.mk, d, this.curAnim, ff, L, this._flagsNow ?? this.flags);
       const e = this.svc.cache.get(k);
       if (e) { if (this.fbKey !== k) { this._draw(e); this.fbKey = k; } this.drawnKey = ''; this.everDrawn = true; return; }
     }

@@ -62,7 +62,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     arvore_perdeu_frutas: out.after.left === out.before.left - out.drops.length,
     flores_cairam: out.petals.depois > (out.petals.antes || 0),
     recarga: out.busy?.fell === 0 && out.busy?.busy === true,
-    pegou_do_chao: !!out.pick && /Pegar maçã/i.test(out.pick.label || '') && out.pick.inv.some(s => s.startsWith('Maçã')) && out.pick.left === false,
+    pegou_do_chao: !!out.pick && /Pegar\W+(?:\S+\s+)?maçã/i.test(out.pick.label || '') /* V7-Q: rótulo da V6 (item 11) = "Pegar — 🍎 maçã (caída) · B guarda na mochila" */ && out.pick.inv.some(s => s.startsWith('Maçã')) && out.pick.left === false,
     longe_recusa: String(out.far).startsWith('ERRO'),
   };
   out.errors = msgs.filter(m => /pageerror|\[error\]|P error/i.test(m)).slice(0, 15);

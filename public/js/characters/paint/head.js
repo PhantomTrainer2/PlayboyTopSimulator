@@ -2,6 +2,7 @@
 // superfície (vistas de frente, 3/4, perfil e costas saem do mesmo modelo), expressões, barba, marcas.
 import { app, add3, sectionEdges } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, sat, smoothPath, roundedPoly, cylShade, rimLight, outline, norm, lum, innerShadow } from './util.js';
+import { shadeToonHead, drawToonFace } from './toonFace.js'; // V7 (46): rosto Anime/Toon
 
 // níveis da cabeça: [y (×H a partir do centro), meia-largura (×W/2), frente (×D/2), costas (×D/2)]
 // crânio arredondado (mais largo acima das orelhas), maçãs do rosto, ângulo da mandíbula e queixo
@@ -18,6 +19,19 @@ function headLevels(D, f) {
   ];
 }
 
+/** V7 (46): cabeça toon — crânio mais cheio, rosto mais achatado na frente, mandíbula/queixo mais suaves e finos. */
+function toonLevels(lv, D) {
+  const soft = 0.9 + 0.07 * (1 - D.fem);
+  for (const row of lv) {
+    const y = row[0];
+    if (y > 0.05) { row[1] *= 1.03; row[3] *= 1.03; }
+    if (y <= -0.18) row[1] *= y <= -0.37 ? soft * 0.96 : soft;
+    if (y < 0.15 && y > -0.42) row[2] *= 0.95;
+  }
+  // queixo mais curto (rosto de baixo menor = mais jovem/delicado)
+  for (const row of lv) if (row[0] < -0.25) row[0] = -0.25 + (row[0] + 0.25) * 0.86;
+}
+
 /** Contexto geométrico da cabeça para o quadro atual. */
 export function makeHead(S) {
   const { D, J, pr, r } = S;
@@ -28,6 +42,7 @@ export function makeHead(S) {
   const yawH = Math.atan2(fwd[0], fwd[2]);
   const thh = S.theta - yawH;
   const lv = headLevels(D, f);
+  if (S.toon) toonLevels(lv, D);
   const HC = { c, Rh, H, W, Dp, yawH, thh, lv, f, cos: Math.cos(thh), sin: Math.sin(thh) };
   HC.P3 = (x, y, z) => add3(c, app(Rh, [x * W / 2, y * H, z * Dp / 2]));
   HC.P = (x, y, z) => pr(HC.P3(x, y, z));
@@ -144,7 +159,7 @@ export function drawHead(S, HC, { beforeFace, afterFace } = {}) {
   build(ctx);
   ctx.fillStyle = S.skin; ctx.fill();
   ctx.save(); ctx.clip();
-  shadeHead(S, HC);
+  if (S.toon) shadeToonHead(S, HC); else shadeHead(S, HC);
   if (S.skinFx) { const o = HC.outline(0.02); const b = [...o.L, ...o.R]; S.skinFx(ctx, { x0: Math.min(...b.map(q => q.x)), x1: Math.max(...b.map(q => q.x)), y0: Math.min(...b.map(q => q.y)) - HC.H * 0.1, y1: Math.max(...b.map(q => q.y)) + HC.H * 0.1 }); }
   ctx.restore();
   build(ctx); outline(ctx, S, S.skin);
@@ -155,7 +170,7 @@ export function drawHead(S, HC, { beforeFace, afterFace } = {}) {
   }
   if (HC.cos > -0.25) {
     beforeFace?.(HC);
-    if (!S.noFace) drawFace(S, HC, f, E); // V5 (W): monstro sem rosto / caveira
+    if (!S.noFace) (S.toon ? drawToonFace : drawFace)(S, HC, f, E); // V5 (W): monstro sem rosto / caveira; V7 (46): toon
     afterFace?.(HC);
   }
 }
@@ -622,7 +637,7 @@ function ageLines(S, HC, f, E) {
   const age = S.D.age;
   if (S.detail < 1 || HC.cos < 0.1) return;
   ctx.lineCap = 'round';
-  const a = clamp((age - 0.35) * 1.6, 0, 1);
+  const a = clamp((age - 0.35) * 1.6 + (S.r.marks.includes('wrinkles') ? 0.5 : 0), 0, 1);
   // sulco nasolabial (aparece no sorriso também)
   const nl = Math.max(a * 0.8, (E.smile || 0) * 0.6, (E.sneer || 0) * 0.5);
   if (nl > 0.05) {
@@ -649,6 +664,7 @@ function ageLines(S, HC, f, E) {
 }
 
 // ---------------------------------------------------------------- barba
+const CLASSIC_FH = { stubble_light: 'stubble', handlebar: 'mustache', circle: 'goatee', soulpatch: 'goatee', beard_trim: 'short' };
 function beardRegion(S, HC, kind) {
   // contorno da barba sobre o rosto (pontos de superfície) — lado esquerdo→direito
   const pts = [];
@@ -668,7 +684,7 @@ function beardRegion(S, HC, kind) {
 
 function facialHair(S, HC) {
   const { ctx } = S;
-  const kind = S.r.hair.facial;
+  const kind = CLASSIC_FH[S.r.hair.facial] || S.r.hair.facial; // V7 (46): tipos novos → equivalente mais próximo
   if (!kind || kind === 'none') return;
   if (HC.cos < -0.4) return;
   const col = S.facialColor;
@@ -872,3 +888,4 @@ function exprExtras(S, HC, E) {
 }
 
 export { mix, shade, lum };
+export { featureFrame, marksUnder, marksOver, exprExtras, beardRegion }; // V7 (46): usados pelo rosto toon

@@ -78,27 +78,31 @@ function profileOf(tex) {
 
 // ---------------------------------------------------------------- modelo 3D: osso da mão
 const RX_HAND = /(right.?hand|hand.?r\b|hand_r|r_hand|mixamorig:?righthand|mão.?dir)/i;
-function handBone(view) {
-  if (view._handBoneFor === view.model) return view._handBone;
+const RX_HAND_L = /(left.?hand|hand.?l\b|hand_l|l_hand|mixamorig:?lefthand|mão.?esq)/i; // V7 (1): lanterna na esquerda
+function handBone(view, hand = 'R') {
+  const k = hand === 'L' ? '_handBoneL' : '_handBone';
+  if (view[k + 'For'] === view.model) return view[k];
+  const rx = hand === 'L' ? RX_HAND_L : RX_HAND;
   let found = null;
-  view.model?.traverse(o => { if (!found && (o.isBone || o.type === 'Bone' || o.isObject3D) && RX_HAND.test(o.name || '')) found = o; });
-  view._handBoneFor = view.model; view._handBone = found;
+  view.model?.traverse(o => { if (!found && (o.isBone || o.type === 'Bone' || o.isObject3D) && rx.test(o.name || '')) found = o; });
+  view[k + 'For'] = view.model; view[k] = found;
   return found;
 }
 
 /**
  * Mão do token no espaço de view.anim. out: { pos, grip, bone (Vector3), rig } — rig = true quando vem do esqueleto
  * do quadro (grip/bone valem); false = só a posição (silhueta da imagem/osso do modelo). null se não dá para saber.
- * side: 1 = mão no lado direito da TELA (imagem comum), -1 = esquerdo.
+ * side: 1 = mão no lado direito da TELA (imagem comum), -1 = esquerdo. hand (V7): 'R' | 'L' — qual mão do esqueleto
+ * (boneco/PNG; a lanterna pode ir na esquerda) e do modelo 3D.
  */
-export function handAnchor(view, side = 1, out = null) {
+export function handAnchor(view, side = 1, out = null, hand = 'R') {
   out ||= { pos: new THREE.Vector3(), grip: new THREE.Vector3(), bone: new THREE.Vector3(), rig: false };
   const mesh = view.mesh, e = view.e;
   const bb = e.billboard || 'y';
   // boneco pintado / PNG: esqueleto do quadro atual
   const ctl = view.custom?.controller;
   if (mesh && bb === 'y' && ctl?.handLocal) {
-    const L = ctl.handLocal('R');
+    const L = ctl.handLocal(hand === 'L' ? 'L' : 'R');
     if (!L) return null;
     const h = e.size?.[1] || 2.2, bodyM = h / L.units;
     // perto do plano (o desenho é plano): só o bastante para ficar na frente/atrás do corpo certo
@@ -134,7 +138,7 @@ export function handAnchor(view, side = 1, out = null) {
   }
   // modelo 3D com osso da mão
   if (view.model) {
-    const b = handBone(view);
+    const b = handBone(view, hand) || (hand === 'L' ? handBone(view, 'R') : null);
     if (!b) return null;
     b.updateWorldMatrix(true, false);
     view.anim.updateWorldMatrix(true, false);

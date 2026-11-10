@@ -94,6 +94,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     ]);
     await wait(500);
     await inv.add(r.ids[0], { kind: 'phone', name: 'Celular', icon: '📱', weight: 0.2 });
+    // V7: a carteira sorteada do lojista vai de R$ 300 a R$ 1.500 e o celular vende por R$ 750 — fixa o caixa (teste estável)
+    await s.request('npc.wallet', { sceneId: st.viewSceneId, entityId: r.ids[1], amount: 3000 }); await wait(300);
     return { tok: r.ids[0], npc: r.ids[1], npcMoney: (st.entity(r.ids[1]).inventory?.items || []).filter(i => i.kind === 'money').map(i => i.qty + ' ' + i.data.coin).join(' ') };`);
   await P.page.waitForTimeout(600);
   out.modernSell = await pl(`

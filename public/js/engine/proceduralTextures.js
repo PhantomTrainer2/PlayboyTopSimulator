@@ -17,7 +17,9 @@ export const SURFACES = [
   { id: 'rusty-metal', label: 'Metal enferrujado', scale: 2, roughness: 0.7, metalness: 0.55, footstep: 'metal' },
   { id: 'concrete', label: 'Concreto', scale: 3, roughness: 0.95, metalness: 0, footstep: 'stone' },
   { id: 'tiles', label: 'Azulejo', scale: 1.2, roughness: 0.25, metalness: 0, footstep: 'tile' },
+  { id: 'checker', label: 'Xadrez (azulejo preto e branco)', scale: 0.6, roughness: 0.25, metalness: 0, footstep: 'tile' }, // V7 (W1c): sorveteria
   { id: 'wallpaper', label: 'Papel de parede', scale: 1.2, roughness: 0.85, metalness: 0, footstep: 'stone' },
+  { id: 'boiserie', label: 'Boiserie (madeira em painéis)', scale: 1.4, roughness: 0.6, metalness: 0, footstep: 'wood' }, // V7 (W1b)
   { id: 'rock', label: 'Rocha / caverna', scale: 3, roughness: 0.95, metalness: 0, footstep: 'stone' },
   { id: 'marble', label: 'Mármore', scale: 2.5, roughness: 0.18, metalness: 0, footstep: 'tile' },
   { id: 'cobblestone', label: 'Paralelepípedo', scale: 2, roughness: 0.85, metalness: 0, footstep: 'stone' },
@@ -31,6 +33,7 @@ export const SURFACES = [
   { id: 'snow', label: 'Neve', scale: 3, roughness: 0.8, metalness: 0, footstep: 'snow' },
   { id: 'asphalt', label: 'Asfalto', scale: 3, roughness: 0.9, metalness: 0, footstep: 'stone' },
   { id: 'roof-tiles', label: 'Telhas', scale: 1.5, roughness: 0.75, metalness: 0, footstep: 'tile' },
+  { id: 'roof-kawara', label: 'Telhas japonesas (kawara)', scale: 1.5, roughness: 0.55, metalness: 0.1, footstep: 'tile' }, // V6 (25)
   { id: 'thatch', label: 'Palha', scale: 1.5, roughness: 1, metalness: 0, footstep: 'grass' },
 ];
 
@@ -39,7 +42,7 @@ const cache = new Map();
 // pós-processo por superfície: bevel = raio (px) do desfoque da altura (bordas chanfradas), ao = escurecimento nas frestas
 const POST = {
   brick: { bevel: 3, ao: 0.32 }, stone: { bevel: 4, ao: 0.4 }, tiles: { bevel: 2, ao: 0.12 }, cobblestone: { bevel: 2, ao: 0.35 },
-  wood: { bevel: 1, ao: 0.22 }, planks: { bevel: 1, ao: 0.22 }, parquet: { bevel: 1, ao: 0.18 }, 'roof-tiles': { bevel: 2, ao: 0.3 },
+  wood: { bevel: 1, ao: 0.22 }, planks: { bevel: 1, ao: 0.22 }, parquet: { bevel: 1, ao: 0.18 }, 'roof-tiles': { bevel: 2, ao: 0.3 }, 'roof-kawara': { bevel: 2, ao: 0.3 },
   metal: { bevel: 1, ao: 0.1 }, 'rusty-metal': { bevel: 1, ao: 0.1 }, thatch: { bevel: 1, ao: 0.25 }, rock: { bevel: 1, ao: 0.15 },
 };
 
@@ -277,6 +280,14 @@ const GEN = {
   },
   concrete(c, h, s) { noisePaint(c, s, (x, y, n) => { const v = 140 + n * 50; return [v, v, v * 0.98, n]; }, 6, 4); h.drawImage(heightCanvasFrom(c), 0, 0); const r = rng(s); c.fillStyle = 'rgba(60,60,60,0.5)'; for (let i = 0; i < 260; i++) { const rad = r() * 2.2; wrap9(r() * SIZE, r() * SIZE, rad, (X, Y) => { c.beginPath(); c.arc(X, Y, rad, 0, 7); c.fill(); }); } },
   tiles(c, h, s) { blocks(c, h, { rows: 6, cols: 6, mortar: 4, offset: 0, hue: 190, sat: 22, lit: 82, litVar: 3, seed: s, round: 1, mortarColor: hsl(0, 0, 70) }); },
+  // V7 (W1c): xadrez de sorveteria — 2 × 2 quadrados por repetição (30 cm cada), rejunte cinza claro
+  checker(c, h, s) {
+    const q = SIZE / 2;
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { c.fillStyle = (i + j) % 2 ? hsl(0, 0, 10) : hsl(0, 0, 96); c.fillRect(i * q, j * q, q, q); }
+    c.fillStyle = hsl(0, 0, 72); for (let k = 0; k <= 2; k++) { c.fillRect(k * q - 2, 0, 4, SIZE); c.fillRect(0, k * q - 2, SIZE, 4); }
+    h.fillStyle = '#808080'; h.fillRect(0, 0, SIZE, SIZE); h.fillStyle = '#505050'; for (let k = 0; k <= 2; k++) { h.fillRect(k * q - 2, 0, 4, SIZE); h.fillRect(0, k * q - 2, SIZE, 4); }
+    grain(c, h, s, 8, 0.03);
+  },
   wallpaper(c, h, s) {
     c.fillStyle = hsl(40, 35, 70); c.fillRect(0, 0, SIZE, SIZE);
     for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? hsl(40, 30, 64) : hsl(40, 38, 72); c.fillRect(i * SIZE / 8, 0, SIZE / 8, SIZE); }
@@ -286,6 +297,20 @@ const GEN = {
       for (const dx of [0, -SIZE, SIZE]) { c.beginPath(); c.ellipse(x + dx, y, 9, 16, 0, 0, 7); c.fill(); }
     }
     h.fillStyle = '#808080'; h.fillRect(0, 0, SIZE, SIZE); grain(c, h, s, 8, 0.05);
+  },
+  // V7 (W1b, 2; W1c): lambris de carvalho — tábuas verticais em mel com veio e sulcos escuros (relevo na altura).
+  // W1c: sem moldura de painel retangular (lia-se como porta de duas folhas); cor mais clara para destacar do tijolo.
+  boiserie(c, h, s) {
+    c.fillStyle = hsl(31, 46, 40); c.fillRect(0, 0, SIZE, SIZE);
+    for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? hsl(31, 44, 36) : hsl(34, 50, 45); c.fillRect(i * SIZE / 6, 0, SIZE / 6, SIZE); }
+    // veio: riscos finos claros e escuros, verticais
+    for (let i = 0; i < 60; i++) { c.fillStyle = i % 3 ? 'rgba(60,30,10,0.10)' : 'rgba(255,220,160,0.08)'; c.fillRect((i * 37 % 97) / 97 * SIZE, 0, 2 + (i % 3), SIZE); }
+    // juntas entre tábuas (sulco escuro) e um brilho na aresta de cada tábua
+    c.fillStyle = 'rgba(30,14,4,0.45)'; for (let i = 0; i <= 6; i++) c.fillRect(i * SIZE / 6 - 3, 0, 6, SIZE);
+    c.fillStyle = 'rgba(255,230,180,0.10)'; for (let i = 0; i < 6; i++) c.fillRect(i * SIZE / 6 + 6, 0, 3, SIZE);
+    h.fillStyle = '#8a8a8a'; h.fillRect(0, 0, SIZE, SIZE);
+    h.fillStyle = '#3a3a3a'; for (let i = 0; i <= 6; i++) h.fillRect(i * SIZE / 6 - 3, 0, 6, SIZE);
+    grain(c, h, s, 6, 0.04);
   },
   rock(c, h, s) {
     const ridge = fbmFn(s + 7, 3, 4), tint = fbmFn(s + 21, 1, 2);
@@ -348,14 +373,14 @@ const GEN = {
   sand(c, h, s) { noisePaint(c, s, (x, y, n) => [205 + n * 30, 180 + n * 28, 130 + n * 20, Math.sin(y * 60 + n * 8) * 0.25 + 0.5], 5, 4); },
   snow(c, h, s) { noisePaint(c, s, (x, y, n) => { const v = 232 + n * 22; return [v * 0.97, v * 0.99, v, n]; }, 5, 3); h.drawImage(heightCanvasFrom(c), 0, 0); },
   asphalt(c, h, s) { noisePaint(c, s, (x, y, n) => { const v = 48 + n * 30; return [v, v, v * 1.03, n]; }, 3, 32); h.drawImage(heightCanvasFrom(c), 0, 0); },
-  'roof-tiles'(c, h, s) {
+  'roof-tiles'(c, h, s, hue = 10, sat = 50) {
     const r = rng(s); const rows = 8, cols = 6, bw = SIZE / cols, bh = SIZE / rows;
-    c.fillStyle = hsl(10, 50, 22); c.fillRect(0, 0, SIZE, SIZE); h.fillStyle = '#000'; h.fillRect(0, 0, SIZE, SIZE);
+    c.fillStyle = hsl(hue, sat, 22); c.fillRect(0, 0, SIZE, SIZE); h.fillStyle = '#000'; h.fillRect(0, 0, SIZE, SIZE);
     for (let j = rows - 1; j >= 0; j--) for (let i = -1; i <= cols; i++) {
       const x = i * bw + (j % 2) * bw / 2, y = j * bh;
       const grad = c.createLinearGradient(0, y, 0, y + bh);
-      const l = 36 + (r() - 0.5) * 8;
-      grad.addColorStop(0, hsl(12, 55, l + 8)); grad.addColorStop(1, hsl(10, 55, l - 10));
+      const l = (hue === 10 ? 36 : 30) + (r() - 0.5) * 8;
+      grad.addColorStop(0, hsl(hue + 2, sat + 5, l + 8)); grad.addColorStop(1, hsl(hue, sat + 5, l - 10));
       c.fillStyle = grad;
       const hg = h.createLinearGradient(0, y, 0, y + bh); hg.addColorStop(0, '#fff'); hg.addColorStop(1, '#333');
       for (const dx of [0, -SIZE, SIZE]) {
@@ -364,6 +389,8 @@ const GEN = {
       }
     }
   },
+  // V6 (25): telha japonesa cinza-azulada (kawara) — mesmo desenho da telha comum
+  'roof-kawara'(c, h, s) { return GEN['roof-tiles'](c, h, s, 215, 6); },
   thatch(c, h, s) {
     const r = rng(s); c.fillStyle = hsl(42, 45, 35); c.fillRect(0, 0, SIZE, SIZE); h.fillStyle = '#444'; h.fillRect(0, 0, SIZE, SIZE);
     for (let i = 0; i < 5000; i++) {

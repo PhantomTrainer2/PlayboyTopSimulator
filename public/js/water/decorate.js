@@ -102,12 +102,60 @@ export function registerWaterPrims() {
       const deck = new THREE.Mesh(mergeGeometries(planks, false), wood);
       deck.castShadow = deck.receiveShadow = true;
       deck.userData.surface = 'wood';
+      // V6 (item 7): o chão da ponte é uma faixa contínua invisível que segue o tabuleiro. Antes o raio que acha o chão
+      // (surfaceHeightAt) passava pelas frestas de 2,4 cm entre as tábuas (~10% dos pontos): o token caía na água no
+      // meio da ponte, nadava e voltava a subir ("atravessando e quicando"); parado na fresta, o anfitrião o jogava
+      // no rio. As tábuas ficam só de enfeite.
+      deck.raycast = () => { };
+      const n = Math.max(8, Math.ceil(L / 0.25));
+      const wp = new Float32Array((n + 1) * 2 * 3), wi = [];
+      for (let i = 0; i <= n; i++) {
+        const x = -L / 2 + L * i / n, y = hAt(x);
+        wp.set([x, y, -W / 2, x, y, W / 2], i * 6);
+        if (i < n) { const a = i * 2; wi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.BufferAttribute(wp, 3));
+      wg.setIndex(wi);
+      wg.computeVertexNormals();
+      wg.computeBoundingSphere();
+      const walk = new THREE.Mesh(wg, sharedMaterial('wb-bridge-walk', () => { const m = new THREE.MeshBasicMaterial({ visible: false }); m.userData.surface = 'wood'; return m; }));
+      walk.name = 'bridge-walk';
+      walk.castShadow = walk.receiveShadow = false;
+      walk.userData.surface = 'wood';
+      walk.userData.noMerge = true;
       const frame = new THREE.Mesh(mergeGeometries([...beams, ...posts], false), dark);
       frame.castShadow = true; frame.receiveShadow = true;
       frame.raycast = () => { }; // só o tabuleiro é chão
       [...planks, ...beams, ...posts].forEach(g => g.dispose());
-      group.add(deck, frame);
+      group.add(deck, frame, walk);
       return group;
+    },
+    // V6 (item 7): só os corrimãos bloqueiam (trechos com a altura do tabuleiro); embaixo da ponte quem nada passa
+    segments(e, root) {
+      const p = { length: 9, width: 3, pier: false, rails: true, ...(e.params || {}) };
+      if (p.rails === false) return [];
+      const L = Math.max(2, Number(p.length) || 9), W = Math.max(1, Number(p.width) || 3), pier = !!p.pier;
+      const H = 0.42;
+      const hAt = x => {
+        const u = (x + L / 2) / L;
+        if (pier) return 0.05 + (H - 0.05) * Math.min(1, u * L / 1.6);
+        const ramp = Math.min(1, Math.min(u, 1 - u) * L / 1.8);
+        return 0.04 + (H - 0.04) * (ramp * ramp * (3 - 2 * ramp)) + 0.12 * Math.sin(Math.PI * u);
+      };
+      const span = pier ? [-L / 2 + 1.6, L / 2 - 0.1] : [-L / 2 + 1.4, L / 2 - 1.4];
+      if (span[1] - span[0] < 0.3) return [];
+      root.updateMatrixWorld(true);
+      const m = root.matrixWorld.elements, sy = Math.hypot(m[4], m[5], m[6]) || 1;
+      const W2 = (x, z) => [m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]];
+      const n = Math.max(1, Math.round((span[1] - span[0]) / 1.4));
+      const out = [];
+      for (const z of [-W / 2 + 0.06, W / 2 - 0.06]) for (let i = 0; i < n; i++) {
+        const x0 = span[0] + (span[1] - span[0]) * i / n, x1 = span[0] + (span[1] - span[0]) * (i + 1) / n;
+        const lo = Math.min(hAt(x0), hAt(x1)), hi = Math.max(hAt(x0), hAt(x1));
+        out.push({ id: e.id, a: W2(x0, z), b: W2(x1, z), bottom: m[13] + (lo + 0.2) * sy, top: m[13] + (hi + 1.0) * sy, thickness: 0.08, move: true, vision: false, light: false, sound: false });
+      }
+      return out;
     },
   });
 }

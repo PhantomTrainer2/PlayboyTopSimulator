@@ -10,7 +10,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const roomId = await joinGMsys(page, base, 'dnd5e');
   await mainEval(page, T2);
   const g = await mainEval(page, `
-    const r = await __t2.gen('puzzle-dungeon', { size: 'medium', seed: 33, counts: { mirrors: 1, traps: 1, keys: 1 } });
+    const r = await __t2.gen('puzzle-dungeon', { size: 'medium', seed: Number(${JSON.stringify(process.env.SEED || '33')}), counts: { mirrors: 1, traps: 1, keys: 1 } });
     const st = window.vtt.store;
     await st.updateScene(st.viewSceneId, { 'vision.fogOfWar': false, 'vision.globalLight': true, 'environment.ambient': 1.4, 'environment.timeOfDay': 13 });
     return { kinds: Object.values(st.scene.entities).filter(e => e.kind === 'note' && e.puzzle).map(c => c.puzzle.kind), scene: st.viewSceneId };`, 120000);

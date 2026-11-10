@@ -402,6 +402,44 @@ export function buildModel(img, J, opts = {}) {
     if (l < 0) l = nearestPart(x + 0.5, y + 0.5);
     L[p] = l;
   }
+  // V6 (8): o braço "pega emprestado" o pano do lado de dentro (calça/quadril visível entre o punho e o corpo).
+  // De frente não faz diferença, mas no ¾ esse pedaço virava uma faixa de calça no meio do braço. Pixel do braço
+  // longe do eixo, do lado de DENTRO e com cor diferente da manga no eixo volta para o corpo/perna mais perto.
+  for (const [s, l] of [['L', 1], ['R', 2]]) {
+    const segs = [[J['shoulder' + s], J['elbow' + s]], [J['elbow' + s], J['wrist' + s]], [J['wrist' + s], J['hand' + s]]];
+    const lim = armHalf(s) * 1.15, limH = armHalf(s) * 1.4;
+    const colAt = (X, Y) => {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = Math.round(X) + dx, y = Math.round(Y) + dy;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const i = (y * w + x) * 4; if (data[i + 3] < 100) continue;
+        r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+      }
+      return n ? [r / n, g / n, b / n] : null;
+    };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (L[p] !== l) continue;
+      const X = x + 0.5, Y = y + 0.5;
+      let bd = 1e18, bi = 0;
+      for (let i = 0; i < 3; i++) { const d = dist2Seg(X, Y, segs[i][0], segs[i][1]); if (d < bd) { bd = d; bi = i; } }
+      const L0 = bi === 2 ? limH : lim;
+      if (bd <= L0 * L0) continue;
+      const [a, b] = segs[bi];
+      const dx = b[0] - a[0], dy = b[1] - a[1], ll = dx * dx + dy * dy;
+      const t = ll > 0 ? clamp(((X - a[0]) * dx + (Y - a[1]) * dy) / ll, 0, 1) : 0;
+      const qx = a[0] + dx * t, qy = a[1] + dy * t;
+      if (Math.abs(X - J.pelvis[0]) >= Math.abs(qx - J.pelvis[0])) continue; // lado de fora (manga larga): fica
+      // perto da mão a cor não decide (pele escura × calça preta): longe o bastante do eixo da mão já basta
+      const farHand = bi === 2 && bd > (armHalf(s) * 1.7) ** 2;
+      const ac = farHand ? null : colAt(qx, qy);
+      if (!farHand && (!ac || cd([data[p * 4], data[p * 4 + 1], data[p * 4 + 2]], ac) < 0.12)) continue;
+      let nl = 0, nd = 1e18;
+      for (const k of [0, 3, 4]) for (const [sa, sb] of bonesOf[k]) { const d = dist2Seg(X, Y, sa, sb) * speed[k] * speed[k]; if (d < nd) { nd = d; nl = k; } }
+      L[p] = nl;
+    }
+  }
   // correções do jogador (pincel de partes): [{ part, r, pts:[[x,y]…] }] em px desta imagem
   for (const st of opts.strokes || []) {
     const li = PARTS.indexOf(st.part);
@@ -745,6 +783,7 @@ export function buildModel(img, J, opts = {}) {
 
   // ---- 6) malha
   const mesh = { pos: [], uv: [], uv2: [], uv3: [], nrm: [], sw: [], pw: [], b0: [], b1: [], wt: [], idx: [] };
+  const finPairs = []; // V6 (8): [ponta da aba, vértice da borda própria] × n
   const bodyRows = []; // perfil de profundidade do tronco (para braços na frente dele)
   const restFrame = BONES.map(n => rotZ(restAng[n] || 0));
   const restFrameT = restFrame.map(tr3);
@@ -788,12 +827,22 @@ export function buildModel(img, J, opts = {}) {
       const base = mesh.pos.length / 3;
       for (const r of rows) {
         for (let c = 0; c <= NF; c++) {
-          const psi = -Math.PI / 2 + (c / NF) * Math.PI; // -90°..90°
-          const sn = Math.sin(psi), cs = Math.cos(psi);
-          const a = sn < 0 ? r.aL : r.aR;
+          let psi = -Math.PI / 2 + (c / NF) * Math.PI; // -90°..90°
           const ex = r.foot || r.isHead ? 1 : pexp;
-          const lat = a * sgnPow(sn, ex);
-          const zz = sgnPow(cs, r.foot ? 0.6 : ex);
+          let lat, zz;
+          if (r.fin) {
+            // V6 (8): o volume usa a largura PRÓPRIA da parte (foL/foR); a área preenchida atrás de um braço/mão
+            // (aL/aR além dela) vira uma aba fina no plano do eixo. Antes o tronco/perna engordava até lá com volume
+            // cheio e "engolia" o braço colado: no ¾ apareciam bloco de calça/jaqueta e mão solta.
+            const half = NF / 2, k = c - half;
+            if (Math.abs(k) >= half) { psi = Math.sign(k) * Math.PI / 2; lat = Math.sign(k) * (k < 0 ? r.aL : r.aR); zz = 0; }
+            else { psi = k / (half - 1) * Math.PI / 2; lat = (k < 0 ? r.foL : r.foR) * sgnPow(Math.sin(psi), ex); zz = sgnPow(Math.cos(psi), r.foot ? 0.6 : ex); }
+          } else {
+            const s0 = Math.sin(psi);
+            lat = (s0 < 0 ? r.aL : r.aR) * sgnPow(s0, ex);
+            zz = sgnPow(Math.cos(psi), r.foot ? 0.6 : ex);
+          }
+          const sn = Math.sin(psi);
           const ix = r.x + r.nx * lat, iy = r.y + r.ny * lat;
           let z;
           if (side === 'front') z = r.zc + r.bF * zz + (r.nose ? r.nose * Math.exp(-((psi / 0.32) ** 2)) : 0);
@@ -818,7 +867,9 @@ export function buildModel(img, J, opts = {}) {
             b0 = B.pelvis; b1 = sn >= 0 ? B.thighL : B.thighR; wt = 1 - k;
           }
           pwNext = smooth(0.72, 0.97, Math.abs(sn));
-          addVert(Q, u, v, b0, b1, wt, u2, v2, [nl[0] / nn, nl[1] / nn, nl[2] / nn], !prof && (r.foot || r.isHead) ? sw0 * 0.5 : sw0);
+          const vi = addVert(Q, u, v, b0, b1, wt, u2, v2, [nl[0] / nn, nl[1] / nn, nl[2] / nn], !prof && (r.foot || r.isHead) ? sw0 * 0.5 : sw0);
+          // V6 (8): ponta da aba → vértice da borda própria (o motor recolhe a aba nas vistas ¾/perfil)
+          if (r.fin && (c === 0 || c === NF)) finPairs.push(vi, c === 0 ? vi + 1 : vi - 1);
         }
       }
       const cols = NF + 1;
@@ -845,7 +896,7 @@ export function buildModel(img, J, opts = {}) {
   };
 
   // linhas ao longo de uma polilinha (px) com normal suavizada e larguras medidas na camada
-  const rowsAlong = (partName, pts, step, maxA, fn) => {
+  const rowsAlong = (partName, pts, step, maxA, fn, maxGap = Infinity) => {
     const Lr = layers[partName];
     const { rows, len } = resample(pts, step);
     // direções suavizadas
@@ -858,11 +909,13 @@ export function buildModel(img, J, opts = {}) {
       rows[i].nx = dy; rows[i].ny = -dx; // normal "para +x" quando a linha desce
       rows[i].t = len > 0 ? rows[i].u / len : 0;
     }
-    // larguras: pixel mais distante da camada sobre a normal (aceita vãos)
+    // larguras: pixel mais distante da camada sobre a normal (aceita vãos — nos membros só vãos pequenos, V6 (8):
+    // um pedaço solto do mesmo rótulo longe do osso esticava o tubo do braço numa "placa" vista no ¾)
     for (const r of rows) {
       for (const sgn of [-1, 1]) {
         let far = 0, farOwn = 0;
         for (let k = 1; k <= maxA; k += 0.75) {
+          if (k - far > maxGap) break;
           const X = Math.round(r.x + r.nx * k * sgn - Lr.x0), Y = Math.round(r.y + r.ny * k * sgn - Lr.y0);
           if (X < 0 || Y < 0 || X >= Lr.w || Y >= Lr.h) continue;
           const q = Y * Lr.w + X;
@@ -888,7 +941,12 @@ export function buildModel(img, J, opts = {}) {
     const Lr = layers.body;
     const up = [J.headTop[0] - J.neck[0], J.headTop[1] - J.neck[1]];
     const ul = Math.hypot(up[0], up[1]) || 1;
-    const top = [J.headTop[0] + up[0] / ul * Hpx * 0.25, Math.min(J.headTop[1] - 1, Math.max(Lr.y0 - 2, J.headTop[1] + up[1] / ul * Hpx * 0.25))];
+    // V6 (8): a ponta acima da cabeça segue o eixo pescoço→topo com o comprimento limitado pela camada. Antes só o
+    // y era limitado (o x andava 25% da altura): o 1º trecho ficava quase deitado e as linhas do alto da cabeça
+    // giravam — topo em "taça" no perfil e placa de cabelo solta no ¾.
+    const upY = Math.max(0.35, -up[1] / ul);
+    const extTop = clamp((J.headTop[1] - (Lr.y0 - 2)) / upY, 1.5 / upY, Hpx * 0.25);
+    const top = [J.headTop[0] + up[0] / ul * extTop, Math.min(J.headTop[1] - 1, J.headTop[1] + up[1] / ul * extTop)];
     let lowY = J.pelvis[1];
     for (let y = Lr.h - 1; y >= 0; y--) { let any = false; for (let x = 0; x < Lr.w; x++) if (Lr.alpha[y * Lr.w + x] > 10) { any = true; break; } if (any) { lowY = y + Lr.y0 + 1; break; } }
     const dn = [J.pelvis[0] - chest[0], J.pelvis[1] - chest[1]];
@@ -933,7 +991,11 @@ export function buildModel(img, J, opts = {}) {
       else if (u < uPel) wsel = W2('spine', 'pelvis', (u - uMid) / (uPel - uMid));
       else wsel = W2('pelvis', 'spine', 0);
       Object.assign(r, wsel);
-      const a = (r.aL + r.aR) / 2 / Hpx;
+      // V6 (8): volume pela largura própria (a área preenchida atrás dos braços vira aba fina — ver addTubeInner)
+      r.fin = true;
+      r.foL = r.aLo > 0 ? Math.min(r.aL, r.aLo + 1.5) : r.aL;
+      r.foR = r.aRo > 0 ? Math.min(r.aR, r.aRo + 1.5) : r.aR;
+      const a = (r.foL + r.foR) / 2 / Hpx;
       const isHead = u < uNeck;
       r.isHead = isHead;
       const inNeck = u >= uNeck - nb * 0.5 && u < uNeck + (uChest - uNeck) * 0.45;
@@ -941,10 +1003,17 @@ export function buildModel(img, J, opts = {}) {
       let b = a * ratio;
       if (isHead) {
         b = headInfo.faceW ? headInfo.faceW / 2 / Hpx * 1.3 * (shape.head / 1.08) : Math.min(b, headInfo.headW / Hpx * 0.6);
+        // V6 (8): profundidade limitada pela altura da cabeça — pele e cabelo de cores parecidas mediam o "rosto"
+        // com o cabelo junto e a cabeça ficava 2× mais funda que alta (taça no perfil, placa no ¾)
+        b = Math.min(b, headH / Hpx * 0.45 * (shape.head / 1.08));
         // perfil arredondado: crânio (alto) e queixo mais rasos que o meio da cabeça
         const k = (u - acc[1]) / Math.max(1, headH);
-        b *= 0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - ((k - 0.42) / 0.62) ** 2));
+        const pk = 0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - ((k - 0.42) / 0.62) ** 2));
+        // V6 (8): fatia estreita (alto da cabeça, acima do topo) é rasa como numa esfera — fecha o topo do tubo
+        const wr = clamp((r.foL + r.foR) / 2 / Math.max(1, (headInfo.headW || Hpx * 0.1) / 2) * 1.15, 0.15, 1);
+        b *= Math.min(pk, wr);
       }
+      else if (inNeck) b = Math.min(b, Math.max(clamp(headH / Hpx * 0.32, 0.03, 0.06), a * shape.torso)); // V6 (8): pescoço com cabelo/ombro não vira "gola" funda
       else b = Math.min(b, 0.13);
       r.bF = b; r.bB = b * (isHead ? 1.1 : 0.92); r.zc = isHead ? -b * 0.08 : 0;
       // saia/vestido: abaixo do quadril, o pano se reparte entre as coxas até a barra
@@ -953,7 +1022,7 @@ export function buildModel(img, J, opts = {}) {
       if (isHead && shape.nose > 0) { const k = (u - acc[1]) / Math.max(1, headH); r.nose = Math.max(0, Math.sin(clamp((k - 0.42) / 0.3, 0, 1) * Math.PI)) * b * 0.22 * shape.nose; }
       const pe = profExt?.[Math.round(r.y)];
       if (pe) { r.bF = clamp(pe[0] * 0.95, r.bF * 0.4, r.bF * 2.6); r.bB = clamp(pe[1] * 0.95, r.bB * 0.4, r.bB * 2.6); r.zc = 0; r.nose = 0; }
-      bodyRows.push({ y: r.y, x: r.x, aL: r.aL, aR: r.aR, aLo: r.aLo, aRo: r.aRo, bF: r.bF });
+      bodyRows.push({ y: r.y, x: r.x, aL: r.aL, aR: r.aR, aLo: r.aLo, aRo: r.aRo, bF: r.bF, bB: r.bB, nx: r.nx, ny: r.ny, zc: r.zc, isHead: r.isHead });
     });
     addTube('body', rows);
   }
@@ -1000,7 +1069,7 @@ export function buildModel(img, J, opts = {}) {
       // na frente do tronco (mão na barriga, braços cruzados): vem para a frente
       const zf = bodyFrontZ(r.x, r.y);
       r.zc = zf != null && u > uS ? zf + r.bB * 0.7 : 0;
-    });
+    }, Math.max(3, armHalf(s) * 0.9));
     // suaviza zc
     for (let k = 0; k < 3; k++) for (let i = 1; i < rows.length - 1; i++) rows[i].zc = (rows[i - 1].zc + 2 * rows[i].zc + rows[i + 1].zc) / 4;
     addTube('arm' + s, rows);
@@ -1034,7 +1103,11 @@ export function buildModel(img, J, opts = {}) {
       else if (u < uA + abl * 0.5) ws = W2('shin' + s, 'foot' + s, (u - (uA - abl)) / (1.5 * abl));
       else ws = W2('foot' + s, 'shin' + s, 0);
       Object.assign(r, ws);
-      const a = Math.min((r.aL + r.aR) / 2 / Hpx, lh2 * 2.4);
+      // V6 (8): coxa atrás da mão pendurada vira aba fina (sem engolir a mão no ¾)
+      r.fin = true;
+      r.foL = r.aLo > 0 ? Math.min(r.aL, r.aLo + 1.5) : r.aL;
+      r.foR = r.aRo > 0 ? Math.min(r.aR, r.aRo + 1.5) : r.aR;
+      const a = Math.min((r.foL + r.foR) / 2 / Hpx, lh2 * 2.4);
       r.bF = r.bB = a * shape.limbs * 1.05;
       r.zc = 0;
       if (u < uH) {
@@ -1050,7 +1123,8 @@ export function buildModel(img, J, opts = {}) {
         r.bF = lerp(r.bF, footLen * 0.85, Math.pow(k, 0.7));
         r.bB = lerp(r.bB, footLen * 0.22, k);
       }
-    });
+      r.foL = Math.min(r.foL, r.aL); r.foR = Math.min(r.foR, r.aR);
+    }, Math.max(3, legHalf(s) * 0.8));
     addTube('leg' + s, rows);
   }
 
@@ -1146,7 +1220,7 @@ export function buildModel(img, J, opts = {}) {
     b0: new Uint8Array(mesh.b0), b1: new Uint8Array(mesh.b1), wt: new Float32Array(mesh.wt),
     idx: nv > 65535 ? new Uint32Array(mesh.idx) : new Uint16Array(mesh.idx),
     uv2: new Float32Array(mesh.uv2), uv3: new Float32Array(mesh.uv3), sw: new Float32Array(mesh.sw), pw: new Float32Array(mesh.pw), nl: new Float32Array(nv * 3), hasProfile: !!rp,
-    ranges,
+    ranges, fin: finPairs.length ? new Int32Array(finPairs) : null,
   };
   // coordenadas locais de cada vértice nos dois ossos (para o skinning)
   out.l0 = new Float32Array(nv * 3); out.l1 = new Float32Array(nv * 3);
@@ -1164,5 +1238,6 @@ export function buildModel(img, J, opts = {}) {
     atlas, mesh: out, rig,
     info: { Hpx, soleY, ax, cards: cards.length, verts: nv, tris: out.idx.length / 3, maxX, maxY, hair: headInfo.hair, skin: headInfo.skin, bald: headInfo.bald },
     labels: { L, w, h },
+    debugRows: opts.debug ? bodyRows : undefined,
   };
 }

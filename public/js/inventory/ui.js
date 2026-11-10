@@ -34,7 +34,7 @@ export function createInventoryUI(app) {
       for (const l of [...live]) { try { l.render(); } catch (err) { console.warn('[inventário]', err); } }
     });
   };
-  const RELEVANT = /^(inventory|gear|interact|held|pose|drunk|alcoholResistance|name|ownerIds|hidden|actorId|itemFx)/;
+  const RELEVANT = /^(inventory|gear|interact|held|pose|drunk|alcoholResistance|name|ownerIds|hidden|actorId|itemFx|equipped|invMirror)/;
   st.on('entity.updated', (sid, e, ch) => {
     if (sid !== st.viewSceneId || !live.size) return;
     if (ch && !Object.keys(ch).some(k => RELEVANT.test(k))) return;
@@ -121,6 +121,7 @@ export function createInventoryUI(app) {
           if (it.qty > 1) cell.append(h('span.inv-qty', it.qty > 999 ? '999+' : String(it.qty)));
           if (bar) cell.append(h('span.inv-bar', h('i', { style: { width: pct(bar.v) + '%', background: bar.v < 0.2 ? 'var(--danger)' : bar.v < 0.5 ? 'var(--warn)' : 'var(--ok)' } })));
           if (bar?.eq) cell.append(h('span.inv-tag', { title: bar.on ? 'Equipado e ligado' : 'Equipado' }, bar.on ? '💡' : '✔️'));
+          else if (it.kind === 'weapon' && e?.equipped?.weaponId && String(e.equipped.weaponId).replace(/^tpl:/, '') === String(it.data?.weaponId || '').replace(/^tpl:/, '')) cell.append(h('span.inv-tag', { title: e.equipped.drawn === false ? 'Arma no coldre/bainha' : 'Empunhada' }, e.equipped.drawn === false ? '🎒' : '✔️')); // V7 (10): equipamento = estado do item
           for (const fn of inv.slotDecor || []) { try { fn(it, cell, ref); } catch { } } // V5: cor da raridade
           if (ctl.sel?.ref === ref && ctl.sel.itemId === it.id) cell.classList.add('sel');
           cell.addEventListener('click', () => ctl.select(ref, it.id));
@@ -143,8 +144,9 @@ export function createInventoryUI(app) {
       el.append(grid);
       if (acc.ok) bindDrop(el, ref, null, ctl);
       if (!acc.ok) el.append(h('div.inv-block', acc.reason || 'Sem acesso'));
-      // inventário da FICHA do token (convivência com o inventário do sistema)
-      if (e?.kind === 'token' && opts.sheet !== false) {
+      // inventário da FICHA do token (convivência com o inventário do sistema) — V7 (10): token com ficha já mostra
+      // o inventário da ficha (é o mesmo, server/mods/invlink.js); não há mais um bloco separado
+      if (e?.kind === 'token' && opts.sheet !== false && !e.actorId) {
         const a = st.actor(e.actorId);
         if (a && !a.stub && st.ownsActor(a)) el.append(sheetBlock('actor:' + a.id, ref, ctl));
       }

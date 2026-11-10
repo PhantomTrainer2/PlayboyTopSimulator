@@ -1,7 +1,7 @@
 // Aplicação principal: cria o motor 3D, os sistemas e a interface, e implementa as ações de
 // alto nível (rolagens, dano, condições, cartões, spawn de assets, convites...).
 import * as THREE from 'three';
-import { Engine, DEFAULT_GRAPHICS } from './engine/renderer.js';
+import { Engine, DEFAULT_GRAPHICS, QUALITY_PRESETS } from './engine/renderer.js';
 import { AssetLoader } from './engine/assets.js';
 import { Environment } from './engine/environment.js';
 import { SceneManager } from './engine/sceneManager.js';
@@ -18,9 +18,11 @@ import { VoiceRelay } from './net/voiceRelay.js';
 import { ScriptHost } from './scripting/sandbox.js';
 import { rollFormula as evalRoll } from './shared/formula.js';
 import { countCrossings } from './shared/geometry.js';
+import { SegGrid } from './shared/segGrid.js';
 import { createEntity, cellMeters } from './shared/entities.js';
 import { uid, randomDie, deepClone, getPath, debounce, escapeHtml, logLimited } from './core/util.js';
 import { h, clear, toast, openWindow, closeWindow, isWindowOpen, contextMenu, modal, tabs, confirm } from './ui/dom.js';
+import { groupMenu } from './ui/menuGroups.js'; // V7 (43): menu do botão direito em grupos
 import { ChatPanel, fmtText } from './ui/chat.js';
 import { openInspector } from './ui/inspector.js';
 import { renderSheet, renderHud, getResource } from './ui/sheet.js';
@@ -85,7 +87,11 @@ export class App {
     this.isStream = !!welcome.user.stream;
     document.body.classList.toggle('stream', this.isStream);
     this._buildShell();
-    const g = { ...DEFAULT_GRAPHICS, ...(this.settings.graphics || {}) };
+    const saved = this.settings.graphics || {};
+    const g = { ...DEFAULT_GRAPHICS, ...saved };
+    // V7 (V4, 3): o agrupamento de paredes (staticLots) passa a vir ligado nos níveis média/alta/ultra. Quem já tinha
+    // ajustes salvos (com staticLots desligado pelo preset antigo) ganha o valor do preset dele, uma única vez (lotsV7)
+    if (!saved.lotsV7) { g.lotsV7 = true; g.staticLots = QUALITY_PRESETS[saved.preset]?.staticLots ?? DEFAULT_GRAPHICS.staticLots; }
     this.engine = new Engine(this.viewport, g);
     this.assets = new AssetLoader(this.engine.renderer);
     this.audio = new AudioEngine();
@@ -113,7 +119,14 @@ export class App {
     this.audioPanel = new AudioPanel(this);
     this.director = new Director(this);
 
-    this.audio.setOcclusionFn((a, b) => countCrossings(a[0], a[2], b[0], b[2], this.scenes.segments, 'sound'));
+    // V7: oclusão do som pela grade de segmentos (só os perto da linha; antes, todos os da cena por som)
+    const sndGrids = new WeakMap();
+    this.audio.setOcclusionFn((a, b) => {
+      const segs = this.scenes.segments;
+      let g = sndGrids.get(segs);
+      if (!g) sndGrids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.sound }));
+      return g.countCrossings(a[0], a[2], b[0], b[2], null);
+    });
     this.interaction.moveGate = e => this.combatGate(e.id);
     this.interaction.defaultActionFor = (e, ev) => { for (const fn of this.defaultActions) { try { const a = fn(e, { ev, mode: this.cameras.mode }); if (a) return a; } catch (err) { console.warn('[ação padrão]', err); } } return null; };
     this.cameras.bindings = this.keys;
@@ -262,11 +275,11 @@ export class App {
     st.on('asset.pushed', m => { if (st.isGM) onPushed(this, m); });
     st.on('user.updated', (id, ch) => { if (id === st.user.id && ch.role) this.toast('Seu papel mudou: ' + ch.role, 'info'); });
     // mudança de papel (ex.: promovido a mestre) → recarrega a interface com as novas permissões
-    st.on('load', () => { if (this._role && this._role !== st.user.role) location.reload(); this._role = st.user.role; });
+    st.on('load', () => { if (this._role && this._role !== st.user.role) { this.leaving = true; location.reload(); } this._role = st.user.role; });
     this.socket.on('disconnected', () => this._setConn(false));
     this.socket.on('reconnecting', d => this.connEl && (this.connEl.textContent = `🔄 Reconectando em ${Math.round(d / 1000)}s…`));
     this.socket.on('connected', () => this._setConn(true));
-    this.socket.on('kicked', reason => { try { sessionStorage.removeItem('vtt:resume:' + this.store.state.id); } catch { } }); this.socket.on('kicked', reason => modal({ title: 'Desconectado', content: h('p', reason || 'Você foi removido da mesa.'), buttons: [{ label: 'Entrar novamente', primary: true, value: true }] }).then(() => { location.href = '/?room=' + this.store.state.id; }));
+    this.socket.on('kicked', reason => { try { sessionStorage.removeItem('vtt:resume:' + this.store.state.id); } catch { } }); this.socket.on('kicked', reason => modal({ title: 'Desconectado', content: h('p', reason || 'Você foi removido da mesa.'), buttons: [{ label: 'Entrar novamente', primary: true, value: true }] }).then(() => { this.leaving = true; location.href = '/?room=' + this.store.state.id; }));
     this.socket.on('error', m => this.toast(m.error, 'error'));
     this.socket.on('welcome', w => { this.audio.setServerTimeOffset(this.socket.serverOffset); this.rtc.syncPeers(); });
 
@@ -307,7 +320,8 @@ export class App {
     const c = this.engine.canvas;
     c.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
     c.addEventListener('drop', e => this._onDrop(e));
-    window.addEventListener('beforeunload', () => this.rtc.closeAll());
+    // V6 (9): 'pagehide' (saiu de fato) — no 'beforeunload' a pessoa ainda pode cancelar o "Sair do site?" da proteção da aba
+    window.addEventListener('pagehide', () => this.rtc.closeAll());
   }
 
   _setConn(ok) {
@@ -372,7 +386,7 @@ export class App {
       (this.micBtn = h('button.top-btn', { title: 'Ligar/desligar o microfone (voz com os outros jogadores)', onclick: () => this.toggleMic().catch(err => this.toast(err.message, 'error')) }, '🎙️')),
       h('button.top-btn', { title: 'Convidar amigos', onclick: () => this.showInvite() }, '✉️ Convidar'),
       h('button.top-btn', { title: 'Esconder interface (F1)', onclick: () => this.toggleUI() }, '🙈'),
-      h('button.top-btn', { title: 'Sair da mesa', onclick: () => { try { sessionStorage.removeItem('vtt:resume:' + st.state.id); } catch { } location.href = '/'; } }, '🚪'),
+      h('button.top-btn', { title: 'Sair da mesa', onclick: () => { try { sessionStorage.removeItem('vtt:resume:' + st.state.id); } catch { } this.leaving = true; location.href = '/'; } }, '🚪'),
     ].filter(Boolean));
     // faixa: o mestre está editando uma cena diferente da dos jogadores
     this.previewBanner = h('div.preview-banner');
@@ -1125,7 +1139,7 @@ export class App {
       }
       this._extraMenuItems(items, { entity: null, point });
       if (!items.some(i => i && i !== '-' && !i.header)) return; // nada liberado para este jogador
-      return contextMenu(x, y, items);
+      return contextMenu(x, y, groupMenu(items));
     }
     const own = it.canControl(e);
     items.push({ header: e.name || e.kind });
@@ -1197,7 +1211,7 @@ export class App {
       items.push({ icon: '🗑', label: 'Excluir', danger: true, action: () => st.deleteEntities([e.id]) });
     }
     this._extraMenuItems(items, { entity: e, point });
-    contextMenu(x, y, items);
+    contextMenu(x, y, groupMenu(items));
   }
 
   /** Itens extras dos módulos (cada provedor pode devolver uma lista). */
@@ -1205,7 +1219,9 @@ export class App {
     for (const fn of this.contextMenuProviders) {
       try {
         const extra = fn(ctx);
-        if (extra?.length) items.push('-', ...extra);
+        // V7 (43): o provedor pode dizer o grupo dos itens dele (fn.menuGroup); item com `group` próprio vence
+        const mg = fn.menuGroup || fn.__orig?.menuGroup; // (rules/hooks.js envolve os provedores)
+        if (extra?.length) items.push('-', ...(mg ? extra.map(it => (it && typeof it === 'object' && !it.header && !it.group ? { ...it, group: mg } : it)) : extra));
       } catch (err) { console.warn('[menu]', err); }
     }
   }
@@ -1438,9 +1454,11 @@ export class App {
     const content = h('div.invite',
       h('p', 'Envie um destes links para seus amigos. Eles escolhem um nome e entram na mesa.'),
       !isLocal ? linkRow('Este endereço', roomUrl(st.state.id)) : null,
+      info.tunnel ? linkRow('🌍 Internet', `${info.tunnel}/?room=${st.state.id}`) : null,
       ...(info.lan || []).map(u => linkRow('Rede local (Wi-Fi)', `${u}/?room=${st.state.id}`)),
-      h('div.form-section', '🌍 Amigos em outras casas (internet)'),
-      h('ol',
+      info.tunnel ? null : h('div.form-section', '🌍 Amigos em outras casas (internet)'),
+      info.tunnel ? null : h('p.hint', 'Abrindo a mesa pelo "PlayboyTop Simulator.exe" (com o cloudflared instalado), o link de internet aparece aqui sozinho. Ou, à mão:'),
+      info.tunnel ? null : h('ol',
         h('li', 'No computador do mestre, abra outro terminal na pasta do projeto.'),
         h('li', 'Rode ', h('code', 'npm run share'), ' (usa o Cloudflare Tunnel gratuito — instale com ', h('code', 'winget install --id Cloudflare.cloudflared'), ').'),
         h('li', 'Copie o endereço ', h('code', 'https://….trycloudflare.com'), ' que aparecer e acrescente ', h('code', `/?room=${st.state.id}`), '.'),

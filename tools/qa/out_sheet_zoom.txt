@@ -1,0 +1,39 @@
+{
+ "result": {
+  "n": 22,
+  "sheets": 22,
+  "frameMsAvg": 30.2,
+  "frameMsMax": 203.6,
+  "portraitMs": 20.8,
+  "files": [
+   "out/v7e3/e2-diag-zoom-1.png",
+   "out/v7e3/e2-diag-zoom-2.png",
+   "out/v7e3/e2-diag-zoom-3.png",
+   "out/v7e3/e2-diag-zoom-4.png",
+   "out/v7e3/e2-diag-zoom-5.png",
+   "out/v7e3/e2-diag-zoom-6.png",
+   "out/v7e3/e2-diag-zoom-7.png",
+   "out/v7e3/e2-diag-zoom-8.png",
+   "out/v7e3/e2-diag-zoom-9.png",
+   "out/v7e3/e2-diag-zoom-10.png",
+   "out/v7e3/e2-diag-zoom-11.png",
+   "out/v7e3/e2-diag-zoom-12.png",
+   "out/v7e3/e2-diag-zoom-13.png",
+   "out/v7e3/e2-diag-zoom-14.png",
+   "out/v7e3/e2-diag-zoom-15.png",
+   "out/v7e3/e2-diag-zoom-16.png",
+   "out/v7e3/e2-diag-zoom-17.png",
+   "out/v7e3/e2-diag-zoom-18.png",
+   "out/v7e3/e2-diag-zoom-19.png",
+   "out/v7e3/e2-diag-zoom-20.png",
+   "out/v7e3/e2-diag-zoom-21.png",
+   "out/v7e3/e2-diag-zoom-22.png"
+  ],
+  "errors": [],
+  "pass": true
+ },
+ "console": [
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o",
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o"
+ ]
+}

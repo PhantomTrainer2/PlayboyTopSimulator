@@ -2,7 +2,7 @@
   "id": "dnd5e",
   "name": "D&D 5ª Edição",
   "version": "1.0.0",
-  "author": "VTT Engine (SRD 5.1)",
+  "author": "PlayboyTop Simulator (SRD 5.1)",
   "description": "Dungeons & Dragons 5e (SRD): atributos, salvaguardas, perícias com proficiência/especialização, magias com espaços por nível.",
   "theme": "dnd",
   "defaultActorType": "personagem",

@@ -5,11 +5,17 @@
 import { clamp, lerp } from './paint/util.js';
 import { measure, ik2, rotYPR, rotZ, mul, app, appT, add3, sub3 } from './rig.js';
 import { DEFAULT_RECIPE, normalize } from './catalog.js';
-import { socialAnims, styledGait, floorSitAnim, seatStyleAnim } from './socialAnims.js';
+import { socialAnims, styledGait, floorSitAnim, seatStyleAnim, ensureSeatTalk } from './socialAnims.js';
 import { conditionAnims, ensureCondAnim, COND_EXPR } from './conditionAnims.js';
 import { bathAnims } from './bathAnims.js';
 import { goreAnims } from './goreAnims.js';
 import { horrorAnims, HX_EXPR } from './horrorAnims.js';
+import { combatAnims } from './combatAnims.js'; // V7 (44): ataques por arma, reações pelo lado, finalizações
+import { serviceAnims } from './serviceAnims.js';
+import { clinicAnims } from './clinicAnims.js'; // V7 (W2j, 30): médico, enfermeira, cirurgia, recepção, sala de espera, cadeira de rodas
+import { clubAnims } from './clubAnims.js'; // V7 (W2e, 38): DJ mixando e segurança parado // V7 (W1b, 34/36/37): comer, beber, servir, cozinhar, caixa
+import { activityAnims } from './activityAnims.js'; // V7 (V2, bloco 3): varrer, rezar e treinar espada (Japão feudal)
+import { horrorSceneAnims, HN_EXPR } from './horrorSceneAnims.js'; // V7 (T, 20/22): gente perturbada, cenas de morte em loop, enforcados
 
 const PI = Math.PI, TAU = PI * 2;
 export const ease = {
@@ -528,11 +534,20 @@ socialAnims(A, { merge, keys, fin, ft, SB, P, gait, WALK, RUN, both, addPose, bl
 // V5 (pacote N, 112): corpo com condições (mancar, tremer, segurar o braço…) composto sobre a animação + espirrar/tossir/bocejar…
 conditionAnims(A, { merge, keys, fin, ft, SB, P, gait, WALK, RUN, both, addPose, blinkAt, TAU, PI, sm, SIT });
 // V5 (pacote Q1): urinar, evacuar, vomitar, tomar banho, desentupidor
-bathAnims(A, { merge, keys, fin, ft, SB, blinkAt, TAU });
+bathAnims(A, { merge, keys, fin, ft, SB, blinkAt, TAU, P }); // V6 (18): P para a banheira
 // V5 (pacote R, 82): mortes por cenário (sentado, no veículo, de bruços, na água)
-goreAnims(A, { keys, P, SIT, DRIVE, DEAD, LIE });
+goreAnims(A, { keys, P, SIT, DRIVE, DEAD, LIE, merge, fin, ft, SB }); // V6 (15): merge/fin/ft/SB para o rendido
+// V7 (44): golpes por categoria de arma (antecipação → impacto → acompanhamento), reações pelo lado e coreografias
+combatAnims(A, { keysIK, ft, STANCE, both, P });
 // V5 (pacote W, 115): monstros de terror — andar quebrado, rastejar, correr de quatro, espasmos, cabeça girando, grito…
 horrorAnims(A, { merge, keys, fin, ft, SB, P, gait, WALK, RUN, both, addPose, blinkAt, defaultD });
+// V7 (pacote T, 20/22/3): chorar, balançar, rezar, cavar, reanimar… cenas em loop (esfaquear, estrangular, devorar) e enforcados
+horrorSceneAnims(A, { merge, keys, fin, ft, SB, P, both, blinkAt, LIE });
+// V7 (pacote W1b, 34/36/37): comer, beber, ler o cardápio, conversar à mesa; garçom, barista, cozinheiro, açougueiro, caixa
+serviceAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT });
+clinicAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT }); // V7 (W2j, 30)
+clubAnims(A, { merge, fin, ft, SB, blinkAt });
+activityAnims(A, { merge, fin, ft, SB, blinkAt });
 
 export const ANIMS = A;
 /** Assento com braços (poltrona, sofá, trono, cadeira de escritório/de rodas) → antebraços apoiados; senão mãos nas coxas (V5, 27).
@@ -556,7 +571,7 @@ const FALLBACK = {
 };
 export function resolveAnim(name) {
   let n = name;
-  if (n && !A[n] && typeof n === 'string' && n.indexOf('~') > 0) ensureCondAnim(n); // V5 (112): "walk~L_AS" sob demanda
+  if (n && !A[n] && typeof n === 'string' && n.indexOf('~') > 0) { if (n.indexOf('~T') > 0) ensureSeatTalk(n); else ensureCondAnim(n); } // V5 (112): "walk~L_AS" sob demanda · V6 (13): "sit~Ttalk" (conversa sentado)
   for (let i = 0; i < 5 && n && !A[n]; i++) n = FALLBACK[n];
   return A[n] ? n : 'idle';
 }
@@ -612,6 +627,7 @@ export const EXPR = {
 };
 Object.assign(EXPR, COND_EXPR); // V5 (112): sick, tired, cold, hot
 Object.assign(EXPR, HX_EXPR); // V5 (W): grito, sorriso arreganhado, olhar vazio dos monstros
+Object.assign(EXPR, HN_EXPR); // V7 (T): choro, loucura, terror, olhar vazio, esforço, sufocando, fera
 export function exprParams(name, face = {}) {
   const base = EXPR[face.expr || name] || EXPR.neutral;
   const e = { ...EXPR.neutral, ...base };

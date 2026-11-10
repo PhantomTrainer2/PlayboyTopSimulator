@@ -2,9 +2,9 @@
 // mangas, calças, saias, calçados, luvas e ombreiras, com materiais (algodão, couro, jeans, metal,
 // malha de aço, tricô, xadrez…) e detalhes (botões, zíper, bolsos, cinto, gravata, lapelas…).
 import { app, add3 } from '../rig.js';
-import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, tubePath, cylShade, rimLight, outline, norm, rng, innerShadow } from './util.js';
+import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, tubePath, cylShade, rimLight, outline, norm, rng, innerShadow, toonCrescent } from './util.js';
 import { levelEdges, torsoSurf, torsoSurfLerp, armSamples, legSamples, tubeFrom, paintTube, footHull, drawHand, lerp3, shadeTorso, pelvisCurve, hull } from './body.js';
-import { outfitById } from '../catalog.js';
+import { outfitById, CLOTH_PATTERNS } from '../catalog.js';
 
 // ---------------------------------------------------------------- materiais
 const MAT = {
@@ -25,15 +25,23 @@ export function neonStroke(S, ctx, color, width, draw) {
   ctx.restore();
 }
 const mat = m => MAT[m] || MAT.cotton;
+// V7 (46): denim/canvas/couro também no toon (com pespontos e vincos suaves, sem ruído)
+const TOON_TEX = new Set(['flannel', 'chain', 'mesh', 'holo', 'knit', 'denim', 'canvas', 'leather', 'leather_hard', 'leather_shiny']);
 
 /** Textura do material dentro do recorte atual. box = {x0,x1,y0,y1} */
 function texture(S, m, color, color2, box, seed = 1) {
   const { ctx } = S;
   if (S.detail < 1 && m !== 'flannel' && m !== 'chain') return;
+  if (S.toon && !TOON_TEX.has(m)) return; // V7 (46): no toon só padrões (xadrez, malha, tela, holográfico) — sem "ruído"
   const r = rng(seed * 97 + 13);
   const w = box.x1 - box.x0, h = box.y1 - box.y0;
   ctx.lineCap = 'round';
   if (m === 'denim' || m === 'canvas') {
+    if (S.toon) { // V7 (46): pesponto (costura de topo) acompanhando a peça, em tom de linha
+      const ins = Math.min(w, h) * 0.08;
+      ctx.strokeStyle = rgba('#f4e6c4', 0.5); ctx.lineWidth = S.px * 0.9; ctx.setLineDash([S.px * 3, S.px * 2]);
+      ctx.strokeRect(box.x0 + ins, box.y0 + ins, w - ins * 2, h - ins * 2); ctx.setLineDash([]);
+    }
     ctx.strokeStyle = rgba(shade(color, 0.3), 0.12); ctx.lineWidth = S.px * 0.7;
     for (let i = 0; i < 40 * S.detail; i++) { const x = box.x0 + r() * w, y = box.y0 + r() * h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 0.004, y + 0.004); ctx.stroke(); }
   } else if (m === 'knit') {
@@ -78,15 +86,103 @@ function texture(S, m, color, color2, box, seed = 1) {
   }
 }
 
+// ---------------------------------------------------------------- padrões de tecido (V7 C2, item 46)
+// Desenhos procedurais dentro do recorte da peça (cor2 = cor do desenho). A grade (xadrez, listras, bolinhas,
+// giz) é ancorada na origem do boneco e não na peça: manga, tronco e perna da mesma roupa continuam alinhados.
+// Poucas operações por peça e um caminho só por tipo (sem shader novo). A sombra toon entra depois, por cima.
+export const PATTERNS = CLOTH_PATTERNS;
+/** V7 (C2b): estampa da peça: a escolhida no criador (it.pat, 'none' = liso) ou a da definição (g.pat). */
+export const patOf = (it, g) => (it && it.pat !== undefined ? (it.pat === 'none' ? null : it.pat) : (g?.pat || null));
+export function patternFill(S, pat, c2, box, seed = 1) {
+  if (!pat || pat === 'none') return;
+  const { ctx } = S;
+  const x0 = box.x0, x1 = box.x1, y0 = box.y0, y1 = box.y1;
+  const w = x1 - x0, h = y1 - y0;
+  if (!(w > 0 && h > 0)) return;
+  const ink = c2 || (pat === 'camo' ? '#7b8a4a' : '#f1efe9');
+  const r = rng(seed * 131 + 7);
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (pat === 'check') {
+    const cs = 0.026, i0 = Math.floor(x0 / cs), j0 = Math.floor(y0 / cs);
+    ctx.globalAlpha = 0.5; ctx.fillStyle = ink; ctx.beginPath();
+    for (let i = i0; i * cs < x1; i++) for (let j = j0; j * cs < y1; j++) if ((i + j) & 1) ctx.rect(i * cs, j * cs, cs, cs);
+    ctx.fill();
+    // fio escuro da trama (uma linha por eixo, suave)
+    ctx.globalAlpha = 0.16; ctx.fillStyle = '#000'; ctx.beginPath();
+    for (let i = i0; i * cs < x1; i++) ctx.rect(i * cs, y0, S.px * 0.8, h);
+    ctx.fill();
+  } else if (pat === 'stripe') {
+    const cs = 0.02;
+    ctx.globalAlpha = 0.6; ctx.fillStyle = ink; ctx.beginPath();
+    for (let i = Math.floor(x0 / cs); i * cs < x1; i++) if (i & 1) ctx.rect(i * cs, y0, cs * 0.5, h);
+    ctx.fill();
+  } else if (pat === 'chalk') {
+    // risca de giz: linhas finas e claras, espaçadas (terno)
+    const sp = 0.03;
+    ctx.globalAlpha = 0.38; ctx.fillStyle = ink; ctx.beginPath();
+    for (let x = Math.floor(x0 / sp) * sp; x < x1; x += sp) ctx.rect(x, y0, S.px * 1.4, h);
+    ctx.fill();
+  } else if (pat === 'dots') {
+    const cs = 0.024, rr = cs * 0.22;
+    ctx.globalAlpha = 0.7; ctx.fillStyle = ink; ctx.beginPath();
+    for (let j = Math.floor(y0 / cs); j * cs < y1 + cs; j++) {
+      const off = (j & 1) ? 0.5 : 0;
+      for (let i = Math.floor(x0 / cs) - 1; i * cs < x1 + cs; i++) { const px = (i + off) * cs; ctx.moveTo(px + rr, j * cs); ctx.arc(px, j * cs, rr, 0, Math.PI * 2); }
+    }
+    ctx.fill();
+  } else if (pat === 'floral') {
+    const n = Math.max(4, Math.min(24, Math.round(w * h / 0.0022))), pr = 0.0075;
+    ctx.globalAlpha = 0.9; ctx.fillStyle = ink; ctx.beginPath();
+    const cen = [];
+    for (let k = 0; k < n; k++) {
+      const cx = x0 + r() * w, cy = y0 + r() * h, rot = r() * Math.PI;
+      cen.push(cx, cy);
+      for (let p = 0; p < 5; p++) { const a = rot + p / 5 * Math.PI * 2, px = cx + Math.cos(a) * pr * 1.3, py = cy + Math.sin(a) * pr * 1.3; ctx.moveTo(px + pr, py); ctx.arc(px, py, pr, 0, Math.PI * 2); }
+    }
+    ctx.fill();
+    ctx.globalAlpha = 0.95; ctx.fillStyle = '#e0a32e'; ctx.beginPath();
+    for (let k = 0; k < cen.length; k += 2) { ctx.moveTo(cen[k] + pr * 0.45, cen[k + 1]); ctx.arc(cen[k], cen[k + 1], pr * 0.45, 0, Math.PI * 2); }
+    ctx.fill();
+  } else if (pat === 'tweed') {
+    // tweed: pintinhas claras e escuras espalhadas (lã cardada)
+    const n = Math.min(240, Math.round(w * h / 0.00016)), s = S.px * 1.7;
+    ctx.globalAlpha = 0.55; ctx.fillStyle = ink; ctx.beginPath();
+    for (let k = 0; k < n; k += 2) ctx.rect(x0 + r() * w, y0 + r() * h, s, s);
+    ctx.fill();
+    ctx.globalAlpha = 0.4; ctx.fillStyle = '#23201c'; ctx.beginPath();
+    for (let k = 1; k < n; k += 2) ctx.rect(x0 + r() * w, y0 + r() * h, s, s);
+    ctx.fill();
+  } else if (pat === 'camo') {
+    // camuflagem: manchas irregulares em 4 tons (cor2 é o primeiro)
+    const cols = [ink, '#3c4a2c', '#7a6a40', '#2a2a22'], n = Math.max(6, Math.min(24, Math.round(w * h / 0.0035)));
+    for (let c = 0; c < cols.length; c++) {
+      ctx.globalAlpha = 0.78; ctx.fillStyle = cols[c]; ctx.beginPath();
+      for (let k = c; k < n; k += cols.length) { const cx = x0 + r() * w, cy = y0 + r() * h, rx = 0.012 + r() * 0.016, ry = 0.008 + r() * 0.01; ctx.moveTo(cx + rx, cy); ctx.ellipse(cx, cy, rx, ry, r() * Math.PI, 0, Math.PI * 2); }
+      ctx.fill();
+    }
+  } else if (pat === 'tiedye') {
+    // tie-dye: anéis radiais em degradê (cor2 e tons vivos)
+    const cx = (x0 + x1) / 2 + (r() - 0.5) * w * 0.3, cy = (y0 + y1) / 2 + (r() - 0.5) * h * 0.2;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.75);
+    g.addColorStop(0, rgba(ink, 0.9)); g.addColorStop(0.25, rgba('#ffe066', 0.75)); g.addColorStop(0.5, rgba(ink, 0.25));
+    g.addColorStop(0.7, rgba('#39c6ff', 0.65)); g.addColorStop(1, rgba('#ffffff', 0));
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(x0, y0, w, h);
+  }
+  ctx.restore();
+}
+
 /** Pinta um caminho de roupa: cor base, sombreamento cilíndrico, textura, extras e contorno. */
-function paintCloth(S, build, color, m, box, { color2 = null, seed = 1, after = null, k = 1, line = 1, inner = 1 } = {}) {
+function paintCloth(S, build, color, m, box, { color2 = null, seed = 1, after = null, k = 1, line = 1, inner = 1, pat = null } = {}) {
   const { ctx } = S;
   const M = mat(m);
   build(ctx);
   ctx.fillStyle = color; ctx.fill();
   ctx.save(); ctx.clip();
   const cx = (box.x0 + box.x1) / 2;
-  cylShade(ctx, S, { x: cx, y: box.y0 }, { x: cx, y: box.y1 }, (box.x1 - box.x0) / 2, { gloss: M.gloss, k: M.k * k });
+  if (pat) patternFill(S, pat, color2, box, seed); // V7 (C2): desenho do tecido antes da sombra
+  if (S.toon) toonCloth(S, build, box, M, k); // V7 (46): sombra em lua crescente que segue o contorno da peça
+  else cylShade(ctx, S, { x: cx, y: box.y0 }, { x: cx, y: box.y1 }, (box.x1 - box.x0) / 2, { gloss: M.gloss, k: M.k * k });
   const bw = Math.min(box.x1 - box.x0, box.y1 - box.y0);
   if (inner > 0) innerShadow(ctx, S, build, box, { blur: bw * 0.22, alpha: 0.5 * inner * S.L.contrast * Math.min(1.2, M.k * k), dx: -bw * 0.07, dy: bw * 0.03 });
   if (m === 'metal') metalSheen(S, box, color);
@@ -96,6 +192,16 @@ function paintCloth(S, build, color, m, box, { color2 = null, seed = 1, after = 
   rimLight(ctx, S, box.x0, box.x1, S.rimW, m === 'metal' ? 1.3 : 1);
   ctx.restore();
   if (line) { build(ctx); outline(ctx, S, color, line); }
+}
+function toonCloth(S, build, box, M, k) {
+  const { ctx } = S;
+  toonCrescent(ctx, S, build, box, { fx: 0.2, fy: 0.05, alpha: Math.min(0.85, 0.62 * M.k * k), minD: 0.012 });
+  // brilho: faixa macia no lado da luz; materiais brilhantes ganham um risco especular estreito
+  const w = box.x1 - box.x0;
+  const g = ctx.createLinearGradient(box.x0, 0, box.x1, 0);
+  const a = M.gloss >= 0.6 ? 0.1 + 0.12 * Math.min(1, M.gloss) : 0.06;
+  g.addColorStop(0, rgba('#ffffff', 0)); g.addColorStop(0.12, rgba('#ffffff', a)); g.addColorStop(M.gloss >= 0.6 ? 0.2 : 0.3, rgba('#ffffff', M.gloss >= 0.6 ? a : 0)); g.addColorStop(M.gloss >= 0.6 ? 0.21 : 0.31, rgba('#ffffff', 0)); g.addColorStop(1, rgba('#ffffff', 0));
+  ctx.fillStyle = g; ctx.fillRect(box.x0 - 0.01, box.y0 - 0.01, w + 0.02, box.y1 - box.y0 + 0.02);
 }
 function metalSheen(S, box, color) {
   const { ctx } = S;
@@ -243,7 +349,7 @@ export function drawTorsoGarment(S, slot) {
   }
   const seed = (S.r.seed + slot.length * 7) | 0;
   for (const build of panels) {
-    paintCloth(S, build, color, g.mat, box, { color2, seed, after: c => {
+    paintCloth(S, build, color, g.mat, box, { color2, seed, pat: patOf(it, g), after: c => {
       folds(S, c, g, Lp, Rp, Cp, V, rows);
       if (D.breasts > 0.1 || D.mu > 0.55) shadeTorso(S, { L: Lp, R: Rp }, false, 0.5, mat(g.mat).gloss);
     } });
@@ -304,6 +410,9 @@ function details(S, g, color, color2, o) {
       ctx.fillStyle = g.neck === 'hood_fur' ? mix(color2 || '#c8b08a', '#e8dcc8', 0.4) : shade(color, -0.08); ctx.fill();
       ctx.strokeStyle = rgba(dark, 0.8); ctx.lineWidth = S.px; ctx.stroke();
       ctx.strokeStyle = rgba(light, 0.4); ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(outer.x, outer.y); ctx.stroke();
+      // V7 (C2b): acabamento de cetim na borda externa da lapela e entalhe (V) onde ela começa
+      ctx.strokeStyle = rgba(light, 0.6); ctx.lineWidth = S.px * 1.1; ctx.beginPath(); ctx.moveTo(outer.x, outer.y); ctx.lineTo(tip.x + s * 0.004, tip.y); ctx.stroke();
+      ctx.strokeStyle = rgba(dark, 0.7); ctx.lineWidth = S.px; ctx.beginPath(); ctx.moveTo(outer.x - s * 0.004, outer.y - 0.004); ctx.lineTo(n.x + s * 0.002, n.y + 0.002); ctx.stroke();
     }
   }
   // gola de camisa (fechada)
@@ -329,9 +438,7 @@ function details(S, g, color, color2, o) {
       for (const u of det.includes('pockets2') ? [-0.5, 0.5] : [0.5]) {
         const p = torsoSurf(S, 3, u, 1, 0.01);
         if (p.vis < 0.15) continue;
-        const w = 0.022 * p.vis, h = 0.026;
-        ctx.strokeStyle = rgba(dark, 0.6); ctx.lineWidth = S.px; ctx.strokeRect(p.x - w, p.y - h * 0.3, w * 2, h);
-        ctx.beginPath(); ctx.moveTo(p.x - w, p.y + h * 0.05); ctx.lineTo(p.x + w, p.y + h * 0.05); ctx.stroke();
+        patchPocket(S, p, 0.022 * p.vis, 0.026, color); // V7 (C2b): bolso aplicado com aba e pesponto
       }
     }
     if (det.includes('pockets')) {
@@ -345,6 +452,8 @@ function details(S, g, color, color2, o) {
     if (det.includes('pouch')) { const a = torsoSurf(S, 7, -0.55, 1, 0.012), b = torsoSurf(S, 7, 0.55, 1, 0.012), c2 = torsoSurf(S, 8, 0, 1, 0.012); if (c2.vis > 0.2) { ctx.strokeStyle = rgba(dark, 0.55); ctx.lineWidth = S.px * 1.1; ctx.beginPath(); ctx.moveTo(a.x, c2.y); ctx.lineTo(a.x + 0.01, a.y - 0.01); ctx.lineTo(b.x - 0.01, b.y - 0.01); ctx.lineTo(b.x, c2.y); ctx.stroke(); } }
     if (det.includes('strings') && o.neck.length > 1) { const m = o.neck[Math.floor(o.neck.length / 2)]; ctx.strokeStyle = rgba(light, 0.9); ctx.lineWidth = S.px * 1.1; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(m.x + s * 0.012, m.y); ctx.lineTo(m.x + s * 0.014, m.y + 0.05); ctx.stroke(); } }
     if (det.includes('badge')) { const p = torsoSurf(S, 3, 0.5, 1, 0.012); if (p.vis > 0.2) star(ctx, p.x, p.y - 0.012, 0.011, '#d9b04a'); }
+    // V7 (C2b): lenço de bolso (dobra branca no bolso do paletó)
+    if (det.includes('pocket_square')) { const p = torsoSurf(S, 3, -0.5, 1, 0.012); if (p.vis > 0.25) { const w = 0.011 * p.vis; ctx.beginPath(); ctx.moveTo(p.x - w, p.y - 0.006); ctx.lineTo(p.x - w * 0.3, p.y - 0.014); ctx.lineTo(p.x + w * 0.5, p.y - 0.008); ctx.lineTo(p.x + w, p.y - 0.012); ctx.lineTo(p.x, p.y + 0.008); ctx.closePath(); ctx.fillStyle = '#f1efe9'; ctx.fill(); ctx.strokeStyle = rgba('#000', 0.25); ctx.lineWidth = S.px; ctx.stroke(); } }
     if (det.includes('label_police')) { const p = torsoSurf(S, 3, 0, 1, 0.014); if (p.vis > 0.3) { ctx.fillStyle = rgba('#f1efe9', 0.85); ctx.fillRect(p.x - 0.03 * p.vis, p.y - 0.006, 0.06 * p.vis, 0.012); } }
     if (det.includes('tie')) {
       const top = o.neck[Math.floor(o.neck.length / 2)] || ci(0), bot = ci(Math.min(n - 1, 7));
@@ -451,6 +560,16 @@ function details(S, g, color, color2, o) {
   }
 }
 function star(ctx, x, y, r, col) { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } ctx.closePath(); ctx.fillStyle = col; ctx.fill(); }
+// V7 (C2b): bolso aplicado (retalho costurado sobre a roupa) com pesponto e aba opcional. p = centro do bolso.
+function patchPocket(S, p, w, h, color, flap = true) {
+  const { ctx } = S;
+  const x0 = p.x - w, x1 = p.x + w, y0 = p.y - h * 0.3, y1 = y0 + h;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y1); ctx.quadraticCurveTo(p.x, y1 + h * 0.1, x0, y1); ctx.closePath();
+  ctx.fillStyle = shade(color, -0.06); ctx.fill();
+  ctx.strokeStyle = rgba(deepen(color, 0.6), 0.7); ctx.lineWidth = S.px; ctx.stroke();
+  if (S.detail > 0) { ctx.strokeStyle = rgba('#f1efe9', 0.3); ctx.setLineDash([S.px * 2, S.px * 1.5]); ctx.strokeRect(x0 + w * 0.14, y1 - h * 0.62, w * 1.72, h * 0.5); ctx.setLineDash([]); }
+  if (flap) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + h * 0.36); ctx.quadraticCurveTo(p.x, y0 + h * 0.5, x0, y0 + h * 0.36); ctx.closePath(); ctx.fillStyle = shade(color, -0.13); ctx.fill(); ctx.strokeStyle = rgba(deepen(color, 0.6), 0.7); ctx.stroke(); }
+}
 
 // ---------------------------------------------------------------- mangas
 /** Desenha as mangas (top, outer, armadura de malha) sobre um braço já pintado. */
@@ -475,6 +594,7 @@ export function drawSleeves(S, A) {
     paintTube(S, pts, color, { gloss: mat(g.mat).gloss, k: mat(g.mat).k, capEnd: false, after: c => {
       const b = boxOf(pts.map(p => ({ x: p.x, y: p.y }))); b.x0 -= 0.03; b.x1 += 0.03; b.y0 -= 0.03; b.y1 += 0.03;
       if (g.mat === 'metal') metalSheen(S, b, color);
+      if (patOf(it, g)) patternFill(S, patOf(it, g), it.color2 || def.color2, b, S.r.seed + 3); // V7 (C2): mesmo desenho do tronco
       texture(S, g.mat, color, it.color2 || def.color2, b, S.r.seed + 3);
       // dobras no cotovelo
       if (S.detail > 0 && A.elbowBend > 0.4 && end > 0.6) { const e = S.pr(A.E); c.strokeStyle = rgba(S.L.shadow, 0.25); c.lineWidth = S.px * 1.3; for (const k of [-1, 1]) { c.beginPath(); c.moveTo(e.x - 0.01, e.y + k * 0.006); c.quadraticCurveTo(e.x, e.y + k * 0.002, e.x + 0.01, e.y + k * 0.008); c.stroke(); } }
@@ -484,6 +604,12 @@ export function drawSleeves(S, A) {
     const d = norm(last.x - prev.x, last.y - prev.y);
     const ctx = S.ctx;
     const det = g.det || [];
+    // V7 (C2b): punho com faixa mais escura (camisa social, moletom) — a faixa segue a última parte da manga
+    if (det.includes('cuffs') && end > 0.9 && pts.length > 3) {
+      const q = pts[pts.length - 3], dq = norm(last.x - q.x, last.y - q.y);
+      ctx.fillStyle = shade(color, -0.2); ctx.beginPath();
+      ctx.moveTo(q.x - dq.y * q.l, q.y + dq.x * q.l); ctx.lineTo(last.x - d.y * last.l, last.y + d.x * last.l); ctx.lineTo(last.x + d.y * last.r, last.y - d.x * last.r); ctx.lineTo(q.x + dq.y * q.r, q.y - dq.x * q.r); ctx.closePath(); ctx.fill();
+    }
     if (det.includes('cuffs') || det.includes('rolled') || end < 0.9) {
       ctx.strokeStyle = rgba(deepen(color, 0.5), 0.7); ctx.lineWidth = det.includes('rolled') ? 0.008 : S.px * 1.2;
       ctx.beginPath(); ctx.moveTo(last.x - d.y * last.l - d.x * 0.004, last.y + d.x * last.l - d.y * 0.004); ctx.lineTo(last.x + d.y * last.r - d.x * 0.004, last.y - d.x * last.r - d.y * 0.004); ctx.stroke();
@@ -599,6 +725,7 @@ export function drawLegWear(S, Lg) {
     const b = boxOf(pts); b.x0 -= 0.02; b.x1 += 0.02;
     paintTube(S, pts, color, { gloss: mat(g.mat).gloss, k: mat(g.mat).k, capEnd: g.len < 0.95 ? false : true, after: c => {
       if (g.mat === 'metal') metalSheen(S, b, color);
+      if (patOf(it, g)) patternFill(S, patOf(it, g), it.color2 || def.color2, b, S.r.seed + 31); // V7 (C2): desenho da calça
       texture(S, g.mat, color, it.color2 || def.color2, b, S.r.seed + Lg.side * 5);
       legDetails(S, c, g, Lg, pts, color);
     } });
@@ -637,7 +764,7 @@ export function drawPelvisWear(S) {
   const g = def?.g;
   if (!g) return;
   const color = it.color || def.color;
-  if (g.kind === 'skirt') { drawSkirt(S, g, color, it.color2 || def.color2); return; }
+  if (g.kind === 'skirt') { drawSkirt(S, g, color, it.color2 || def.color2, patOf(it, g)); return; }
   const inf = 0.004 + (g.fit || 0) * 0.006;
   const Lp = [], Rp = [], Cp = [], V = [];
   for (let i = 6; i <= 9; i++) { const e = levelEdges(S, i, inf); Lp.push({ x: e.l, y: e.y }); Rp.push({ x: e.r, y: e.y }); Cp.push({ x: e.cx, y: e.fy }); V.push(e.vis); }
@@ -653,7 +780,7 @@ export function drawPelvisWear(S) {
   const box = boxOf([...Lp, ...Rp]);
   box.y1 += 0.03;
   const det = g.det || [];
-  paintCloth(S, build, color, g.mat, box, { color2: it.color2 || def.color2, seed: S.r.seed + 77, line: 0, inner: 0.35, after: c => {
+  paintCloth(S, build, color, g.mat, box, { color2: it.color2 || def.color2, seed: S.r.seed + 77, pat: patOf(it, g), line: 0, inner: 0.35, after: c => {
     if (g.mat === 'metal') return;
     const vis = Math.cos(S.theta - S.J.yawAt[7]);
     c.lineCap = 'round';
@@ -664,13 +791,15 @@ export function drawPelvisWear(S) {
       // braguilha
       c.beginPath(); c.moveTo(Cp[0].x + 0.003, Cp[0].y + 0.012); c.quadraticCurveTo(Cp[2].x + 0.008, Cp[2].y, Cp[3].x, Cp[3].y + 0.012); c.stroke();
       if (det.includes('pockets')) for (const s of [-1, 1]) { const a = torsoSurf(S, 6, s * 0.75, 1, inf), b = torsoSurf(S, 8, s * 0.5, 1, inf); if (a.vis > 0.1) { c.beginPath(); c.moveTo(a.x, a.y + 0.012); c.quadraticCurveTo(b.x, a.y + 0.012, b.x + s * 0.004, b.y); c.stroke(); } }
+      // V7 (C2b): bolsos aplicados de calça de sarja/bermuda (dois, na altura do quadril)
+      if (det.includes('patch')) for (const s of [-1, 1]) { const p = torsoSurf(S, 7, s * 0.55, 1, inf + 0.004); if (p.vis > 0.1) patchPocket(S, p, 0.02 * p.vis, 0.03, color); }
     } else if (vis < -0.2 && det.includes('pockets')) {
       for (const s of [-1, 1]) { const p = torsoSurf(S, 8, s * 0.45, -1, inf); c.strokeRect(p.x - 0.016, p.y - 0.01, 0.032, 0.034); }
     }
   } });
 }
 
-function drawSkirt(S, g, color, color2) {
+function drawSkirt(S, g, color, color2, pat = null) {
   const rows = skirtRows(S, g.len, 0.006 + (g.flare || 0) * 0.004, (g.flare || 0) * 2.2, 5);
   const Lp = [], Rp = [];
   for (let i = 6; i <= 8; i++) { const e = levelEdges(S, i, 0.006); Lp.push({ x: e.l, y: e.y }); Rp.push({ x: e.r, y: e.y }); }
@@ -684,7 +813,7 @@ function drawSkirt(S, g, color, color2) {
     c.closePath();
   };
   const box = boxOf([...Lp, ...Rp]);
-  paintCloth(S, build, color, g.mat || 'cotton', box, { color2, seed: S.r.seed + 31, after: c => {
+  paintCloth(S, build, color, g.mat || 'cotton', box, { color2, seed: S.r.seed + 31, pat, after: c => {
     if ((g.det || []).includes('pleats') || S.detail > 0) {
       c.strokeStyle = rgba(S.L.shadow, 0.25); c.lineWidth = S.px * 1.2;
       const top = { l: Lp[2].x, r: Rp[2].x, y: Lp[2].y }, bot = rows[rows.length - 1];

@@ -35,6 +35,7 @@ const FIRE_PRIMS = new Set(['fireplace', 'fireplace-modern', 'bonfire', 'campfir
 const FRONT_OFF = { fireplace: 0.55, 'fireplace-modern': 0.45, 'ac-split': 0.5, 'ac-window': 0.45, 'heater-oil': 0.3, 'heater-panel': 0.35, 'heater-gas': 0.35 };
 const REMOTE_RANGE = 15, NEAR = 2.6;
 const BAR_STATE = [['cold', 'frio'], ['heat', 'calor']];
+const COLD_RISE = 2; // V6: multiplicador da velocidade com que a barra de frio sobe
 
 export function register(api) {
   const { handlers, broadcast, send, isGM, ownsEntity, applyEntityChanges, newId, messageGuards, interactHooks, scheduleSave } = api;
@@ -292,7 +293,8 @@ export function register(api) {
             if (o.w[id] !== stored) { o.v[id] = stored; o.w[id] = stored; } // mudou por fora (mestre, relógio de jogo)
             let v = o.v[id];
             const target = tg[id];
-            const tau = target < v ? cfg.tau / (id === 'cold' ? info.melt : info.meltCool) : cfg.tau;
+            // V6: o frio SOBE 2× mais rápido que o tau da mesa (pedido: "frio está subindo extremamente devagar")
+            const tau = target < v ? cfg.tau / (id === 'cold' ? info.melt : info.meltCool) : cfg.tau / (id === 'cold' ? COLD_RISE : 1);
             v += (target - v) * (1 - Math.exp(-dt / tau));
             if (Math.abs(target - v) < 0.05) v = target;
             o.v[id] = Math.max(0, Math.min(100, v));
@@ -334,7 +336,7 @@ export function register(api) {
         const t = targets.get(tok.id);
         if (!t || Date.now() - t.at > 30000) return undefined;
         const target = t[id];
-        const k = target < value ? (id === 'cold' ? t.melt : t.meltCool) : 1;
+        const k = target < value ? (id === 'cold' ? t.melt : t.meltCool) : (id === 'cold' ? COLD_RISE : 1);
         return value + (target - value) * (1 - Math.exp(-hours * k / t.tauH));
       },
     });

@@ -254,22 +254,31 @@ export class VolumetricPass extends Pass {
     this._warmed = false; // compila no 1º quadro do passe (com os patches de material do app já instalados)
   }
 
-  /** Compila os 3 programas já (no alvo HDR) — ligar o efeito não trava o jogo depois. */
-  _compile() {
-    const r = this.renderer, prev = r.getRenderTarget();
+  /**
+   * Compila os 3 programas já (no alvo HDR) — ligar o efeito não trava o jogo depois.
+   * V7-P2: compileAsync (KHR_parallel_shader_compile) em vez de compile síncrono: o driver compila em paralelo e o
+   * quadro não espera. Devolve a promessa do fim; postfx só liga o passe depois dela (nada de programa no meio do jogo).
+   */
+  prepare() {
+    if (this._warmed) return this._ready || Promise.resolve();
+    this._warmed = true;
+    const r = this.renderer, prev = r.getRenderTarget(), ps = [];
+    let rt = null;
     try {
       r.setRenderTarget(this._dummyRT); r.clear(); // inicializa o mapa de sombra vazio
-      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
       r.setRenderTarget(rt);
       for (const o of [this.points, this.spots, this.shafts]) { o.mesh.visible = true; o.g.instanceCount = 1; }
-      r.compile(this.scene, this.camera);
+      ps.push(r.compileAsync(this.scene, this.camera));
       for (const o of [this.points, this.spots, this.shafts]) { o.mesh.visible = false; o.g.instanceCount = 0; }
       // mesma geometria do FullScreenQuad (triângulo sem normais): a chave do programa depende disso
       const s2 = new THREE.Scene(); s2.add(new THREE.Mesh(this.compose._mesh.geometry, this.compose.material));
-      r.compile(s2, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
-      rt.dispose();
+      ps.push(r.compileAsync(s2, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)));
     } catch (e) { console.warn('[volumétrica] pré-compilação', e); }
     finally { r.setRenderTarget(prev); }
+    const old = rt;
+    this._ready = Promise.all(ps).catch(() => { }).then(() => old?.dispose());
+    return this._ready;
   }
 
   get active() { return (this.counts.point + this.counts.spot + this.counts.shaft) > 0; }
@@ -306,9 +315,9 @@ export class VolumetricPass extends Pass {
   }
 
   render(renderer, writeBuffer, readBuffer) {
-    // pré-aquecimento no 1º quadro em que o passe existe (mesmo sem nada na tela): o 1º facho/halo/feixe não compila.
-    // (no construtor seria cedo demais: o app ainda instala o onBeforeCompile global e a chave do programa mudaria)
-    if (!this._warmed) { this._warmed = true; this._compile(); }
+    // pré-aquecimento: postfx chama prepare() ao criar o passe (o app já instalou o onBeforeCompile global quando
+    // os ajustes são aplicados; antes, no construtor, a chave do programa mudaria). Este fallback só roda se ninguém chamou.
+    if (!this._warmed) this.prepare();
     if (!this.active || !this.shared.tDepth.value) return;
     this.shared.uProjInv.value.copy(this.camera.projectionMatrixInverse);
     const auto = renderer.autoClear, cc = renderer.getClearColor(this._cc), ca = renderer.getClearAlpha();
@@ -417,7 +426,7 @@ void main() {
 }`;
 
 const COMPOSE_FRAG = /* glsl */`
-uniform sampler2D tColor; uniform sampler2D tBlur; uniform float uScale;
+uniform sampler2D tColor; uniform sampler2D tBlur; uniform float uScale; uniform float uMix;
 varying vec2 vUv;
 ${DOF_COMMON}
 void main() {
@@ -425,6 +434,7 @@ void main() {
   vec4 bl = texture2D(tBlur, vUv);
   float c = abs(coc(viewDist(vUv))) * uScale;           // px da resolução cheia
   float k = max(smoothstep(0.6, 2.2, c), smoothstep(0.4, 1.6, bl.a * uScale)); // frente desfocada cobre o fundo
+  k *= uMix; // V6 (17): intensidade baixa mistura pouco da imagem em meia resolução (ela já é macia por si)
   gl_FragColor = vec4(mix(sharp.rgb, bl.rgb, k), sharp.a);
 }`;
 
@@ -448,27 +458,38 @@ export class DoFPass extends Pass {
     this.focusMat = sm(FOCUS_FRAG, { tPrev: { value: null }, uMode: { value: 1 }, uTarget: { value: 8 }, uK: { value: 0.1 } });
     this.preMat = sm(PREFILTER_FRAG, { tColor: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.bokehMat = sm(BOKEH_FRAG, { tHalf: { value: null }, uTexel: { value: new THREE.Vector2() } });
-    this.compMat = sm(COMPOSE_FRAG, { tColor: { value: null }, tBlur: { value: null }, uScale: { value: 2 } });
+    this.compMat = sm(COMPOSE_FRAG, { tColor: { value: null }, tBlur: { value: null }, uScale: { value: 2 }, uMix: { value: 1 } });
     this.quad = new FullScreenQuad(null);
     this.focus = { mode: 1, target: 8, k: 0.1 };
     this._warmed = false;
   }
 
-  _compile() {
-    const r = this.renderer, prev = r.getRenderTarget();
+  /** V7-P2: compileAsync (em paralelo, sem travar o quadro); postfx liga o passe quando a promessa termina. */
+  prepare() {
+    if (this._warmed) return this._ready || Promise.resolve();
+    this._warmed = true;
+    const r = this.renderer, prev = r.getRenderTarget(), ps = [];
     try {
       const s = new THREE.Scene(), g = this.quad._mesh.geometry; // geometria do FullScreenQuad (sem normais)
       for (const m of [this.focusMat, this.preMat, this.bokehMat, this.compMat]) s.add(new THREE.Mesh(g, m));
       r.setRenderTarget(this.half);
-      r.compile(s, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+      ps.push(r.compileAsync(s, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)));
       for (const t of this.focusRT) { r.setRenderTarget(t); r.setClearColor(0x000000, 0); r.clear(); }
     } catch (e) { console.warn('[dof] pré-compilação', e); }
     finally { r.setRenderTarget(prev); }
+    this._ready = Promise.all(ps).catch(() => { });
+    return this._ready;
   }
 
   /** strength 0..1 (abertura), range 0..1 (faixa nítida em volta do foco). */
   setParams(strength, range) {
-    this.common.uMaxCoc.value = Math.max(0.5, 10 * Math.min(1, Math.max(0, strength)));
+    // V6 (17): 15% era 1,5 px de meia resolução com mistura total — o fundo inteiro virava a imagem borrada (nitidez
+    // medida 21% da original). Agora o raio cresce em s^1,5 e a mistura com a imagem em meia resolução sobe aos poucos
+    // até 80%: 15% leve, 45% (padrão) moderado, 100% forte (tools/qa/tests/v6_dof.mjs).
+    const s = Math.min(1, Math.max(0, strength));
+    this.common.uMaxCoc.value = Math.max(0.05, 12 * s ** 1.5);
+    const t = Math.min(1, s / 0.8);
+    this.compMat.uniforms.uMix.value = t * t * (3 - 2 * t);
     this.common.uRange.value = 0.05 + 0.6 * Math.min(1, Math.max(0, range));
   }
 
@@ -485,7 +506,7 @@ export class DoFPass extends Pass {
 
   render(renderer, writeBuffer, readBuffer) {
     const c = this.common;
-    if (!this._warmed) { this._warmed = true; this._compile(); }
+    if (!this._warmed) this.prepare();
     if (!c.tDepth.value) return;
     c.uProjInv.value.copy(this.camera.projectionMatrixInverse);
     // 1) foco (1×1 que se realimenta)

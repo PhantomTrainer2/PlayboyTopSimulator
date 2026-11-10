@@ -4,10 +4,14 @@ import { app, add3, sc3 } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, cylShade, rimLight, outline, norm, tubePath } from './util.js';
 import { loftEdges, loftPath, boxOf } from './hair.js';
 import { headPath } from './head.js';
+import { drawCyberFace, drawCyberTorso } from './cyber.js'; // V7 (U-gente)
 import { levelEdges, torsoSurf, lerp3, hull, armSamples as armSamplesFn, tubeFrom as tubeFromFn } from './body.js';
 import { paintCloth, metalSheen } from './clothes.js';
 import { WEAPON_INFO } from '../catalog.js';
 import { drawFairyWings } from './race.js';
+import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
+import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
+import { HEALTH_HATS, drawHealthHat, drawStethoscope } from './health.js'; // V7 (W2j, 30): touca cirúrgica, curativo, estetoscópio
 
 const DEG = Math.PI / 180;
 
@@ -77,7 +81,7 @@ export function drawHat(S, HC, phase) {
       } });
     }
     // partes atrás da cabeça (capuz/hijab caindo nos ombros)
-    if (id === 'hood' || id === 'hijab') {
+    if (id === 'hood' || id === 'hood_beak' || id === 'hijab') {
       const rows = [];
       for (let i = 0; i <= 7; i++) { const t = i / 7; const y = lerp(0.62, -1.15, t); const a = y > -0.45 ? at(Math.max(-0.5, y)) : [0, 1.25, 0.8, 0.9]; rows.push({ x: 0, y, z: y > -0.45 ? -0.05 : -0.15, hw: (y > -0.45 ? a[1] : lerp(1.1, 1.9, clamp((-0.45 - y) / 0.7, 0, 1))) + 0.42, zf: (y > -0.45 ? a[2] : 1) + 0.35, zb: (y > -0.45 ? a[3] : 1) + 0.45 }); }
       const o = loftEdges(S, HC, rows);
@@ -86,6 +90,7 @@ export function drawHat(S, HC, phase) {
     }
     return;
   }
+  // V7 (W1d): gorro de cozinheiro e de padeiro (service.js)
   const brimBehind = pts => pts.filter(p => p.d < cd);
   void brimBehind;
   const drawBrim = (pts, inner = null) => {
@@ -94,6 +99,10 @@ export function drawHat(S, HC, phase) {
   };
   const crown = (rows, color = col) => { const o = loftEdges(S, HC, rows); const build = loftPath(o, 0.05); paintCloth(S, build, color, m, boxOf([...o.L, ...o.R]), { seed: 6 }); return o; };
   const band = (y0, y1, inf, color) => { const a0 = at(y0), a1 = at(y1); const r0 = ring(S, HC, y0, a0[1] + inf, (a0[2] + a0[3]) / 2 + inf), r1 = ring(S, HC, y1, a1[1] + inf, (a1[2] + a1[3]) / 2 + inf); const vis0 = r0.filter(p => p.d >= cd).sort((a, b) => a.x - b.x), vis1 = r1.filter(p => p.d >= cd).sort((a, b) => a.x - b.x); if (vis0.length < 2) return; const pts = [...vis0, ...vis1.reverse()]; const ctx = S.ctx; ctx.beginPath(); smoothPath(ctx, vis0, false, 0.5, true); smoothPath(ctx, vis1, false, 0.5, false); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = rgba(deepen(color, 0.6), 0.7); ctx.lineWidth = S.px; ctx.stroke(); void pts; };
+  // V7 (W1d): gorro de cozinheiro e de padeiro (service.js); precisa dos auxiliares acima
+  if (SERVICE_HATS.has(id)) { drawServiceHat(S, HC, id, col, { crown, band, dome, boxOf, paintCloth }); return; }
+  if (HEALTH_HATS.has(id)) { drawHealthHat(S, HC, id, col, { crown, band, dome, boxOf, paintCloth }); return; } // V7 (W2j, 30)
+  if (CLUB_HATS.has(id)) { drawClubHat(S, HC, id, col, { band }); return; } // V7 (W2i, 38): faixa de LED de balada
   switch (id) {
     case 'cap': case 'cap_back': case 'police_cap': {
       const dir = id === 'cap_back' ? -1 : 1;
@@ -114,6 +123,22 @@ export function drawHat(S, HC, phase) {
       const d = dome(S, HC, 0.12, 0.3);
       paintCloth(S, d, col, 'knit', boxOf([...o.L, ...o.R]), { seed: 3 });
       band(0.12, 0.24, 0.34, shade(col, -0.12));
+      break;
+    }
+    case 'panama': {
+      // V7 (C2b): chapéu panamá — aba larga e macia, copa baixa com fita escura
+      const a0 = at(0.24);
+      const outer = ring(S, HC, 0.24, a0[1] + 0.5, (a0[2] + a0[3]) / 2 + 0.5, { lift: a => Math.pow(Math.abs(Math.sin(a)), 2) * 0.05, n: 40 });
+      drawBrim(outer);
+      crown([{ y: 0.24, hw: a0[1] + 0.1, zf: a0[2] + 0.1, zb: a0[3] + 0.1 }, { y: 0.4, hw: a0[1] + 0.08, zf: a0[2] + 0.08, zb: a0[3] + 0.08 }, { y: 0.48, hw: a0[1] + 0.05, zf: a0[2] + 0.05, zb: a0[3] + 0.05 }], col);
+      band(0.24, 0.31, 0.11, '#2a1a10');
+      break;
+    }
+    case 'touca': {
+      // V7 (C2b): touca de lã — cobre a cabeça até a testa, com faixa ribana na base
+      const o = HC.outline(0.34, 1, 0.1);
+      paintCloth(S, dome(S, HC, 0.1, 0.34), col, 'knit', boxOf([...o.L, ...o.R]), { seed: 3 });
+      band(0.1, 0.2, 0.36, shade(col, -0.2));
       break;
     }
     case 'bandana': case 'headband': {
@@ -155,9 +180,9 @@ export function drawHat(S, HC, phase) {
       ctx.restore();
       break;
     }
-    case 'hood': case 'hijab': {
+    case 'hood': case 'hood_beak': case 'hijab': {
       // frente do capuz: contorno inflado com abertura do rosto (par-ímpar)
-      const inf = id === 'hijab' ? 0.18 : 0.42;
+      const inf = id === 'hijab' ? 0.18 : id === 'hood_beak' ? 0.3 : 0.42;
       const o = HC.outline(inf, 1, -0.55);
       const ctx = S.ctx;
       const open = [];
@@ -180,7 +205,15 @@ export function drawHat(S, HC, phase) {
       ctx.restore();
       build(ctx); outline(ctx, S, col);
       // sombra do capuz no rosto
-      if (open.length && id === 'hood') { ctx.save(); ctx.beginPath(); smoothPath(ctx, open, true, 0.5, true); ctx.clip(); ctx.strokeStyle = rgba('#000', 0.45); ctx.lineWidth = H * 0.12; ctx.beginPath(); smoothPath(ctx, open, true, 0.5, true); ctx.stroke(); ctx.restore(); }
+      if (open.length && id !== 'hijab') { ctx.save(); ctx.beginPath(); smoothPath(ctx, open, true, 0.5, true); ctx.clip(); ctx.strokeStyle = rgba('#000', 0.45); ctx.lineWidth = H * 0.12; ctx.beginPath(); smoothPath(ctx, open, true, 0.5, true); ctx.stroke(); ctx.restore(); }
+      // V7 (46): capuz de assassino — "bico de águia" descendo sobre a testa e sombra forte embaixo dele
+      if (id === 'hood_beak' && HC.cos > -0.2) {
+        const tip = HC.surf(0, 0.06, 0.34), l = HC.surf(-0.62, 0.34, 0.2), r = HC.surf(0.62, 0.34, 0.2), t = HC.surf(0, 0.5, 0.3);
+        if (HC.cos > 0.05) { ctx.save(); ctx.beginPath(); smoothPath(ctx, open, true, 0.5, true); ctx.clip(); ctx.fillStyle = rgba('#000', 0.38); ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.quadraticCurveTo(tip.x, tip.y + H * 0.2, r.x, r.y); ctx.lineTo(r.x, r.y - H * 0.3); ctx.lineTo(l.x, l.y - H * 0.3); ctx.closePath(); ctx.fill(); ctx.restore(); }
+        const beak = c => { c.beginPath(); c.moveTo(l.x, l.y); c.quadraticCurveTo(lerp(l.x, tip.x, 0.6), lerp(l.y, tip.y, 0.75), tip.x, tip.y); c.quadraticCurveTo(lerp(r.x, tip.x, 0.6), lerp(r.y, tip.y, 0.75), r.x, r.y); c.quadraticCurveTo(t.x, t.y - H * 0.05, l.x, l.y); c.closePath(); };
+        const bb = boxOf([tip, l, r, t]);
+        paintCloth(S, beak, col, m, bb, { seed: 9 });
+      }
       break;
     }
     case 'turban': {
@@ -523,6 +556,8 @@ export function drawNeckAcc(S) {
     if (id === 'scarf' && fv > -0.2) { const e1 = torsoSurf(S, 4, -0.25, 1, 0.02); const pts = [{ x: m.x - w * 0.3, y: m.y }, { x: m.x + w * 0.1, y: m.y + 0.01 }, { x: e1.x + 0.012, y: e1.y }, { x: e1.x - 0.012, y: e1.y }]; polyFill(S, pts, shade(col, -0.05), 'knit', { seed: 3 }); }
     return;
   }
+  if (id === 'neckerchief') { if (fv >= 0.15) drawNeckerchief(S, col, torsoSurf); return; } // V7 (W1d)
+  if (id === 'stethoscope') { if (fv >= 0.15) drawStethoscope(S, col, torsoSurf); return; } // V7 (W2j, 30)
   if (id === 'bowtie' || id === 'tie') {
     if (fv < 0.15) return;
     const p = torsoSurf(S, 1, 0, 1, 0.01, 0.004);
@@ -602,6 +637,7 @@ export function drawWrist(S, A) {
   const it = S.r.acc.wrist;
   if (!it || it.id === 'none' || A.side < 0) return;
   const ctx = S.ctx;
+  if (it.id === 'cane') { drawCane(S, A, it.color); return; } // V7 (46): bengala (Dr. House)
   const p = S.pr(lerp3(A.E, A.W, 0.88)), q = S.pr(A.W);
   const d = norm(q.x - p.x, q.y - p.y);
   const w = S.D.wristW * 0.58;
@@ -611,6 +647,30 @@ export function drawWrist(S, A) {
     ctx.beginPath(); ctx.moveTo(p.x - d.y * w, p.y + d.x * w); ctx.lineTo(p.x + d.y * w, p.y - d.x * w); ctx.stroke();
     ctx.fillStyle = it.color; ctx.beginPath(); ctx.arc(p.x, p.y, 0.0065, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#e8eef4'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.004, 0, Math.PI * 2); ctx.fill();
   } else { ctx.strokeStyle = it.color; ctx.lineWidth = 0.003; for (const k of [0, 0.006, 0.012]) { ctx.beginPath(); ctx.moveTo(p.x - d.y * w + d.x * k, p.y + d.x * w + d.y * k); ctx.lineTo(p.x + d.y * w + d.x * k, p.y - d.x * w + d.y * k); ctx.stroke(); } }
+}
+
+/** V7 (46): bengala na mão esquerda — haste reta até o chão (nunca "lança": fica sempre na vertical) e cabo curvo. */
+function drawCane(S, A, color) {
+  const ctx = S.ctx;
+  const g = lerp3(A.W, A.T, 0.5);
+  const len = 0.5;
+  const tipY = Math.max(0.004, g[1] - len);
+  const tip = [g[0] + 0.01, tipY, g[2] + 0.035];
+  const a = S.pr(g), b = S.pr(tip);
+  const w = Math.max(S.px * 1.6, 0.0075);
+  const col = color && color !== '#1e1f24' ? color : '#3a2418';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = rgba(deepen(col, 0.8, '#1a0e22'), 0.85); ctx.lineWidth = w * 2 + S.px * 1.4;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = w * 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = rgba('#ffffff', 0.22); ctx.lineWidth = w * 0.6; ctx.beginPath(); ctx.moveTo(a.x - w * 0.4, a.y); ctx.lineTo(b.x - w * 0.4, b.y); ctx.stroke();
+  // cabo em gancho (sobre a mão, curvando para a frente)
+  const h0 = S.pr([g[0], g[1] + 0.025, g[2]]), h1 = S.pr([g[0], g[1] + 0.05, g[2] + 0.04]), h2 = S.pr([g[0], g[1] + 0.02, g[2] + 0.075]);
+  ctx.strokeStyle = rgba(deepen(col, 0.8, '#1a0e22'), 0.85); ctx.lineWidth = w * 2 + S.px * 1.4;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(h0.x, h0.y); ctx.quadraticCurveTo(h1.x, h1.y, h2.x, h2.y); ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = w * 2;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(h0.x, h0.y); ctx.quadraticCurveTo(h1.x, h1.y, h2.x, h2.y); ctx.stroke();
+  ctx.fillStyle = '#2a2a2e'; ctx.beginPath(); ctx.arc(b.x, b.y, w * 1.1, 0, Math.PI * 2); ctx.fill();
 }
 
 export function drawBelt(S) {
@@ -1119,6 +1179,7 @@ export function drawImplants(S, phase, A) {
     glowOn(S, ctx, glow); ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(e.x, e.y, S.D.foreW * 0.14, 0, Math.PI * 2); ctx.fill(); glowOff(ctx);
     return;
   }
+  if (phase === 'face' && S.HC) drawCyberFace(S, S.HC); // V7 (U-gente): olho-câmera, androide, antena, circuitos
   if (phase === 'face' && S.HC && imp !== 'none') {
     const HC = S.HC, glow = implantGlow(S);
     if (imp === 'face_lines' && HC.cos > -0.1) {
@@ -1149,9 +1210,10 @@ export function drawImplants(S, phase, A) {
       }
     } else if (imp === 'neck_port' && Math.abs(HC.sin) > 0.3) {
       const s = HC.sin > 0 ? 1 : -1;
-      for (const y of [-0.3, -0.42]) { const p = S.pr(HC.P3(s * 0.85, y, -0.35)); glowOn(S, ctx, glow); ctx.fillStyle = '#14161c'; ctx.beginPath(); ctx.arc(p.x, p.y, HC.H * 0.035, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = glow; ctx.lineWidth = HC.H * 0.01; ctx.stroke(); glowOff(ctx); }
+      for (const y of [-0.3, -0.42]) { const p = S.pr(HC.P3(s * 0.85, y, -0.35)); glowOn(S, ctx, glow); ctx.fillStyle = '#14161c'; ctx.beginPath(); ctx.arc(p.x, p.y, HC.H * 0.055, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = glow; ctx.lineWidth = HC.H * 0.016; ctx.stroke(); glowOff(ctx); ctx.fillStyle = '#f4fbff'; ctx.beginPath(); ctx.arc(p.x, p.y, HC.H * 0.016, 0, Math.PI * 2); ctx.fill(); }
     }
   }
+  if (phase === 'torso') drawCyberTorso(S); // V7 (U-gente): tatuagem neon
   if (phase === 'torso' && imp === 'spine') {
     const back = torsoSurf(S, 4, 0, -1);
     if (back.vis > 0.1) {

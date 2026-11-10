@@ -234,9 +234,15 @@ export class PropView {
       const p = buildPrimitive(e.primitive || 'box', mat);
       content = p.group; parts = p.parts;
     }
+    // V7 (P3): prop pequeno (maior lado < 0,6 m: tocha, caixote, flor, placa) não projeta sombra — some na escala do
+    // mapa e cada um era uma malha a mais na passada de sombra. Só vale sem castShadow explícito na entidade.
+    const smallProp = e.castShadow === undefined && (() => { const s = new THREE.Box3().setFromObject(content).getSize(new THREE.Vector3()); return Math.max(s.x, s.y, s.z) < 0.6; })();
     content.traverse(o => {
       if (o.isMesh) {
-        o.castShadow = e.castShadow !== false && o.castShadow !== false;
+        // V7 (V4, 3): piso térreo (rua, calçada, pátio: y < 0,3 m) não projeta sombra: é uma lâmina no chão, e cada um
+        // era uma passada de sombra (Tóquio tem dezenas de faixas de rua e calçadas)
+        const groundFloor = e.primitive === 'floor' && (e.position?.[1] ?? 0) < 0.3;
+        o.castShadow = e.castShadow !== false && o.castShadow !== false && !smallProp && !groundFloor;
         o.receiveShadow = e.receiveShadow !== false;
         o.userData.entityId = e.id;
       }
@@ -252,12 +258,16 @@ export class PropView {
     this.parts = parts;
     if (parts.treasure) parts.treasure.visible = (e.interact?.items?.length || 0) > 0;
     this.root.add(content);
+    this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): piso/telhado sem animação pode entrar no lote (engine/staticLots.js)
+    this.ctx.instancing?.()?.markDirty(this); // V7 (P5): malhas idênticas podem virar instância (engine/instancing.js)
     // conteúdo sem peças animadas: matrizes fixas (o three não recalcula todo quadro)
     if (!this._primTick && !this.mixer && !Object.keys(parts).length && !content.userData.animated) {
       content.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
     }
     this.anim = (e.interact?.state === 'open' || e.interact?.state === 'on') ? 1 : 0;
     this.ctx.onReflectiveChanged?.(this);
+    // V6: o conteúdo entra depois do pré-aquecimento — os segmentos calculados antes (sem conteúdo) saíram vazios
+    if (e.collider !== 'none' || getPrimitive(e.primitive)?.segments) this.ctx.onSegmentsChanged?.();
   }
 
   /** Troca materiais compartilhados por cópias desta instância (antes de alterá-los). */
@@ -311,6 +321,9 @@ export class PropView {
 
   tick(dt, t) {
     if (this._primTick) { try { this._primTick(dt, t); } catch (err) { console.warn('[prop] tick', err); this._primTick = null; } }
+    // V7 (4): objeto sem nada animável (a maioria numa cidade: ~3 mil por quadro) sai já — `anim` é posto no update()
+    const p = this.parts;
+    if (!this.mixer && !p.lid && !p.glow && !p.stick && !p.button) return;
     const st = this.e.interact?.state;
     const target = st === 'open' || st === 'on' ? 1 : 0;
     this.anim += (target - this.anim) * Math.min(1, dt * 4);
@@ -326,6 +339,9 @@ export class PropView {
 
   segments() {
     const e = this.e;
+    // V6: primitiva com contorno próprio (ponte: só os corrimãos bloqueiam, o tabuleiro é chão) — vale com collider 'none'
+    const own = this.content && e.collider !== 'box' && e.collider !== 'markers' ? getPrimitive(e.primitive)?.segments : null;
+    if (own) { try { return own(e, this.root) || []; } catch (err) { console.warn('[prop] contorno', e.primitive, err); return []; } }
     if (this.content && e.collider === 'markers') { this.root.updateMatrixWorld(true); return markerSegments(this.content, e.id); }
     if (!this.content || e.collider === 'none' || e.material?.preset === 'invisible' && e.collider === 'none') return [];
     if (e.interact?.type === 'destructible' && e.interact.state === 'destroyed') return [];
@@ -369,6 +385,8 @@ export class PropView {
     this._primTick = null; this._primDispose = null;
     this._ownedMats = false;
     this.content = null;
+    this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): sai do lote antes do conteúdo ser descartado
+    this.ctx.instancing?.()?.markDirty(this); // V7 (P5): sai do grupo de instâncias antes do conteúdo ser descartado
     this.mixer?.stopAllAction();
     this.mixer = null;
   }

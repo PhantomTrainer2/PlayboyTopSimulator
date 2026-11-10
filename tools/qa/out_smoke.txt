@@ -1,0 +1,18 @@
+{
+ "result": {
+  "roomId": "reWPn4lD7",
+  "gen": {
+   "n": 703,
+   "ms": 39315,
+   "views": 705
+  },
+  "gmTabs": 35,
+  "menu": 181,
+  "pTabs": 29,
+  "pMic": true,
+  "fps": 35,
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

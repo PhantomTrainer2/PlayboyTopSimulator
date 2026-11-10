@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { registerPrimitive } from '../engine/primitives.js';
 import { surfaceMaterial } from '../engine/proceduralTextures.js';
 import { PI, geo, mat, std, glow, M, grp, colored, CM, ctex, rng, part, plane, box, cyl, sph } from './kit3d.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import './themeFootprints.js';
 import { signFont } from '../engine/signFonts.js';
 
@@ -170,13 +171,71 @@ def('kamidana', {
   label: 'Kamidana (altar de parede)', category: 'Japão', icon: '⛩️', collider: 'none',
   build: () => { const g = grp(); WM(g, 'kamidana', (add, k) => { k.box(1.0, 0.04, 0.32, '#c9a77a', 0, 1.9, 0.16); k.box(0.36, 0.3, 0.22, '#d9bc8a', 0, 1.94, 0.14); k.box(0.46, 0.06, 0.3, '#3a3d42', 0, 2.24, 0.14); for (const x of [-0.36, 0.36]) k.box(0.1, 0.18, 0.1, '#e8e4dc', x, 1.94, 0.16); }); CM(g, 'kamirope', (add, k) => { k.cyl(0.03, 0.03, 0.95, '#d8c99a', 0, 1.86, 0.33, 6, 0, PI / 2); for (const x of [-0.25, 0, 0.25]) k.box(0.06, 0.16, 0.005, '#f8f8f8', x, 1.7, 0.33); }, 0.9); return g; },
 });
+// V7 (item 7): cerejeira de verdade. Tronco torcido de casca escura, galhos em arco e copa de muitos tufos
+// (3–4 tons de rosa e branco, cor por vértice). Tres formas: jovem, velha e chorão (shidarezakura, galhos
+// pendentes). Tudo em 3 malhas por árvore (tronco, copa, tapete de pétalas), todas com o mesmo material.
+const SAK_PINK = ['#f8c3d5', '#f2a3bd', '#fde2ea', '#ffffff', '#e88aa8'];
+const SAK_FORM = {
+  jovem: { H: 3.0, R: 1.3, tufts: 34, rt: 0.13, nB: 6, weep: false },
+  velha: { H: 4.2, R: 2.3, tufts: 80, rt: 0.26, nB: 9, weep: false },
+  chorao: { H: 3.6, R: 2.0, tufts: 64, rt: 0.17, nB: 7, weep: true },
+};
 def('sakura', {
-  label: 'Cerejeira (sakura)', category: 'Japão', icon: '🌸', collider: 'markers', defaults: { seed: 1 },
+  label: 'Cerejeira (sakura)', category: 'Japão', icon: '🌸', collider: 'markers', defaults: { seed: 1, kind: '' },
   build: p => {
-    const g = grp(); const s = (p.seed | 0) % 5;
-    CM(g, 'sakuratrunk' + s, (add, k) => { const r = rng(40 + s); k.cyl(0.14, 0.22, 2.2, '#4a3226', 0, 0, 0, 8); for (let i = 0; i < 5; i++) { const a = r() * PI * 2; k.rod([0, 1.8 + r() * 0.5, 0], [Math.cos(a) * 1.6, 2.6 + r() * 0.8, Math.sin(a) * 1.6], 0.06, '#4a3226'); } }, 0.9);
-    const blossom = M(g, colored('sakurabl' + s, (add, k) => { const r = rng(90 + s); for (let i = 0; i < 16; i++) { const a = r() * PI * 2, d = 0.6 + r() * 1.3; k.sph(0.55 + r() * 0.45, ['#f6c6d6', '#f2b3c8', '#fbd8e3', '#eaa1b9'][i % 4], Math.cos(a) * d, 2.6 + r() * 1.2, Math.sin(a) * d, 1, 0.75, 1, 8, 6); } }), mat('sakuram', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: new THREE.Color('#3a1a22'), emissiveIntensity: 0.25 })));
-    blossom.castShadow = true;
+    const g = grp(); const seed = (p.seed | 0) || 1; const v = seed % 6;
+    const kind = SAK_FORM[p.kind] ? p.kind : ['jovem', 'velha', 'chorao'][seed % 3];
+    const F = SAK_FORM[kind]; const H = F.H, R = F.R, rt = F.rt;
+    const r = rng(40 + v);
+    // caminho do tronco torcido (x, z por altura) e pontos de partida dos galhos
+    const N = 6, path = [];
+    for (let i = 0; i <= N; i++) { const t = i / N; path.push([Math.sin(t * 6.5 + v) * 0.11 * t, Math.cos(t * 4.2 + v * 2) * 0.09 * t]); }
+    const trunkAt = (t) => { const f = t * N, i = Math.min(N - 1, Math.floor(f)), u = f - i; return [path[i][0] + (path[i + 1][0] - path[i][0]) * u, path[i][1] + (path[i + 1][1] - path[i][1]) * u]; };
+    const BARK = '#4a3226', BARK2 = '#33231b';
+    const branches = [];
+    for (let i = 0; i < F.nB; i++) {
+      const a = (i / F.nB) * PI * 2 + r() * 0.7, t0 = 0.55 + r() * 0.4, [tx, tz] = trunkAt(t0), y0 = H * 0.62 * t0 + 0.2;
+      const dx = Math.cos(a), dz = Math.sin(a), reach = R * (0.75 + r() * 0.3);
+      const mid = [tx + dx * reach * 0.55, y0 + R * 0.3, tz + dz * reach * 0.55];
+      const tip = F.weep ? [tx + dx * reach, y0 - R * 0.35, tz + dz * reach] : [tx + dx * reach, y0 + R * (0.35 + r() * 0.2), tz + dz * reach];
+      branches.push({ s: [tx, y0, tz], mid, tip });
+    }
+    CM(g, 'sakT' + kind + v, (add, k) => {
+      for (let i = 0; i < N; i++) {
+        const t = i / N, rad = rt * (1 - 0.42 * t), segH = (H * 0.62) / N;
+        k.cyl(rad, rad * 0.93, segH * 1.06, i % 2 ? BARK : BARK2, path[i][0], i * segH, path[i][1], 7);
+      }
+      for (const b of branches) {
+        k.rod(b.s, b.mid, rt * 0.42, BARK);
+        k.rod(b.mid, b.tip, rt * 0.22, BARK2);
+        // ramo fino na ponta: ajuda a ler a silhueta de longe
+        const t = [b.tip[0] - b.mid[0], b.tip[1] - b.mid[1], b.tip[2] - b.mid[2]];
+        k.rod(b.mid, [b.mid[0] + t[2] * 0.4, b.mid[1] + 0.35, b.mid[2] - t[0] * 0.4], rt * 0.12, BARK);
+      }
+    }, 0.9);
+    // copa: tufos de flores em arco ao redor de cada galho (pendentes no chorão)
+    const per = Math.ceil(F.tufts / F.nB);
+    const canopy = CM(g, 'sakC' + kind + v, (add, k) => {
+      const q = rng(90 + v * 7 + F.nB);
+      for (const b of branches) {
+        for (let j = 0; j < per; j++) {
+          const f = q(), ox = (q() - 0.5) * R * 0.7, oz = (q() - 0.5) * R * 0.7;
+          let x = b.mid[0] + (b.tip[0] - b.mid[0]) * f + ox, y = b.mid[1] + (b.tip[1] - b.mid[1]) * f + q() * R * 0.35, z = b.mid[2] + (b.tip[2] - b.mid[2]) * f + oz;
+          if (F.weep) y -= q() * R * 0.9;
+          const rad = 0.2 + q() * 0.18, c = SAK_PINK[Math.floor(q() * SAK_PINK.length)];
+          k.sph(rad, c, x, y, z, 1.25, 0.72, 1.25, 6, 4);
+        }
+      }
+    }, 0.9);
+    canopy.castShadow = true;
+    // tapete de pétalas no chão sob a copa (uma malha)
+    CM(g, 'sakP' + kind + v, (add, k) => {
+      const q = rng(300 + v);
+      for (let i = 0; i < 46; i++) {
+        const a = q() * PI * 2, d = Math.sqrt(q()) * R * 1.2;
+        k.box(0.1, 0.012, 0.065, SAK_PINK[Math.floor(q() * 4)], Math.cos(a) * d, 0.02, Math.sin(a) * d, q() * PI);
+      }
+    }, 0.9);
     col(g, 0.4, 2, 0.4, 0, 0, 0);
     return g;
   },
@@ -192,6 +251,21 @@ def('komodaru', {
 
 def('andon', { label: 'Andon (luminária de papel)', category: 'Japão', icon: '🏮', collider: 'none', build: () => { const g = grp(); CM(g, 'andonf', (add, k) => { for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.03, 0.75, 0.03, '#2a1a10', a * 0.16, 0, b * 0.16); k.box(0.36, 0.03, 0.36, '#2a1a10', 0, 0.2, 0); k.box(0.36, 0.03, 0.36, '#2a1a10', 0, 0.73, 0); }, 0.7); M(g, box(0.3, 0.5, 0.3), glow('#ffd9a0', 1.6, '#f2e6c8'), 0, 0.47, 0); return g; } });
 def('futon', { label: 'Futon', category: 'Japão', icon: '🛏️', collider: 'none', defaults: { color: '#3a5a8c' }, build: p => { const g = grp(); CM(g, 'futon' + (p.color || ''), (add, k) => { k.box(1.0, 0.1, 2.0, '#f2ead8', 0, 0, 0); k.box(0.98, 0.07, 1.4, p.color || '#3a5a8c', 0, 0.1, 0.25); k.box(0.5, 0.1, 0.3, '#e8e0cc', 0, 0.1, -0.78); }, 0.95); return g; } });
+
+/** V6 (25): arrozal alagado (tanbo) — lâmina d'água barrenta que reflete o céu, dique de terra e fileiras de mudas de arroz
+ *  numa geometria fundida (cor de vértice) compartilhada por tamanho. */
+def('rice-paddy', {
+  label: 'Arrozal (tanbo)', category: 'Japão', icon: '🌾', collider: 'none', surface: 'dirt', defaults: { w: 8, d: 6 },
+  build: p => {
+    const g = grp(); const w = Math.max(3, Math.min(16, +p.w || 8)), d = Math.max(3, Math.min(16, +p.d || 6));
+    const water = M(g, plane(w - 0.5, d - 0.5), mat('ricewater', () => new THREE.MeshStandardMaterial({ color: '#5a5a3a', roughness: 0.12, metalness: 0.35 })), 0, 0.04, 0, -PI / 2);
+    water.castShadow = false; water.receiveShadow = true;
+    CM(g, `ricedike${w}|${d}`, (add, k) => { k.box(w, 0.16, 0.3, '#6b5838', 0, 0, -d / 2 + 0.15); k.box(w, 0.16, 0.3, '#6b5838', 0, 0, d / 2 - 0.15); k.box(0.3, 0.16, d - 0.6, '#6b5838', -w / 2 + 0.15, 0, 0); k.box(0.3, 0.16, d - 0.6, '#6b5838', w / 2 - 0.15, 0, 0); }, 1);
+    const tufts = CM(g, `ricetuft${w}|${d}`, (add, k) => { const r = rng(31); for (let z = -d / 2 + 0.55; z < d / 2 - 0.4; z += 0.42) for (let x = -w / 2 + 0.55; x < w / 2 - 0.4; x += 0.36) { const h = 0.32 + r() * 0.16; k.cone(0.07, h, r() < 0.5 ? '#6f9a3a' : '#7fae44', x + (r() - 0.5) * 0.06, 0.03, z + (r() - 0.5) * 0.06, 3); } }, 0.9);
+    tufts.castShadow = false;
+    return g;
+  },
+});
 
 // ======================== TÓQUIO (JAPÃO MODERNO)
 const DRINKS = ['#e63946', '#f1c453', '#2a9d8f', '#3a86ff', '#ff006e', '#ffffff', '#90be6d', '#fb8500', '#264653'];
@@ -240,13 +314,46 @@ def('jp-sign', {
     const hh = 0.45 * n;
     CM(g, 'jpsbox' + n, (add, k) => { k.box(0.5, hh + 0.06, 0.16, '#2b2d31', 0, y - 0.03, 0); k.box(0.04, 0.04, 0.5, '#5a5650', 0, y + hh - 0.2, -0.3); k.box(0.04, 0.04, 0.5, '#5a5650', 0, y + 0.2, -0.3); }, 0.5, 0.4);
     const m = mat(`jpsm${t}|${color}|${bg}${fk}`, () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.25, roughness: 0.6 }));
-    for (const s of [-1, 1]) M(g, plane(0.45, hh), m, s * 0.252, y + hh / 2, 0, 0, s * PI / 2, 0);
+    // V6 (25): as duas faces numa geometria só (1 draw call a menos por letreiro; Tóquio tem um por fachada)
+    const faces = M(g, geo(`jpsfaces${n}`, () => { const a = new THREE.PlaneGeometry(0.45, hh); a.rotateY(PI / 2); a.translate(0.252, hh / 2, 0); const b = new THREE.PlaneGeometry(0.45, hh); b.rotateY(-PI / 2); b.translate(-0.252, hh / 2, 0); const mg = mergeGeometries([a, b], false); a.dispose(); b.dispose(); return mg; }), m, 0, y, 0);
+    faces.castShadow = false;
     return g;
   },
 });
 def('crosswalk', {
   label: 'Faixa de pedestres', category: 'Tóquio', icon: '🦓', collider: 'none', surface: 'stone', defaults: { w: 4, d: 8 },
-  build: p => { const g = grp(); const w = +p.w || 4, d = +p.d || 8; const n = Math.max(3, Math.floor(d / 0.9)); const m = std('#eeeeea', 0.7); const pg = plane(w, 0.45); for (let i = 0; i < n; i++) { const mm = M(g, pg, m, 0, 0.012, -d / 2 + (i + 0.5) * (d / n), -PI / 2); mm.castShadow = false; } return g; },
+  // V6 (25): as listras numa geometria só (antes: 1 malha = 1 draw call por listra; Tóquio tem 4 faixas por cruzamento)
+  build: p => {
+    const g = grp();
+    // V7 (V4, 3): p.list = [[x, z, rotY, w, d], …] (coordenadas locais do objeto): todas as faixas de um quadrante
+    // numa malha só (antes: 1 objeto e 1 chamada de desenho por faixa)
+    const stripes = (w, d) => {
+      const n = Math.max(3, Math.floor(d / 0.9));
+      const pos = [], nor = [], idx = [];
+      for (let i = 0; i < n; i++) {
+        const z = -d / 2 + (i + 0.5) * (d / n), b = i * 4;
+        pos.push(-w / 2, 0, z - 0.225, w / 2, 0, z - 0.225, w / 2, 0, z + 0.225, -w / 2, 0, z + 0.225);
+        nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+      }
+      const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); bg.setIndex(idx); return bg;
+    };
+    if (Array.isArray(p.list) && p.list.length) {
+      const parts = [], T = new THREE.Matrix4(), R = new THREE.Matrix4();
+      for (const [x, z, ry, w0, d0] of p.list) {
+        const sg = stripes(+w0 || 2.4, +d0 || 6).toNonIndexed();
+        R.makeRotationY(+ry || 0); T.makeTranslation(+x || 0, 0.012, +z || 0); sg.applyMatrix4(T.multiply(R));
+        parts.push(sg);
+      }
+      const merged = mergeGeometries(parts.map(q => { for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k); return q; }), false);
+      const mm = M(g, merged || parts[0], std('#eeeeea', 0.7), 0, 0, 0); mm.castShadow = false;
+      return g;
+    }
+    const w = +p.w || 4, d = +p.d || 8;
+    const geom = geo(`cwalk${w}|${d}`, () => stripes(w, d));
+    const mm = M(g, geom, std('#eeeeea', 0.7), 0, 0.012, 0); mm.castShadow = false;
+    return g;
+  },
 });
 def('ramen-yatai', {
   label: 'Carrinho de lámen (yatai)', category: 'Tóquio', icon: '🍜', collider: 'box',
@@ -263,6 +370,267 @@ def('ramen-yatai', {
 def('mailbox-jp', { label: 'Caixa de correio (vermelha)', category: 'Tóquio', icon: '📮', collider: 'box', build: () => { const g = grp(); CM(g, 'mailjp', (add, k) => { k.box(0.42, 1.0, 0.4, '#d62828', 0, 0.2, 0); k.box(0.46, 0.06, 0.44, '#b3141f', 0, 1.2, 0); k.box(0.3, 0.03, 0.02, '#1d1d1d', 0, 0.95, 0.21); k.box(0.12, 0.2, 0.12, '#5a5650', 0, 0, 0); k.box(0.2, 0.12, 0.01, '#ffffff', 0, 0.6, 0.205); }, 0.4, 0.2); return g; } });
 def('ac-unit', { label: 'Ar-condicionado externo', category: 'Tóquio', icon: '❄️', collider: 'box', build: () => { const g = grp(); CM(g, 'acunit', (add, k) => { k.box(0.8, 0.6, 0.3, '#d9dcdf', 0, 0, 0); k.cyl(0.22, 0.22, 0.02, '#3a3d42', -0.12, 0.3, 0.155, 18, PI / 2); for (let i = 0; i < 6; i++) k.box(0.012, 0.44, 0.01, '#8a8f96', -0.3 + i * 0.07, 0.08, 0.16); k.cyl(0.02, 0.02, 0.8, '#c9ced6', 0.3, 0.6, 0, 6); }, 0.4, 0.3); return g; } });
 def('trash-bags', { label: 'Sacos de lixo', category: 'Tóquio', icon: '🛍️', collider: 'none', build: () => { const g = grp(); CM(g, 'tbags', (add, k) => { const r = rng(5); for (let i = 0; i < 6; i++) k.sph(0.25 + r() * 0.1, ['#1d1d1d', '#2a2a2a', '#3a6ea5', '#e9ecee'][i % 4], (r() - 0.5) * 0.9, 0.22, (r() - 0.5) * 0.7, 1, 0.85, 1, 10, 8); }, 0.35, 0.1); return g; } });
+
+// V7 (item 19): campo de flores japonesas numa clareira (~3,4 m). Tipos: cosmos rosa e branco, higanbana vermelho,
+// lavanda, nanohana amarela, ajisai azul-violeta. Uma malha só (cor por vértice); sem colisor.
+const FLOWER_KINDS = {
+  cosmos: ['#ff5fa2', '#ffffff', '#ff8fc0'], higanbana: ['#ff2a1a', '#ff4d1f'], lavanda: ['#8f5cff', '#b07bff'],
+  nanohana: ['#ffe000', '#fff13a'], ajisai: ['#3f5bff', '#7b4dff', '#2aa8ff'],
+};
+def('flower-field', {
+  label: 'Campo de flores (japonesas)', category: 'Japão', icon: '🌼', collider: 'none', defaults: { seed: 1, kind: '' },
+  build: p => {
+    // V7 (item 19, 2ª versão): clareira de 8–15 m (raio = p.r, 4–7,5 m), 320 flores, caules de 0,5–0,9 m,
+    // cores saturadas por tipo. Uma malha por campo (cor por vértice) — 1 desenho.
+    const g = grp(); const seed = ((p.seed | 0) || 1) % 8; // 8 variações (a geometria é guardada por chave)
+    const R0 = Math.min(7.5, Math.max(4, +p.r || 5.5));
+    const names = Object.keys(FLOWER_KINDS);
+    const kinds = FLOWER_KINDS[p.kind] ? [p.kind] : names.filter((_, i) => (i + seed) % 5 !== 0);
+    const r = rng(seed * 31 + 7), n = 420;
+    const spots = [];
+    for (let i = 0; i < n; i++) {
+      const a = r() * PI * 2, d = Math.sqrt(r()) * R0, kind = kinds[i % kinds.length];
+      spots.push([Math.cos(a) * d, Math.sin(a) * d, 0.55 + r() * 0.35, FLOWER_KINDS[kind][Math.floor(r() * FLOWER_KINDS[kind].length)]]);
+    }
+    CM(g, 'flfield' + seed + kinds.join('.') + R0, (add, k) => {
+      // clareira: base de terra mais clara e acima da grama do terreno (y 0,06)
+      k.cyl(R0 + 0.3, R0 + 0.3, 0.03, '#7d8a3a', 0, 0.06, 0, 10);
+      for (const [x, z, h, c] of spots) {
+        k.box(0.025, h, 0.025, '#4f8a2e', x, 0.06, z);
+        k.sph(0.09, c, x, h + 0.1, z, 1, 0.8, 1, 5, 4); // cabeça ~18 cm de diâmetro
+      }
+    }, 0.9);
+    return g;
+  },
+});
+
+// V7 (bloco 1): mais árvores japonesas. Cada uma: tronco + copa em 1–2 malhas (cor por vértice, mesmo material).
+def('momiji', {
+  label: 'Bordo vermelho (momiji)', category: 'Japão', icon: '🍁', collider: 'markers', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 4; const r = rng(500 + s);
+    CM(g, 'momT' + s, (add, k) => { k.cyl(0.1, 0.16, 1.8, '#4a2e22', 0, 0, 0, 7); for (let i = 0; i < 4; i++) { const a = r() * PI * 2; k.rod([0, 1.2, 0], [Math.cos(a) * 0.9, 1.9 + r() * 0.4, Math.sin(a) * 0.9], 0.04, '#4a2e22'); } }, 0.9);
+    const cols = ['#b3261e', '#d9472b', '#e8843a', '#c2302a'];
+    CM(g, 'momC' + s, (add, k) => { for (let i = 0; i < 46; i++) { const a = r() * PI * 2, d = Math.sqrt(r()) * 1.6; k.sph(0.32 + r() * 0.2, cols[i % 4], Math.cos(a) * d, 2.2 + r() * 0.9, Math.sin(a) * d, 1, 0.7, 1, 6, 4); } }, 0.9);
+    col(g, 0.3, 2, 0.3, 0, 0, 0);
+    return g;
+  },
+});
+def('niwaki', {
+  label: 'Pinheiro podado (niwaki)', category: 'Japão', icon: '🌲', collider: 'box', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 3; const r = rng(600 + s);
+    CM(g, 'niwT' + s, (add, k) => { k.cyl(0.07, 0.14, 1.4, '#5a4030', 0, 0, 0, 7); }, 0.9);
+    CM(g, 'niwC' + s, (add, k) => {
+      for (const [rad, y] of [[1.4, 1.1], [1.0, 1.8], [0.7, 2.4]]) {
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2 + r(); k.sph(rad * 0.42, i % 2 ? '#2e5e3a' : '#3a7048', Math.cos(a) * rad * 0.55, y + r() * 0.1, Math.sin(a) * rad * 0.55, 1.4, 0.45, 1.4, 6, 4); }
+        k.sph(rad * 0.5, '#2e5e3a', 0, y, 0, 1.3, 0.45, 1.3, 6, 4);
+      }
+    }, 0.9);
+    col(g, 0.6, 2.6, 0.6, 0, 0, 0);
+    return g;
+  },
+});
+def('bamboo-clump', {
+  label: 'Touceira de bambu', category: 'Japão', icon: '🎋', collider: 'none', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 5; const r = rng(700 + s);
+    CM(g, 'bamcl' + s, (add, k) => {
+      for (let i = 0; i < 14; i++) {
+        const a = r() * PI * 2, d = Math.sqrt(r()) * 0.7, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 4 + r() * 3.2;
+        k.cyl(0.035, 0.045, h, '#7f9e3e', x, 0, z, 6);
+        for (let y = 0.7; y < h; y += 0.55) k.cyl(0.05, 0.05, 0.04, '#55742a', x, y, z, 6);
+        for (let j = 0; j < 3; j++) k.box(0.55, 0.012, 0.09, '#4f8a2a', x + 0.25, h * (0.62 + j * 0.12), z, r() * 6.28, 0, 0.35);
+      }
+    }, 0.8);
+    return g;
+  },
+});
+def('ginkgo', {
+  label: 'Ginkgo amarelo', category: 'Japão', icon: '🍂', collider: 'markers', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 3; const r = rng(800 + s);
+    CM(g, 'ginT' + s, (add, k) => { k.cyl(0.13, 0.2, 4, '#5b4a3a', 0, 0, 0, 8); }, 0.9);
+    CM(g, 'ginC' + s, (add, k) => {
+      const cols = ['#f2c230', '#e8b020', '#f7d651'];
+      for (let i = 0; i < 40; i++) { const a = r() * PI * 2, d = Math.sqrt(r()) * 2.0; k.sph(0.2, cols[i % 3], Math.cos(a) * d, 3.2 + r() * 1.4, Math.sin(a) * d, 1, 0.25, 1, 6, 3); }
+    }, 0.8);
+    col(g, 0.3, 2, 0.3, 0, 0, 0);
+    return g;
+  },
+});
+def('sugi', {
+  label: 'Cedro japonês (sugi)', category: 'Japão', icon: '🌲', collider: 'box', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 3;
+    CM(g, 'sugT' + s, (add, k) => { k.cyl(0.14, 0.22, 1.5, '#6b4a33', 0, 0, 0, 8); }, 0.9);
+    CM(g, 'sugC' + s, (add, k) => {
+      const cols = ['#2f5a33', '#3f6b3a'];
+      for (let i = 0; i < 7; i++) k.cone(1.5 - i * 0.17, 1.6, cols[i % 2], 0, 1.2 + i * 0.9, 0, 9);
+      k.cone(0.1, 0.4, '#2f5a33', 0, 8.0, 0, 6);
+    }, 0.9);
+    col(g, 0.5, 8, 0.5, 0, 0, 0);
+    return g;
+  },
+});
+
+// V7 (bloco 2): colina de fundo (relevo) e escadaria de torii que sobe o morro. Sem colisor (decoração).
+def('hill-jp', {
+  label: 'Colina (relevo de fundo)', category: 'Japão', icon: '⛰️', collider: 'none', defaults: { r: 8, h: 4, seed: 1 },
+  build: p => {
+    const g = grp(); const R0 = Math.min(14, Math.max(5, +p.r || 8)), H = Math.min(9, Math.max(2, +p.h || 4)); const s = (p.seed | 0) % 4;
+    CM(g, 'hillj' + s + '|' + R0 + '|' + H, (add, k) => {
+      const r = rng(900 + s);
+      k.sph(R0, '#5d7a3a', 0, -R0 * 0.55 + H, 0, 1, H / R0, 1, 16, 10);
+      for (let i = 0; i < 9; i++) { const a = r() * PI * 2, d = R0 * (0.35 + r() * 0.4); k.sph(R0 * (0.25 + r() * 0.15), i % 2 ? '#6e8c44' : '#4f6e33', Math.cos(a) * d, H * (0.3 + r() * 0.3), Math.sin(a) * d, 1, 0.5, 1, 8, 5); }
+    }, 0.95);
+    return g;
+  },
+});
+def('torii-stair', {
+  label: 'Escadaria de torii (morro)', category: 'Japão', icon: '⛩️', collider: 'none', defaults: { n: 4 },
+  build: p => {
+    const g = grp(); const n = Math.min(6, Math.max(2, +p.n || 4));
+    CM(g, 'toriiStair' + n, (add, k) => {
+      for (let i = 0; i < n * 3; i++) k.box(2.6, 0.2, 0.7, STONE, 0, i * 0.2, -i * 0.7);
+      for (let i = 0; i < n; i++) {
+        const z = -i * 2.1 - 0.5, y = i * 0.6;
+        for (const s of [-1, 1]) k.cyl(0.2, 0.24, 3.2, VERM, s * 1.3, y, z, 12);
+        k.box(3.2, 0.22, 0.22, VERM, 0, y + 2.9, z); // nuki
+        k.box(3.8, 0.26, 0.4, VERM, 0, y + 3.25, z); // shimaki
+      }
+    }, 0.8);
+    return g;
+  },
+});
+
+// V7 (bloco 3): estatuetas de pedra de Tóquio (tanuki com jarra de saquê, kitsune guardião) e gato sentado.
+def('tanuki-stone', {
+  label: 'Tanuki de pedra', category: 'Tóquio', icon: '🦝', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp(); CM(g, 'tanukiS', (add, k) => {
+      k.sph(0.36, '#8a7d6a', 0, 0.36, 0, 1, 1.1, 0.9, 10, 8);     // corpo
+      k.sph(0.24, '#8a7d6a', 0, 0.8, 0.05, 1, 0.9, 0.9, 10, 8);   // cabeça
+      k.sph(0.07, '#2a2a2a', 0.1, 0.84, 0.18, 1, 1, 1, 6, 4);     // olhos
+      k.sph(0.07, '#2a2a2a', -0.1, 0.84, 0.18, 1, 1, 1, 6, 4);
+      k.cyl(0.13, 0.16, 0.3, '#5c4a36', 0.32, 0.0, 0.18, 10);     // jarra de saquê
+    }, 0.95);
+    col(g, 0.6, 1.1, 0.6, 0, 0, 0);
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; }); // V7 (V4, 3): sem sombra (ver kitsune-stone)
+    return g;
+  },
+});
+def('kitsune-stone', {
+  label: 'Kitsune de pedra (guardião)', category: 'Tóquio', icon: '🦊', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp(); CM(g, 'kitsuneS', (add, k) => {
+      k.cyl(0.2, 0.26, 0.5, '#9a968c', 0, 0, 0, 10);              // base
+      k.sph(0.22, '#9a968c', 0, 0.85, 0, 1, 1.2, 0.9, 10, 8);      // corpo sentado
+      k.sph(0.16, '#9a968c', 0, 1.3, 0.04, 1, 1, 1, 10, 8);        // cabeça
+      for (const s of [-1, 1]) k.cone(0.06, 0.2, '#9a968c', s * 0.08, 1.42, 0.02, 4); // orelhas
+      k.sph(0.05, '#c45a2a', 0, 1.3, 0.2, 1, 1, 1, 6, 4);          // boca com colar vermelho
+    }, 0.95);
+    col(g, 0.5, 1.5, 0.5, 0, 0, 0);
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; }); // V7 (V4, 3): estátua pequena não projeta sombra (uma passada a menos)
+    return g;
+  },
+});
+def('cat-jp', {
+  label: 'Gato sentado', category: 'Tóquio', icon: '🐈', collider: 'none', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const cols = ['#e8a24a', '#2a2a2a', '#f2f2f2', '#8a8a8a']; const c = cols[(p.seed | 0) % cols.length];
+    CM(g, 'catjp' + c, (add, k) => {
+      k.sph(0.16, c, 0, 0.2, 0, 1, 1.2, 0.9, 8, 6);  // corpo
+      k.sph(0.12, c, 0, 0.4, 0.04, 1, 1, 1, 8, 6);   // cabeça
+      for (const s of [-1, 1]) k.cone(0.04, 0.09, c, s * 0.06, 0.5, 0.03, 4);  // orelhas
+      k.cyl(0.03, 0.03, 0.2, c, 0.14, 0, -0.04, 6);   // rabo
+    }, 0.9);
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; }); // V7 (V4, 3): gato não projeta sombra (são dezenas na rua)
+    return g;
+  },
+});
+
+// V7 (fechamento): castelo/forte de muralha de pedra com torre de 3 telhados e acampamento de bandidos
+// (tendas e fogueira). Sem colisor (decoração); fosso e água ficam por conta do mapa.
+def('castle-jp', {
+  label: 'Castelo/forte (muralha e torre)', category: 'Japão', icon: '🏯', collider: 'none', defaults: { w: 10 },
+  build: p => {
+    const g = grp(); const w = Math.min(16, Math.max(6, +p.w || 10));
+    // V7 (V2): o castelo fica no topo de um morro (perfil de revolução, base larga, topo plano H); a muralha e as torres
+    // assentam em Y (topo do morro). O fosso (água em anel) é posto pelo gerador do mapa (themeFeudal.js).
+    const Y = 5.2;
+    CM(g, 'castleW' + w, (add, k) => {
+      k.lathe([[10.2, 0], [9.6, 1.0], [9.0, 2.8], [8.5, 4.4], [8.3, Y], [0, Y]], '#5d7a3a', 0, 0, 0, 20);
+      k.box(w, 2.2, 0.8, STONE, 0, Y, -w / 2);            // muralhas (frente, fundo e laterais)
+      k.box(w, 2.2, 0.8, STONE, 0, Y, w / 2);
+      k.box(0.8, 2.2, w, STONE, -w / 2, Y, 0);
+      k.box(0.8, 2.2, w, STONE, w / 2, Y, 0);
+      k.box(3, 2.8, 2.4, DARKW, 0, Y, w / 2 - 0.2);      // portão
+      for (const [x, z] of [[-w / 2, -w / 2], [w / 2, -w / 2], [-w / 2, w / 2], [w / 2, w / 2]]) k.box(1.4, 3.0, 1.4, STONE, x, Y, z); // torres de canto
+      // torre central de 3 telhados curvos
+      k.box(3.2, 2.6, 3.2, '#e8dcc0', 0, Y, 0);
+      for (let i = 0; i < 3; i++) k.box(4.4 - i * 0.9, 0.22, 4.4 - i * 0.9, '#2c2f33', 0, Y + 2.6 + i * 1.2, 0);
+    }, 0.9);
+    return g;
+  },
+});
+def('bandit-camp', {
+  label: 'Acampamento de bandidos (ronins)', category: 'Japão', icon: '🔥', collider: 'none', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const s = (p.seed | 0) % 3;
+    CM(g, 'banditC' + s, (add, k) => {
+      for (const [x, z, c] of [[-1.4, 0, '#6b5a3c'], [1.4, 0.6, '#5c4a30'], [0, -1.6, '#7a6a48']]) {
+        k.cone(1.1, 1.6, c, x, 0, z, 6);                  // tendas
+        k.cyl(0.04, 0.04, 1.8, '#3a2a1e', x, 0, z, 5);     // mastro
+      }
+      for (let i = 0; i < 4; i++) k.box(0.12, 0.6, 0.12, '#4a3626', 0.3 + (i % 2) * 0.2, 0, -0.3 + Math.floor(i / 2) * 0.4, i * 0.6); // lenha
+      k.sph(0.25, '#ffe2a0', 0, 0.3, 0.2, 1, 0.5, 1, 6, 4);   // brasa
+    }, 0.9);
+    M(g, sph(0.3, 10, 8), glow('#ff8a2a', 2.2, '#c24a12'), 0, 0.6, 0.2);   // chama da fogueira
+    return g;
+  },
+});
+
+// V7 (V3, bloco 1): moinho d'água, barco de pesca e varal de redes (margem do lago e vilarejo de pescadores).
+// Malhas simples com material compartilhado (std); sem colisor interno além da caixa do moinho.
+def('watermill', {
+  label: "Moinho d'água", category: 'Japão', icon: '🌾', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp(); const WOOD = '#6b4a2e', DARKWD = '#4a3322';
+    M(g, box(3.4, 2.6, 2.8), std(WOOD, 0.9), 0, 1.3, 0);                        // casa de madeira
+    M(g, box(3.8, 0.16, 3.2), std('#b8a060', 0.95), 0, 2.7, 0);                 // telhado de palha
+    M(g, box(0.5, 0.9, 0.9), std(DARKWD), 0, 0.45, 1.5);                        // porta
+    // roda d'água: disco de eixo em X, do lado de fora (x = 2.1), com oito pás
+    // aro vazado (sem tampa) e quatro raios: a roda lê como roda, não como um bloco
+    M(g, geo('watermillRim', () => new THREE.CylinderGeometry(1.5, 1.5, 0.2, 16, 1, true)), std(DARKWD), 2.1, 1.5, 0, 0, 0, PI / 2);
+    for (let i = 0; i < 4; i++) M(g, box(0.16, 3.0, 0.16), std(DARKWD), 2.1, 1.5, 0, i * PI / 4, 0, 0);
+    M(g, cyl(0.2, 0.2, 0.6, 8), std('#3a2a1e'), 2.1, 1.5, 0, 0, 0, PI / 2);
+    for (let i = 0; i < 8; i++) { const a = i * PI / 4; M(g, box(0.5, 0.14, 0.42), std(WOOD, 0.9), 2.1, 1.5 + Math.cos(a) * 1.5, Math.sin(a) * 1.5, a, 0, 0); }
+    for (const z of [-1.4, 1.4]) M(g, box(0.22, 2.8, 0.22), std(DARKWD), 2.1, 1.4, z);  // suportes da roda
+    return g;
+  },
+});
+def('fishing-boat', {
+  label: 'Barco de pesca', category: 'Japão', icon: '🛶', collider: 'none', defaults: { c: '#8a3a22' },
+  build: p => {
+    const g = grp(); const c = String(p.c || '#8a3a22');
+    M(g, box(1.1, 0.3, 2.8), std(c, 0.8), 0, 0.12, 0);                          // casco
+    M(g, box(0.9, 0.05, 0.25), std('#c9a46a', 0.9), 0, 0.3, 0.4);                // banco
+    M(g, box(0.06, 0.06, 2.4), std('#c9a46a', 0.9), 0.75, 0.42, 0);              // remo
+    M(g, box(0.9, 0.04, 0.9), std('#d8c9a0', 0.9), 0, 0.3, -0.9);               // proa com cesto de peixe
+    return g;
+  },
+});
+def('fish-net', {
+  label: 'Varal de redes de pesca', category: 'Japão', icon: '🎣', collider: 'none', defaults: {},
+  build: () => {
+    const g = grp(); const WOOD = '#5a4028';
+    for (const x of [-1.1, 1.1]) M(g, cyl(0.05, 0.05, 2.2, 6), std(WOOD), x, 1.1, 0);  // mourões
+    M(g, box(2.4, 0.06, 0.06), std(WOOD), 0, 2.2, 0);                                  // varal
+    M(g, box(2.1, 1.1, 0.02), std('#c9c2a6', 0.95), 0, 1.6, 0.01);                      // rede secando
+    return g;
+  },
+});
 
 for (const [id, d] of Object.entries(DEFS)) registerPrimitive('pack:' + id, d);
 export const ASIA_IDS = Object.keys(DEFS);

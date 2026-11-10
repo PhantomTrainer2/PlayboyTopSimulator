@@ -93,6 +93,11 @@ export function register(api) {
       undo.push({ id: t.id, changes: prev });
       set(client, room, sid, t, ch);
       broadcast(room, null, cl => (api.canSeeEntity(cl, t) || isGM(cl) ? { t: 'interact', sceneId: sid, entityId: t.id, action: f.action, result: f.action, by: client?.user?.id || 'sistema', linked: c.id } : null));
+      // alavanca/botão/baú com vínculos da V4 (circuitos): o enigma dispara a corrente deles também
+      if (t.kind === 'prop' && t.interact?.links?.length && api.runLinks) {
+        const s2 = t.interact.state;
+        try { api.runLinks(client || SYS, room, sid, t, s2 === 'on' ? 'on' : s2 === 'off' ? 'off' : s2 === 'open' ? 'open' : s2 === 'closed' ? 'close' : 'press'); } catch (err) { console.warn('[enigmas] vínculos', err); }
+      }
     }
     return undo;
   }

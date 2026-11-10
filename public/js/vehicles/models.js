@@ -418,6 +418,9 @@ function team(root, list, params) {
     root.add(rig.mesh);
     const col = new THREE.Mesh(tor(0.3 * rig.k, 0.06, 6, 16), M.leather('#2a1a0e'));
     col.position.set(x, rig.R.J.neck1[1] - 0.05, z + rig.R.J.neck1[2] - 0.05); col.rotation.x = PI / 2 - 0.6; col.castShadow = true;
+    // V6 (F): coalheira em volta da base do pescoço do modelo novo (seção do corpo medida na montagem da malha)
+    const C = rig.R.collar;
+    if (C) { col.position.set(x, C.y, z + C.z); col.rotation.x = C.rx; col.scale.set(C.sx / (0.3 * rig.k), C.sy / (0.3 * rig.k), 1); }
     root.add(col);
     return rig;
   });

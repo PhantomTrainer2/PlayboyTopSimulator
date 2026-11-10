@@ -23,7 +23,7 @@ const whiteUV = () => (WHITE ||= (() => { const r = cellUV(0); return [(r[0] + r
 /** Junta peças: plain (cor, UV na célula branca) ou com rótulo (UV na célula do atlas). */
 class PB {
   constructor() { this.list = []; }
-  _push(g0, color, x, y, z, rx, ry, rz, remap) {
+  _push(g0, color, x, y, z, rx, ry, rz, remap, drop = null) {
     const g = g0.index ? g0.toNonIndexed() : g0.clone();
     g0.dispose();
     _m4.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s);
@@ -38,11 +38,20 @@ class PB {
     if (remap) remap(uv);
     else { const [wu, wv] = whiteUV(); for (let i = 0; i < n; i++) uv.setXY(i, wu, wv); }
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+    // V6 (19): faces da caixa que nunca aparecem (fundo na prateleira, costas contra o fundo/divisória da gôndola)
+    if (drop) {
+      const keep = [0, 1, 2, 3, 4, 5].filter(f => !drop.includes(f));
+      for (const k of Object.keys(g.attributes)) {
+        const a = g.attributes[k], m = a.itemSize, out = new Float32Array(keep.length * 6 * m);
+        keep.forEach((f, i) => out.set(a.array.subarray(f * 6 * m, (f + 1) * 6 * m), i * 6 * m));
+        g.setAttribute(k, new THREE.BufferAttribute(out, m));
+      }
+    }
     g.clearGroups();
     this.list.push(g);
   }
   /** caixa com base em y0; cell = rótulo na frente e no verso (laterais/topo na faixa de cor do rótulo) */
-  box(w, h, d, color, x, y0, z, ry = 0, cell = 0, rx = 0) {
+  box(w, h, d, color, x, y0, z, ry = 0, cell = 0, rx = 0, drop = null) {
     const r = cell ? cellUV(cell) : null;
     this._push(new THREE.BoxGeometry(w, h, d), cell ? '#ffffff' : color, x, y0 + h / 2, z, rx, ry, 0, r ? uv => {
       const du = r[2] - r[0], dv = r[3] - r[1];
@@ -51,7 +60,7 @@ class PB {
         if (f === 4 || f === 5) uv.setXY(i, r[0] + u * du, r[1] + v * dv);
         else uv.setXY(i, r[0] + 0.006 * du + u * 0.02 * du, r[1] + (0.1 + v * 0.8) * dv);
       }
-    } : null);
+    } : null, drop);
   }
   cyl(rt, rb, h, color, x, y0, z, seg = 10, cell = 0, open = false) {
     const r = cell ? cellUV(cell) : null;
@@ -65,15 +74,15 @@ class PB {
     const g = new THREE.SphereGeometry(r, ws, hs); g.scale(sx, sy, sz);
     this._push(g, color, x, y, z, 0, 0, 0, null);
   }
-  /** Produto pela forma; retorna a largura ocupada (m). */
-  product(pid, x, y0, z, ry = 0, s = 1) {
+  /** Produto pela forma; retorna a largura ocupada (m). onShelf: em prateleira (sem o fundo e as costas da caixa). */
+  product(pid, x, y0, z, ry = 0, s = 1, onShelf = false) {
     const p = PRODUCTS[pid];
     const sh = p && SHAPES[p.shape];
     if (!sh) return 0.08;
     const cell = cellOf(p.art);
     if (sh.box) {
       const [w, h, d] = sh.box;
-      this.box(w * s, h * s, d * s, null, x, y0, z, ry, cell);
+      this.box(w * s, h * s, d * s, null, x, y0, z, ry, cell, 0, onShelf ? [3, 5] : null);
       if (sh.gable) this.box(w * s * 0.96, sh.gable * s, 0.01, '#f4f4f2', x, y0 + h * s, z, ry);
       return Math.abs(Math.cos(ry)) > 0.5 ? w * s : d * s;
     }
@@ -111,7 +120,7 @@ function fillRow(pb, R, list, x0, x1, y0, zFront, side, maxH = 0.38) {
     const facings = 1 + Math.floor(R() * (w > 0.15 ? 2 : 4));
     for (let f = 0; f < facings && x + w < x1; f++) {
       const z = zFront - side * (d / 2 + 0.008);
-      pb.product(p.id, x + w / 2, y0, z, (side > 0 ? 0 : PI) + (R() - 0.5) * 0.12);
+      pb.product(p.id, x + w / 2, y0, z, (side > 0 ? 0 : PI) + (R() - 0.5) * 0.12, 1, true);
       x += w + 0.008;
     }
     x += 0.012;
@@ -134,7 +143,9 @@ def('grocery-shelf', {
         for (let i = 0; i < 5; i++) k.box(0.07, 0.03, 0.012, '#ffd60a', -0.8 + i * 0.4, y - 0.025, s * 0.432);
       }
     }, 0.55);
-    PM(g, `gond:${v}:${group}`, pb => {
+    // V7 (W1e, perf): os produtos da gôndola não projetam sombra (o corpo projeta): a passagem de sombra desenhava
+    // milhares de triângulos de latinhas que não aparecem na tela. A pickagem não usa a malha (é a janela da prateleira).
+    const pm = PM(g, `gond:${v}:${group}`, pb => {
       const R = rng(1000 + v * 17 + hash(group));
       [0.175, 0.575, 0.975, 1.375].forEach((y, lv) => {
         for (const s of [-1, 1]) {
@@ -143,6 +154,7 @@ def('grocery-shelf', {
         }
       });
     });
+    pm.castShadow = false;
     return g;
   },
 });
@@ -359,7 +371,7 @@ def('cafe-counter', {
       k.box(2.46, 0.05, 0.76, '#eae6df', 0, 1.0, 0); k.box(2.46, 0.008, 0.76, '#cfc8bd', 0, 1.0, 0.0);
       k.box(0.32, 0.14, 0.26, '#2b2b2b', -0.9, 1.05, -0.08); k.box(0.26, 0.18, 0.03, '#1d1f22', -0.9, 1.2, -0.17, 0, -0.35);
       k.cyl(0.06, 0.06, 0.12, '#dfeaf0', 0.95, 1.05, 0.12, 12); k.box(0.12, 0.05, 0.002, '#ffd400', 0.95, 1.1, 0.181);
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) k.cyl(0.042, 0.034, 0.12, '#f4f4f2', 0.55 + i * 0.1, 1.05 + j * 0.0, -0.18 + j * 0.0, 12);
+      for (let i = 0; i < 3; i++) k.cyl(0.042, 0.034, 0.12, '#f4f4f2', 0.55 + i * 0.1, 1.05, -0.18, 12); // V6 (19): eram 4 xícaras no MESMO lugar (×0) em cada ponto
       for (let i = 0; i < 6; i++) k.cyl(0.045, 0.034, 0.03, i % 2 ? '#e8e2d2' : '#ffffff', 0.25, 1.05 + i * 0.03, -0.22, 12);
     }, 0.45);
     M(g, plane(0.22, 0.14), glow('#7fd0ff', 1.1, '#102030'), -0.9, 1.22, -0.155, -0.35).castShadow = false;
@@ -374,7 +386,7 @@ def('coffee-sacks', {
     const m = mat('pp-sackm', () => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
     const sg = geo('pp-sackg', () => { const s = new THREE.SphereGeometry(0.3, 14, 10); s.scale(1, 1.1, 0.7); const pa = s.attributes.position; for (let i = 0; i < pa.count; i++) { if (pa.getY(i) < -0.15) pa.setY(i, -0.15 - (pa.getY(i) + 0.15) * 0.15); } s.computeVertexNormals(); s.translate(0, 0.17, 0); return s; });
     M(g, sg, m, -0.25, 0, 0, 0, 0.3); M(g, sg, m, 0.3, 0, 0.05, 0, -0.2); M(g, sg, m, 0.02, 0.42, 0.02, 0.2, 0.1, 0, 0.9);
-    CM(g, 'pp-beans', (add, k) => { const r = rng(4); for (let i = 0; i < 30; i++) k.sph(0.011, '#3a1d0e', (r() - 0.5) * 0.5, 0.012, 0.35 + r() * 0.15, 1.2, 0.7, 1); }, 0.5);
+    CM(g, 'pp-beans', (add, k) => { const r = rng(4); for (let i = 0; i < 30; i++) k.sph(0.011, '#3a1d0e', (r() - 0.5) * 0.5, 0.012, 0.35 + r() * 0.15, 1.2, 0.7, 1, 6, 4); }, 0.5); // V6 (19): grão de 1 cm com 144 triângulos → 36
     return g;
   },
 });
@@ -468,10 +480,24 @@ food('food-croissant', 'Salgado/doce da cafeteria', '🥐', 3, false, (p, ctx) =
   const g = grp(); const n = nameOf(ctx);
   M(g, cupGeo('pp-dessplate', [[0, 0], [0.08, 0.003], [0.095, 0.014], [0, 0.008]]), std('#f8f7f2', 0.15));
   const kind = /p[aã]o de queijo/i.test(n) ? 'pq' : /cookie/i.test(n) ? 'ck' : 'cr';
+  // V7 (36): o croissant era um builder quebrado (um dos 4 pedaços ficava vazio e o merge da geometria falhava —
+  // o prop caía no cubo magenta de fallback). Agora é um meio-crescente de 5 gomos, low poly, em 1 malha.
+  const cr = (a, k) => {
+    // arco de 7 gomos (centro mais grosso, pontas finas e levantadas) — lê-se como meia-lua
+    for (let s = 0; s < 7; s++) {
+      const t = -1 + s / 3, th = t * 1.25;
+      const x = Math.sin(th) * 0.06, z = (0.03 - Math.cos(th) * 0.03) * 1.3;
+      const y = 0.016 + (1 - Math.abs(t)) * 0.012;
+      const r = 0.02 + (1 - Math.abs(t)) * 0.008;
+      k.sph(r, s % 2 ? '#d9902a' : '#c97f1f', x, y, z, 1.15, 0.8, 1.0, 8, 6);
+    }
+    k.sph(0.012, '#f0b25a', 0, 0.03, 0.0, 2.6, 0.7, 0.9, 6, 5);
+  };
   const parts = [0, 1, 2, 3].map(i => M(g, colored(`pp-dess${kind}${i}`, (a, k) => {
     if (kind === 'pq') k.sph(0.022, '#e8b64a', -0.03 + (i % 2) * 0.05, 0.03, -0.02 + Math.floor(i / 2) * 0.04, 1, 0.85, 1);
     else if (kind === 'ck') { k.cyl(0.03, 0.03, 0.01, '#c48a4a', -0.02 + (i % 2) * 0.04, 0.012 + Math.floor(i / 2) * 0.012, 0, 12); k.sph(0.006, '#3a1d0e', -0.02 + (i % 2) * 0.04, 0.024 + Math.floor(i / 2) * 0.012, 0.01); }
-    else if (i < 3) k.sph(0.022, '#d9902a', -0.035 + i * 0.035, 0.03, 0, 1.3, 0.8, 0.9 - Math.abs(i - 1) * 0.15, 10, 6);
+    else if (i === 0) cr(a, k);
+    else k.sph(0.014, '#d9902a', -0.02 + i * 0.012, 0.03, 0.04, 1, 0.7, 1, 6, 4);
   }), FOODM()));
   return serve(g, ctx, { parts });
 }, { holdable: true });

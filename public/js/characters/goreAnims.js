@@ -53,5 +53,16 @@ export function goreAnims(A, K) {
   A.dead_prone = { frames: 1, fps: 1, loop: true, lying: true, prone: true, pose: () => P(PRONE), face: () => ({ expr: 'dead' }) };
   A.dead_water = { frames: 12, fps: 3, loop: true, lying: true, prone: true, pose: t => { const s = Math.sin(t * Math.PI * 2); return P({ ...FLOAT, armL: { ...FLOAT.armL, roll: 1.15 + 0.06 * s }, armR: { ...FLOAT.armR, roll: 1.2 - 0.06 * s }, hairSwing: 0.3 * s }); }, face: () => ({ expr: 'dead' }) };
   // de costas (já existe 'dead'); variação com os braços abertos para a cena não ficar repetida
+  // V6 (15): rendido (desarmado) — de joelhos, mãos para o alto, cabeça baixa, tremendo um pouco. Fica até andar.
+  const { merge, fin, ft, SB } = K;
+  if (merge && fin && ft && SB) {
+    A.surrender = { frames: 24, fps: 8, loop: true, ik: true, phase: true, pose: (t, c) => {
+      const s = Math.sin(t * Math.PI * 2), tr = Math.sin(t * Math.PI * 2 * 7) * 0.012;
+      const up = { pitch: 0.3, roll: 1.45, twist: 1.5, elbow: 1.5 + 0.06 * s, wrist: -0.15, hand: 'open', curl: 0.1, spread: 0.35 };
+      return fin(merge(SB, { root: { y: -0.3, pitch: 0.02, z: -0.03, roll: tr }, spine: { pitch: 0.1 + 0.015 * s }, head: { pitch: 0.32 + 0.03 * s, yaw: 0.12 * Math.sin(t * Math.PI * 2 * 0.5) },
+        feet: { L: ft(0.08, -0.22, -1.25, 0.0, 1.0), R: ft(-0.08, -0.24, -1.25, 0.0, 1.0) }, clampRoot: false,
+        armL: up, armR: { ...up, elbow: 1.5 - 0.06 * s }, breath: (s + 1) / 2 }), c);
+    }, face: t => ({ expr: 'sad', blink: t > 0.3 && t < 0.36 ? 1 : 0 }) };
+  }
   A.dead_sprawl = { frames: 1, fps: 1, loop: true, lying: true, pose: () => P({ ...DEAD, armL: { roll: 1.25, pitch: 0.4, elbow: 0.45, hand: 'open', curl: 0.25 }, armR: { roll: 1.05, pitch: 0.2, elbow: 0.6, hand: 'open', curl: 0.3 }, legR: { roll: 0.2, knee: 0.5, pitch: 0.2 } }), face: () => ({ expr: 'dead', mouth: 0.35 }) };
 }

@@ -2,7 +2,12 @@
 // Calcula polígonos de visibilidade (paredes/portas bloqueiam) para cada fonte de visão e luz,
 // rasteriza em máscaras no espaço do mundo (XZ) e o passe de atmosfera projeta sobre a cena.
 import * as THREE from 'three';
-import { visibilityPolygon, hasLineOfSight, pointInPolygon } from '../shared/geometry.js';
+import { hasLineOfSight, pointInPolygon } from '../shared/geometry.js';
+import { SegGrid, visibilityPolygonGrid, polyBox } from '../shared/segGrid.js';
+
+// V7 (4, 5): quanto a fonte precisa andar (m) para o polígono dela ser refeito — a borda da névoa é suave (0,75 m)
+const SOURCE_STEP = 0.08;
+const inBox = (b, x, z) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3];
 
 const PolyShader = {
   uniforms: {
@@ -64,12 +69,20 @@ export class VisionSystem {
     this.dirty = true;
     this.sourcePolys = [];
     this.lightPolys = [];
+    // V7 (4, 5): caches — polígono de cada fonte (por id) e de cada luz (por posição/raio/cone), refeitos só quando
+    // aquela fonte/luz muda ou as paredes mudam; cada um tem as próprias malhas (só a que mudou sobe para a placa)
+    this._srcCache = new Map(); // id → { x, z, oy, sig, epoch, entry, meshes: [] }
+    this._lightCache = new Map(); // chave → { epoch, item, mesh }
+    this._freeSrc = []; this._freeLight = [];
+    this._segEpoch = 0;
+    this._visVer = 0;
     this._lastKey = '';
     this._exploredChanged = false;
     this._saveTimer = 0;
     this.memory = new Set(); // ids de notas/objetos já vistos
 
-    scenes.on('segments', () => { this.dirty = true; });
+    // V7: paredes mudaram → a grade é refeita e só os polígonos perto do que mudou são recalculados (_syncGrids)
+    scenes.on('segments', () => { this._segsChanged = true; });
     scenes.on('loaded', () => { this.dirty = true; this._loadExplored(); });
     store.on('fog.reset', sid => { if (sid === store.viewSceneId) this.clearExplored(); });
     engine.on('graphics', g => { if ((g.fowRes || 1024) !== this.res) { this.res = g.fowRes || 1024; this._makeTargets(); this.dirty = true; this._loadExplored(); } });
@@ -92,6 +105,10 @@ export class VisionSystem {
       for (const m of [a, b]) this._setFan(m, 0, 0, [0.001, 0, 0, 0.001, -0.001, 0]);
       this._render({ minX: -1, minZ: -1, size: 2 }, 0);
       a.visible = false; b.visible = false;
+      this._freeSrc.push(a); this._freeLight.push(b);
+      // V7: o shader da cópia reduzida (gravação da área explorada) também fica pronto já
+      this._ensureSaveTarget();
+      r.setRenderTarget(this._saveRT); r.render(this._copyScene, this.dummyCam); r.setRenderTarget(null);
       const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
       this.clearExploredSilent();
       r.setClearColor(cc, ca);
@@ -165,9 +182,29 @@ export class VisionSystem {
     return pool[i];
   }
 
+  /** V7: malha de leque livre (reaproveitada) ou nova. */
+  _takeMesh(free, pool, scene) {
+    const m = free.pop() || this._polyMesh(pool, scene, pool.length);
+    m.visible = true;
+    return m;
+  }
+
+  /** V7: devolve as malhas de uma entrada de cache (escondidas) para reuso. */
+  _release(free, meshes) { for (const m of meshes) { m.visible = false; free.push(m); } }
+
   _setFan(mesh, ox, oz, poly) {
     const n = poly.length / 2;
-    const pos = new Float32Array(n * 9);
+    const need = n * 9;
+    // V7: o buffer do leque é reaproveitado (antes: geometria nova + dispose a cada recálculo, de cada fonte e luz)
+    let g = mesh.geometry, attr = g.getAttribute('position');
+    if (!attr || attr.array.length < need) {
+      g.dispose();
+      g = mesh.geometry = new THREE.BufferGeometry();
+      attr = new THREE.BufferAttribute(new Float32Array(Math.ceil(need * 1.5 / 9) * 9 + 9), 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('position', attr);
+    }
+    const pos = attr.array;
     let k = 0;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
@@ -175,9 +212,38 @@ export class VisionSystem {
       pos[k++] = poly[i * 2]; pos[k++] = 0; pos[k++] = poly[i * 2 + 1];
       pos[k++] = poly[j * 2]; pos[k++] = 0; pos[k++] = poly[j * 2 + 1];
     }
-    mesh.geometry.dispose();
-    mesh.geometry = new THREE.BufferGeometry();
-    mesh.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, need);
+    attr.needsUpdate = true;
+    g.setDrawRange(0, n * 3);
+  }
+
+  /**
+   * V7: grades de segmentos (visão e luz) acompanham `scenes.segments`. Quando as paredes mudam (porta abriu, objeto
+   * criado), só as fontes/luzes cujo alcance toca o que mudou são recalculadas.
+   */
+  _syncGrids() {
+    const segs = this.scenes.segments;
+    if (segs === this._gridSrc && this.vGrid) return;
+    this._gridSrc = segs;
+    this._segsChanged = false;
+    const key = s => `${s.a[0]},${s.a[1]},${s.b[0]},${s.b[1]},${s.bottom ?? 0},${s.top ?? 99},${s.vision ? 1 : 0}${s.light ? 1 : 0}`;
+    const keys = new Map();
+    for (const s of segs) if (s.vision || s.light) keys.set(key(s), s);
+    const old = this._segKeys;
+    this._segKeys = keys;
+    this.vGrid = new SegGrid(segs, { cell: 4, filter: s => s.vision });
+    this.lGrid = new SegGrid(segs, { cell: 4, filter: s => s.light });
+    if (!old) { this._segEpoch++; return; }
+    const changed = [];
+    for (const [k, s] of keys) if (!old.has(k)) changed.push(s);
+    for (const [k, s] of old) if (!keys.has(k)) changed.push(s);
+    if (!changed.length) return;
+    if (changed.length > 400) { this._segEpoch++; return; }
+    const boxes = changed.map(s => [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.max(s.a[0], s.b[0]), Math.max(s.a[1], s.b[1])]);
+    const touches = (x, z, r) => boxes.some(b => x + r >= b[0] && x - r <= b[2] && z + r >= b[1] && z - r <= b[3]);
+    for (const c of this._srcCache.values()) if (touches(c.x, c.z, c.reach)) c.stale = true;
+    for (const c of this._lightCache.values()) if (touches(c.item.x, c.item.z, c.item.radius + 0.5)) c.stale = true;
   }
 
   update(dt, t) {
@@ -197,16 +263,22 @@ export class VisionSystem {
       setTimeout(() => this.store.emit('vision.notoken'), 1500);
     }
     const lights = this.scenes.visionLights();
-    // chave de mudança: posições das fontes + luzes
-    const key = sources.map(v => `${v.e.id}:${v.displayPos.x.toFixed(2)},${v.displayPos.z.toFixed(2)}:${JSON.stringify(v.e.vision)}`).join('|') + '#' +
-      lights.map(l => `${l.x.toFixed(2)},${l.z.toFixed(2)},${l.radius.toFixed(1)}`).join('|') + '#' + b.minX + ',' + b.minZ + ',' + b.size;
+    this._syncGrids();
+    // dirty (cena carregada, mestre trocou o modo, inspetor mudou a visão…) = refaz tudo
+    if (this.dirty) { this.dirty = false; this._segEpoch++; this._forceRender = true; }
+    const bKey = b.minX + ',' + b.minZ + ',' + b.size;
+    const boundsChanged = bKey !== this._lastBounds;
+    this._lastBounds = bKey;
+    // V7 (4, 5): antes, qualquer fonte que se mexesse (todo quadro enquanto um token anda) refazia o polígono de TODAS
+    // as fontes e de TODAS as luzes da cena, varrendo todos os segmentos — aqui só o que mudou
+    const srcChanged = this._updateSources(sources);
+    const lightChanged = this._updateLights(lights);
     const gl = this.globalLight();
-    if (key !== this._lastKey || this.dirty || Math.abs(gl - (this._lastGL ?? -1)) > 0.02) {
-      this._lastKey = key;
+    if (srcChanged || lightChanged || boundsChanged || this._forceRender || Math.abs(gl - (this._lastGL ?? -1)) > 0.02) {
       this._lastGL = gl;
-      this.dirty = false;
-      this._recompute(sources, lights, b);
-      this._render(b, gl);
+      this._visVer++;
+      this._render(b, gl, lightChanged || boundsChanged || this._forceRender);
+      this._forceRender = false;
     }
     atm.tVision.value = this.rtVision.texture;
     atm.tLight.value = this.rtLight.texture;
@@ -222,77 +294,108 @@ export class VisionSystem {
     if (this._exploredChanged && this._saveTimer > 6) { this._saveTimer = 0; this._exploredChanged = false; this._saveExplored(); }
   }
 
-  _recompute(sources, lights, b) {
-    const segs = this.scenes.segments;
-    const vSegs = segs.filter(s => s.vision);
-    const lSegs = segs.filter(s => s.light);
-    this.sourcePolys = [];
-    let i = 0;
+  /** V7: polígonos das fontes, por fonte (cache por id). Devolve true se algum mudou (ou o conjunto mudou). */
+  _updateSources(sources) {
+    const now = performance.now();
+    let changed = false;
+    const seen = this._seenSrc || (this._seenSrc = new Set());
+    seen.clear();
+    const list = [];
     for (const v of sources) {
-      const vis = v.e.vision || {};
+      const e = v.e, vis = e.vision || {};
       const ox = v.displayPos.x, oz = v.displayPos.z, oy = v.displayPos.y;
-      const range = Math.max(0.5, vis.range ?? 40);
-      // só bloqueiam a visão as paredes na altura dos olhos deste token (andares diferentes não)
-      const eye = oy + 1.5;
-      const mySegs = vSegs.filter(s => (s.bottom ?? 0) <= eye && (s.top ?? 99) >= oy + 0.4);
-      const polyN = visibilityPolygon(ox, oz, mySegs, range);
-      this.sourcePolys.push({ id: v.e.id, ox, oz, oy, range, poly: polyN, dark: 0, thermal: 0, detect: vis.detectRange || 0, mode: vis.mode });
-      const add = (poly, radius, color) => {
-        const m = this._polyMesh(this.pool, this.polyScene, i++);
-        this._setFan(m, ox, oz, poly);
-        m.material.uniforms.center.value.set(ox, oz);
-        m.material.uniforms.radius.value = radius;
-        m.material.uniforms.color.value.set(...color);
-        m.material.uniforms.mode.value = 0;
-      };
-      add(polyN, range, [1, 0, 0, 1]);
-      const darkR = vis.mode === 'darkvision' ? (vis.darkRange || 18) : (vis.darkRange || 0);
-      if (darkR > 0) {
-        const p = visibilityPolygon(ox, oz, mySegs, darkR);
-        add(p, darkR, [0, 1, 0, 1]);
-        this.sourcePolys[this.sourcePolys.length - 1].dark = darkR;
-        this.sourcePolys[this.sourcePolys.length - 1].darkPoly = p;
+      const sig = JSON.stringify(vis);
+      seen.add(e.id);
+      let c = this._srcCache.get(e.id);
+      const moved = c ? Math.hypot(ox - c.x, oz - c.z) : Infinity;
+      const redo = !c || c.stale || c.epoch !== this._segEpoch || c.sig !== sig || Math.abs(oy - c.oy) > 0.05 ||
+        moved > SOURCE_STEP || (moved > 0.005 && now - c.at > 250); // parou: assenta na posição exata
+      if (redo) {
+        if (!c) this._srcCache.set(e.id, c = { meshes: [] });
+        this._computeSource(c, e.id, vis, ox, oz, oy, sig, now);
+        changed = true;
       }
-      const thermR = vis.mode === 'thermal' ? (vis.thermalRange || 18) : (vis.thermalRange || 0);
-      if (thermR > 0) {
-        const p = visibilityPolygon(ox, oz, mySegs, thermR);
-        add(p, thermR, [0, 0, 1, 1]);
-        this.sourcePolys[this.sourcePolys.length - 1].thermal = thermR;
-        this.sourcePolys[this.sourcePolys.length - 1].thermalPoly = p;
-      }
-      if (vis.mode === 'supernatural' && !vis.detectRange) this.sourcePolys[this.sourcePolys.length - 1].detect = 24;
+      list.push(c.entry);
     }
-    for (let k = i; k < this.pool.length; k++) this.pool[k].visible = false;
-
-    this.lightPolys = [];
-    let j = 0;
-    for (const l of lights) {
-      const poly = visibilityPolygon(l.x, l.z, lSegs, l.radius, l.dir ? { dir: l.dir, angle: l.angle } : {});
-      this.lightPolys.push({ ...l, poly });
-      const m = this._polyMesh(this.lightPool, this.lightScene, j++);
-      this._setFan(m, l.x, l.z, poly);
-      m.material.blendEquation = THREE.AddEquation;
-      m.material.uniforms.center.value.set(l.x, l.z);
-      m.material.uniforms.radius.value = l.radius;
-      m.material.uniforms.color.value.set(1, 1, 1, 1).multiplyScalar(Math.max(0.3, l.intensity));
-      m.material.uniforms.mode.value = 1;
-    }
-    for (let k = j; k < this.lightPool.length; k++) this.lightPool[k].visible = false;
+    for (const [id, c] of this._srcCache) if (!seen.has(id)) { this._release(this._freeSrc, c.meshes); this._srcCache.delete(id); changed = true; }
+    this.sourcePolys = list;
+    return changed;
   }
 
-  _render(b, gl) {
+  _computeSource(c, id, vis, ox, oz, oy, sig, now) {
+    const range = Math.max(0.5, vis.range ?? 40);
+    // só bloqueiam a visão as paredes na altura dos olhos deste token (andares diferentes não)
+    const yLo = oy + 0.4, yHi = oy + 1.5;
+    const poly = (r) => visibilityPolygonGrid(ox, oz, this.vGrid, r, { yLo, yHi });
+    const entry = { id, ox, oz, oy, range, poly: poly(range), dark: 0, thermal: 0, detect: vis.detectRange || 0, mode: vis.mode };
+    entry.box = polyBox(entry.poly);
+    const fans = [[entry.poly, range, 1, 0, 0]];
+    const darkR = vis.mode === 'darkvision' ? (vis.darkRange || 18) : (vis.darkRange || 0);
+    if (darkR > 0) { entry.dark = darkR; entry.darkPoly = poly(darkR); entry.darkBox = polyBox(entry.darkPoly); fans.push([entry.darkPoly, darkR, 0, 1, 0]); }
+    const thermR = vis.mode === 'thermal' ? (vis.thermalRange || 18) : (vis.thermalRange || 0);
+    if (thermR > 0) { entry.thermal = thermR; entry.thermalPoly = poly(thermR); entry.thermalBox = polyBox(entry.thermalPoly); fans.push([entry.thermalPoly, thermR, 0, 0, 1]); }
+    if (vis.mode === 'supernatural' && !vis.detectRange) entry.detect = 24;
+    // malhas: uma por leque (visão normal, escura, térmica)
+    while (c.meshes.length > fans.length) this._release(this._freeSrc, [c.meshes.pop()]);
+    while (c.meshes.length < fans.length) c.meshes.push(this._takeMesh(this._freeSrc, this.pool, this.polyScene));
+    fans.forEach(([p, radius, r, g, b], k) => {
+      const m = c.meshes[k];
+      this._setFan(m, ox, oz, p);
+      m.material.uniforms.center.value.set(ox, oz);
+      m.material.uniforms.radius.value = radius;
+      m.material.uniforms.color.value.set(r, g, b, 1);
+      m.material.uniforms.mode.value = 0;
+    });
+    Object.assign(c, { x: ox, z: oz, oy, sig, epoch: this._segEpoch, stale: false, at: now, entry, reach: Math.max(range, darkR, thermR) + 0.5 });
+  }
+
+  /** V7: polígonos das luzes, por luz (posição/raio/cone). Luz parada nunca é refeita. Devolve true se algo mudou. */
+  _updateLights(lights) {
+    let changed = false;
+    const stamp = (this._lightStamp = (this._lightStamp || 0) + 1);
+    const dup = this._lightDup || (this._lightDup = new Map());
+    dup.clear();
+    for (const l of lights) {
+      let key = `${l.x.toFixed(2)},${l.z.toFixed(2)},${l.radius.toFixed(1)}`;
+      if (l.dir) key += `,${l.dir[0].toFixed(2)},${l.dir[1].toFixed(2)},${(l.angle || 0).toFixed(2)}`;
+      const n = dup.get(key) || 0; dup.set(key, n + 1);
+      if (n) key += '#' + n; // duas luzes iguais no mesmo lugar somam (como antes)
+      let c = this._lightCache.get(key);
+      if (c && !c.stale && c.epoch === this._segEpoch) { c.stamp = stamp; c.item.intensity = l.intensity; continue; }
+      if (!c) { this._lightCache.set(key, c = { mesh: this._takeMesh(this._freeLight, this.lightPool, this.lightScene) }); c.mesh.material.blendEquation = THREE.AddEquation; }
+      const poly = visibilityPolygonGrid(l.x, l.z, this.lGrid, l.radius, l.dir ? { dir: l.dir, angle: l.angle } : {});
+      c.item = { ...l, poly, box: polyBox(poly) };
+      c.epoch = this._segEpoch; c.stale = false; c.stamp = stamp;
+      const m = c.mesh;
+      this._setFan(m, l.x, l.z, poly);
+      m.material.uniforms.center.value.set(l.x, l.z);
+      m.material.uniforms.radius.value = l.radius;
+      m.material.uniforms.mode.value = 1;
+      changed = true;
+    }
+    for (const [k, c] of this._lightCache) if (c.stamp !== stamp) { this._release(this._freeLight, [c.mesh]); this._lightCache.delete(k); changed = true; }
+    if (changed || !this._lightList) {
+      this._lightList = [...this._lightCache.values()].map(c => c.item);
+      this.lightPolys = this._lightList;
+    }
+    return changed;
+  }
+
+  _render(b, gl, lightsToo = true) {
     const r = this.engine.renderer;
-    const prevColor = r.getClearColor(new THREE.Color());
+    const prevColor = r.getClearColor(this._tmpColor || (this._tmpColor = new THREE.Color()));
     const prevAlpha = r.getClearAlpha();
     const prevAutoClear = r.autoClear;
     r.autoClear = false;
-    for (const m of [...this.pool, ...this.lightPool]) {
-      m.material.uniforms.boundsMin.value.set(b.minX, b.minZ);
-      m.material.uniforms.boundsSize.value = b.size;
-    }
+    for (const m of this.pool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; }
+    for (const m of this.lightPool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; }
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.rtVision); r.clear(); r.render(this.polyScene, this.dummyCam);
-    r.setRenderTarget(this.rtLight); r.clear(); r.render(this.lightScene, this.dummyCam);
+    // V7: a máscara de luz só é redesenhada quando alguma luz muda (antes: toda vez que uma fonte andava)
+    if (lightsToo) {
+      for (const c of this._lightCache.values()) c.mesh.material.uniforms.color.value.set(1, 1, 1, 1).multiplyScalar(Math.max(0.3, c.item.intensity));
+      r.setRenderTarget(this.rtLight); r.clear(); r.render(this.lightScene, this.dummyCam);
+    }
     // acumula área explorada (não limpa)
     this.accumQuad.material.uniforms.tVision.value = this.rtVision.texture;
     this.accumQuad.material.uniforms.tLight.value = this.rtLight.texture;
@@ -359,6 +462,7 @@ export class VisionSystem {
   isLit(x, z, gl) {
     if (gl > 0.35) return true;
     for (const l of this.lightPolys) {
+      if (l.box && !inBox(l.box, x, z)) continue;
       if (Math.hypot(x - l.x, z - l.z) > l.radius * 0.92) continue;
       if (pointInPolygon(x, z, l.poly)) return true;
     }
@@ -367,27 +471,39 @@ export class VisionSystem {
 
   _updateTokenVisibility(sources, lights, gl) {
     const st = this.store;
-    const segs = this.scenes.segments;
-    const ownIds = new Set(sources.map(v => v.e.id));
+    const own = this._ownIds || (this._ownIds = new Set());
+    own.clear();
+    for (const v of sources) own.add(v.e.id);
+    // V7: o resultado de cada token só é refeito se ele andou ou se algum polígono/luz mudou (antes: todo quadro,
+    // cada token × cada fonte × cada luz, com polígonos de milhares de pontos)
+    const ver = this._visVer + (gl > 0.35 ? 'd' : 'n');
+    const anyDetect = this.sourcePolys.some(s => s.detect);
     for (const v of this.scenes.tokens()) {
       const e = v.e;
       v.superAura.visible = false;
-      if (ownIds.has(e.id) || (!st.isGM && st.ownsEntityStrict(e))) { v.root.visible = true; continue; }
-      const x = v.displayPos.x, z = v.displayPos.z;
+      if (own.has(e.id) || (!st.isGM && st.ownsEntityStrict(e))) { v.root.visible = true; continue; }
+      const x = v.displayPos.x, z = v.displayPos.z, y = v.displayPos.y;
+      const c = v._fowVis;
+      if (c && c.ver === ver && Math.abs(c.x - x) < 0.02 && Math.abs(c.z - z) < 0.02 && Math.abs(c.y - y) < 0.05 && c.sup === !!e.supernatural) {
+        v.root.visible = st.isGM || c.visible || c.detected;
+        v.superAura.visible = c.detected || (c.visible && !!e.supernatural && anyDetect);
+        continue;
+      }
       let visible = false, detected = false;
       for (const s of this.sourcePolys) {
-        if (s.oy != null && Math.abs(v.displayPos.y - s.oy) > 2.4) continue; // outro andar
+        if (s.oy != null && Math.abs(y - s.oy) > 2.4) continue; // outro andar
         const d = Math.hypot(x - s.ox, z - s.oz);
-        if (d <= s.range && pointInPolygon(x, z, s.poly) && this.isLit(x, z, gl)) { visible = true; break; }
+        if (d <= s.range && (!s.box || inBox(s.box, x, z)) && pointInPolygon(x, z, s.poly) && this.isLit(x, z, gl)) { visible = true; break; }
         if (s.dark && d <= s.dark && s.darkPoly && pointInPolygon(x, z, s.darkPoly)) { visible = true; break; }
         if (s.thermal && d <= s.thermal && s.thermalPoly && pointInPolygon(x, z, s.thermalPoly)) { visible = true; break; }
       }
       if (!visible && e.supernatural) {
         for (const s of this.sourcePolys) if (s.detect && Math.hypot(x - s.ox, z - s.oz) <= s.detect) { detected = true; break; }
       }
-      v.root.visible = visible || detected || (st.isGM && this.mode !== 'off' && false);
+      v._fowVis = { ver, x, z, y, visible, detected, sup: !!e.supernatural };
+      v.root.visible = visible || detected;
       if (st.isGM) v.root.visible = true; // mestre sempre vê (a pré-visualização só escurece o cenário)
-      v.superAura.visible = detected || (visible && e.supernatural && this.sourcePolys.some(s => s.detect));
+      v.superAura.visible = detected || (visible && e.supernatural && anyDetect);
     }
   }
 
@@ -397,7 +513,11 @@ export class VisionSystem {
     return this.sourcePolys.some(s => Math.hypot(x - s.ox, z - s.oz) <= s.range && pointInPolygon(x, z, s.poly));
   }
 
-  hasLOS(ax, az, bx, bz) { return hasLineOfSight(ax, az, bx, bz, this.scenes.segments, 'vision'); }
+  hasLOS(ax, az, bx, bz) {
+    // V7: pela grade (só os segmentos perto da linha)
+    this._syncGrids();
+    return this.vGrid ? this.vGrid.hasLineOfSight(ax, az, bx, bz, 'vision') : hasLineOfSight(ax, az, bx, bz, this.scenes.segments, 'vision');
+  }
 
   // ---------------------------------------------------------------- persistência da exploração
   _storageKey() {
@@ -416,7 +536,59 @@ export class VisionSystem {
     this.dirty = true;
   }
 
+  /**
+   * V7 (4, 5): grava a área explorada sem travar o jogo. Antes, a cada 6 s andando: leitura SÍNCRONA de 1024² da
+   * placa (espera a GPU terminar tudo), PNG codificado na thread principal e redução no canvas. Agora a redução para
+   * 512² é feita na placa, a leitura é assíncrona (readRenderTargetPixelsAsync) e o PNG sai por toBlob.
+   */
   _saveExplored() {
+    const r = this.engine.renderer;
+    if (this._saving) return;
+    if (!r.readRenderTargetPixelsAsync) return this._saveExploredSync();
+    const S = 512, key = this._storageKey();
+    try {
+      this._ensureSaveTarget();
+      const prevAuto = r.autoClear;
+      this._copyQuad.material.uniforms.t.value = this.rtExplored.texture;
+      r.autoClear = true;
+      r.setRenderTarget(this._saveRT); r.render(this._copyScene, this.dummyCam); r.setRenderTarget(null);
+      r.autoClear = prevAuto;
+      const buf = new Uint8Array(S * S * 4);
+      this._saving = true;
+      const done = () => { this._saving = false; };
+      r.readRenderTargetPixelsAsync(this._saveRT, 0, 0, S, S, buf).then(() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = S;
+        const g = c.getContext('2d');
+        const img = g.createImageData(S, S);
+        img.data.set(buf);
+        g.putImageData(img, 0, 0);
+        c.toBlob(blob => {
+          if (!blob) return done();
+          const fr = new FileReader();
+          fr.onload = () => { try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), img: fr.result })); } catch { /* quota */ } done(); };
+          fr.onerror = done;
+          fr.readAsDataURL(blob);
+        }, 'image/png');
+      }).catch(done);
+    } catch (e) { this._saving = false; }
+  }
+
+  _ensureSaveTarget() {
+    if (this._saveRT) return;
+    this._saveRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    this._copyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { t: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, 1.0); }',
+      depthTest: false, depthWrite: false,
+    }));
+    this._copyQuad.frustumCulled = false;
+    this._copyScene = new THREE.Scene();
+    this._copyScene.add(this._copyQuad);
+  }
+
+  _saveExploredSync() {
     try {
       const w = this.rtExplored.width, h = this.rtExplored.height;
       const buf = new Uint8Array(w * h * 4);

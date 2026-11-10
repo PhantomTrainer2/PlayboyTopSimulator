@@ -13,9 +13,13 @@ import { hairPrep, drawHairBack, drawHairFront, hairBackFirst } from './paint/ha
 import { drawTorsoGarment, drawSleeves, drawGloveAndHand, drawPauldron, drawLegWear, drawPelvisWear, torsoGarmentOrder, paintCloth, boxOf } from './paint/clothes.js';
 import { drawHat, drawGlasses, drawMask, drawNeckAcc, drawEarrings, drawWrist, drawBelt, drawBackItem, mountedWeapons, weaponShape, handHeld, castGlow, drawFlashlight, drawUnderProp, drawImplants } from './paint/gear.js';
 import { outfitById } from './catalog.js';
+import { drawBag } from './paint/accessories.js'; // V7 (C2b): bolsas e pochete
 import { skinPattern, hidesHumanNose, hasFeat, drawTail, drawShell, drawHorseBody, drawRaceLeg, raceHeadBack, raceHeadFront, drawSnout, drawTusks, drawGlow } from './paint/race.js';
 import { horrorPose, horrorPrep } from './paint/horror.js';
 import { HX_ZOOM } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
+import { applyAimPose } from './aimPose.js'; // V7 (1): mira/olhar ("jogo de cintura")
+import { isToon } from './rig.js'; // V7 (46): estilo Anime/Toon
+import { drawCyberLeg } from './paint/cyber.js'; // V7 (U-gente)
 
 /** Funções internas emprestadas ao pintor do terror (braços extras, segunda cabeça). */
 const HORROR_API = { drawArm: (S, A) => drawArm(S, A), makeHead, drawHead };
@@ -79,7 +83,7 @@ const LOCO = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', '
 
 /**
  * Pinta um quadro em ctx (que deve estar limpo). opts:
- *  { theta, anim, frame, expr, W, H, armed, noWeapons, detail, transform:{k,ox,oy}, gaze, limbs, flash }
+ *  { theta, anim, frame, expr, W, H, armed, noWeapons, detail, transform:{k,ox,oy}, gaze, limbs, flash, aim (V7) }
  * Retorna metadados { name, seat, lying, anchorY } da animação.
  */
 export function paintFrame(ctx, recipeOrPrep, opts = {}) {
@@ -97,6 +101,8 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     const k2 = flash.startsWith('hl') ? 'armL' : 'armR';
     pose[k2] = { ...pose[k2], pitch: fd.name === 'run' ? 1.05 : 1.32, roll: 0.06, elbow: fd.name === 'run' ? 0.6 : 0.22, twist: -0.25, wrist: -0.05, hand: 'grip', curl: 0.75, thumb: 0.8, spread: 0 };
   }
+  // V7 (1): tronco/cabeça/braço para onde o token mira ou olha (código curto, só quando há mira)
+  if (opts.aim) applyAimPose(pose, opts.aim);
   if (r.horror) horrorPose(r.horror, pose, fd); // V5 (W): corcunda, arma arrastada
   const J = solve(D, pose);
   const theta = opts.theta || 0;
@@ -118,6 +124,7 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     noRecipeWeapons: !!opts.noWeapons,
     armedDraw: !!(opts.armed || armedKind(r)) && /attack|shoot|cast/.test(fd.name),
     limbs, flash,
+    toon: isToon(r), // V7 (46): estilo Anime/Toon (sombra em 2 tons, rosto de olhos grandes, contorno limpo)
   };
   // V5 (63): traços de raça (padrão de pele, focinho/bico cobrindo nariz e boca, sem orelhas)
   const ft = S.r.feat;
@@ -266,7 +273,8 @@ function drawCharacter(S, fd) {
     const miss = A.side > 0 ? lim.armL : lim.armR;
     if (miss) { arms.push({ A, miss: true }); continue; }
     const L = layer(S.W, S.H, li++);
-    paintInto(S, L, pixBox(S, [A.S, A.E, A.W, A.T, add3(A.S, [0, 0.03, 0])], D.armW * 0.9 + D.hand * 0.6 + 0.04), () => drawArm(S, A, fd));
+    const cane = A.side > 0 && S.r.acc.wrist?.id === 'cane' ? [[A.T[0], 0, A.T[2] + 0.05]] : []; // V7 (46): bengala até o chão
+    paintInto(S, L, pixBox(S, [A.S, A.E, A.W, A.T, add3(A.S, [0, 0.03, 0]), ...cane], D.armW * 0.9 + D.hand * 0.6 + 0.04), () => drawArm(S, A, fd));
     arms.push({ A, L, cls: classifyArm(S, A), d: (pr(A.S).d + pr(A.E).d + pr(A.W).d) / 3 });
   }
   arms.sort((a, b) => (a.d ?? 0) - (b.d ?? 0));
@@ -343,6 +351,7 @@ function drawCharacter(S, fd) {
   stumps(S, 'body');
   drawNeckAcc(S);
   drawBackItem(S, 'front');
+  drawBag(S, 'front'); // V7 (C2b)
   drawTail(S, 'front');
   drawHorseBody(S, 'front');
   if (hx) hx.paint('front');
@@ -451,7 +460,7 @@ function legsCovered(S) {
 function heldFor(S, A, fd) {
   handHeld(S, A);
   if (S.hx) S.hx.held(A); // V5 (W): garras e arma gigante
-  if ((S.flash.startsWith('hl') && A.side > 0) || (S.flash.startsWith('hr') && A.side < 0)) drawFlashlight(S, A, 'hand');
+  // V7 (1): a lanterna NA MÃO agora é um objeto 3D na mão pintada (items/gear.js) — o facho sai dela; aqui só a pose
   if (fd.def.fx === 'cast' && fd.t > 0.25 && fd.t < 0.9) castGlow(S, A, Math.sin((fd.t - 0.25) / 0.65 * Math.PI));
 }
 
@@ -485,6 +494,7 @@ function drawLeg(S, Lg) {
   if (!pantsFull) drawLegSkin(S, Lg);
   if (!shoe || shoe.id === 'barefoot' || shoe.id === 'sandals' || shoe.id === 'geta') drawFootSkin(S, Lg);
   drawLegWear(S, Lg);
+  drawCyberLeg(S, Lg); // V7 (U-gente): perna cibernética
 }
 
 /** Tocos de membros perdidos (desmembramento). */
@@ -541,11 +551,11 @@ function finish(S, W, H, k, ox, oy) {
   g.addColorStop(0, rgba(S.L.light, 0.06));
   g.addColorStop(0.45, rgba(S.L.light, 0));
   g.addColorStop(0.85, rgba(S.L.shadow, 0.05));
-  g.addColorStop(1, rgba(S.L.shadow, 0.26));
+  g.addColorStop(1, rgba(S.L.shadow, S.toon ? 0.14 : 0.26));
   ctx.fillStyle = g;
   ctx.fillRect(bb.x, bb.y, bb.w, bb.h);
   if (S.L.ambient && S.r.style.light === 'paranormal') { ctx.fillStyle = rgba(S.L.ambient, 0.1); ctx.fillRect(bb.x, bb.y, bb.w, bb.h); }
-  if (S.detail > 0) {
+  if (S.detail > 0 && !S.toon) { // V7 (46): o toon não leva granulação de pincel (cores limpas)
     const tex = brushTexture();
     const pat = ctx.createPattern(tex, 'repeat');
     if (pat) {
@@ -567,10 +577,10 @@ function finish(S, W, H, k, ox, oy) {
     t.clearRect(bb.x, bb.y, bb.w, bb.h);
     t.drawImage(ctx.canvas, bb.x, bb.y, bb.w, bb.h, bb.x, bb.y, bb.w, bb.h);
     t.globalCompositeOperation = 'source-in';
-    t.fillStyle = rgba(deepen(S.L.shadow, 0.3), 0.55 + 0.4 * S.outline);
+    t.fillStyle = S.toon ? rgba('#1c1222', 0.8 + 0.2 * S.outline) : rgba(deepen(S.L.shadow, 0.3), 0.55 + 0.4 * S.outline); // V7 (46): contorno de desenho
     t.fillRect(bb.x, bb.y, bb.w, bb.h);
     t.globalCompositeOperation = 'source-over';
-    const rad = clamp(k * 0.0016 * (0.5 + S.outline), 0.7, 2.6);
+    const rad = clamp(k * (S.toon ? 0.0019 : 0.0016) * (0.5 + S.outline), S.toon ? 0.85 : 0.7, 2.6);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';

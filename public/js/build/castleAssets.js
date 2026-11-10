@@ -318,12 +318,12 @@ def('crop-field', {
     CM(g, `crop:${W}:${D}:${kind}`, (add, k) => {
       const R = rng(W * 31 + D * 7 + kind.length);
       k.box(W, 0.06, D, '#5a4028', 0, 0, 0);
-      const rowGap = kind === 'cabbage' ? 0.7 : 0.6, step = kind === 'cabbage' ? 0.6 : kind === 'corn' ? 0.55 : 0.42;
+      const rowGap = kind === 'cabbage' ? 0.7 : kind === 'wheat' ? 0.5 : 0.6, step = kind === 'cabbage' ? 0.6 : kind === 'corn' ? 0.55 : 0.34;
       for (let z = -D / 2 + rowGap / 2; z < D / 2; z += rowGap) {
         k.box(W - 0.2, 0.08, 0.22, '#4a3420', 0, 0.04, z);
         for (let x = -W / 2 + step / 2; x < W / 2; x += step) {
           const jx = x + (R() - 0.5) * 0.08;
-          if (kind === 'wheat') { const h = 0.8 + R() * 0.25; k.box(0.3, h, 0.22, R() < 0.5 ? '#d8b850' : '#c8a640', jx, 0.06, z, R() * 0.6); }
+          if (kind === 'wheat') { const h = 0.75 + R() * 0.3; k.box(0.14, h, 0.14, R() < 0.5 ? '#d8b850' : '#c8a640', jx, 0.06, z + (R() - 0.5) * 0.12, R() * 0.8); }
           else if (kind === 'cabbage') k.sph(0.2, R() < 0.5 ? '#6fa04a' : '#5c8c3c', jx, 0.2, z, 1, 0.8, 1, 5, 3);
           else { const h = 1.5 + R() * 0.4; k.box(0.06, h, 0.06, '#6f9a3a', jx, 0.06, z); k.box(0.4, 0.04, 0.08, '#7aa84a', jx, 0.06 + h * 0.5, z, R() * 3); k.box(0.08, 0.22, 0.08, '#e8c840', jx + 0.05, 0.06 + h * 0.62, z); }
         }

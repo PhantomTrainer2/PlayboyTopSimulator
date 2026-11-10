@@ -51,10 +51,20 @@ export default async ({ page, base, outDir, msgs }) => {
     { name: 'objeto', p: null, kind: 'prop' },
   ];
   out.shots = [];
+  // V7-Q: a câmera do veículo ficava virada de lado de vez em quando (o setCameraMode('follow') do teste somava o salto
+  // do followYaw ao desvio da câmera — corrigido em vehicles/manager.js): os alvos caíam fora da tela (x negativo) e
+  // o "cursor" mirava fora do mapa — falha intermitente dos 2 tiros. Confere/ajusta a câmera para os alvos antes de atirar.
+  const faceCam = async (p) => ev(`const app = window.vtt, mgr = app.vehicles.manager, v = app.scenes.view('${ids.m}'); const q = v.root.position, yaw = v.root.rotation.y, before = +(mgr.camOff || 0).toFixed(3);
+    let off = Math.atan2(${p[0]} - q.x, ${p[2]} - q.z) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
+    mgr.camOff = Math.abs(off) < 0.35 ? 0 : off; mgr._lastFY = app.cameras.followYaw;
+    await new Promise(r => setTimeout(r, 1500)); return { yaw: +yaw.toFixed(3), before, camOff: +mgr.camOff.toFixed(3) };`);
+  out.camYaw = await faceCam([1.7, 0, 12]);
   for (const T of targets) {
     if (T.kind === 'token') T.p = await ev(`const v = window.vtt.scenes.view('${ids.alvo}'); return [v.displayPos.x, v.displayPos.y + 0.9, v.displayPos.z];`);
     if (T.kind === 'prop') T.p = await ev(`const v = window.vtt.scenes.view('${ids.barrel}'); const THREE = await import('three'); const b = new THREE.Box3().setFromObject(v.root); const c = b.getCenter(new THREE.Vector3()); return [c.x, c.y, c.z];`);
-    const sc = await screenOf(T.p);
+    let sc = await screenOf(T.p);
+    const box = await ev(`const r = window.vtt.engine.container.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom];`);
+    if (!(sc.vis && sc.x > box[0] + 20 && sc.x < box[2] - 20 && sc.y > box[1] + 20 && sc.y < box[3] - 20)) { await faceCam(T.p); sc = await screenOf(T.p); }
     await page.mouse.move(sc.x, sc.y, { steps: 4 });
     await sleep(250);
     const n0 = await ev(`return window.__lasers.length;`);

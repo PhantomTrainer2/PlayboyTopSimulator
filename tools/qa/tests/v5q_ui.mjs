@@ -42,6 +42,9 @@ export default async ({ page, base, outDir, msgs }) => {
   const scr = await ev(page, `const THREE = await import('three'); const v = new THREE.Vector3(2, 0.9, 1.6).project(window.vtt.engine.camera); const r = window.vtt.engine.renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];`);
   await page.mouse.click(scr[0], scr[1], { button: 'right' });
   await sleep(600);
+  // V7 (43): o menu do token vem em grupos — abre o grupo que tem o item (clique real no grupo)
+  const grp = await ev(page, `const b = [...document.querySelectorAll('.ctx-menu .ctx-sub .ctx-item')].find(x => /Banheiro e higiene/.test(x.textContent)); const g = b?.closest('.ctx-sub')?.previousElementSibling; return g && b.closest('.ctx-sub').hidden ? g.querySelector('.ctx-glabel')?.textContent : null;`);
+  if (grp) { await page.locator('.ctx-menu .ctx-group', { hasText: grp }).first().click(); await sleep(300); }
   const menu = await page.locator('.ctx-menu').first().innerText().catch(() => '');
   let opened = false;
   try { await page.locator('.ctx-menu >> text=Banheiro e higiene').first().click({ timeout: 3000 }); opened = true; } catch { await ev(page, `window.vtt.bathroom.tokenDialog(['${id.Teo}']); return true;`); }

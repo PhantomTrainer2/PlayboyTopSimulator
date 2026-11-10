@@ -353,6 +353,8 @@ export function installControls(app, mgr) {
       if (meta.horn !== null || V.horn) if (inside || st.isGM || app.perms?.canCustomize?.(e)) items.push({ icon: '🎺', label: `Buzina: ${V.hornUrl ? 'áudio importado' : HORNS[V.horn || meta.horn]?.label || 'padrão'}…`, action: () => hornDialog(e.id) });
       (meta.doorLabels || []).forEach((lbl, i) => items.push({ icon: '🚪', label: `${V.open?.[i] ? 'Fechar' : 'Abrir'} ${lbl}`, action: () => st.interact(e.id, 'door', { i }).then(r => r?.result === 'locked' && app.toast('🔒 Trancado.', 'info')).catch(err => app.toast(err.message, 'error')) }));
       if (mgr.handleOf(e.id)?.parts.hood) items.push({ icon: '🔧', label: V.hood ? 'Fechar capô' : 'Abrir capô', action: () => st.interact(e.id, 'hood') });
+      // V7 (X2): motor sob o capô: abre o capô e entra na visão do motor (peças, estado, manutenção)
+      if (meta.engineBay) items.push({ icon: '🔩', label: 'Inspecionar motor', action: () => app.vehicles.inspectEngine(e.id, t?.id || null).catch?.(() => {}) });
       if (mgr.handleOf(e.id)?.parts.trunk) items.push({ icon: '🧳', label: V.trunk ? `Fechar ${meta.trunkLabel || 'porta-malas'}` : `Abrir ${meta.trunkLabel || 'porta-malas'}`, action: () => st.interact(e.id, 'trunk').then(r => r?.result === 'locked' && app.toast('🔒 Trancado.', 'info')) });
       if (meta.key || meta.type === 'car') {
         const canLock = inside || st.isGM || tokenHasKey(t, e.id);

@@ -22,7 +22,7 @@ import { GRASS_SHARED, makeGrassMaterial, makeGrassMesh, makeFlowerMesh, setGras
 import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
 import { BURN_U, BURN_GLSL } from './burn.js';
-import { patchHoleShader, holeDepthMaterial, holeAtCPU } from './waterHoles.js';
+import { patchHoleShader, holeDepthMaterial, holeAtCPU, waterCoverAt } from './waterHoles.js';
 import { noPointShadow } from './optimize.js';
 import { h as el } from '../ui/dom.js';
 
@@ -638,12 +638,14 @@ export class TerrainView {
       const gm = this.gmask[si] / G_DEF;
       if (gw < 0.12 || keep > gw * 1.25 * gm) continue;
       if (ng?.length && ng.some(q => noGrassHit(q, x, z))) continue;
-      if (holeAtCPU(x, z, this.surfaceHeightAt(x, z) ?? 0)) continue; // V5 (S): sem grama dentro da água funda
+      const gy = this.surfaceHeightAt(x, z) ?? 0;
+      if (holeAtCPU(x, z, gy)) continue; // V5 (S): sem grama dentro da água funda
+      if (waterCoverAt(x, z, gy)) continue; // V6 (item 4): nem em água rasa, mar, poça ou qualquer água acima do chão
       off.array[n * 2] = x; off.array[n * 2 + 1] = z;
       // altura local (📏): hScale = h·(0.55 + 0.9·y) no shader → ajusta y para multiplicar por kT
       const kT = this.gtall[si] / T_DEF;
       rnd.array[n * 4] = a; rnd.array[n * 4 + 1] = kT === 1 ? b : (kT * (0.55 + 0.9 * b) - 0.55) / 0.9; rnd.array[n * 4 + 2] = c; rnd.array[n * 4 + 3] = d;
-      const y = this.surfaceHeightAt(x, z) ?? 0;
+      const y = gy;
       if (y < ymin) ymin = y; if (y > ymax) ymax = y;
       n++;
     }

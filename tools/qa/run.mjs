@@ -17,6 +17,9 @@ const browser = await chromium.launch({
 });
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
 const page = await ctx.newPage();
+// V6 (9): a mesa pede confirmação ao sair/recarregar (proteção da aba) — nos testes o "Sair do site?" é aceito
+ctx.on('page', p => p.on('dialog', d => { if (d.type() === 'beforeunload') d.accept().catch(() => { }); }));
+page.on('dialog', d => { if (d.type() === 'beforeunload') d.accept().catch(() => { }); });
 const msgs = [];
 page.on('console', m => { if (m.type() !== 'debug') msgs.push(`[${m.type()}] ${m.text()}`.slice(0, 400)); });
 page.on('pageerror', e => msgs.push(`[pageerror] ${e.message}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')}`));

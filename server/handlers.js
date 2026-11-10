@@ -59,6 +59,12 @@ const interactHooks = {};
 /** fn(client, room, msg) antes de QUALQUER handler: lança erro para recusar com aviso, ou devolve false para ignorar em
  *  silêncio (ex.: personagem morto não interage — V5). */
 const messageGuards = [];
+/** V7: fn(client, room, sceneId, entity, changes) depois de qualquer alteração de entidade (applyEntityChanges /
+ *  entity.update) — ex.: inventário do token espelhado na ficha (server/mods/invlink.js). */
+const entityChangeHooks = [];
+/** V7: fn(room, before, actor, changes) depois de qualquer alteração de ficha (sendActorChange). */
+const actorChangeHooks = [];
+const runHooks = (list, ...args) => { for (const h of list) { try { h(...args); } catch (err) { console.warn('[gancho]', err?.message || err); } } };
 
 // ---------------------------------------------------------------- visibilidade
 function canSeeEntity(client, e) {
@@ -81,13 +87,15 @@ function ownsEntity(client, room, e) {
   return false;
 }
 
+// V7 (8): o jogador só vê a ficha inteira se for dono dela. 'all' era o padrão das fichas de jogador e deixava
+// todos verem todas; agora só 'public' (o mestre libera de propósito, por ficha) abre a ficha para todos.
 function canSeeActorFull(client, a) {
-  return isGM(client) || a.visibility === 'all' || ownsActor(client, a);
+  return isGM(client) || a.visibility === 'public' || ownsActor(client, a);
 }
 
 function actorView(client, a) {
   if (canSeeActorFull(client, a)) return a;
-  return { id: a.id, name: a.name, img: a.img, type: a.type, systemId: a.systemId, ownerIds: a.ownerIds, visibility: a.visibility, effects: a.effects || [], data: {}, stub: true };
+  return { id: a.id, name: a.name, img: a.img, type: a.type, systemId: a.systemId, ownerIds: a.ownerIds, visibility: a.visibility, effects: a.effects || [], data: {}, stub: true, ...(a.pubBars ? { pubBars: a.pubBars } : {}) };
 }
 
 function filterScene(client, scene) {
@@ -321,6 +329,7 @@ function updateEntity(client, room, sceneId, id, changes, extra = {}) {
   applyChanges(e, changes);
   scheduleSave(room);
   sendEntityUpdate(room, sceneId, before, e, changes, { by: client.user.id, ...extra });
+  if (entityChangeHooks.length) runHooks(entityChangeHooks, client, room, sceneId, e, changes);
   return { before, after: e };
 }
 
@@ -489,6 +498,7 @@ function applyEntityChanges(client, room, sceneId, e, changes) {
   applyChanges(e, changes);
   scheduleSave(room);
   sendEntityUpdate(room, sceneId, before, e, changes, { by: client.user.id });
+  if (entityChangeHooks.length) runHooks(entityChangeHooks, client, room, sceneId, e, changes);
 }
 
 /** Executa os vínculos de um objeto (botão/alavanca/baú → portas, paredes, luzes…). */
@@ -688,7 +698,7 @@ function sendActorChange(room, before, after, changes) {
     const a = canSeeActorFull(c, before), b = canSeeActorFull(c, after);
     if (a && b) return { t: 'actor.updated', id: after.id, changes };
     if (!a && !b) {
-      const stubKeys = Object.keys(changes).filter(k => /^(name|img|type|effects|ownerIds|visibility)(\.|$)/.test(k));
+      const stubKeys = Object.keys(changes).filter(k => /^(name|img|type|effects|ownerIds|visibility|pubBars)(\.|$)/.test(k));
       if (!stubKeys.length) return null;
       const ch = {};
       for (const k of stubKeys) ch[k] = changes[k];
@@ -696,6 +706,7 @@ function sendActorChange(room, before, after, changes) {
     }
     return { t: 'actor.replaced', actor: actorView(c, after) };
   });
+  if (actorChangeHooks.length) runHooks(actorChangeHooks, room, before, after, changes);
 }
 
 handlers['actor.create'] = (client, room, msg) => {
@@ -707,7 +718,7 @@ handlers['actor.create'] = (client, room, msg) => {
     type: raw.type || 'character',
     systemId: raw.systemId || room.state.settings.defaultSystem,
     ownerIds: isGM(client) ? (raw.ownerIds || []) : [client.user.id],
-    visibility: raw.visibility || (isGM(client) ? 'owners' : 'all'),
+    visibility: isGM(client) ? (raw.visibility || 'owners') : 'owners', // V7 (8): ficha nova de jogador é privada
     data: raw.data || {},
     effects: raw.effects || [],
     folder: raw.folder || '',
@@ -731,7 +742,7 @@ handlers['actor.update'] = (client, room, msg) => {
   }
   const changes = msg.changes || {};
   delete changes.id;
-  if (!isGM(client)) { delete changes.ownerIds; delete changes.visibility; }
+  if (!isGM(client)) { delete changes.ownerIds; delete changes.visibility; delete changes.barsPublic; delete changes.pubBars; }
   const before = clone(a);
   applyChanges(a, changes);
   scheduleSave(room);
@@ -1351,7 +1362,7 @@ export async function loadServerMods() {
   const api = {
     handlers, broadcast, send, isGM, canSeeEntity, ownsEntity, ownsActor, playerMayChange, requireGM,
     applyChanges, applyEntityChanges, sendEntityUpdate, sendActorChange, actionChanges, runLinks,
-    scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, visibilityHooks, interactHooks, refKeys: REF_KEYS, isDeadToken, messageGuards,
+    scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, visibilityHooks, interactHooks, refKeys: REF_KEYS, isDeadToken, messageGuards, entityChangeHooks, actorChangeHooks, combatMoveCheck,
     scene: (room, sceneId) => room.state.scenes[sceneId] || null,
     postSystem: (room, text, userId = null) => {
       const out = { id: newId('m'), ts: Date.now(), userId, type: 'system', text: String(text).slice(0, 1000), speaker: { name: '⚙️' }, rollMode: 'public' };

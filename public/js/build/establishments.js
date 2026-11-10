@@ -4,10 +4,17 @@
 // Registra tipos de mapa (registerMapType) e tipos de cômodo (registerRoomType) em engine/generators.js.
 import {
   buildFromPlan, registerRoomType, registerMapType, defaultLights, makeRng, snapTo, clamp, r3, bySize,
-  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar,
+  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar, registerFootprints,
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { shopData, SHOPS } from './catalog.js';
+import { facadeOf, applyFacade } from './facades.js'; // V7 (35): identidade de fachada por tipo
+import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (34): uniformes de garçom, barista, açougueiro, caixa
+import { furnishSupermarket } from '../places/superFloor.js'; // V7 (W1e, 28): salão do supermercado por seções
+import { schoolPlan } from './school.js'; // V7 (W2g, 25): escola americana (formação completa, área externa)
+import { hospitalPlan } from './hospital.js'; // V7 (W2f, 30): hospital de vários andares (planta, salas e decoração)
+import { uid } from '../core/util.js';
+import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 
 export const CULTURES = [
   { id: 'italian', label: 'Italiano 🇮🇹' }, { id: 'japanese', label: 'Japonês 🇯🇵' }, { id: 'chinese', label: 'Chinês 🇨🇳' },
@@ -17,32 +24,38 @@ export const CULTURES = [
 
 // ------------------------------------------------------------------ utilidades de mobília
 /** Iluminação de salões grandes: painéis no teto (moderno) ou lustres (medieval) + poucas luzes reais. */
-function hallLights(ctx, maxLights = 3) {
+export function hallLights(ctx, maxLights = 3) {
   const { B, F, L, by, modern, circuit, rect: r } = ctx;
   const w = r.x1 - r.x0, d = r.z1 - r.z0;
   const nx = clamp(Math.round(w / 4.5), 1, 4), nz = clamp(Math.round(d / 4.5), 1, 3);
+  const n = clamp(Math.ceil((w * d) / 45), 1, maxLights);
+  const long = w >= d;
+  const at = k => { const f = (k + 0.5) / n; return [long ? r.x0 + w * f : (r.x0 + r.x1) / 2, long ? (r.z0 + r.z1) / 2 : r.z0 + d * f]; };
+  // V6 (16): medieval — a luz "Lustre" nascia no ar (os lustres ficavam em xadrez, em outros pontos): cada luz ganha
+  // o seu lustre; os do xadrez só entram longe deles (> 3 m)
+  const lit = modern ? [] : Array.from({ length: n }, (_, k) => at(k));
+  for (const [x, z] of lit) F.deco('chandelier', x, z, 0, {});
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     const x = r.x0 + (i + 0.5) * w / nx, z = r.z0 + (j + 0.5) * d / nz;
     if (modern) F.deco('ceiling-panel', x, z, w >= d ? 0 : Math.PI / 2, { circuit });
-    else if ((i + j) % 2 === 0) F.deco('chandelier', x, z, 0, {});
+    else if ((i + j) % 2 === 0 && lit.every(([lx, lz]) => Math.hypot(lx - x, lz - z) > 3)) F.deco('chandelier', x, z, 0, {});
   }
-  const n = clamp(Math.ceil((w * d) / 45), 1, maxLights);
-  const long = w >= d;
   for (let k = 0; k < n; k++) {
-    const f = (k + 0.5) / n;
-    const x = long ? r.x0 + w * f : (r.x0 + r.x1) / 2, z = long ? (r.z0 + r.z1) / 2 : r.z0 + d * f;
+    const [x, z] = at(k);
     B.light(x, by + 2.6, z, modern ? { kelvin: 4300, intensity: 4.5, distance: 10, level: L, name: 'Luz do salão', circuit } : { kelvin: 1900, intensity: 5, distance: 10, level: L, name: 'Lustre', animation: 'flicker' });
   }
 }
 /** NPC (vendedor, cabeleireiro, garçom…) virado para +Z local da sala. */
-function npc(ctx, x, z, rot, name, role, shop = null) {
+function npc(ctx, x, z, rot, name, role, shop = null, extra = {}) {
   const { B, L, by } = ctx;
   const [X, Z] = B.P(x, z);
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+  const cyber = B.theme === 'cyber'; // V7 (U-gente, 2): cyberpunk — época própria e sem uniforme normal (o morador vem de npc/cyberFolk.js)
+  const npcSeed = Math.floor(ctx.R.next() * 1e9), sm = ctx.modern && !cyber ? serviceMedia(role, npcSeed, name) : null; // V7 (34): uniforme do papel (moderno; medieval segue o gerador de NPCs)
   return B.push(createEntity('token', {
     name, position: [r3(X), r3(by + B.baseY + (L === 0 ? 0.02 : 0)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level: L, groupId: B.groupId,
-    npc: { role, seed: Math.floor(ctx.R.next() * 1e9) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, ...(shop ? { shop } : {}),
+    npc: { role, seed: npcSeed, ...(cyber ? { era: 'cyberpunk' } : {}) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, ...(shop ? { shop } : {}), ...(sm ? { media: sm } : {}), ...extra,
   }));
 }
 /**
@@ -79,7 +92,7 @@ function counterWithClerk(ctx, counterId, kind, { name = null, role = 'vendor', 
   npc(ctx, p.nx, p.nz, p.rot, npcName || `${SHOPS[kind]?.npc || 'Atendente'} ${R.pick(['Ana', 'Bia', 'Caio', 'Davi', 'Eva', 'Gil', 'Iara', 'Léo', 'Mara', 'Rui', 'Téo', 'Zeca'])}`, role, shop);
   return p.c;
 }
-const wallMany = (F, ids, n = 99) => { let k = 0; for (const id of ids) { if (k >= n) break; if (F.wallItem(id)) k++; } return k; };
+export const wallMany = (F, ids, n = 99) => { let k = 0; for (const id of ids) { if (k >= n) break; if (F.wallItem(id)) k++; } return k; };
 
 // ------------------------------------------------------------------ tipos de cômodo
 const T = (type, def) => registerRoomType(type, def);
@@ -178,13 +191,18 @@ T('librarian', { label: 'Balcão da bibliotecária', leaf: true, floor: { modern
 } });
 T('butcher-shop', { label: 'Açougue', hub: true, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
   const { F, modern } = ctx;
-  counterWithClerk(ctx, modern ? 'meat-counter' : 'butcher-block', 'butcher', { role: 'butcher' });
-  wallMany(F, modern ? ['display-fridge', 'freezer-chest', 'potted-plant'] : ['barrel-wine', 'sack', 'crate-wood']);
+  // V7 (29): balcão de cortes de verdade (bife, costela, linguiça, frango, moída), moedor e freezer
+  counterWithClerk(ctx, modern ? 'meat-cuts' : 'butcher-block', 'butcher', { role: 'butcher' });
+  // V7 (W1c): açougue moderno — cepo de corte junto ao balcão e ganchos de carne na parede (sem bloquear o salão)
+  if (modern) { F.wallItem('butcher-block', { sides: ['left', 'right'] }); F.wallItem('meat-hooks', { sides: ['back', 'left', 'right'] }); }
+  wallMany(F, modern ? ['butcher-grinder', 'butcher-scale', 'display-fridge', 'freezer-chest', 'potted-plant'] : ['barrel-wine', 'sack', 'crate-wood']);
 } });
 T('cold-room', { label: 'Câmara fria', leaf: true, windows: false, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
   const { F, modern } = ctx;
   const i = F.inner;
-  F.grid('meat-hooks', { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.6, z1: i.z1 - 1.2, rot: 0, gapX: 0.8, gapZ: 1.2, max: 4 });
+  // V7 (29): varal de carcaças e presuntos pendurados (moderno); medieval segue com ganchos
+  if (modern) F.grid('carcass-rail', { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.6, z1: i.z1 - 1.2, rot: 0, gapX: 0.6, gapZ: 1.4, max: 3 });
+  else F.grid('meat-hooks', { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.6, z1: i.z1 - 1.2, rot: 0, gapX: 0.8, gapZ: 1.2, max: 4 });
   wallMany(F, modern ? ['freezer-chest', 'plastic-crate'] : ['barrel-wine', 'crate-wood'], 2);
 } });
 T('butcher-prep', { label: 'Preparo', leaf: true, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
@@ -202,13 +220,32 @@ T('market-floor', { label: 'Salão de vendas', hub: true, floor: { modern: 'tile
       if (F.place('checkout-counter', x, i.z1 - 2.2, Math.PI, { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Caixa' })) npc(ctx, x + 0.3, i.z1 - 3.1, Math.PI, 'Caixa ' + ctx.R.pick(['Lu', 'Dani', 'Beto', 'Rô']), 'cashier', shop);
     } else if (k === 0) {
       const shop = shopData('market', 'medieval', { name: 'Banca do mercador' });
-      if (F.place('market-stall', x, i.z1 - 2.4, Math.PI, { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Banca do mercador' })) npc(ctx, x, i.z1 - 3.6, Math.PI, 'Mercador ' + ctx.R.pick(['Odo', 'Bertha', 'Ulric', 'Mirela']), 'vendor', shop);
+      if (F.place('market-stall', x, i.z1 - 2.4, Math.PI, { params: stallParamsAt(x, i.z1 - 2.4, 'medieval'), extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Banca do mercador' })) npc(ctx, x, i.z1 - 3.6, Math.PI, 'Mercador ' + ctx.R.pick(['Odo', 'Bertha', 'Ulric', 'Mirela']), 'vendor', shop);
     } else F.place(modern ? 'checkout-counter' : 'market-stall', x, i.z1 - 2.2, Math.PI, {});
   }
   wallMany(F, modern ? ['display-fridge', 'display-fridge', 'display-fridge', 'freezer-chest'] : ['barrel-wine', 'crate-wood', 'sack', 'hay-bale'], modern ? 4 : 3);
   F.grid(modern ? 'grocery-shelf' : 'market-stall', { x0: i.x0 + 1.2, x1: i.x1 - 1.2, z0: i.z0 + 1.6, z1: i.z1 - 3.6, rot: Math.PI / 2, gapX: 1.6, gapZ: 1.4, max: modern ? 36 : 18 });
   if (modern) F.grid('produce-stand', { x0: i.x0 + 0.8, x1: i.x0 + 4, z0: i.z1 - 3.4, z1: i.z1 - 2.6, rot: 0, gapX: 0.6, gapZ: 1, max: 2 });
   if (modern) for (let k = 0; k < 2; k++) F.place('shopping-cart', i.x1 - 0.6 - k * 0.5, i.z1 - 0.8, 0, {});
+} });
+
+// V7 (32, 28): mercadinho de esquina — loja de bairro: o dono atrás do balcão, prateleiras altas nas paredes,
+// geladeira de bebidas e freezer; nada de corredores (não é um mini-supermercado).
+T('corner-store', { label: 'Mercadinho de esquina', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 3), furnish(ctx) {
+  const { F, R } = ctx;
+  const i = F.inner;
+  counterWithClerk(ctx, 'shop-counter', 'general', { role: 'vendor' });
+  for (let k = 0; k < 3; k++) F.wallItem('grocery-shelf', { sides: ['left', 'right'], params: { group: R.pick(['drinks', 'pantry', 'snacks']) } });
+  F.wallItem('display-fridge', { sides: ['left', 'right', 'front'], params: { group: 'drinks' } });
+  F.wallItem('freezer-chest', { sides: ['left', 'right'] });
+  F.wallItem('potted-plant', { sides: ['front'] });
+  if (i.x1 - i.x0 > 5) F.centerItem('produce-stand', { params: { group: 'pantry' } });
+} });
+
+// V7 (28, 32, 29, W1e): supermercado — salão por seções (places/superFloor.js): corredores numerados com placa,
+// caixas com fila, açougue e frios, padaria, farmácia, pet shop, eletrônicos, brinquedos, cama-mesa-banho.
+T('supermarket-floor', { label: 'Salão do supermercado', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 6), furnish(ctx) {
+  furnishSupermarket(ctx, { npc, counterWithClerk });
 } });
 T('stockroom', { label: 'Estoque', leaf: true, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, furnish(ctx) {
   wallMany(ctx.F, ctx.modern ? ['plastic-crate', 'plastic-crate', 'kitchen-cabinet', 'freezer-chest', 'filing-cabinet', 'plastic-crate'] : ['crate-wood', 'crate-wood', 'barrel-wine', 'sack', 'keg']);
@@ -305,7 +342,7 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: hallLights, fur
   const spots = [];
   const nx = Math.max(1, Math.floor((i.x1 - i.x0 - 0.6) / tm)), nz = Math.max(1, Math.floor((i.z1 - 1.3 - zs) / (D.table === 'table-long' ? 2.4 : 2.2)));
   for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) spots.push([i.x0 + 0.3 + (a + 0.5) * (i.x1 - i.x0 - 0.6) / nx, zs + (b + 0.5) * (i.z1 - 1.3 - zs) / nz]);
-  let served = 0;
+  let served = 0, diners = 0; // V7 (34): clientes sentados (até 6 por salão)
   for (const [x, z] of spots.slice(0, 8)) {
     const dishes = served < 3 && R.chance(0.7) ? [R.pick(DISHES[cul]), R.pick(DISHES[cul])].filter((v, k, arr) => arr.indexOf(v) === k) : [];
     const tp = { style: cul };
@@ -316,11 +353,33 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: hallLights, fur
     F.reserve(box);
     const r = F.tableSet(D.table, D.seat, m.round ? 4 : 4, { x, z, rot: 0, rot90: false }, { tableParams: tp, seatParams: D.seat === 'floor-cushion' ? { color: R.pick(['#7a1f24', '#2f5d8c', '#c9a227', '#3a5a40']) } : undefined, food: dishes, tableTop: m.low ? 0.37 : 0.76 });
     if (r && dishes.length) served++;
+    // V7 (34/2, W1b): restaurante caro — mesa posta (vela acesa e taças) em cada mesa do salão moderno
+    if (r && ctx.modern && (cul === 'italian' || cul === 'modern')) F.deco('table-setting', x, z, 0, { y: m.low ? 0.37 : 0.76 });
+    // V7 (34): cliente sentado de frente para a mesa (um lado), jantando; só mesas de cadeira (não de almofada)
+    if (ctx.modern && r && diners < 6 && R.chance(0.55) && (D.table === 'restaurant-table' || D.table === 'table-long') && D.seat !== 'floor-cushion') {
+      // na cadeira de verdade: as duas cadeiras de cada lado ficam nas pontas da mesa (tableSet)
+      // banco de madeira (taverna medieval): assento no centro, a 0,95 m da mesa; cadeira: nas pontas
+      const bench = D.seat === 'bench-wood', long = D.table === 'table-long' ? 2.4 : 1.2;
+      const off = bench ? 0.95 : D.table === 'table-long' ? 0.85 : 0.75, side = R.chance(0.5) ? 1 : -1;
+      const along = bench ? 0 : (R.chance(0.5) ? 1 : -1) * (long / 2 - 0.35), tx = x + along;
+      // ligado à cadeira do lado e da ponta escolhidos (ordem de tableSet: ponta −, lado +/−)
+      const seats = (r.ents || []).filter(en => en?.primitive === 'pack:' + D.seat);
+      const j = bench ? 0 : along < 0 ? 0 : 1, seat = seats[bench ? (side > 0 ? 0 : 1) : j * 2 + (side > 0 ? 0 : 1)];
+      const nm = `Cliente ${R.pick(['Bruna', 'Caio', 'Dora', 'Enzo', 'Fátima', 'Hélio', 'Iris', 'Jonas'])}`, sd = Math.floor(R.next() * 1e9);
+      if (seat) seat.id ||= uid('seat');
+      // V7 (W1c): altura do assento (furniture.h) — sem ela o boneco senta no chão e a cabeça fica abaixo do encosto
+      if (seat) { npc(ctx, tx, z + side * off, side > 0 ? Math.PI : 0, nm, 'customer', null, { pose: 'sit', furniture: { id: seat.id, kind: 'chair', h: D.seat === 'chair-modern' ? 0.48 : 0.5 }, media: serviceMedia('customer', sd, nm, { force: true }) }); diners++; } // sem cadeira ligada: ninguém senta
+    }
   }
   wallMany(F, D.wall, 3);
   const s = F.wallSpot(1.2, 0.05, false, ['left', 'right']);
   if (s) F.deco('menu-board', s.x, s.z, s.rot, { params: { style: cul } });
   if (cul === 'japanese') { const n = F.wallSpot(1.2, 0.05, false, ['front']); if (n) F.deco('noren', n.x, n.z, n.rot, {}); }
+  // V7 (34/2, W1b): restaurante caro — boiserie de madeira em painéis e quadros dourados nas paredes do salão
+  if (ctx.modern && (cul === 'italian' || cul === 'modern')) {
+    for (let k = 0; k < 2; k++) { const bw = F.wallSpot(1.6, 0.05, false, ['left', 'right', 'back']); if (bw) F.deco('wall-panel', bw.x, bw.z, bw.rot, { params: { material: 'boiserie', w: 1.6, h: 1.1 } }); }
+    for (let k = 0; k < 2; k++) { const pa = F.wallSpot(1.1, 0.05, false, ['left', 'right', 'front']); if (pa) F.deco('painting', pa.x, pa.z, pa.rot, {}); }
+  }
   if (cul === 'mexican') for (const z of [i.z0 + 3, (i.z0 + i.z1) / 2, i.z1 - 2]) F.deco('papel-picado', (i.x0 + i.x1) / 2, z, 0, {});
   if (D.light === 'paper-lantern') for (const [x, z] of spots.slice(0, 6)) F.deco('paper-lantern', x, z, 0, { params: { color: D.lanternColor } });
   if (ctx.modern && cul !== 'medieval') { const ns = F.wallSpot(1.4, 0.06, false, ['front']); if (ns) F.deco('neon-sign', ns.x, ns.z, ns.rot, { params: { text: plan.title?.slice(0, 14) || 'ABERTO', color: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347', modern: '#4cc9f0' }[cul] } }); }
@@ -374,7 +433,8 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
   const style = STYLE(o);
   // V5 (T1, 57/58): o.place = { origin, rotation, baseY, theme } → só a construção, já no lugar (cidades/vilas geradas)
   if (o.place) return assemblePlaced(o, R, plan, title, style);
-  const res = buildFromPlan({ style, material: matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', origin: [0, 0], rotation: 0, power: o.power !== false, powerOff: !!o.powerOff }, { ...plan, prefix: 'estab-' });
+  const fac = style === 'modern' ? facadeOf(plan.facade) : null; // V7 (35): parede do tipo (tijolo/reboco/concreto)
+  const res = buildFromPlan({ style, material: fac?.material || matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', origin: [0, 0], rotation: 0, power: o.power !== false, powerOff: !!o.powerOff }, { ...plan, prefix: 'estab-' });
   const ents = res.entities;
   const [W, D] = res.size;
   const B = new Builder({ groupId: res.groupId });
@@ -388,12 +448,15 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
     for (const [id, x] of [['streetlight', -W / 2 - 1], ['streetlight', W / 2 + 1], ['trash-can', 2.6], ['bench-park', -3.5]]) if (occ.take(id, x, D / 2 + 4.8, 0, 0.2)) B.item(id, x, 0.006, D / 2 + 4.8, id === 'bench-park' ? Math.PI : 0, {});
     // V5 (56): carro estacionado na rua (de verdade: dá para dirigir e abastecer)
     if (o.vehicles !== false && R.chance(0.75)) { const v = pickCar(R); const x = R.pick([-1, 1]) * R.range(2, Math.max(2.5, W / 2)); B.vehicle(v.kind, x, 0.03, D / 2 + 7.4, R.chance(0.5) ? Math.PI / 2 : -Math.PI / 2, { color: v.color }); }
-    B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: (plan.title || title).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } });
+    // V7 (35): fachada do tipo (toldo, letreiro e marco) ou o letreiro padrão
+    if (!applyFacade(B, plan.facade, { W, D, text: plan.title || title, signColor: plan.signColor })) B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: (plan.title || title).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } });
     if (o.lights !== false && night) for (const x of [-W / 2 - 1, W / 2 + 1]) B.light(x - 0.8, 5.4, D / 2 + 4, { kelvin: 3000, intensity: 6, distance: 13, name: 'Poste' });
+    if (plan.decorate) plan.decorate(B, { W, D, o, R }); // V7 (33): escadas rolantes e guarda-corpos do átrio (shopping)
   } else {
     B.prop('floor', 0, 0.006, 0, 0, { name: 'Pátio', collider: 'none', surface: 'stone', params: { w: big, d: big, thickness: 0.05, material: 'cobblestone' } });
-    B.item('banner', 1.6, 0, D / 2 + 0.2, 0, { collider: 'none', params: { color: plan.signColor || '#7a1420' } });
-    if (o.lights !== false) for (const sx of [-1, 1]) { B.item('torch-wall', sx * 1.7, 1.8, D / 2 + 0.15, 0, {}); B.light(sx * 1.7, 2.0, D / 2 + 0.6, { kelvin: 1900, intensity: 4, distance: 8, animation: 'flicker', name: 'Tocha da entrada' }); }
+    // V7 (11): estandarte e tochas AO LADO da porta de entrada (a porta é sorteada na fachada; com x fixo o
+    // estandarte caía na frente da folha e ficava parado no ar quando a porta abria)
+    frontDecor(B, res, W, D, plan, o.lights !== false);
   }
   B.note(0, D / 2 + 1.5, { name: 'Entrada', title: plan.title || title, text: `${plan.title || title} — gerado com a semente ${o.seed}.`, icon: '🚩' });
   return {
@@ -411,20 +474,59 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
   };
 }
 
+/**
+ * V7 (11): estandarte + tochas da fachada medieval ao lado da porta de entrada (e fora de outras portas/janelas da
+ * frente). As portas do gerador estão em coordenadas do mundo; aqui voltam para o sistema local da construção.
+ */
+function frontDecor(B, res, W, D, plan, torches) {
+  // inverso de Builder.P (rotação em graus no Builder; aqui já em cos/sin)
+  const c = B.c ?? 1, s = B.s ?? 0, ox = B.ox ?? 0, oz = B.oz ?? 0;
+  const loc = p => { const dx = p[0] - ox, dz = p[1] - oz; return [dx * c - dz * s, dx * s + dz * c]; };
+  const doors = [], wins = [];
+  for (const e of res.entities || []) {
+    if ((e.kind !== 'door' && e.kind !== 'window') || (e.level || 0) > 0 || !e.a || !e.b) continue;
+    const a = loc(e.a), b = loc(e.b);
+    if (Math.abs(a[1] - D / 2) > 0.4 || Math.abs(b[1] - D / 2) > 0.4) continue;
+    (e.kind === 'door' ? doors : wins).push([Math.min(a[0], b[0]), Math.max(a[0], b[0]), e]);
+  }
+  const main = doors.find(d => /entrada/i.test(d[2].name || '')) || doors.sort((p, q) => Math.abs((p[0] + p[1]) / 2) - Math.abs((q[0] + q[1]) / 2))[0] || null;
+  const taken = [];
+  const free = (x0, x1, avoidWin = true) => x0 > -W / 2 + 0.25 && x1 < W / 2 - 0.25
+    && !doors.some(([a, b]) => x1 > a - 0.12 && x0 < b + 0.12) && !(avoidWin && wins.some(([a, b]) => x1 > a - 0.05 && x0 < b + 0.05))
+    && !taken.some(([a, b]) => x1 > a && x0 < b);
+  const d0 = main ? main[0] : -0.6, d1 = main ? main[1] : 0.6;
+  if (torches) for (const x of [d0 - 0.4, d1 + 0.4]) {
+    if (!free(x - 0.15, x + 0.15, false)) continue;
+    taken.push([x - 0.15, x + 0.15]);
+    // V6 (16): tocha com a origem no chão (o modelo já tem o suporte a 1,55 m)
+    B.item('torch-wall', r3(x), 0, D / 2 + 0.12, 0, {});
+    B.light(r3(x), 2.0, D / 2 + 0.6, { kelvin: 1900, intensity: 4, distance: 8, animation: 'flicker', name: 'Tocha da entrada' });
+  }
+  // perto da porta primeiro (dos dois lados), longe de janelas; sem lugar livre de janela, aceita na frente de uma
+  const cands = [];
+  for (let k = 0; k <= 24; k++) { const o = 1.15 + k * 0.25; cands.push(d1 + o, d0 - o); }
+  for (const avoidWin of [true, false]) for (const x of cands) {
+    if (!free(x - 0.5, x + 0.5, avoidWin)) continue;
+    B.item('banner', r3(x), 0, D / 2 + 0.2, 0, { collider: 'none', params: { color: plan.signColor || '#7a1420' } });
+    return;
+  }
+}
+
 /** Construção no lugar (sem rua/calçada próprias): fachada com letreiro (moderno) ou estandarte e tochas (medieval). */
 function assemblePlaced(o, R, plan, title, style) {
   const pl = o.place;
   const at = { origin: pl.origin || [0, 0], rotation: pl.rotation || 0, baseY: pl.baseY || 0 };
-  const res = buildFromPlan({ style, material: matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', ...at, power: o.power !== false, powerOff: !!o.powerOff, ...(pl.theme ? { theme: pl.theme } : {}) }, { ...plan, prefix: 'estab-' });
+  const fac = style === 'modern' ? facadeOf(plan.facade) : null; // V7 (35)
+  const res = buildFromPlan({ style, material: fac?.material || matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', ...at, power: o.power !== false, powerOff: !!o.powerOff, ...(pl.theme ? { theme: pl.theme } : {}) }, { ...plan, prefix: 'estab-' });
   const [W, D] = res.size;
   const B = new Builder({ groupId: res.groupId, ...at });
   B.ents = res.entities;
   const name = plan.title || title;
-  if (style === 'modern') B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: String(name).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } });
+  if (style === 'modern') { if (!applyFacade(B, plan.facade, { W, D, text: name, signColor: plan.signColor })) B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: String(name).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } }); }
   else {
-    B.item('banner', 1.6, 0, D / 2 + 0.2, 0, { collider: 'none', params: { color: plan.signColor || '#7a1420' } });
-    if (o.lights !== false && pl.torches !== false) for (const sx of [-1, 1]) { B.item('torch-wall', sx * 1.7, 1.8, D / 2 + 0.15, 0, {}); B.light(sx * 1.7, 2.0, D / 2 + 0.6, { kelvin: 1900, intensity: 4, distance: 8, animation: 'flicker', name: 'Tocha da entrada' }); }
+    frontDecor(B, res, W, D, plan, o.lights !== false && pl.torches !== false); // V7 (11): ao lado da porta
   }
+  if (plan.decorate) plan.decorate(B, { W, D, o, R }); // V7 (W2f, 30): elevador, ambulância e heliponto também no lote da cidade
   const [fx, fz] = B.P(0, D / 2 + 2);
   return { entities: B.ents, size: [W, D], groupId: res.groupId, title: name, front: [r3(fx), r3(fz)], building: res };
 }
@@ -434,14 +536,15 @@ const SZ = (o, a) => bySize(o, a);
 const pickTitle = (R, list) => R.pick(list);
 
 function genHospital(o, R) {
-  const W = SZ(o, [19.5, 24, 28.5]), D = SZ(o, [15, 18, 21]);
-  const left = SZ(o, [['ward', 'doctor'], ['ward', 'ward', 'doctor'], ['ward', 'ward', 'ward', 'doctor']]);
-  const right = SZ(o, [['surgery', 'pharmacy'], ['surgery', 'pharmacy', 'restroom'], ['surgery', 'surgery', 'pharmacy', 'restroom']]);
-  const p = corridorPlan(W, D, { lobbyD: 5.25, corrW: 3, left, right, lobby: 'reception', corridor: 'corridor' });
+  // V7 (W2f, 30): hospital de vários andares (build/hospital.js): 2 andares pequeno, 3 médio, 4 grande
+  const plan = hospitalPlan(o);
   const title = STYLE(o) === 'medieval' ? pickTitle(R, ['Casa de Cura', 'Hospício de São Lázaro', 'Templo da Cura']) : pickTitle(R, ['Hospital Santa Clara', 'Hospital Municipal', 'Pronto-Socorro Central']);
-  return assemble(o, R, { W, D, floors: [{ rooms: p.rooms, open: p.open }], entrance: { x: W / 2, width: 1.8, name: 'Entrada do hospital' }, title, signColor: '#e63946' }, { title });
+  return assemble(o, R, { ...plan, title, signColor: '#e63946', facade: 'hospital' }, { title });
 }
 function genSchool(o, R) {
+  // V7 (25, W2g): escola moderna = formação nova (build/school.js) nos mapas de escola; no lote da cidade (o.place) e no
+  // estilo medieval segue o layout antigo abaixo (o lote da cidade tem 24 × 19,5 m; a escola nova tem 36 a 80 m)
+  if (STYLE(o) !== 'medieval' && !o.place) { const sp = schoolPlan(o, R); return assemble(o, R, sp.plan, { title: sp.title }); }
   const W = SZ(o, [21, 24, 30]), D = SZ(o, [16.5, 19.5, 22.5]);
   const n = SZ(o, [2, 3, 4]);
   const left = [...Array(n).fill('classroom')], right = [...Array(n - 1).fill('classroom'), 'teachers', 'restroom'];
@@ -458,18 +561,25 @@ function genLibrary(o, R) {
 function genButcher(o, R) {
   const W = SZ(o, [9, 10.5, 13.5]), D = SZ(o, [9, 10.5, 12]);
   const rooms = frontBack(W, D, 4, ['cold-room', 'butcher-prep'], 'butcher-shop', R);
+  const fac = STYLE(o) === 'modern' ? 'butcher' : null; // V7 (35)
   const title = STYLE(o) === 'medieval' ? 'Açougue do Mestre Bruno' : pickTitle(R, ['Açougue Boi Gordo', 'Casa de Carnes Ouro', 'Açougue Central']);
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, signColor: '#e63946' }, { title });
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, signColor: '#e63946', facade: fac }, { title });
 }
 function genMarket(o, R, big) {
-  const W = big ? SZ(o, [24, 27, 33]) : SZ(o, [12, 13.5, 15]), D = big ? SZ(o, [19.5, 22.5, 25.5]) : SZ(o, [10.5, 12, 13.5]);
-  const rooms = frontBack(W, D, big ? 5 : 3.75, big ? ['stockroom', 'butcher-prep', 'stockroom', 'restroom'] : ['stockroom', 'restroom'], 'market-floor', R);
+  // V7 (W1e, 28): supermercado avulso (fora da cidade) fica maior: pequeno 36×28, médio 44×34, grande 50×40 m
+  const huge = big && !o.place; // o lote da cidade (o.place) mantém o tamanho antigo (cabe no quarteirão)
+  const W = big ? SZ(o, huge ? [36, 44, 50] : [24, 27, 33]) : SZ(o, [12, 13.5, 15]), D = big ? SZ(o, huge ? [28, 34, 40] : [19.5, 22.5, 25.5]) : SZ(o, [10.5, 12, 13.5]);
+  // V7 (32/28): mercadinho de esquina e supermercado têm salões próprios (o do shopping segue o market-floor antigo)
+  const modern = STYLE(o) === 'modern';
+  const front = !modern ? 'market-floor' : big ? 'supermarket-floor' : 'corner-store';
+  const rooms = frontBack(W, D, big ? 5 : 3.75, big ? ['stockroom', 'butcher-prep', 'stockroom', 'restroom'] : ['stockroom', 'restroom'], front, R);
   const title = STYLE(o) === 'medieval' ? (big ? 'Mercado Coberto' : 'Empório do Vilarejo') : (big ? pickTitle(R, ['Hipermercado Preço Bom', 'Supermercado Economia']) : pickTitle(R, ['Mercadinho da Esquina', 'Minimercado São Jorge']));
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: big ? 2.4 : 1.6 }, title, signColor: '#90be6d' }, { title });
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: big ? 2.4 : 1.6 }, title, signColor: '#90be6d', facade: modern ? (big ? 'market-big' : 'corner-store') : null }, { title });
 }
 /** Lojas que o shopping sorteia (V5, pacote P: + sorveteria e cafeteria). o.mustStores entram primeiro. */
 export const MALL_STORES = ['store-clothes', 'store-weapons', 'store-accessories', 'store-barber', 'store-general', 'market-floor'];
-function genMall(o, R) {
+/** Shopping no lote da cidade (o.place): mesmo layout de antes, cabe no lote (27×22,5 a 33×30). */
+function genMallLot(o, R) {
   const W = SZ(o, [27, 30, 33]), D = SZ(o, [22.5, 27, 30]);
   const must = (o.mustStores || []).filter(t => MALL_STORES.includes(t));
   const stores = [...must, ...R.shuffle(MALL_STORES.filter(t => !must.includes(t)))];
@@ -478,6 +588,206 @@ function genMall(o, R) {
   const title = pickTitle(R, ['Shopping Center Aurora', 'Shopping Vila Nova', 'Mega Mall']);
   return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms: p.rooms, open: p.open, doorWidth: (a, b) => ((a.vitrine && b.type === 'mall-hall') || (b.vitrine && a.type === 'mall-hall') ? 1.6 : null) }], entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 } }, { title });
 }
+// ------------------------------------------------------------------ shopping de verdade (V7 W2a, item 33)
+// Andares com átrio vazado no meio, anel de lojas e corredores em cada andar, praça de alimentação grande no térreo e
+// em cima, cinema (salas no último andar), academia e banheiro. Escadas rolantes ficam nos corredores laterais: cada
+// uma sobe de um andar ao seguinte e passa por um vão no piso de cima (tipo 'mall-hole', sem piso). Guarda-corpos
+// marcam a beirada do átrio. Lote da cidade (o.place): mantém o layout antigo (genMallLot).
+const MALL_KIND = {
+  clothes: { shop: 'clothes', role: 'vendor', names: ['Moda Estilo Vivo', 'Boutique Passarela'] },
+  shoes: { shop: 'clothes', role: 'vendor', names: ['Pisada Certa', 'Calçados Passo Firme'] },
+  electronics: { shop: 'general', role: 'vendor', names: ['Eletro Mundo', 'TechPlus Shopping'] },
+  books: { shop: 'general', role: 'vendor', names: ['Livraria Página Dupla', 'Letra Viva'] },
+  toys: { shop: 'general', role: 'vendor', names: ['Brinquedos Pimentinha', 'Mundo da Criança'] },
+  jewelry: { shop: 'accessories', role: 'vendor', names: ['Joias Brilho Eterno', 'Diamante Real'] },
+  perfume: { shop: 'accessories', role: 'vendor', names: ['Cheiro Bom', 'Essência & Cia'] },
+  phones: { shop: 'general', role: 'vendor', names: ['Celular Já', 'Zap Cell'] },
+  sports: { shop: 'weapons', role: 'vendor', names: ['Esporte Fino Arena', 'Radical Sports'] },
+  pharmacy: { shop: 'pharmacy', role: 'pharmacist', names: ['Drogaria Saúde Já', 'Farmácia Sempre Aberta'] },
+};
+const MALL_WALLS = { clothes: ['fitting-room', 'shoe-shelf', 'potted-plant'], shoes: ['shoe-shelf', 'shoe-shelf', 'bench-wood'], electronics: ['bookshelf-modern', 'arcade-cabinet', 'filing-cabinet'], books: ['bookshelf-modern', 'bookshelf-modern', 'bookshelf-modern'], toys: ['plastic-crate', 'arcade-cabinet', 'bench-park'], jewelry: ['potted-plant', 'filing-cabinet'], perfume: ['bookshelf-modern', 'potted-plant', 'mannequin'], phones: ['display-fridge', 'filing-cabinet'], sports: ['weapon-rack', 'weapon-rack', 'plastic-crate'], pharmacy: ['medical-cabinet', 'medical-cabinet', 'display-fridge'] };
+const MALL_ISLAND = { clothes: 'clothes-rack', shoes: 'shoe-shelf', electronics: 'filing-cabinet', books: 'bookshelf-modern', toys: 'plastic-crate', jewelry: 'jewelry-case', perfume: 'potted-plant', phones: 'filing-cabinet', sports: 'plastic-crate', pharmacy: 'medical-cabinet' };
+const MALL_BG = { clothes: '#ff006e', shoes: '#3a0ca3', electronics: '#0077b6', books: '#6b4226', toys: '#ffb703', jewelry: '#c9a227', perfume: '#8e44ad', phones: '#2b2d42', sports: '#e63946', pharmacy: '#2a9d8f' };
+const FAST_FOOD = [['Burgão do Zé', '#ffb703'], ['Pizza Massa Mamma', '#e63946'], ['Sushi Rolê', '#2a9d8f'], ['Frango Dourado', '#f77f00'], ['Café Cafeína', '#6b4226'], ['Sorvete Glaciar', '#ff4f8b'], ['Taco Loco', '#43aa8b'], ['Hot Dog do Tio', '#d62828'], ['Massa Rápida', '#9d4edd'], ['Cookie Forno', '#c77dff']];
+const MALL_HUBS = new Set(['mall-walk', 'mall-lobby', 'food-court-big', 'cinema-lobby']);
+
+// loja do shopping: um tipo só, com o ramo (roupas, calçados, livraria…) escolhido pelo rect.kind
+T('mall-store', { label: 'Loja do shopping', vitrine: true, floor: { modern: 'marble', medieval: 'planks' }, furnish(ctx) {
+  const { F, R, rect } = ctx;
+  const kind = MALL_KIND[rect.kind] ? rect.kind : 'clothes', K = MALL_KIND[kind];
+  const shopName = rect.name || R.pick(K.names);
+  counterWithClerk(ctx, 'shop-counter', K.shop, { name: shopName, role: K.role });
+  wallMany(F, MALL_WALLS[kind], 3);
+  const i = F.inner;
+  F.grid(MALL_ISLAND[kind], { x0: i.x0 + 1.2, x1: i.x1 - 1.2, z0: i.z0 + 2.4, z1: i.z1 - 1.2, rot: 0, gapX: 1.4, gapZ: 1.4, max: 2 });
+  const s = F.wallSpot(0.8, 0.2, false, [rect.x0 > 0 ? 'left' : 'right']);
+  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: shopName.toUpperCase().slice(0, 18), color: '#ffffff', bg: MALL_BG[kind] } });
+} });
+// sala de cinema: tela na parede do fundo (longe da porta) e fileiras de poltronas de frente para ela
+T('cinema-sala', { label: 'Sala de cinema', windows: false, floor: { modern: 'carpet', medieval: 'planks' }, furnish(ctx) {
+  const { F, rect } = ctx;
+  const far = rect.x0 > 0 ? rect.x1 : rect.x0, inward = rect.x0 > 0 ? -1 : 1, cz = (rect.z0 + rect.z1) / 2;
+  F.deco('cinema-screen', far + inward * 0.35, cz, inward * Math.PI / 2, {});
+  F.deco('cinema-rows', far + inward * 5.0, cz, -inward * Math.PI / 2, { collider: 'box', params: { rows: 3, cols: 7 } });
+} });
+T('cinema-lobby', { label: 'Saguão do cinema', hub: true, floor: { modern: 'marble', medieval: 'planks' }, lights: c => hallLights(c, 2), furnish(ctx) {
+  const { F } = ctx;
+  // só o balcão (bilheteria e bomboniere): móveis extras no saguão bloqueavam as portas do andar (validate)
+  counterWithClerk(ctx, 'shop-counter', 'snacks', { name: 'Bilheteria e Bomboniere', role: 'cashier' });
+} });
+T('gym-hall', { label: 'Academia', floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
+  const { F, rect } = ctx, cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
+  // duas fileiras de aparelhos (footprint 2,4 × 4,2 m): sem sobreposição entre si
+  for (const dz of [-2.2, 2.2]) F.deco('gym-cluster', cx, cz + dz, 0, { collider: 'box' });
+  wallMany(F, ['potted-plant', 'potted-plant'], 2);
+  const s = F.wallSpot(0.8, 0.2, false, [rect.x0 > 0 ? 'left' : 'right']);
+  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: 'ACADEMIA', color: '#ffffff', bg: '#111111' } });
+} });
+// vão de escada rolante: sem piso (o lance passa por ele), folha de corredor (não recebe porta)
+T('mall-hole', { label: 'Vão da escada rolante', noFloor: true, leaf: true, windows: false, lights: () => {}, furnish() {} });
+// corredor sem móveis: bancos e lixeiras nas paredes bloqueavam portas e o pouso das escadas rolantes (validate)
+T('mall-walk', { label: 'Corredor do shopping', hub: true, noFill: true, floor: { modern: 'marble', medieval: 'cobblestone' }, lights: c => hallLights(c, 2), furnish(ctx) {
+  wallMany(ctx.F, ['potted-plant', 'potted-plant'], 2); // só dois vasos de parede (o resto fica livre para o pouso e as portas)
+} });
+T('mall-lobby', { label: 'Saguão de entrada', hub: true, floor: { modern: 'marble', medieval: 'cobblestone' }, lights: c => hallLights(c, 3), furnish(ctx) {
+  const { F, R } = ctx, li = F.inner;
+  wallMany(F, ['potted-plant', 'bench-park', 'potted-plant', 'bench-park', 'trash-can'], 5);
+  // V7 (W2h, 3): dois seguranças nos cantos do saguão (uniforme de segurança já existe em serviceOutfits)
+  if (ctx.modern) for (const x of [li.x0 + 1.0, li.x1 - 1.0]) npc(ctx, x, li.z0 + 1.0, Math.PI, 'Segurança ' + R.pick(['Ari', 'Bento', 'Cida', 'Diego']), 'security');
+  // V7 (W2e): mapa e informações do shopping (quiosque encostado na parede, letreiro acima)
+  if (F.wallItem('kiosk', { sides: ['back', 'left', 'right'] })) {
+    const s = F.wallSpot(1.0, 0.2, false, ['back', 'left', 'right']);
+    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: 'MAPA E INFORMAÇÕES', color: '#ffffff', bg: '#1d3557' } });
+  }
+} });
+// praça de alimentação grande: balcões de fast food (paródia) encostados nas paredes, cardápio e mesas no resto
+T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { modern: 'tiles', medieval: 'planks' }, lights: c => hallLights(c, 3), furnish(ctx) {
+  const { F, R } = ctx, i = F.inner;
+  const list = R.shuffle(FAST_FOOD.slice()).slice(0, 6 + R.int(0, 4));
+  let made = 0, diners = 0;
+  for (const [name, color] of list) {
+    if (!counterWithClerk(ctx, 'shop-counter', 'snacks', { name, role: 'cook' })) break;
+    made++;
+    const s = F.wallSpot(1.2, 0.2, false, ['back', 'left', 'right', 'front']);
+    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: name.toUpperCase().slice(0, 18), color: '#ffffff', bg: color } });
+    const m = F.wallSpot(1.6, 0.2, false, ['back', 'left', 'right', 'front']);
+    if (m) F.deco('menu-board', m.x, m.z, m.rot, { y: 1.2, params: { w: 1.6, h: 1.1 } });
+  }
+  // V7 (W2h, 4): grade mais espaçada na praça grande (4 × 3,4 m, antes 3,2 × 2,6): menos mesas e cadeiras por quadro
+  const nx = Math.max(1, Math.floor((i.x1 - i.x0 - 1) / 4.0)), nz = Math.max(1, Math.floor((i.z1 - i.z0 - 1.6) / 3.4));
+  let served = 0;
+  for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) {
+    const x = i.x0 + 0.5 + (a + 0.5) * (i.x1 - i.x0 - 1) / nx, z = i.z0 + 0.8 + (b + 0.5) * (i.z1 - i.z0 - 1.6) / nz;
+    const box = { x0: x - 1.15, x1: x + 1.15, z0: z - 1.0, z1: z + 1.0 };
+    if (!F.fits(box)) continue;
+    F.reserve(box);
+    const r = F.tableSet('restaurant-table', 'chair-modern', 4, { x, z, rot: 0, rot90: false }, { tableParams: { style: 'modern' }, food: served++ < 4 ? [R.pick(['food-burger', 'food-pizza', 'food-coffee'])] : [] });
+    // V7 (W2e): clientes comendo na praça (até 8): sentados na cadeira ligada à mesa, de frente para ela (como no restaurante)
+    if (r && diners < 8 && R.chance(0.6)) {
+      const seats = (r.ents || []).filter(en => en?.primitive === 'pack:chair-modern');
+      const side = R.chance(0.5) ? 1 : -1, j = R.chance(0.5) ? 0 : 1, seat = seats[j * 2 + (side > 0 ? 0 : 1)];
+      const nm = `Cliente ${R.pick(['Bruna', 'Caio', 'Dora', 'Enzo', 'Fátima', 'Hélio', 'Iris', 'Jonas'])}`, sd = Math.floor(R.next() * 1e9);
+      if (seat) { seat.id ||= uid('seat'); npc(ctx, x + (j ? 0.25 : -0.25), z + side * 0.75, side > 0 ? Math.PI : 0, nm, 'customer', null, { pose: 'sit', furniture: { id: seat.id, kind: 'chair', h: 0.48 }, media: serviceMedia('customer', sd, nm, { force: true }) }); diners++; }
+    }
+  }
+  wallMany(F, ['potted-plant', 'trash-can', 'vending-machine', 'potted-plant'], 4);
+  // V7 (W2h, 3): faxineiro na praça (colete laranja, o mesmo uniforme do repositor)
+  if (ctx.modern) npc(ctx, i.x0 + 1.0, i.z1 - 1.0, 0, 'Faxineiro ' + R.pick(['Edna', 'Gilson', 'Rosa']), 'restocker');
+  return made;
+} });
+
+function genMall(o, R) {
+  if (o.place) return genMallLot(o, R);
+  const n = SZ(o, [3, 4, 5]), NF = SZ(o, [2, 3, 4]);
+  const W = SZ(o, [36, 45, 60]), D = SZ(o, [27, 36, 45]);
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const aw = W * 0.36, vx0 = -aw / 2, vx1 = aw / 2, ww = 4.5;
+  const lw0 = vx0 - ww, rw1 = vx1 + ww;      // corredor esquerdo [lw0, vx0]; corredor direito [vx1, rw1]
+  const hub = 7, vz0 = z0 + hub, vz1 = z1 - hub; // átrio: z entre as alas da frente e de trás (andares de cima)
+  // trecho do corredor onde a escada rolante sobe ao andar de cima: em frente ao átrio (longe dos saguões, que o vão
+  // não pode tocar — o planejador de portas ligaria o saguão ao vão, que não tem piso, e isolaria o saguão)
+  const zh0 = vz0 + 2, zh1 = zh0 + 6;
+  const ds = D / n;
+  const kinds = R.shuffle(Object.keys(MALL_KIND));
+  let ki = 0;
+  const must = (o.mustStores || []).filter(Boolean);
+  const holeSide = L => ((L - 1) % 2 === 0 ? 'L' : 'R'); // a escada do andar L−1 para L passa por este lado no andar L
+  const floors = [];
+  for (let L = 0; L < NF; L++) {
+    const rooms = [], open = [];
+    const top = L === NF - 1 && L >= 2;
+    // lojas dos dois lados
+    const column = side => {
+      const xa = side === 'L' ? x0 : rw1, xb = side === 'L' ? lw0 : x1;
+      for (let k = 0; k < n; k++) {
+        const za = z0 + k * ds, zb = k === n - 1 ? z1 : za + ds;
+        const r = { x0: xa, x1: xb, z0: za, z1: zb, type: 'mall-store' };
+        if (L === 0 && side === 'L' && k === 0) r.type = 'restroom';
+        else if (L === 1 && side === 'L' && k === 0) r.type = 'gym-hall';
+        // V7 (W2e): banheiro em cada andar (a 1ª loja da ala direita, no lado do saguão); cinema: 3 a 4 salas
+        else if (L >= 1 && !top && side === 'R' && k === 0) r.type = 'restroom';
+        else if (top && side === 'R' && k < Math.max(3, n - 1)) { r.type = 'cinema-sala'; }
+        else if (L === 0 && k === 1 && must.length) r.type = must.shift();
+        else { r.kind = kinds[ki++ % kinds.length]; }
+        rooms.push(r);
+      }
+    };
+    column('L');
+    // corredores laterais. No andar que recebe a escada, o trecho do átrio (zh0..zh1) fica SEM cômodo: é o vão, sem
+    // piso (a escada passa por ele). Uma faixa de 2,4 m junto das lojas continua com piso e liga os dois pedaços.
+    // (um cômodo-vão ligado por "aberturas" isolava o corredor da frente no validador: o vão não é passável)
+    const walk = side => {
+      const left = side === 'L', xa = left ? lw0 : vx1, xb = left ? vx0 : rw1;
+      if (L === 0 || holeSide(L) !== side) { rooms.push({ x0: xa, x1: xb, z0, z1, type: 'mall-walk' }); return; }
+      const sx0 = left ? xa : xb - 2.4, sx1 = left ? xa + 2.4 : xb;   // faixa junto da loja
+      const a = rooms.length; rooms.push({ x0: xa, x1: xb, z0, z1: zh0, type: 'mall-walk' });
+      const s = rooms.length; rooms.push({ x0: sx0, x1: sx1, z0: zh0, z1: zh1, type: 'mall-walk' });
+      rooms.push({ x0: xa, x1: xb, z0: zh1, z1, type: 'mall-walk' });
+      open.push([a, s]); // arco, sem parede: o pouso da escada fica livre (validate)
+    };
+    walk('L');
+    walk('R');
+    column('R');
+    // hubs centrais: térreo = saguão + praça de alimentação; andares de cima = átrio aberto + corredor da frente e de trás
+    if (L === 0) {
+      rooms.push({ x0: vx0, x1: vx1, z0: z1 - 6, z1, type: 'mall-lobby' });
+      rooms.push({ x0: vx0, x1: vx1, z0, z1: z1 - 6, type: 'food-court-big' });
+    } else {
+      rooms.push({ x0: vx0, x1: vx1, z0: vz1, z1, type: 'mall-walk' });
+      const backType = L === 1 ? 'food-court-big' : (top ? 'cinema-lobby' : 'mall-walk');
+      rooms.push({ x0: vx0, x1: vx1, z0, z1: vz0, type: backType });
+    }
+    const doorWidth = (a, b) => ((a.vitrine && MALL_HUBS.has(b.type)) || (b.vitrine && MALL_HUBS.has(a.type)) ? 1.6 : null);
+    floors.push({ rooms, open, doorWidth });
+  }
+  const title = pickTitle(R, ['Shopping Center Aurora', 'Shopping Vila Nova', 'Mega Mall', 'Shopping Parque Central']);
+  // escadas rolantes (uma por andar, lados alternados) e guarda-corpos do átrio
+  const decorate = (B, { o: oo }) => {
+    for (let L = 0; L < NF - 1; L++) {
+      const cx = holeSide(L + 1) === 'L' ? (lw0 + 2.4 + vx0) / 2 : (vx1 + rw1 - 2.4) / 2; // no meio do vão
+      const y0 = L * FLOOR_H + (L === 0 ? 0.02 : 0), rise = FLOOR_H - (L === 0 ? 0.02 : 0), len = 6;
+      const zStart = zh1; // a escada sobe para −Z, do fim do vão até o começo dele (o andar de cima fica em zh0 − 0,55)
+      B.prop('stairs', cx, y0, zStart, Math.PI, {
+        name: `Escada rolante ${L + 1}→${L + 2}`, collider: 'box', level: L, surface: 'stone',
+        params: { w: 1.2, length: len, height: r3(rise), steps: 14, material: 'concrete', rail: true },
+        extra: { stairs: { fromLevel: L, toLevel: L + 1, bottom: B.V(cx, y0, zStart + 0.55), top: B.V(cx, (L + 1) * FLOOR_H, zStart - len - 0.55) } },
+      });
+    }
+    for (let L = 1; L < NF; L++) {
+      const y = L * FLOOR_H, fence = (x, z, rot, length) => B.prop('fence', x, y, z, rot, { name: 'Guarda-corpo do átrio', level: L, surface: 'wood', params: { length: r3(length), height: 1.0, style: 'iron' } });
+      // laterais: param antes e depois do vão da escada (o guarda-corpo perto do pouso bloqueava a subida)
+      for (const [za, zb] of [[vz0, zh0 - 1.2], [zh1 + 1.2, vz1]]) if (zb - za > 0.5) {
+        fence(vx0 - 0.08, (za + zb) / 2, Math.PI / 2, zb - za);
+        fence(vx1 + 0.08, (za + zb) / 2, Math.PI / 2, zb - za);
+      }
+      fence((vx0 + vx1) / 2, vz0 - 0.08, 0, vx1 - vx0);
+      fence((vx0 + vx1) / 2, vz1 + 0.08, 0, vx1 - vx0);
+    }
+  };
+  const plan = { W, D, floors, entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 }, facade: 'mall', decorate };
+  return assemble({ ...o, style: 'modern' }, R, plan, { title });
+}
+
 function genRestaurant(o, R) {
   const cul = o.culture || R.pick(['italian', 'japanese', 'chinese', 'mexican', 'brazilian', 'arab']);
   const medieval = cul === 'medieval' || o.style === 'medieval';
@@ -487,7 +797,7 @@ function genRestaurant(o, R) {
   const c = medieval ? 'medieval' : cul;
   const title = R.pick(names[c] || names.modern);
   for (const r of rooms) if (r.type === 'dining') r.floor = DECOR[c].floor;
-  return assemble({ ...o, style: medieval ? 'medieval' : 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, culture: c, signColor: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347' }[c] || '#ffd166' }, { title, night: R.chance(0.5) });
+  return assemble({ ...o, style: medieval ? 'medieval' : 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, culture: c, facade: medieval ? null : 'restaurant', signColor: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347' }[c] || '#ffd166' }, { title, night: R.chance(0.5) });
 }
 function genShop(o, R) {
   const kind = o.shopKind || R.pick(['clothes', 'weapons', 'accessories', 'barber', 'general']);
@@ -501,8 +811,17 @@ function genShop(o, R) {
 }
 
 const MOD_MED = [['modern', 'Moderno'], ['medieval', 'Medieval']];
+// V7 (W1): ocupação dos objetos novos (largura, profundidade, altura, rótulo, bloqueio)
+registerFootprints({
+  'meat-cuts': [1.92, 0.92, 0, 'Balcão de cortes'], 'deli-case': [1.9, 0.9, 0, 'Balcão de frios'], 'carcass-rail': [1.8, 0.3, 1, 'Varal de carcaças', 'none'],
+  'butcher-grinder': [0.62, 0.52, 0, 'Moedor de carne'], 'butcher-scale': [0.4, 0.34, 0, 'Balança de balcão'], 'produce-crate': [0.74, 0.54, 0, 'Caixote de hortifruti'],
+  'gelato-freezer': [1.6, 0.8, 0, 'Freezer de sorvetes'],
+  // V7 (W2a): shopping (cinema, academia, cardápio)
+  'cinema-rows': [3.5, 2.8, 0.9, 'Poltronas de cinema'], 'cinema-screen': [6.4, 0.3, 4.6, 'Tela de cinema', 'none'],
+  'gym-cluster': [2.4, 4.2, 1.5, 'Aparelhos de academia'], 'menu-board': [1.8, 0.1, 1.3, 'Cardápio', 'none'],
+});
 const EST = [
-  { id: 'hospital', label: 'Hospital', icon: '🏥', desc: 'Recepção, enfermarias, cirurgia, consultório e farmácia', fn: genHospital },
+  { id: 'hospital', label: 'Hospital', icon: '🏥', desc: 'Recepção com bancos e TV, pronto-socorro, UTI, enfermarias, centro cirúrgico, raio-X, necrotério, elevador e heliponto', fn: genHospital },
   { id: 'school', label: 'Escola', icon: '🏫', desc: 'Salas de aula com lousa e carteiras, sala dos professores, armários', fn: genSchool },
   { id: 'library', label: 'Biblioteca', icon: '📚', desc: 'Estantes em fileiras, mesas de leitura com abajur, arquivo', fn: genLibrary },
   { id: 'butcher', label: 'Açougue', icon: '🥩', desc: 'Balcão de carnes, câmara fria com ganchos, sala de preparo', fn: genButcher },

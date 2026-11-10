@@ -259,7 +259,9 @@ export function register(api) {
     const label = `${qtd > 1 ? qtd + '× ' : ''}${item.icon ? item.icon + ' ' : ''}${item.name}`;
     const who = actor?.name || client.user.name;
     if (price > 0 && !shop.free) {
-      const w = actor ? (walletOf(room, actor, shop) || itemWallet(room, msg.sceneId, actor, shop, client)) : null;
+      // V7 (9): sem campo de dinheiro na ficha → o dinheiro do inventário único da ficha (não precisa do token na cena)
+      const uw = actor && !walletOf(room, actor, shop) ? api.invLink?.shopWallet(room, actor, shop) : null;
+      const w = actor ? (walletOf(room, actor, shop) || (uw && uw.total() > 0 ? uw : null) || itemWallet(room, msg.sceneId, actor, shop, client)) : null;
       if (!w) {
         // sem campo de dinheiro no sistema: pede ao mestre
         const req = { id: newId('rq'), sceneId: msg.sceneId, entityId: e.id, itemId: item.id, actorId: actor?.id || null, qtd, path: msg.path, at: msg.at, userId: client.user.id, label, who, price, shopName: shop.name || e.name };

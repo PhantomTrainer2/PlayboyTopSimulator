@@ -127,20 +127,80 @@ export function getWindow(id) { return windows.get(id); }
 let ctxMenu = null;
 export function contextMenu(x, y, items) {
   closeContextMenu();
+  ensureCtxStyle();
   const el = h('div.ctx-menu');
+  const button = it => h('button.ctx-item' + (it.danger ? '.danger' : '') + (it.fav ? '.fav' : ''), {
+    disabled: it.disabled,
+    onclick: () => { closeContextMenu(); it.action?.(); },
+  }, h('span.ctx-icon', it.icon || ''), it.label);
+  // V7 (43): grupos (dropdowns) — { group: true, icon, label, items } abre/fecha no lugar; um aberto por vez
+  const groups = [];
+  const main = h('div.ctx-main');
   for (const it of items) {
     if (!it) continue;
-    if (it === '-') { el.appendChild(h('div.ctx-sep')); continue; }
-    if (it.header) { el.appendChild(h('div.ctx-header', it.header)); continue; }
-    el.appendChild(h('button.ctx-item' + (it.danger ? '.danger' : ''), {
-      disabled: it.disabled,
-      onclick: () => { closeContextMenu(); it.action?.(); },
-    }, h('span.ctx-icon', it.icon || ''), it.label));
+    if (it === '-') { main.appendChild(h('div.ctx-sep')); continue; }
+    if (it.header) { main.appendChild(h('div.ctx-header', it.header)); continue; }
+    if (it.group === true && Array.isArray(it.items)) {
+      const sub = h('div.ctx-sub', { hidden: true }, it.items.filter(Boolean).map(s => (s === '-' ? h('div.ctx-sep') : button(s))));
+      const caret = h('span.ctx-caret', '▸');
+      const btn = h('button.ctx-item.ctx-group', { title: it.items.filter(s => s && s.label).map(s => s.label).join(' · ') }, h('span.ctx-icon', it.icon || ''), h('span.ctx-glabel', it.label), h('span.ctx-count', String(it.items.filter(s => s && s.label).length)), caret);
+      const g = { sub, caret, btn };
+      const toggle = (open = sub.hidden) => {
+        for (const o of groups) if (o !== g && !o.sub.hidden) { o.sub.hidden = true; o.caret.textContent = '▸'; o.btn.classList.remove('open'); }
+        sub.hidden = !open; caret.textContent = open ? '▾' : '▸'; btn.classList.toggle('open', open);
+        placeInViewport(el, x, y);
+      };
+      btn.addEventListener('click', ev => { ev.stopPropagation(); toggle(); });
+      let hov = null;
+      btn.addEventListener('pointerenter', () => { clearTimeout(hov); hov = setTimeout(() => { if (sub.hidden) toggle(true); }, 450); });
+      btn.addEventListener('pointerleave', () => clearTimeout(hov));
+      groups.push(g);
+      main.append(btn, sub);
+      continue;
+    }
+    main.appendChild(button(it));
   }
+  // busca rápida (menus grandes): filtra todos os itens, inclusive os de dentro dos grupos
+  if (items.search) {
+    const flat = [];
+    for (const it of items) { if (!it || it === '-' || it.header) continue; if (it.group === true) flat.push(...it.items.filter(s => s && s.label)); else flat.push(it); }
+    const results = h('div.ctx-results', { hidden: true });
+    const input = h('input.ctx-search', { type: 'search', placeholder: '🔎 Buscar no menu…' });
+    const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    input.addEventListener('input', () => {
+      const q = norm(input.value.trim());
+      results.textContent = '';
+      main.hidden = !!q; results.hidden = !q;
+      if (q) { const hit = flat.filter(it => norm(it.label).includes(q)); for (const it of hit) results.appendChild(button(it)); if (!hit.length) results.appendChild(h('div.ctx-header', 'Nada encontrado')); }
+      placeInViewport(el, x, y);
+    });
+    input.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { const b = results.querySelector('button'); if (b) b.click(); }
+      if (ev.key === 'Escape') closeContextMenu();
+      ev.stopPropagation();
+    });
+    el.append(input, results);
+    setTimeout(() => input.focus({ preventScroll: true }), 30);
+  }
+  el.appendChild(main);
   document.body.appendChild(el);
   placeInViewport(el, x, y);
   ctxMenu = el;
   setTimeout(() => window.addEventListener('pointerdown', onOutside, true), 0);
+}
+function ensureCtxStyle() {
+  if (document.getElementById('ctx-groups-css')) return;
+  const s = document.createElement('style');
+  s.id = 'ctx-groups-css';
+  s.textContent = `.ctx-group .ctx-glabel { flex: 1; }
+.ctx-group .ctx-count { font-size: 11px; color: var(--text-dim); background: var(--panel-3); border-radius: 8px; padding: 0 6px; }
+.ctx-group .ctx-caret { color: var(--text-dim); width: 12px; text-align: center; }
+.ctx-group.open { background: var(--panel-3); }
+.ctx-sub { margin: 2px 0 4px 14px; padding-left: 6px; border-left: 2px solid var(--border); }
+.ctx-sub[hidden], .ctx-results[hidden], .ctx-main[hidden] { display: none; }
+.ctx-item.fav .ctx-icon::after { content: '⭐'; font-size: 9px; margin-left: -4px; vertical-align: top; }
+.ctx-search { width: calc(100% - 8px); margin: 2px 4px 6px; box-sizing: border-box; }`;
+  document.head.appendChild(s);
 }
 /**
  * Mantém um menu flutuante inteiro dentro da janela: abre para cima/esquerda quando não cabe e,

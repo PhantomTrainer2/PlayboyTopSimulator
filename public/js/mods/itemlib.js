@@ -343,7 +343,7 @@ export function install(app) {
         h('span', `👛 ${tok.name}: `, h('b', walletText(a, tok) || '—'))));
       if (funds?.error) body.append(h('div.hint', funds.error));
       const lists = [[tok.id, `🎒 Mochila de ${tok.name}`, inv.get(tok.id)?.items || []]];
-      if (a && !a.stub && st.ownsActor(a)) { const s = inv.get('actor:' + a.id); if (s?.items?.length) lists.push(['actor:' + a.id, '📄 Itens da ficha', s.items]); }
+      if (a && !a.stub && st.ownsActor(a) && tok.invMirror !== a.id) { const s = inv.get('actor:' + a.id); if (s?.items?.length) lists.push(['actor:' + a.id, '📄 Itens da ficha', s.items]); } // V7: mochila = ficha
       let any = false;
       for (const [ref, title, items] of lists) {
         const sellable = items.filter(it => !isMoney(it));

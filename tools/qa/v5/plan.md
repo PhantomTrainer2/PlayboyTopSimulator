@@ -31,10 +31,11 @@ Relatórios: `agents.md`. Rascunhos do README: `readme_*.md` (montar a seção "
 - V1 Modo criativo/edição universal: 48, 49, 22 (F4).
 - T1 Cidades grandes, formatos/contadores, vila assombrada e cidade fantasma: 57, 58, 61 + entrada da jogadora 50–62 s → 3–7 s (aquecimento sem O(N²), viewsOf incremental, _hideUntilWarm ≤ 2,5 s) + LOD de cidade.
 
-## Em andamento
-- T2 Cidade medieval, acampamentos de monstros, masmorras com puzzles (porta 3345): 66, 62, 67 (arquivos novos; não toca nos do T1).
-- Q2 Hidrantes/bombeiros, torneiras/recipientes, barro (porta 3344): 79, 78, 85.
-- X Gerador desenhável estilo Dungeon Alchemist (porta 3346): 7.
+- T2 Acampamentos de monstros, masmorra de enigmas, cidade medieval: 66, 62, 67.
+- Q2 Hidrantes/bombeiros, torneiras/recipientes, barro: 79, 78, 85.
+- X Gerador desenhável estilo Dungeon Alchemist: 7.
+- Coordenador: contadores do gerador com rótulo/automático por tipo de mapa (masmorra: "enigmas", "sorteio").
 
-## Próximos
-- Fechamento: README seção V5 (montar dos readme_*.md), docs/RELATORIO_V5.md, regressão final.
+## Fechamento
+- docs/RELATORIO_V5.md completo (117 itens + 0). README: seção "🆕 Versão 5" montada com assemble_readme.py.
+- Regressão final: tools/qa/regress.sh (resultado em tools/qa/out/reg/RESUMO.txt).

@@ -32,6 +32,7 @@ export async function joinAsPlayer(browser, base, roomId, name = 'Jogadora', msg
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
   if (init) await ctx.addInitScript(init);
   const pp = await ctx.newPage();
+  pp.on('dialog', d => { if (d.type() === 'beforeunload') d.accept().catch(() => { }); }); // V6 (9): proteção da aba
   pp.on('pageerror', e => msgs.push(`[P pageerror] ${e.message}`));
   pp.on('console', m => { if (m.type() === 'error') msgs.push(`[P error] ${m.text().slice(0, 300)}`); });
   await pp.goto(base + '/?room=' + roomId, { waitUntil: 'domcontentloaded' });

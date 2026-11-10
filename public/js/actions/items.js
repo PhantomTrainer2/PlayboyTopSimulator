@@ -37,6 +37,13 @@ function propSize(app, prop) {
   return { x: s.x * Math.abs(sc.x), y: s.y * Math.abs(sc.y), z: s.z * Math.abs(sc.z) };
 }
 
+/** V6 (11): peso estimado (kg) pelo volume da caixa do objeto — vai para a mochila junto com o item. */
+export function propWeight(app, prop) {
+  const s = propSize(app, prop);
+  if (!s) return 0.5;
+  return Math.round(Math.min(25, Math.max(0.1, s.x * s.y * s.z * 120)) * 10) / 10; // objetos são ocos: ~120 kg/m³ da caixa
+}
+
 /** Pequeno o bastante para ir na mão? (definição holdable/consumable, tamanho ≤ 0,55 m ou nome de objeto pequeno) */
 export function holdable(app, prop) {
   if (!prop || prop.kind !== 'prop' || prop.locked || prop.noPickup || prop.hidden && !app.store.isGM) return false;
@@ -89,6 +96,7 @@ export async function pickUp(app, tokenId, propId) {
   const meta = {
     name: prop.name || def?.label || 'Objeto', icon: def?.icon || (cons ? (cons.kind === 'drink' ? '🍾' : cons.bites > 2 ? '🍗' : '🍞') : '📦'), consumable: cons,
     light: def?.light ? { color: def.light.color || '#ffb46b', intensity: (def.light.intensity || 1) * 1.3, distance: def.light.distance || 5, animation: def.light.animation || 'flicker' } : null,
+    weight: propWeight(app, prop), // V6 (11): peso na mochila ao guardar
   };
   try { await req(app, 'actions.pickUp', { tokenId, propId, meta }); }
   catch { return false; }

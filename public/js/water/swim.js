@@ -91,6 +91,12 @@ export function installSwim(app, world, fx) {
   const followHook = ctx => {
     const v = ctx.view, e = v.e;
     if (busy(e)) return;
+    // V7-Q: os ganchos rodam para o último token seguido mesmo com a câmera orbital — aí quem mexe nele é o tabuleiro
+    // (arrasto/movimento animado): o nado da 3ª pessoa não assume (antes, um token levado de uma margem à outra passava
+    // "por baixo" da ponte na animação e o gancho o jogava na água no meio do caminho)
+    if (app.cameras.mode !== 'follow') return;
+    // nem durante a animação de um movimento gravado (mestre levou o token de um lugar a outro): só quem anda/nada
+    if (!v.dragging && !v._wst?.fSwim && v.displayPos.distanceToSquared(v.targetPos) > 0.01) return;
     const s = v._wst || (v._wst = { seed: seedOf(e.id) });
     const p = v.displayPos;
     const tw = world.tokenWater(e, p.x, p.z, p.y);

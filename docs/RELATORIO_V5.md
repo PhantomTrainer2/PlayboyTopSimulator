@@ -1,6 +1,6 @@
 # Relatório da Versão 5 — os pedidos do "Caludio V3"
 
-Legenda: ✅ feito e testado no app · ⚠️ feito, com limitação importante (explicada no fim) · ⏳ em andamento.
+Legenda: ✅ feito e testado no app · ⚠️ feito, com limitação importante (explicada no fim).
 Como usar cada recurso: veja a seção **🆕 Versão 5** no [README](../README.md). Testes automáticos: `tools/qa/`.
 
 | # | Pedido | Situação | Onde / observação |
@@ -15,7 +15,7 @@ Como usar cada recurso: veja a seção **🆕 Versão 5** no [README](../README.
 | 4 | Demora para dar ré depois de bater | ✅ | ~4 s → 0,3 s |
 | 5 | Direção do barulho do incêndio | ✅ | O som saía do centro do mapa; agora sai das chamas |
 | 6 | Área do terreno sem limite | ✅ | Até ~1 km (4 km com menos detalhe); pintar fora da borda amplia |
-| 7 | Mapas personalizados desenhados (Dungeon Alchemist) | ⏳ | |
+| 7 | Mapas personalizados desenhados (Dungeon Alchemist) | ✅ | 🏗️ Construir → ✏️ Desenhar mapa (estradas, água, zonas, cômodos, pontos, relevo) |
 | 8 | Borrões rosa/coloridos em veículos e arbustos | ✅ | Teto de brilho antes do bloom/SSR |
 | 9 | Menus móveis, voltar ao lugar, escala de menus/texto/HUD | ✅ | 🧩 Organizar a tela · ⚙️ Ajustes → 🖥️ Interface |
 | 10 | GTAO atravessando os tokens | ✅ | |
@@ -71,12 +71,12 @@ Como usar cada recurso: veja a seção **🆕 Versão 5** no [README](../README.
 | 59 | Conversa entre tokens (agradável/tensa/desagradável) | ✅ | |
 | 60 | Igreja | ✅ | |
 | 61 | Vilas e cidades de terror inteiras | ✅ | 🏚️ Vila assombrada · 🌆 Cidade fantasma |
-| 62 | Masmorras com puzzles | ⏳ | |
+| 62 | Masmorras com puzzles | ✅ | 🧩 Masmorra de enigmas: 8 tipos, o mestre escolhe, edita a solução e reseta |
 | 63 | Todas as raças de D&D | ✅ | 54 raças / 108 opções |
 | 64 | Todos os equipamentos de D&D no criador | ✅ | |
 | 65 | Monstros com billboard, aleatórios e exércitos | ⚠️ | Monstros desenhados de um lado só |
-| 66 | Acampamentos de monstros | ⏳ | |
-| 67 | Cidade medieval com muralha e castelo | ⏳ | |
+| 66 | Acampamentos de monstros | ✅ | Goblins, orcs, kobolds, gnolls, bugbears; também dentro de outros mapas |
+| 67 | Cidade medieval com muralha e castelo | ⚠️ | Castelo de 3 andares, 201 NPCs, campos com animais, rio e acampamentos; pesada (36–60 ms por quadro em "alta") |
 | 68 | Estantes com livros de verdade, PNG, comprar/alugar | ✅ | |
 | 69 | Calendário (também no celular) | ✅ | |
 | 70 | Bexiga, intestino, fedor, nojo, vômito | ⚠️ | O fedor não é barrado por paredes |
@@ -144,6 +144,9 @@ Como usar cada recurso: veja a seção **🆕 Versão 5** no [README](../README.
 - **Voz pelo servidor** usa ~16 KB/s por pessoa falando; depende da conexão do servidor da mesa.
 - **YouTube** toca sincronizado, mas não passa pelos efeitos nem pela música por área.
 - **Cidade grande** aparece aos poucos enquanto os gráficos são preparados (~20 s até tudo); é mais pesada que a antiga.
+- **Cidade medieval grande (67)** tem ~1 milhão de triângulos: 36–60 ms por quadro na visão geral em "alta" (igual à cidade
+  moderna grande) e alguns segundos de preparo ao criar; os animais dela são decorativos.
+- **Masmorra de enigmas (62):** o reset não desfaz o que uma corrente de alavancas da V4 disparada pelo enigma mudou depois.
 - **Câmera de 3ª pessoa** ainda atravessa paredes.
 
 ## Testes

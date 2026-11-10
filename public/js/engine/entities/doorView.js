@@ -20,6 +20,50 @@ const mesh = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castS
 /** Caixas [w,h,d,x,y,z] numa geometria só (compartilhada pela chave). */
 const bx = (key, list) => sharedGeometry('dv|' + key, () => boxesGeometry(list));
 
+/**
+ * V7 (V4, 3): funde as malhas opacas, sem textura e sem brilho de um grupo (batente ou folha) numa malha por
+ * metalicidade, com a cor de cada peça em cor por vértice: menos desenhos e menos passadas de sombra por porta.
+ * Peças de vidro, LED, textura, brilho ou com transformação própria ficam como estão. A rugosidade da malha fundida
+ * é a média do grupo (diferença de 0,02 em média: a porta não muda de aparência à vista).
+ */
+const _fuseMats = new Map();
+function fuseOpaque(grp) {
+  const buckets = new Map();
+  for (const o of grp.children) {
+    if (!o.isMesh || Array.isArray(o.material) || o.userData.ledOn || o.userData.ledOff || o.userData.fromModel) continue;
+    if (o.position.lengthSq() || o.rotation.x || o.rotation.y || o.rotation.z || o.scale.x !== 1 || o.scale.y !== 1 || o.scale.z !== 1) continue;
+    const m = o.material;
+    if (!m || m.type !== 'MeshStandardMaterial' || m.transparent || m.map || m.normalMap || m.roughnessMap || m.emissiveIntensity > 0 || m.side !== THREE.FrontSide) continue;
+    const k = Math.round(m.metalness * 20);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(o);
+  }
+  for (const [k, list] of buckets) {
+    if (list.length < 2) continue;
+    const geos = [];
+    let rough = 0;
+    for (const o of list) {
+      const src = o.geometry;
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const c = o.material.color, n = g.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      geos.push(g);
+      rough += o.material.roughness;
+    }
+    rough = Math.round((rough / list.length) * 100) / 100;
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    const metal = k / 20;
+    const mat = sharedMaterial(`door|vc|${rough}|${metal}`, () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal }));
+    for (const o of list) o.removeFromParent();
+    mesh(grp, merged, mat);
+  }
+}
+
 let _fusumaTex = null;
 function fusumaTexture() {
   if (_fusumaTex) return _fusumaTex;
@@ -206,6 +250,9 @@ export function buildDoorParts(typeId, { len = 1, h = 2.2, t = 0.08, fd = 0.2, c
       leaves.push({ obj: p, mode: 'rot', sign: swing, max: PI / 2 });
     }
   }
+  // V7 (V4, 3): menos malhas por porta (batente e cada folha, por metalicidade)
+  fuseOpaque(frame);
+  for (const lf of leaves) fuseOpaque(lf.obj);
   return { frame, leaves, type: T, panelMat: wood };
 }
 

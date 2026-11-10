@@ -72,6 +72,7 @@ export const TALK_MOODS = [
   { id: 'pleasant', label: 'Agradável', icon: '😊' },
   { id: 'tense', label: 'Tensa', icon: '😬' },
   { id: 'unpleasant', label: 'Desagradável', icon: '😠' },
+  { id: 'grim', label: 'Sombria (sussurros, choro)', icon: '😨' }, // V7 (T, 22): conversa dos mapas de terror
 ];
 /** Reações de conversa por tipo: quem fala (speak) e quem escuta (listen, sem repetir: ouvintes da mesma rodada ficam em
  *  reações diferentes). As animações ciclam (ver actions/social.js). */
@@ -79,12 +80,14 @@ export const TALK_REACTIONS = {
   pleasant: { speak: ['talk_happy', 'talk_happy', 'talk'], listen: ['nod', 'laugh', 'listen', 'think'] },
   tense: { speak: ['talk_tense', 'talk_tense', 'talk'], listen: ['cross_arms', 'think', 'shrug', 'scratch_head', 'hands_hips', 'listen_tense'] },
   unpleasant: { speak: ['talk_angry', 'talk_angry', 'point'], listen: ['shake_head', 'cross_arms_angry', 'point', 'facepalm', 'hands_hips_angry'] },
+  grim: { speak: ['hn_whisper', 'hn_whisper', 'talk_tense'], listen: ['hn_listen_void', 'hn_cry_stand', 'hn_shiver', 'shake_head', 'hn_listen_void'] }, // V7 (T, 22)
 };
 /** Emoji (balão) de cada reação — também é o que o token comum (imagem) mostra. */
 export const REACTION_EMOJI = {
   talk: '💬', talk_happy: '😄', talk_tense: '😬', talk_angry: '😠', nod: '👍', laugh: '😂', listen: '🙂', listen_tense: '😐', think: '🤔',
   shrug: '🤷', cross_arms: '😑', cross_arms_angry: '😤', hands_hips: '😒', hands_hips_angry: '😤', scratch_head: '😅', shake_head: '🙄',
   point: '👉', facepalm: '🤦',
+  hn_whisper: '🤫', hn_listen_void: '😶', hn_cry_stand: '😢', hn_shiver: '😨', // V7 (T, 22)
 };
 export const STYLE_IDS = {
   dance: DANCES.map(d => d.id), walk: WALK_STYLES.map(w => w.id), floor: FLOOR_SITS.map(f => f.id), seat: SEAT_STYLES.map(s => s.id),
@@ -113,6 +116,51 @@ export function floorSitAnim(e) {
 /** Postura escolhida para assentos (null = automático). */
 export function seatStyleAnim(e) { return (e?.seatStyle && SEAT_BY_ID[e.seatStyle]) || null; }
 
+// ---------------------------------------------------------------- V6 (13): conversa SENTADO
+// Nome composto "<sentado>~T<reação>" (ex.: "sit_cross~Ttalk_happy", "sitf_lotus~Tnod"): as pernas, o quadril e o
+// encaixe no assento vêm da animação sentada (cadeira, sofá, banco ou chão, com a postura/jeito do token) e o tronco,
+// a cabeça, os braços e o rosto vêm da reação da conversa (quem fala gesticula, quem escuta acena, ri, cruza os
+// braços…). Criada sob demanda (anims.js → resolveAnim), também no worker de pintura — poses são funções puras.
+let _SA = null, _SB = null;
+const ST_CACHE = new Map(); // base → Map(reação → nome)
+/** Nome da animação sentada com a reação (sem alocar depois da 1ª vez); a base sozinha se não der para compor. */
+export function seatTalkAnim(base, reaction) {
+  if (!reaction || !base) return base;
+  let m = ST_CACHE.get(base);
+  if (!m) ST_CACHE.set(base, (m = new Map()));
+  let n = m.get(reaction);
+  if (n === undefined) { n = base + '~T' + reaction; if (!ensureSeatTalk(n)) n = base; m.set(reaction, n); }
+  return n;
+}
+/** Cria A["<base>~T<reação>"] (true se existe/foi criada). */
+export function ensureSeatTalk(name) {
+  if (!_SA || typeof name !== 'string') return false;
+  if (_SA[name]) return true;
+  const i = name.indexOf('~T');
+  if (i <= 0) return false;
+  const base = name.slice(0, i), r = name.slice(i + 2);
+  const B = _SA[base], R = _SA[r];
+  if (!B || !R || !B.seat || !B.loop || !R.talk && r !== 'talk') return false;
+  const sb = _SB?.spine || {}, hb = _SB?.head || {};
+  _SA[name] = {
+    frames: R.frames, fps: R.fps, loop: true, ik: B.ik, seat: B.seat, seatH: B.seatH, lean: B.lean,
+    chair: !!B.chair || base === 'sit' || base === 'sit_arms', phase: true, talk: true, seatTalk: base,
+    pose: (t, c) => {
+      const p = B.pose(t, c), q = R.pose(t, c);
+      // braços inteiros (com mãos) e cabeça da reação; tronco: o da base + o "gesto" da reação (sem o de pé)
+      p.armL = { ...q.armL }; p.armR = { ...q.armR };
+      const ph = p.head || {}, qh = q.head || {};
+      p.head = { ...ph, pitch: (qh.pitch || 0) - (hb.pitch || 0) + (ph.pitch || 0) * 0.5, yaw: (qh.yaw || 0) + (ph.yaw || 0) * 0.3, roll: (qh.roll || 0) + (ph.roll || 0) * 0.5 };
+      const ps = p.spine || {}, qs = q.spine || {};
+      p.spine = { ...ps, pitch: (ps.pitch || 0) + 0.7 * ((qs.pitch || 0) - (sb.pitch || 0)), roll: (ps.roll || 0) + 0.7 * ((qs.roll || 0) - (sb.roll || 0)), yaw: (ps.yaw || 0) + 0.7 * ((qs.yaw || 0) - (sb.yaw || 0)) };
+      if (q.breath != null) p.breath = q.breath;
+      return p;
+    },
+    face: R.face || B.face,
+  };
+  return true;
+}
+
 // ---------------------------------------------------------------- poses
 /**
  * Acrescenta as animações a A. K = utilitários de anims.js:
@@ -120,6 +168,7 @@ export function seatStyleAnim(e) { return (e?.seatStyle && SEAT_BY_ID[e.seatStyl
  */
 export function socialAnims(A, K) {
   const { merge, keys, fin, ft, SB, P, gait, WALK, RUN, both, addPose, blinkAt, TAU, PI, SIT } = K;
+  _SA = A; _SB = SB; // V6 (13): conversa sentado (ensureSeatTalk)
   const sin = Math.sin, cos = Math.cos, abs = Math.abs, max = Math.max, min = Math.min;
   const pos = v => max(0, v);
 

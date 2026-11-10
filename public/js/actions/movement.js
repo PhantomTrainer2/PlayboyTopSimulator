@@ -6,6 +6,7 @@
 import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate } from './util.js';
 import { startHop, landSquash } from './poses.js';
 import { jumpHeight } from './skills.js';
+import { distPointSegment } from '../shared/geometry.js';
 import { footsteps } from './footsteps.js';
 
 export const GRAVITY = 15;
@@ -129,6 +130,22 @@ export function clearAirAnim(v) {
   if (v.act) { v.act.vy = 0; v.act.airT = 0; }
 }
 
+const MANTLE = 0.6; // V6 (10): altura máxima de uma borda acima dos pés que o pulo ainda "agarra" e sobe (as mãos alcançam; parede de casa não)
+/** Topo da borda baixa que barrou o pulo perto de `to` (null = nada alcançável: parede alta, nada perto). */
+function ledgeTop(app, body, to, feetY) {
+  const r = app.physics.radiusOf(body) + 0.12;
+  let best = null;
+  for (const s of app.scenes.segments) {
+    if (!s.move || s.top === undefined || s.top <= feetY + 0.05 || s.bottom >= feetY + 0.5) continue;
+    if (distPointSegment(to[0], to[2], s.a[0], s.a[1], s.b[0], s.b[1]).d > r) continue;
+    if (s.top > feetY + MANTLE) return null; // há algo alto demais ali (parede): não sobe
+    const k = s.id ? app.store.entity(s.id)?.kind : null;
+    if (k === 'wall' || k === 'door' || k === 'window') return null; // parede/porta/janela: só escalando (janela tem o "pular pela janela")
+    best = Math.max(best ?? -Infinity, s.top);
+  }
+  return best;
+}
+
 function stepJump(app, v, J, dt) {
   const e = v.e;
   dt = Math.min(dt, 0.05);
@@ -144,7 +161,13 @@ function stepJump(app, v, J, dt) {
   J.vy -= GRAVITY * dt;
   const body = e.pose === 'crouch' ? crouchBody(e) : e;
   const from = [v.displayPos.x, J.y, v.displayPos.z];
-  const { pos } = app.physics.constrain(body, from, [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt]);
+  const to = [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt];
+  const { pos, blocked } = app.physics.constrain(body, from, to);
+  // V6 (10): no ar, bateu numa borda baixa (cerca, carro, caixote)? as mãos alcançam até MANTLE acima dos pés → sobe nela
+  if (blocked && !J.fall && !J.mantled) {
+    const top = ledgeTop(app, body, to, J.y);
+    if (top != null) { J.y = top + 0.03; J.vy = Math.max(J.vy, 1.2); J.mantled = true; }
+  }
   let y = J.y + J.vy * dt;
   const ground = app.scenes.surfaceHeightAt(pos[0], pos[2], Math.max(J.y, y) + 0.08, e.id);
   let landed = false;
@@ -273,6 +296,9 @@ export async function standUp(app, tokenId) {
 // ---------------------------------------------------------------- instalação
 export function installMovement(app, { tryBreakFree }) {
   const it = app.interaction;
+  // V7 (14): quem move o token sabe se ele está no ar (pulo/queda da física = true) ou andando no chão (arrasto ou
+  // 3ª pessoa deste cliente = false); de outro cliente = null (a animação estima). Ver characters/airSignals.js.
+  app.tokenAirborne = v => (B.jumps.has(v?.e?.id) ? true : v?.dragging ? false : null);
 
   // ganchos de 3ª pessoa (o do veículo do pacote C roda antes e assume quem está no veículo)
   it.followHooks.push(ctx => {
@@ -314,6 +340,10 @@ export function installMovement(app, { tryBreakFree }) {
     if (e?.kind === 'token') {
       if (!app.store.isGM) {
         if (app.scenes.isDead(e)) return { ok: false, reason: '☠️ Morto — só o mestre pode mover este token.' };
+        // V6 (24): PV zerado também conta como morto no servidor (isDeadToken) — sem isto o token andava e voltava
+        const d = e.actorId ? app.store.actor(e.actorId)?.data : null, hp = d && (d.pv ?? d.hp ?? d.vida);
+        const cur = hp && typeof hp === 'object' ? hp.value ?? hp.atual ?? hp.current : null;
+        if (typeof cur === 'number' && cur <= 0 && (hp.max ?? hp.maximo ?? 1) > 0) return { ok: false, reason: '☠️ Sem PV — só o mestre pode mover este token.' };
         if ((e.drunk || 0) >= 0.95) return { ok: false, reason: '🥴 Caído de bêbado — só o mestre pode mover.' };
         const c = B.carriers.get(e.id);
         if (c && c.e?.carry?.style !== 'grab') return { ok: false, reason: `Você está sendo carregado(a) por ${c.e.name || 'alguém'}.` };

@@ -7,8 +7,11 @@ const PHI = (1 + Math.sqrt(5)) / 2;
 /** Lados com simulação física. d100 = d10 de dezenas + d10 de unidades. */
 export const PHYSICAL_SIDES = [4, 6, 8, 10, 12, 20, 100];
 
-/** Tipos geométricos/visuais de dado. d10t = d10 das dezenas (00..90). */
-export const DIE_KINDS = ['d4', 'd6', 'd8', 'd10', 'd10t', 'd12', 'd20'];
+/** Tipos geométricos/visuais de dado. d10t = d10 das dezenas (00..90); d10u = d10 das unidades do d100 (0..9).
+ *  V6 (14): o d10 sozinho mostra 1..10 (o lado 10 escrito "10", não "0"); só o d10 do d100 usa 0..9. */
+export const DIE_KINDS = ['d4', 'd6', 'd8', 'd10', 'd10t', 'd10u', 'd12', 'd20'];
+/** Geometria usada por um tipo (d10t/d10u são o mesmo sólido do d10). */
+export const geoKindOf = kind => (kind === 'd10t' || kind === 'd10u' ? 'd10' : kind);
 
 /** Converte número de lados nos tipos físicos necessários (ou null se não suportado). */
 export function kindsForSides(sides) {
@@ -19,7 +22,7 @@ export function kindsForSides(sides) {
     case 10: return ['d10'];
     case 12: return ['d12'];
     case 20: return ['d20'];
-    case 100: return ['d10t', 'd10'];
+    case 100: return ['d10t', 'd10u'];
     default: return null;
   }
 }
@@ -133,7 +136,7 @@ function areaCentroid(pts) {
 
 /** Rótulo exibido para um valor em um tipo de dado. */
 export function labelFor(kind, value) {
-  if (kind === 'd10') return String(value % 10);
+  if (kind === 'd10u') return String(value % 10);
   if (kind === 'd10t') return String((value % 10) * 10).padStart(2, '0');
   return String(value);
 }
@@ -146,7 +149,7 @@ const shapeCache = new Map();
  */
 export function getDieShape(kind) {
   if (shapeCache.has(kind)) return shapeCache.get(kind);
-  const geoKind = kind === 'd10t' ? 'd10' : kind;
+  const geoKind = geoKindOf(kind);
   const raw = RAW[geoKind];
   if (!raw) throw new Error(`Tipo de dado desconhecido: ${kind}`);
 

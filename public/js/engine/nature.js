@@ -24,6 +24,7 @@ import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
 import { noPointShadow } from './optimize.js';
 import { BURN_U, BURN_GLSL, FIRE_EPOCH } from './burn.js';
+import { COVER_CPU, waterCoverAt } from './waterHoles.js';
 
 // ---------------------------------------------------------------- uniforms compartilhados
 /** Tempo do vento (compatibilidade). */
@@ -379,9 +380,31 @@ function buildGrassPatch(p) {
   ground.position.y = 0.004;
   ground.receiveShadow = true;
   group.add(ground);
+  // V6 (item 4): lâminas dentro de água (qualquer tipo) somem — refeito só quando a máscara da água muda ou o
+  // gramado é movido (nada por quadro além de comparar 4 números)
+  const baseOff = Float32Array.from(off), baseRnd = Float32Array.from(rnd);
+  const fl0 = fmesh ? fmesh.geometry.instanceCount : 0;
+  let seenV = -1, seenX = NaN, seenZ = NaN, seenR = NaN;
+  const refilter = () => {
+    const m = group.matrixWorld.elements;
+    if (seenV === COVER_CPU.version && seenX === m[12] && seenZ === m[14] && seenR === m[0] + m[2]) return;
+    seenV = COVER_CPU.version; seenX = m[12]; seenZ = m[14]; seenR = m[0] + m[2];
+    let n = 0, nf = 0;
+    for (let i = 0; i < count; i++) {
+      const lx = baseOff[i * 2], lz = baseOff[i * 2 + 1];
+      if (COVER_CPU.data && waterCoverAt(m[0] * lx + m[8] * lz + m[12], m[2] * lx + m[10] * lz + m[14], m[13] + 0.004)) continue;
+      off[n * 2] = lx; off[n * 2 + 1] = lz;
+      for (let k = 0; k < 4; k++) rnd[n * 4 + k] = baseRnd[i * 4 + k];
+      if (i < fl0) nf++;
+      n++;
+    }
+    mesh.geometry.instanceCount = n;
+    mesh.geometry.getAttribute('aOffset').needsUpdate = true; mesh.geometry.getAttribute('aRand').needsUpdate = true;
+    if (fmesh) fmesh.geometry.instanceCount = Math.min(nf, n);
+  };
   return {
     object: group,
-    tick: () => { },
+    tick: () => { if (group.parent) refilter(); },
     dispose: () => { mesh.geometry.dispose(); mat.dispose(); fmesh?.geometry.dispose(); fmat?.dispose(); },
   };
 }

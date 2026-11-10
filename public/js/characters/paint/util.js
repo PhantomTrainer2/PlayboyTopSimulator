@@ -152,6 +152,7 @@ export function cylShade(ctx, S, a, b, halfW, { k = 1, skin = false, gloss = 0, 
   if (nx > 0 || (nx === 0 && ny > 0)) { nx = -nx; ny = -ny; } // n aponta para a esquerda da tela (lado iluminado)
   const w = halfW * 1.15;
   const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+  if (S.toon) { toonShade(ctx, S, cx, cy, nx, ny, w, a, b, { k, skin, gloss }); return; }
   const g = ctx.createLinearGradient(cx + nx * w, cy + ny * w, cx - nx * w, cy - ny * w);
   const L = S.L, c = L.contrast * k;
   const sh = skin ? L.skinShadow : L.shadow;
@@ -167,11 +168,84 @@ export function cylShade(ctx, S, a, b, halfW, { k = 1, skin = false, gloss = 0, 
   ctx.fillRect(Math.min(a.x, b.x) - w * 2, Math.min(a.y, b.y) - w * 2, Math.abs(b.x - a.x) + w * 4, Math.abs(b.y - a.y) + w * 4);
 }
 
+// ---------------------------------------------------------------- V7 (46): estilo Anime/Toon
+// Sombra "cel" em 2 tons: a cor base fica limpa no lado da luz e uma faixa de sombra de borda DURA (multiplicada por
+// um tom frio/quente — sombra colorida, não preta) cobre o lado oposto; brilho especular estreito nos materiais
+// brilhantes; leve luz rebatida na borda da sombra. Referência: anime/"toon shading" (Zelda BotW, Genshin, Ghibli).
+export const TOON = {
+  shade: '#9a90b0', skinShade: '#e0a096', // multiplicadores das sombras (roupa: lilás frio; pele: rosado quente)
+  line: 0.8, // força do contorno interno
+};
+export function toonShade(ctx, S, cx, cy, nx, ny, w, a, b, { k = 1, skin = false, gloss = 0 } = {}) {
+  const g = ctx.createLinearGradient(cx + nx * w, cy + ny * w, cx - nx * w, cy - ny * w);
+  const tint = skin ? TOON.skinShade : (S.L.toonShade || TOON.shade);
+  const A = clamp((skin ? 0.85 : 0.75) * k, 0, 1);
+  const edge = skin ? 0.6 : 0.57;
+  g.addColorStop(0, rgba(tint, 0));
+  g.addColorStop(edge - 0.015, rgba(tint, 0));
+  g.addColorStop(edge + 0.015, rgba(tint, A));
+  g.addColorStop(0.93, rgba(tint, A));
+  g.addColorStop(1, rgba(tint, A * 0.7)); // luz rebatida na borda
+  const x0 = Math.min(a.x, b.x) - w * 2, y0 = Math.min(a.y, b.y) - w * 2, ww = Math.abs(b.x - a.x) + w * 4, hh = Math.abs(b.y - a.y) + w * 4;
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = g;
+  ctx.fillRect(x0, y0, ww, hh);
+  ctx.restore();
+  // brilho: faixa clara macia no lado da luz (pele/tecido) ou risco especular duro (couro, metal, seda)
+  const gl = clamp(gloss, 0, 1.4);
+  const h = ctx.createLinearGradient(cx + nx * w, cy + ny * w, cx - nx * w, cy - ny * w);
+  if (gl >= 0.6) {
+    const a2 = 0.12 + 0.16 * Math.min(1, gl);
+    h.addColorStop(0, rgba('#ffffff', 0)); h.addColorStop(0.19, rgba('#ffffff', 0)); h.addColorStop(0.2, rgba('#ffffff', a2)); h.addColorStop(0.25, rgba('#ffffff', a2)); h.addColorStop(0.26, rgba('#ffffff', 0)); h.addColorStop(1, rgba('#ffffff', 0));
+  } else {
+    h.addColorStop(0, rgba(S.L.light, 0)); h.addColorStop(0.2, rgba(S.L.light, (skin ? 0.1 : 0.07) * k)); h.addColorStop(0.42, rgba(S.L.light, 0)); h.addColorStop(1, rgba(S.L.light, 0));
+  }
+  ctx.fillStyle = h;
+  ctx.fillRect(x0, y0, ww, hh);
+}
+
+/**
+ * V7 (46): grava o caminho de `build(ctx)` num Path2D (deslocado por dx, dy). Permite somar a mesma forma deslocada
+ * e pintar só a diferença (regra par-ímpar) — a "lua crescente" de sombra do toon.
+ */
+export function pathOf(build, dx = 0, dy = 0, into = null) {
+  const p = into || new Path2D();
+  const rec = {
+    beginPath() { }, closePath() { p.closePath(); },
+    moveTo(x, y) { p.moveTo(x + dx, y + dy); }, lineTo(x, y) { p.lineTo(x + dx, y + dy); },
+    quadraticCurveTo(a, b, x, y) { p.quadraticCurveTo(a + dx, b + dy, x + dx, y + dy); },
+    bezierCurveTo(a, b, c, d, x, y) { p.bezierCurveTo(a + dx, b + dy, c + dx, d + dy, x + dx, y + dy); },
+    arc(x, y, r, s, e, ccw) { p.arc(x + dx, y + dy, r, s, e, ccw); },
+    ellipse(x, y, rx, ry, rot, s, e, ccw) { p.ellipse(x + dx, y + dy, rx, ry, rot, s, e, ccw); },
+    rect(x, y, w, h) { p.rect(x + dx, y + dy, w, h); },
+    arcTo(a, b, c, d, r) { p.arcTo(a + dx, b + dy, c + dx, d + dy, r); },
+  };
+  build(new Proxy(rec, { get: (t, k) => (k in t ? t[k] : () => { }) }));
+  return p;
+}
+/**
+ * V7 (46): sombra toon em "lua crescente": a forma menos ela mesma deslocada para a luz (alto-esquerda) — sombra de
+ * borda dura que acompanha o contorno (lado direito e de baixo). Chamar dentro do recorte da forma.
+ */
+export function toonCrescent(ctx, S, build, box, { fx = 0.16, fy = 0.06, tint = null, alpha = 0.75, minD = 0 } = {}) {
+  const bw = box.x1 - box.x0, bh = box.y1 - box.y0;
+  const dx = -Math.max(minD, bw * fx), dy = -Math.max(minD * 0.4, bh * fy);
+  const p = pathOf(build);
+  pathOf(build, dx, dy, p);
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = rgba(tint || S.L.toonShade || TOON.shade, alpha);
+  ctx.fill(p, 'evenodd');
+  ctx.restore();
+}
+
 /**
  * Sombra interna (oclusão nas bordas da silhueta): dá volume arredondado sem emendas.
  * build() constrói o caminho; box = {x0,x1,y0,y1} (unidades); blur/dx/dy em unidades.
  */
 export function innerShadow(ctx, S, build, box, { blur = 0.01, alpha = 0.45, dx = -0.004, dy = 0.002, color = null } = {}) {
+  if (S.toon) { blur *= 0.45; alpha *= 0.32; } // V7 (46): no toon, só um toque de oclusão nas bordas
   const far = 6;
   const pad = blur * 3 + Math.abs(dx) + Math.abs(dy);
   ctx.save();
@@ -195,6 +269,7 @@ export function innerShadow(ctx, S, build, box, { blur = 0.01, alpha = 0.45, dx 
 export function rimLight(ctx, S, x0, x1, width, k = 1) {
   const L = S.L;
   if (L.rimA <= 0) return;
+  if (S.toon) k *= 0.55; // V7 (46)
   const g = ctx.createLinearGradient(x0, 0, x1, 0);
   g.addColorStop(0, rgba(L.rim, L.rimA * 0.55 * k));
   g.addColorStop(0.14, rgba(L.rim, 0));
@@ -209,6 +284,13 @@ export function rimLight(ctx, S, x0, x1, width, k = 1) {
 export function outline(ctx, S, color, w = 1) {
   if (S.outline <= 0) return;
   // contorno interno discreto: a silhueta externa ganha o contorno forte no acabamento (painter.finish)
+  if (S.toon) { // V7 (46): linha de desenho limpa (cor da peça bem escurecida), como num anime
+    ctx.lineWidth = S.px * w * (0.75 + 0.7 * S.outline) * TOON.line;
+    ctx.strokeStyle = rgba(deepen(color, 0.85, '#1a0e22'), 0.62);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    return;
+  }
   ctx.lineWidth = S.px * w * (0.6 + 0.6 * S.outline);
   ctx.strokeStyle = rgba(deepen(color, 0.7), 0.34);
   ctx.lineJoin = 'round';

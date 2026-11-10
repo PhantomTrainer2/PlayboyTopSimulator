@@ -1,0 +1,72 @@
+# Cidade Cyberpunk: o que mudou (item 2)
+
+## O que você vê agora
+- **Prédios com fachada de janelas acesas**: os prédios de vários andares têm janelas em grade, a maioria acesa, em cores neon (rosa, ciano, laranja, verde, roxo, amarelo).
+- **Letreiros verticais e painéis de LED** nas fachadas, com kanji, inglês e palavras como HOTEL, ARMAS e 24H.
+- **Faixa de neon no topo** dos prédios e nas quinas, com brilho de cor no chão em frente.
+- **Brilho colorido no chão** mais forte, visível nas calçadas e ruas à noite.
+- **Torres e arranha-céus** com recuos, torres gêmeas, agulha, helipad ou antena com farol vermelho, e versões destruídas com fumaça e fogo.
+- **Névoa noturna** mais escura e com menos excesso de roxo, para as janelas e o neon aparecerem.
+
+## Como usar
+- Escolha o tipo **Cyberpunk** no diálogo de gerar mapa. Tamanho "grande" tem mais quadras com prédios.
+- Para ver o efeito completo, use a qualidade **alta** ou **ultra** à noite. Em "média" o brilho do chão e o reflexo nas poças são menores.
+
+## Limitações conhecidas
+- O mapa grande ainda pesa mais que a cidade moderna grande (cerca de 10% a 40% a mais de chamadas de desenho na vista de cima). A redução de custo ainda não foi concluída.
+- Hologramas grandes, blimps de propaganda, gente com implantes e carros andando **ainda não foram feitos**.
+- Algumas quadras continuam vazias (blocos escuros na vista de cima).
+
+## Atualização (desempenho, U-perf)
+- Carros estacionados longe da câmera (mais de 150 m) deixam de ser desenhados, o que deixa a cidade cyberpunk grande
+  mais leve. Carros perto continuam aparecendo, inclusive na vista de cima.
+- Ainda não mudou: quadras vazias escuras no topo, bairros diferentes entre si e becos. Isso fica para a próxima rodada.
+
+## Atmosfera (novidades desta rodada, parcial)
+- **Horizonte poluído**: faixa verde-ácida e laranja-magenta no limite da cidade, atrás dos prédios de fundo.
+- **Relâmpagos de neon ao longe**: clarões magenta e ciano que piscam a cada 5 a 14 segundos.
+- **Monotrilho elevado**: trilho com faixa de luz ciano sobre a avenida mais longa, com dois trens que passam.
+- **Chuva ácida**: o traço da chuva fica verde-ácido no mapa cyberpunk.
+- **Vapor de bueiro**: pequenas nuvens de vapor em alguns cruzamentos.
+- **Névoa por zona**: a cor da névoa muda conforme a parte do mapa (magenta, ciano, verde, laranja).
+- **⚙️ Ajustes (mestre)**: seção "Atmosfera cyberpunk" para ligar ou desligar cada parte na sala.
+
+## Sons e intensidade (nesta rodada)
+- **Sons ambientes da cidade cyberpunk**, feitos na hora pelo navegador (sem arquivos de áudio):
+  - **Trânsito ao longe**: um ronco baixo que sobe e desce devagar.
+  - **Vozes ao longe**: um murmúrio de multidão, com pulsação lenta.
+  - **Sirene ocasional**: uma sirene a cada 25 a 70 segundos, para um lado ou para o outro.
+  - **Música de bar**: perto de um letreiro BAR (até dois bares ao mesmo tempo, dentro de 45 m), um acorde em loop com baixo e chiado de chimbal, que fica mais baixo quanto mais longe você está.
+  - **Zumbido de neon**: continua como antes.
+- Os sons saem pelo mixer de **Ambiente**: o volume mestre e o de Ambiente já valem.
+- **Intensidade por categoria** (mestre, em Ajustes): além de ligar ou desligar, cada categoria tem um controle de 0 a 100%.
+  - **Hologramas, drones/blimps e vapor de bueiro**: a porcentagem é a quantidade de objetos mostrados (sempre os mesmos).
+  - **Névoa por zona**: quanto a cor da zona aparece na névoa.
+  - **Sons**: o volume de todos os sons da atmosfera.
+  - **Monotrilho e chuva ácida**: só ligar ou desligar (não têm controle de quantidade).
+
+## Limitações desta rodada
+- A música de bar não é bloqueada por paredes: some só pela distância.
+- Os sons não mudam por bairro; são os mesmos em toda a cidade.
+- A névoa por zona usa quadrantes do mapa, não bairros reais, e a diferença de cor é discreta no horizonte.
+- Os respingos das poças continuam com a cor padrão da chuva.
+- O botão **Atmosfera toda** não desliga o relâmpago de neon nem o horizonte poluído (são leves); para tirar, use os outros controles.
+
+## Rodada de bairros (U-bairros, parcial — o que não mudou)
+- **Bairros**: a paleta e os lotes por região (corporativo no centro, neon no anel do meio, docas, industrial, favela e
+  ruínas na borda) continuam os da rodada anterior. Nesta rodada não houve mudança visual: os prints de cima, de meia
+  altura e de rua mostram quadras cheias e neon colorido, mas os bairros ainda se distinguem pouco.
+- **Desempenho (ainda acima da meta)**: na vista de cima, o cyberpunk grande desenha cerca de 3.100 chamadas por
+  quadro contra cerca de 1.050 da cidade moderna grande (mesma máquina, mesma semente). A meta é até 70% da cidade.
+  Na vista de meia altura a diferença é parecida (cerca de 2.700 contra 710). Na rua as duas ficam perto (cerca de 490 contra 440).
+  Causa principal: cerca de 445 peças de piso na vista de cima (a cidade tem cerca de 100), além de mais prédios e postes.
+- **Agrupar construções e agrupar objetos repetidos** (Ajustes → Gráficos): ligá-los no cyberpunk fez o número de
+  chamadas SUBIR (cerca de 3.700 na vista de cima). Por isso não foram ligados para o cyberpunk.
+- **Criar um mapa grande demora**: nesta máquina de teste, o cyberpunk grande levou cerca de 2 minutos e meio para
+  criar (a cidade moderna, cerca de 1 minuto). Parte disso é a máquina de teste sem placa de vídeo de verdade.
+- **Becos estreitos e passarelas andáveis**: não feitos nesta rodada.
+
+## Atualização (desempenho, rodada 3)
+- O piso das ruas e pátios de cada quadra agora é uma peça só (uma por quadra, em vez de uma por retângulo). Visual: as faixas ficam com cor lisa por região, sem a textura de asfalto/pedra. Os lotes com objetos (praça, fliperama, contêineres) continuam como antes.
+- Na vista de cima, o mapa cyberpunk grande agora desenha cerca de 2.200 peças por quadro (antes ~3.100). A cidade moderna grande desenha cerca de 1.900 na mesma conta, então o cyberpunk ainda pesa mais de cima. Na rua, ele já desenha menos que a cidade.
+- Ainda não mudou: criação do mapa (demora mais que a cidade), bairros mais distintos, becos e poças agrupadas.

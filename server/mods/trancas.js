@@ -211,7 +211,10 @@ export function register(api) {
       if (!e.inventory && e.kind !== 'token' && !Array.isArray(e.interact?.items)) continue;
       for (const it of invItems(room, msg.sceneId, e)) if (opens(it, d)) out.push({ holderId: e.id, holder: e.name || e.kind, kind: e.kind, dropped: !!e.inventory?.dropped, hidden: !!e.hidden, itemId: it.id, name: it.name, doors: keyIds(it).length });
     }
+    // V7 (10): token com ficha espelha o inventário da ficha (server/mods/invlink.js) — não lista a mesma chave duas vezes
+    const mirrored = new Set(Object.values(sc.entities).filter(e => e.kind === 'token' && e.actorId && e.invMirror === e.actorId).map(e => e.actorId));
     for (const a of Object.values(room.state.actors || {})) {
+      if (mirrored.has(a.id)) continue;
       for (const it of Array.isArray(a.data?.inventario) ? a.data.inventario : []) if (opens(it, d)) out.push({ holderId: 'actor:' + a.id, holder: `Ficha de ${a.name}`, kind: 'actor', itemId: it.id, name: it.name, doors: keyIds(it).length });
     }
     return { keys: out.slice(0, 60) };

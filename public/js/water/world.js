@@ -1,6 +1,7 @@
 // Consultas de água para o jogo (nado, boias, umidade, passos): espelham o shader de engine/water.js.
 // Tudo é calculado localmente a partir das entidades e do relógio do servidor (igual em todos os clientes).
 import { waterInfo, waveAt, waterTime } from '../engine/water.js';
+import { ICE_STATE } from './iceModel.js';
 
 /** Altura do chão padrão da cena (plano em y ≈ 0): sob água com leito, ele é substituído pelo leito virtual. */
 export const GROUND_Y = 0;
@@ -41,7 +42,8 @@ export class WaterWorld {
   }
 
   /** Onda (deslocamento vertical + normal) da água `e` em (x, z) agora. */
-  wave(e, x, z, t = waterTime()) { return waveAt(x, z, t, e.waveHeight ?? 0.08, e.waveSpeed ?? 1, _w); }
+  // V6 (item 6): o gelo apaga as ondas (igual ao shader: uWaveHeight × (1 − gelo))
+  wave(e, x, z, t = waterTime()) { return waveAt(x, z, t, (e.waveHeight ?? 0.08) * (1 - ICE_STATE.amount), e.waveSpeed ?? 1, _w); }
 
   /**
    * Superfície da água em (x, z) — para boias, navios, nado.
@@ -65,8 +67,15 @@ export class WaterWorld {
 
   /** Chão real (raycast nas superfícies) sem contar a água; ref = altura do token. */
   rawFloor(x, z, level, refY, excludeId) {
-    const from = Math.min(level + 1.5, Math.max(refY, GROUND_Y) + 0.9);
-    return this.app.scenes.surfaceHeightAt(x, z, from, excludeId);
+    // V6 (item 7): o raio parte da altura do token (+0,9 m), não do chão padrão — nadando por baixo de uma ponte, o
+    // tabuleiro acima da cabeça não é "chão" (antes o nadador "subia" na ponte e travava no corrimão)
+    const from = Math.min(level + 1.5, refY + 0.9);
+    const y = this.app.scenes.surfaceHeightAt(x, z, from, excludeId);
+    // V7 (15): a superfície achada fica bem ACIMA dos pés (tabuleiro de uma ponte baixa sobre quem está dentro do rio):
+    // é teto, não chão — procura de novo logo acima dos pés. Antes o token na água embaixo da ponte "estava em cima de
+    // algo": não nadava, ficava de pé no fundo com o tronco submerso e alternava nada/não-nada andando.
+    if (y > refY + 0.35) return this.app.scenes.surfaceHeightAt(x, z, refY + 0.3, excludeId);
+    return y;
   }
 
   /** Altura visual do token (m). */

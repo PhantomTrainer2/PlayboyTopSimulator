@@ -57,7 +57,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     padrao_servidor: no(out.srv0.template) && ok(out.srv0.ping) && no(out.srv0.ruler) && no(out.srv0.macro) && srvGM(out.srv0),
     liberado: out.p1.keys.m === 'measure' && out.p1.keys.x === 'template' && out.p1.tabs.includes('Combate') && !out.p1.tabs.includes('Macros') && gmOnlyBlocked(out.p1),
     liberado_servidor: ok(out.srv1.template) && ok(out.srv1.ruler) && no(out.srv1.macro) && srvGM(out.srv1),
-    bloqueado: out.p2.keys.p === 'select' && !out.p2.groundMenu.length && no(out.srv2.ping) && srvGM(out.srv2),
+    // V7-Q: o token da jogadora ganha a ficha automática (pacote G, V5) → o chão oferece "Novo personagem 2D aqui"
+    // (criar o próprio personagem não é ferramenta do mestre); bloqueado = sem Ping/ferramentas no menu do chão
+    bloqueado: out.p2.keys.p === 'select' && !out.p2.groundMenu.some(t => /Ping|Régua|Área/.test(t)) && no(out.srv2.ping) && srvGM(out.srv2),
     tudo: out.p3.tabs.includes('Macros') && ok(out.srv3.macro) && gmOnlyBlocked(out.p3) && srvGM(out.srv3),
     sem_erros: out.errors.length === 0,
   };

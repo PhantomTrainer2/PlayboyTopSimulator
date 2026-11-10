@@ -229,15 +229,21 @@ export async function applyHit(app, attacker, def, hit, { amount, crit = false, 
       dmg = Math.max(dmg, bars[0]?.value ?? 999);
     }
     // V5 (117, pacote R): golpe que zeraria o PV → GLORY KILL / Poupar / Desmaiar (o alvo não cai até escolher)
-    let glory = null;
-    if (!forceKill && app.glory?.check) { try { glory = await app.glory.check(attacker, target, dmg, { def, from, point: pt }); } catch (err) { console.warn('[glory]', err); } }
-    try { res = await app.applyDamage(target.id, dmg); }
-    catch (err) { app.toast(err.message, 'error'); return; }
+    // V7-S2: a checagem é ENVIADA antes do dano (o servidor confere o PV antes de aplicá-lo, na mesma ordem de chegada)
+    // mas não bloqueia: a reação e o sangue saem já; só o painel da finalização espera a resposta do servidor.
+    const gloryP = !forceKill && app.glory?.check
+      ? app.glory.check(attacker, target, dmg, { def, from, point: pt }).catch(err => { console.warn('[glory]', err); return null; })
+      : Promise.resolve(null);
+    const dmgP = app.applyDamage(target.id, dmg);
+    dmgP.catch(() => { }); // o erro é tratado logo abaixo (com a reação já mostrada)
     playTokenAnimation(app, target.id, heavy || crit ? 'hit-heavy' : 'hit', { targetId: attacker.id, color: dtype.color });
     const base = (app.scenes.view(target.id)?.displayPos || new THREE.Vector3(...target.position)).toArray();
     // V5 (84): o golpe leva o estilo (o sangue corre no sentido do corte — gore/spray.js)
     app.playFx({ type: 'weapon', act: 'impact', position: pt, base, targetId: target.id, from, damageType: dtype.id, impactFrame: crit || heavy ? 0.75 : 0, color: [1, 1, 1], ink: inkOf(def) || undefined, style: style || (def.kind === 'melee' ? 'slash' : undefined), atk: attacker.id });
     logHit(app, attacker.name, target.name, dmg, dtype.label, def.name, def.kind === 'melee' ? '⚔️' : def.kind === 'magic' ? '✨' : def.kind === 'bow' ? '🏹' : '💥');
+    try { res = await dmgP; }
+    catch (err) { app.toast(err.message, 'error'); return; }
+    const glory = await gloryP;
     const hp = typeof res?.value === 'number' ? res.value : null;
     if (glory) { app.glory.prompt(glory); return; }
     // desmembramento (pacote E): só em quem o mestre liberou, golpe cortante/explosão forte e alvo morto ou quase
@@ -657,7 +663,7 @@ export class ActionMode {
     });
     window.addEventListener('mousemove', ev => {
       if (!this.active) return;
-      if (this.style === 'tps' && document.pointerLockElement === canvas()) {
+      if (this.style === 'tps' && document.pointerLockElement === canvas() && !this.app.cameras.mouseLook) { // V7 (1): a câmera de mira (Y) já gira
         const cam = this.app.cameras;
         const sens = this.aiming ? 0.0012 : 0.0024;
         cam.followYaw -= ev.movementX * sens;
@@ -805,31 +811,44 @@ export class ActionMode {
     const view = app.scenes.view(this.tokenId);
     if (!view) return this.exit();
     if (app.scenes.isDead?.(view.e)) { deadWeapon(app, view.e); return this.exit(); } // morreu no modo ação
+    return this.attackWith(this.tokenId, null, { aimed: this.aiming });
+  }
+
+  /**
+   * V7 (1): um ataque com a arma equipada mirando no ponto `aim` (Vector3; null = mira do modo ação). Usado pelo modo
+   * ação e pela câmera de mira (Y): mesmo ritmo de tiro, munição, recarga e coice.
+   */
+  async attackWith(tokenId, aim = null, { aimed = false } = {}) {
+    const app = this.app;
+    const view = app.scenes.view(tokenId);
+    if (!view) return null;
+    if (app.scenes.isDead?.(view.e)) { deadWeapon(app, view.e); return null; }
     const def = tokenWeapon(app, view.e);
-    if (!def) return;
-    if (view.e.equipped?.drawn === false) { await toggleDrawn(app, view.e.id); return; }
+    if (!def) return null;
+    if (view.e.equipped?.drawn === false) { await toggleDrawn(app, view.e.id); return null; }
     const now = performance.now() / 1000;
     const rate = def.kind === 'melee' ? 1.6 : (def.fireRate || 2);
-    if (now - this.lastShot < 1 / rate) return;
-    if (this.reloading.has(view.e.id)) return;
+    if (now - this.lastShot < 1 / rate) return null;
+    if (this.reloading.has(view.e.id)) return null;
     this.lastShot = now;
     this.lastAttackT = now;
-    const aim = this.aimPoint(view);
+    aim ||= this.aimPoint(view);
     this._faceTowards(view, aim);
     if (def.kind === 'melee') {
       const dir = aim.clone().sub(view.displayPos).setY(0).normalize();
       const r = await meleeStrike(app, view.e.id, { dir });
-      if (r?.hit?.kind === 'token') this.hitMarker();
+      if (r?.hit?.kind === 'token') { this.hitMarker(); app.aim?.hitMarker?.(); }
     } else if (def.kind === 'throwable' || def.kind === 'launcher') {
       await fireOrdnance(app, view.e.id, aim, { def });
     } else {
       // coice que abre a mira: menor para quem tem mais precisão
       this.spreadBloom = Math.min(1, this.spreadBloom + 0.25 * Math.min(1.4, accuracySpread(tokenAccuracy(app, view.e))));
       app.cameras.shake(def.kind === 'firearm' ? 0.04 + (def.pellets > 1 ? 0.06 : 0) : 0.02, 0.15);
-      const r = await fireShot(app, view.e.id, aim, { aimed: this.aiming });
-      if (r?.results?.some(x => x.kind === 'token')) this.hitMarker();
+      const r = await fireShot(app, view.e.id, aim, { aimed });
+      if (r?.results?.some(x => x.kind === 'token')) { this.hitMarker(); app.aim?.hitMarker?.(); }
     }
     this._barKey = '';
+    return true;
   }
 
   // ---------- quadro a quadro

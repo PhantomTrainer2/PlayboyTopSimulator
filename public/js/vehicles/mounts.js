@@ -5,21 +5,28 @@
 // V5 (29): o mamute (muita pelagem e peças) sai com menos segmentos onde não aparece, tem uma malha de LONGE (LOD,
 // mesma ossada) e as montarias têm esfera de recorte fixa (antes frustumCulled = false: desenhadas em todo passe de
 // sombra e mesmo fora da tela). V5 (35): montaria morta tomba de lado e fica deitada (deadRig).
+// V6 (F): corpo CONTÍNUO (garupa → dorso → cernelha → pescoço numa peça só, seção não circular com cernelha, garupa,
+// barriga, peito, espádua e anca marcadas; a pele perto do ombro/coxa acompanha a perna), pernas com seção elíptica e
+// articulações no lugar (joelho, jarrete, boleto), casco inclinado, cauda de crina com volume, arreios que assentam no
+// corpo (manta, sela, cilha e capa seguem a superfície), sombreamento por vértice (dobras mais escuras). Elefante e
+// mamute com corpo de verdade (antes: pernas-placa largas como o tronco e orelha-disco chata) — o mamute passou para o
+// mesmo construtor (malha de longe, olhos do laser e plataforma como antes). Mesmo material (cor por vértice), 1 desenho.
 import * as THREE from 'three';
-import { mat, geo, ring, clamp, lerp, smooth, PI } from './kit.js';
+import { mat, clamp, lerp, smooth, PI } from './kit.js';
 
 // ------------------------------------------------------------------ espécies
 // h: altura da cernelha · len: comprimento do tronco · leg: espessura das pernas · neck/head: forma
-// V5 (30): back = altura do dorso / h, depth = profundidade do tronco / h (proporções reais; o mamute segue as antigas)
+// V5 (30): back = altura do dorso / h, depth = profundidade do tronco / h (proporções reais)
+// V6 (F): neckY = altura da base do pescoço (× meia profundidade); elefante mais alto/fundo e mamute com proporções
 export const SPECIES = {
-  horse: { label: 'Cavalo', h: 1.6, len: 1.75, girth: 1, leg: 1, neck: 1, head: 1, ears: 1, tail: 'horse', max: 13, accel: 5, turn: 1.9, jump: 4.8, hp: 60, stride: [1.7, 2.6, 4.6], back: 0.94, depth: 0.41, mane: 'horse' },
-  donkey: { label: 'Mula', h: 1.3, len: 1.45, girth: 1.05, leg: 0.95, neck: 0.85, head: 1.15, ears: 2.2, tail: 'tuft', max: 9, accel: 4, turn: 2.1, jump: 3.5, hp: 50, stride: [1.4, 2.1, 3.4], coat: 'cinza', back: 0.93, depth: 0.44, mane: 'brush' },
-  camel: { label: 'Camelo', h: 2.0, len: 1.9, girth: 0.95, leg: 0.85, neck: 1.5, head: 0.9, ears: 0.6, tail: 'tuft', hump: true, max: 11, accel: 3.5, turn: 1.6, jump: 2.5, hp: 70, stride: [2.0, 3.0, 4.6], pace: true, coat: 'areia', back: 0.9, depth: 0.36 },
-  wolf: { label: 'Lobo gigante', h: 1.45, len: 1.7, girth: 0.85, leg: 0.95, neck: 0.7, head: 1.0, ears: 1.3, tail: 'bushy', digit: true, max: 15, accel: 7, turn: 2.4, jump: 5.5, hp: 70, stride: [1.6, 2.6, 5.0], coat: 'lobo', snout: true, back: 0.88, depth: 0.42, ruff: true },
+  horse: { label: 'Cavalo', h: 1.6, len: 1.75, girth: 1, leg: 1, neck: 1, head: 1, ears: 1, tail: 'horse', max: 13, accel: 5, turn: 1.9, jump: 4.8, hp: 60, stride: [1.7, 2.6, 4.6], back: 0.94, depth: 0.41, mane: 'horse', legX: 0.165 },
+  donkey: { label: 'Mula', h: 1.3, len: 1.45, girth: 1.05, leg: 0.95, neck: 0.85, head: 1.15, ears: 2.2, tail: 'tuft', max: 9, accel: 4, turn: 2.1, jump: 3.5, hp: 50, stride: [1.4, 2.1, 3.4], coat: 'cinza', back: 0.93, depth: 0.44, mane: 'brush', legX: 0.165 },
+  camel: { label: 'Camelo', h: 2.0, len: 1.9, girth: 0.95, leg: 0.85, neck: 1.5, head: 0.9, ears: 0.6, tail: 'tuft', hump: true, max: 11, accel: 3.5, turn: 1.6, jump: 2.5, hp: 70, stride: [2.0, 3.0, 4.6], pace: true, coat: 'areia', back: 0.9, depth: 0.36, legX: 0.17 },
+  wolf: { label: 'Lobo gigante', h: 1.45, len: 1.7, girth: 0.85, leg: 0.95, neck: 0.7, head: 1.18, ears: 1.3, tail: 'bushy', digit: true, max: 15, accel: 7, turn: 2.4, jump: 5.5, hp: 70, stride: [1.6, 2.6, 5.0], coat: 'lobo', snout: true, back: 0.88, depth: 0.42, ruff: true, legX: 0.15 },
   bear: { label: 'Urso de guerra', h: 1.55, len: 1.75, girth: 1.25, leg: 1.45, neck: 0.55, head: 1.15, ears: 0.8, tail: 'stub', digit: true, paw: 'bear', max: 10, accel: 5, turn: 1.8, jump: 3.2, hp: 110, stride: [1.5, 2.3, 4.0], coat: 'urso', snout: true, back: 0.9, depth: 0.5, hump: 'shoulder' },
-  elephant: { label: 'Elefante', h: 2.9, len: 2.6, girth: 1.35, leg: 2.3, neck: 0.35, head: 1.6, ears: 1, tail: 'thin', trunk: true, max: 6, accel: 1.5, turn: 0.9, jump: 0, hp: 220, stride: [2.0, 2.8, 3.4], coat: 'elefante', back: 0.86, depth: 0.47 },
+  elephant: { label: 'Elefante', h: 2.9, len: 2.6, girth: 1.35, leg: 2.3, neck: 0.35, head: 1.6, ears: 1, tail: 'thin', trunk: true, max: 6, accel: 1.5, turn: 0.9, jump: 0, hp: 220, stride: [2.0, 2.8, 3.4], coat: 'elefante', back: 0.94, depth: 0.5, neckY: 0.2, legX: 0.18 },
   // elefante psíquico de guerra pré-histórico: mamute peludo, terceiro olho, armadura; flutua e atira lasers
-  mammoth: { label: 'Elefante psíquico de guerra', h: 3.3, len: 2.75, girth: 1.42, leg: 2.4, neck: 0.32, head: 1.85, ears: 0.45, tail: 'thin', trunk: true, fur: true, max: 10, accel: 3, turn: 1.25, jump: 0, hp: 340, stride: [2.2, 3.0, 3.6], coat: 'mamute' },
+  mammoth: { label: 'Elefante psíquico de guerra', h: 3.3, len: 2.75, girth: 1.42, leg: 2.4, neck: 0.32, head: 1.85, ears: 0.45, tail: 'thin', trunk: true, fur: true, max: 10, accel: 3, turn: 1.25, jump: 0, hp: 340, stride: [2.2, 3.0, 3.6], coat: 'mamute', back: 0.9, depth: 0.52, neckY: 0.25, legX: 0.18 },
 };
 export const COATS = {
   baio: ['#6e4124', '#17110d'], alazao: ['#94501f', '#6e3816'], preto: ['#1d1b1a', '#0f0e0d'], tordilho: ['#b5b2ac', '#77736e'],
@@ -34,23 +41,28 @@ const TACK = {
 // ------------------------------------------------------------------ montagem da malha com pesos
 class Skin {
   constructor() { this.p = []; this.n = []; this.c = []; this.si = []; this.sw = []; this.ix = []; }
-  /** g: geometria em pose de ligação; color(v) → THREE.Color; weights(v, i) → [[osso, peso], ...]. */
+  /** g: geometria em pose de ligação; color(v, c, i) → THREE.Color (ou cor fixa); weights(v, i) → [[osso, peso], ...]. */
   add(g, color, weights) {
-    const pos = g.attributes.position, nor = g.attributes.normal;
+    const pos = g.attributes.position;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const nor = g.attributes.normal;
     const base = this.p.length / 3;
     const v = new THREE.Vector3(), c = new THREE.Color();
+    const fixed = typeof color === 'function' ? null : new THREE.Color(color); // V6 (F): cor fixa lida uma vez só
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       this.p.push(v.x, v.y, v.z);
       this.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
-      const col = typeof color === 'function' ? color(v, c) : c.set(color);
+      const col = fixed || color(v, c, i);
       this.c.push(col.r, col.g, col.b);
-      const w = weights(v, i).slice(0, 4);
-      while (w.length < 4) w.push([0, 0]);
-      const s = w.reduce((a, b) => a + b[1], 0) || 1;
-      for (const [b, ww] of w) { this.si.push(b); this.sw.push(ww / s); }
+      // V6 (F): sem cópias/reduce por vértice (a montagem da malha é o grosso da trava ao surgir)
+      const w = weights(v, i), nw = w.length < 4 ? w.length : 4;
+      let s = 0;
+      for (let j = 0; j < nw; j++) s += w[j][1];
+      s = s || 1;
+      for (let j = 0; j < 4; j++) { if (j < nw) { this.si.push(w[j][0]); this.sw.push(w[j][1] / s); } else { this.si.push(0); this.sw.push(0); } }
     }
-    if (g.index) for (const k of g.index.array) this.ix.push(base + k);
+    if (g.index) { const a = g.index.array; for (let j = 0; j < a.length; j++) this.ix.push(base + a[j]); }
     else for (let i = 0; i < pos.count; i++) this.ix.push(base + i);
   }
   build() {
@@ -66,9 +78,18 @@ class Skin {
   }
 }
 
+/** Volume com sinal de uma malha fechada (positivo = faces para fora). */
+function signedVolume(pos, idx) {
+  let vol = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
+  }
+  return vol;
+}
 function loft(rings) {
   const n = rings[0].length, m = rings.length, pos = [], idx = [];
-  for (const r of rings) for (const p of r) pos.push(...p);
+  for (const r of rings) for (const p of r) pos.push(p[0], p[1], p[2]);
   for (let j = 0; j < m - 1; j++) for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n, c = a + n, d = b + n; idx.push(a, c, b, b, c, d); }
   // tampas
   for (const [j, rev] of [[0, true], [m - 1, false]]) {
@@ -77,6 +98,27 @@ function loft(rings) {
     pos.push(...cc);
     for (let i = 0; i < n; i++) { const a = j * n + i, b = j * n + (i + 1) % n; if (rev) idx.push(ci, a, b); else idx.push(ci, b, a); }
   }
+  // V6 (F): faces sempre para fora (seções em sentido contrário viravam a peça do avesso)
+  if (signedVolume(pos, idx) < 0) for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+/** V6 (F): grade aberta (manta, sela, cilha, capa, pelo) — rows[i][j] = [x, y, z]; faces para fora do eixo do corpo. */
+function shell(rows, axisY) {
+  const nr = rows.length, nc = rows[0].length, pos = [], idx = [];
+  for (const r of rows) for (const p of r) pos.push(p[0], p[1], p[2]);
+  for (let i = 0; i < nr - 1; i++) for (let j = 0; j < nc - 1; j++) { const a = i * nc + j, b = a + 1, c = a + nc, d = c + 1; idx.push(a, c, b, b, c, d); }
+  let s = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
+    s += nx * (pos[a] + pos[b] + pos[c]) / 3 + ny * ((pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3 - axisY);
+  }
+  if (s < 0) for (let t = 0; t < idx.length; t += 3) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
@@ -97,18 +139,7 @@ function seg(a, b, r0, r1, s = 10, h = 4) {
   return g;
 }
 function ellip(c, r, ws = 12, hs = 8) { const g = new THREE.SphereGeometry(1, nq(ws, 5), nq(hs, 4)); g.scale(...r); g.translate(...c); return g; }
-/** Peso por projeção no segmento a→b: mistura com o osso pai no começo e com o filho no fim. */
-function segW(a, b, bone, parent, child) {
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), AB = B.clone().sub(A), L2 = AB.lengthSq();
-  return v => {
-    const t = clamp(v.clone().sub(A).dot(AB) / L2, 0, 1);
-    if (t < 0.22 && parent !== null) { const w = 0.5 + 0.5 * (t / 0.22); return [[bone, w], [parent, 1 - w]]; }
-    if (t > 0.78 && child !== null) { const w = 0.5 + 0.5 * ((1 - t) / 0.22); return [[bone, w], [child, 1 - w]]; }
-    return [[bone, 1]];
-  };
-}
-
-// ------------------------------------------------------------------ construção
+// ------------------------------------------------------------------ esqueleto
 const _cache = new Map();
 function rigDef(species, params) {
   const S = SPECIES[species] || SPECIES.horse;
@@ -118,14 +149,14 @@ function rigDef(species, params) {
   const by = S.back ? S.h * S.back : S.h * 0.78;            // altura do dorso
   const cy = S.back ? by - S.h * S.depth * 0.5 : by - 0.33 * k * G; // centro do tronco
   const zr = -L / 2, zf = L / 2;
-  const legX = 0.2 * k * G;
+  const legX = (S.legX ?? 0.2) * k * G; // V6 (F): pernas da frente/trás mais juntas (antes abertas como um banco)
   const legR = 0.05 * k * S.leg;
   const J = {};
   J.root = [0, cy, 0];
   J.pelvis = [0, cy + 0.05 * k, zr * 0.55];
   J.chest = [0, cy + 0.05 * k, zf * 0.55];
   const rd = S.back ? S.h * S.depth * 0.5 : 0.36 * k * G; // meia profundidade do tronco
-  const nb = S.back ? [0, cy + 0.42 * rd, zf * 0.8] : [0, cy + 0.18 * k, zf * 0.85];
+  const nb = S.back ? [0, cy + (S.neckY ?? 0.42) * rd, zf * 0.8] : [0, cy + 0.18 * k, zf * 0.85];
   const nl = 0.75 * k * S.neck;
   const neckDir = S.trunk ? [0, 0.3, 1] : species === 'wolf' ? [0, 0.55, 0.85] : species === 'bear' ? [0, 0.25, 1] : [0, 0.78, 0.62];
   J.neck1 = nb;
@@ -170,71 +201,75 @@ function rigDef(species, params) {
 
 /** Cabeça de elefante / mamute: crânio em domo, face, olhos pequenos com pálpebra nas laterais, orelhas
  *  grandes (elefante) ou pequenas e peludas (mamute), tromba saindo da face e presas curvas. */
-function trunkHead(sk, R, B, species, base, dark, belly, params) {
-  const { k, J, S } = R;
+function trunkHead(sk, R, B, species, base, dark, skinCol) {
+  const { k, J } = R;
   const hs = J.hs, C = J.cranium;
   const mam = species === 'mammoth';
-  const skinC = (v, c) => { c.copy(base); c.multiplyScalar(0.94 + 0.06 * Math.sin(v.x * 23 + v.y * 17) * Math.cos(v.z * 19)); return c; };
+  const far = DQ < 0.5;
+  const skinC = skinCol || ((v, c) => { c.copy(base); c.multiplyScalar(0.94 + 0.06 * Math.sin(v.x * 23 + v.y * 17) * Math.cos(v.z * 19)); return c; });
   const H = () => [[B.head, 1]];
   // crânio + face (bochechas) + testa
   sk.add(ellip(C, [0.3 * k * hs, 0.35 * k * hs, 0.33 * k * hs], 20, 14), skinC, H);
   sk.add(ellip([0, C[1] - 0.12 * k * hs, C[2] + 0.17 * k * hs], [0.235 * k * hs, 0.25 * k * hs, 0.2 * k * hs], 18, 12), skinC, H);
   sk.add(ellip([0, C[1] + 0.1 * k * hs, C[2] + 0.18 * k * hs], [0.2 * k * hs, 0.18 * k * hs, 0.16 * k * hs], 16, 10), skinC, H);
-  if (mam) sk.add(ellip([0, C[1] + 0.3 * k * hs, C[2] - 0.04 * k * hs], [0.2 * k * hs, 0.22 * k * hs, 0.22 * k * hs], 16, 10), dark, H); // domo peludo
+  if (mam) sk.add(ellip([0, C[1] + 0.21 * k * hs, C[2] - 0.05 * k * hs], [0.25 * k * hs, 0.21 * k * hs, 0.27 * k * hs], 16, 10), (v, c) => c.copy(dark).lerp(base, 0.25 + 0.2 * Math.sin(v.x * 40 + v.z * 30)), H); // domo peludo (V6 F: mais baixo e largo — antes parecia uma bola solta)
   // boca
   sk.add(ellip([0, C[1] - 0.31 * k * hs, C[2] + 0.18 * k * hs], [0.11 * k * hs, 0.04 * k * hs, 0.08 * k * hs], 10, 6), '#3b2b28', H);
   // olhos: globo escuro + brilho + pálpebra/ruga por cima
   for (const e of J.eyes) {
-    const sx = Math.sign(e[0]);
     sk.add(ellip([e[0] * 0.98, e[1], e[2]], [0.03 * k * hs, 0.034 * k * hs, 0.036 * k * hs], 10, 8), '#0d0b0a', H);
-    if (DQ < 0.5) continue; // malha de longe: só o globo
+    if (far) continue; // malha de longe: só o globo
     sk.add(ellip([e[0] * 1.02, e[1] + 0.012 * k, e[2] + 0.012 * k], [0.008 * k, 0.008 * k, 0.008 * k], 6, 4), '#e8e2d8', H);
     sk.add(ellip([e[0] * 0.99, e[1] + 0.035 * k * hs, e[2] - 0.004 * k], [0.05 * k * hs, 0.018 * k * hs, 0.05 * k * hs], 10, 6), (v, c) => c.copy(base).multiplyScalar(0.8), H);
     sk.add(ellip([e[0] * 0.97, e[1] - 0.03 * k * hs, e[2] - 0.02 * k], [0.045 * k * hs, 0.012 * k * hs, 0.045 * k * hs], 8, 5), (v, c) => c.copy(base).multiplyScalar(0.85), H);
-    void sx;
   }
-  // orelhas: abas grandes atrás dos olhos (elefante) / pequenas e peludas (mamute)
+  // V6 (F): orelhas = folha com espessura (mais grossa na base), borda recortada e ondulada e concha (a borda vira para
+  // o corpo). Antes: disco chato — de lado o elefante mostrava "um círculo".
   J.earPts.forEach((ep, i) => {
     const s = i === 0 ? 1 : -1;
-    const g = new THREE.CylinderGeometry(1, 1, 1, nq(22, 8), 1);
+    const sc = mam ? 0.45 : 0.86;
+    const g = new THREE.SphereGeometry(1, nq(far ? 12 : 20, 8), nq(far ? 6 : 10, 5));
     const pos = g.attributes.position;
     for (let j = 0; j < pos.count; j++) {
-      // disco achatado com a borda de baixo afinando (formato de folha)
-      const x = pos.getX(j), z = pos.getZ(j);
-      const lower = x < 0 ? 1 - 0.35 * Math.abs(x) : 1;
-      pos.setXYZ(j, x * lower, pos.getY(j), z);
+      const x = pos.getX(j), y = pos.getY(j), z = pos.getZ(j);
+      const rho = Math.min(1, Math.hypot(x, z)), th = Math.atan2(z, x); // th: 0 = em cima, π/2 = frente, π = embaixo
+      // contorno: mais larga atrás/em cima, lóbulo pontudo embaixo-atrás, frente presa à cabeça mais estreita
+      const out = mam ? 1 + 0.06 * Math.sin(5 * th) : 1 + 0.1 * Math.cos(th + 0.9) - 0.22 * Math.max(0, Math.sin(th)) + 0.3 * Math.exp(-(((th + 2.6) / 0.38) ** 2)) - 0.12 * Math.exp(-(((th - 2.2) / 0.5) ** 2)) + 0.025 * Math.sin(9 * th);
+      const lower = x < 0 ? 1 - 0.3 * Math.abs(x) : 1;
+      const thick = (mam ? 0.07 : 0.05) * (1 - 0.72 * rho) + 0.008;
+      const cup = (mam ? 0.04 : 0.09) * rho * rho;
+      pos.setXYZ(j, x * out * lower, y * thick / 0.035 + s * cup / 0.035, z * out);
     }
     g.computeVertexNormals();
-    const sc = mam ? 0.45 : 1;
     g.scale(0.5 * k * sc * hs, 0.035 * k, 0.4 * k * sc * hs);   // x = altura, z = largura (antes de girar)
-    g.rotateZ(PI / 2); g.rotateY(s * 0.42);
+    g.rotateZ(PI / 2); g.rotateY(s * (mam ? 0.42 : 0.55));
     g.translate(ep[0] + s * 0.06 * k, ep[1] - 0.16 * k * sc, ep[2] - 0.18 * k * sc);
-    sk.add(g, (v, c) => c.copy(mam ? dark : base).multiplyScalar(0.9), () => [[i === 0 ? B.earL : B.earR, 1]]);
+    const earC = (v, c) => { c.copy(mam ? dark : base).multiplyScalar(0.86 + 0.06 * Math.sin(v.y * 31 + v.z * 7)); return c; };
+    sk.add(g, earC, () => [[i === 0 ? B.earL : B.earR, 1]]);
   });
-  // tromba: 3 segmentos afinando, com anéis (rugas) e ponta
+  // V6 (F): tromba = tubo liso só (antes 3 cilindros + 9 anéis de rugas em toro: ~1.300 triângulos); as rugas viraram
+  // faixas de cor por vértice
   const T = J.trunkPts;
-  const ids = [B.trunk1, B.trunk2, B.trunk3];
   const rr = [0.15 * k * hs, 0.11 * k * hs, 0.08 * k * hs, 0.055 * k * hs];
-  for (let i = 0; i < 3; i++) {
-    sk.add(seg(T[i], T[i + 1], rr[i], rr[i + 1], 12, 4), skinC, segW(T[i], T[i + 1], ids[i], i === 0 ? B.head : ids[i - 1], i < 2 ? ids[i + 1] : null));
-    // rugas: 3 anéis por segmento (mamute: 2; de longe: nenhum)
-    const nr = DQ >= 1 ? 3 : DQ >= 0.5 ? 2 : 0;
-    for (let j = 1; j <= nr; j++) {
-      const t = j / (nr + 1), p = T[i].map((a, n) => a + (T[i + 1][n] - a) * t);
-      const r = rr[i] + (rr[i + 1] - rr[i]) * t;
-      const ring = new THREE.TorusGeometry(r * 1.02, r * 0.07, DQ >= 1 ? 4 : 3, nq(14, 8)); ring.rotateX(PI / 2 - 0.15); ring.translate(...p);
-      sk.add(ring, (v, c) => c.copy(base).multiplyScalar(0.8), () => [[ids[i], 1]]);
-    }
-  }
-  sk.add(ellip(T[3], [rr[3] * 1.1, rr[3] * 0.8, rr[3] * 1.1], 10, 6), (v, c) => c.copy(base).multiplyScalar(0.85), () => [[B.trunk3, 1]]);
-  // presas
+  const trunkC = (v, c) => {
+    // distância ao longo da tromba ≈ altura relativa (desce quase reta) → anéis escuros
+    const u = clamp((T[0][1] - v.y) / Math.max(0.01, T[0][1] - T[3][1]), 0, 1);
+    const ringy = Math.sin(u * (mam ? 40 : 58)) * 0.5 + 0.5;
+    c.copy(base).multiplyScalar(0.98 - 0.16 * ringy ** 3 - 0.06 * u);
+    return c;
+  };
+  limb(sk, T, rr.map(r => [r, r]), [B.trunk1, B.trunk2, B.trunk3], B.head, trunkC, far ? 8 : nq(12, 8), far ? 3 : 7);
+  sk.add(ellip(T[3], [rr[3] * 1.1, rr[3] * 0.8, rr[3] * 1.1], 10, 6), (v, c) => c.copy(base).multiplyScalar(0.8), () => [[B.trunk3, 1]]);
+  // V6 (F): presas = tubo LISO ao longo de uma curva (antes 3–4 cilindros retos com dobra seca: no ¾ pareciam varetas
+  // em "V"). Saem ao lado da base da tromba, descem, vão para a frente e sobem um pouco para dentro; o mamute faz a
+  // espiral (abre para fora, sobe e volta para dentro), sem cruzar a outra, a tromba ou o chão.
+  const K = k * hs;
   for (const s of [1, -1]) {
-    const a = [s * 0.13 * k * hs, C[1] - 0.27 * k * hs, C[2] + 0.24 * k * hs];
+    const a = [s * 0.135 * K, C[1] - 0.27 * K, C[2] + 0.235 * K];
     const pts = mam
-      ? [a, [s * 0.26 * k * hs, a[1] - 0.3 * k, a[2] + 0.36 * k], [s * 0.3 * k * hs, a[1] - 0.16 * k, a[2] + 0.78 * k], [s * 0.22 * k * hs, a[1] + 0.22 * k, a[2] + 0.98 * k], [s * 0.1 * k * hs, a[1] + 0.46 * k, a[2] + 0.84 * k]]
-      : [a, [s * 0.17 * k * hs, a[1] - 0.2 * k, a[2] + 0.3 * k], [s * 0.16 * k * hs, a[1] - 0.16 * k, a[2] + 0.55 * k], [s * 0.12 * k * hs, a[1] + 0.02 * k, a[2] + 0.7 * k]];
-    const r0 = (mam ? 0.07 : 0.05) * k * hs;
-    for (let i = 0; i < pts.length - 1; i++) sk.add(seg(pts[i], pts[i + 1], r0 * (1 - i / pts.length), r0 * (1 - (i + 1) / pts.length) + 0.004, 10, 2), '#efe6cf', H);
+      ? [[s * 0.12 * K, a[1] + 0.05 * k, a[2] - 0.06 * k], a, [s * 0.24 * K, a[1] - 0.2 * k, a[2] + 0.2 * k], [s * 0.31 * K, a[1] - 0.34 * k, a[2] + 0.5 * k], [s * 0.34 * K, a[1] - 0.2 * k, a[2] + 0.84 * k], [s * 0.28 * K, a[1] + 0.12 * k, a[2] + 1.0 * k], [s * 0.17 * K, a[1] + 0.38 * k, a[2] + 0.93 * k], [s * 0.1 * K, a[1] + 0.5 * k, a[2] + 0.76 * k]]
+      : [[s * 0.13 * K, a[1] + 0.05 * k, a[2] - 0.06 * k], a, [s * 0.165 * K, a[1] - 0.13 * k, a[2] + 0.12 * k], [s * 0.19 * K, a[1] - 0.23 * k, a[2] + 0.27 * k], [s * 0.18 * K, a[1] - 0.26 * k, a[2] + 0.42 * k], [s * 0.14 * K, a[1] - 0.21 * k, a[2] + 0.55 * k]];
+    tusk(sk, pts, (mam ? 0.07 : 0.05) * K, H, far);
   }
   if (mam) {
     // placa de guerra na testa (metal com borda dourada) e penacho
@@ -246,8 +281,24 @@ function trunkHead(sk, R, B, species, base, dark, belly, params) {
     sk.add(rim, '#d6ad3c', H);
     for (const s of [1, -1]) { const c2 = new THREE.ConeGeometry(0.03 * k, 0.16 * k, 6); c2.rotateZ(-s * 0.5); c2.translate(s * 0.14 * k * hs, f[1] + 0.25 * k * hs, f[2] - 0.05 * k); sk.add(c2, '#d6ad3c', H); }
     // tufos na cabeça e "barba" nas bochechas
-    furTufts(sk, R, B, [[C, [0.28 * k * hs, 0.36 * k * hs, 0.3 * k * hs], DQ < 0.5 ? 14 : 40, B.head, 0.6]], dark, base, 11);
+    furTufts(sk, R, B, [[C, [0.28 * k * hs, 0.36 * k * hs, 0.3 * k * hs], far ? 10 : 26, B.head, 0.6]], dark, base, 11);
   }
+}
+
+/** V6 (F): presa — tubo ao longo de uma Catmull-Rom (anéis perpendiculares à curva, também nas curvas de lado), raio
+ *  afinando até a ponta arredondada; marfim mais escuro na base. */
+function tusk(sk, pts, r0, weights, far) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'centripetal');
+  const ts = far ? 6 : nq(16, 9), rs = far ? 5 : nq(9, 6);
+  const g = new THREE.TubeGeometry(curve, ts, 1, rs, false);
+  const pos = g.attributes.position, C = new THREE.Vector3(), V = new THREE.Vector3();
+  for (let i = 0; i <= ts; i++) {
+    const u = i / ts, r = r0 * (1 - 0.55 * u) * Math.sqrt(Math.max(0, 1 - u ** 6));
+    curve.getPointAt(u, C);
+    for (let j = 0; j <= rs; j++) { const q = i * (rs + 1) + j; V.fromBufferAttribute(pos, q).sub(C).multiplyScalar(r).add(C); pos.setXYZ(q, V.x, V.y, V.z); }
+  }
+  const ivory = new THREE.Color('#efe6cf'), stain = new THREE.Color('#b9a37c');
+  sk.add(g, (v, c, i) => c.copy(stain).lerp(ivory, smooth(0.08, 0.3, Math.floor(i / (rs + 1)) / ts)), weights);
 }
 
 /** Tufos de pelo (cones apontando para fora e para baixo) espalhados em elipsoides. list: [[centro, raios, n, osso|fn, minY]] */
@@ -278,193 +329,276 @@ function buildMesh(species, params) {
   const key = species + JSON.stringify(params || {});
   if (_cache.has(key)) return _cache.get(key);
   DQ = params?.lod ? 0.45 : species === 'mammoth' ? 0.7 : 1;
-  // V5 (30): malhas novas; o mamute (pacote J: LOD e menos segmentos, laser pelos olhos) segue a construção antiga
-  try { return species === 'mammoth' ? buildMeshLegacy(species, params, key) : buildMeshV5(species, params, key); } finally { DQ = 1; }
-}
-function buildMeshLegacy(species, params, key) {
-  const R = rigDef(species, params);
-  const { S, k, J, legs, cy, zr, zf, legR } = R;
-  const coat = COATS[params.coat] || COATS[S.coat] || COATS.baio;
-  const base = new THREE.Color(coat[0]), dark = new THREE.Color(coat[1]);
-  const belly = base.clone().lerp(new THREE.Color('#f0e6d6'), species === 'donkey' || species === 'wolf' ? 0.45 : 0.08);
-  const hoof = new THREE.Color(S.digit ? '#2b2826' : '#2a221c');
-  const pinto = coat[2] === 'pinto';
-  const white = new THREE.Color('#ece7de');
-  const noise = (v) => Math.sin(v.x * 7.1 + v.z * 3.3) * Math.cos(v.y * 5.2 - v.z * 2.1) + Math.sin(v.z * 9.7 + v.y * 2.2) * 0.5;
-  const bodyCol = (v, c) => {
-    const t = clamp((v.y - (cy - 0.45 * k)) / (0.8 * k), 0, 1);
-    c.copy(belly).lerp(base, smooth(0.15, 0.7, t));
-    if (pinto && noise(v) > 0.35) c.copy(white);
-    c.multiplyScalar(0.92 + 0.08 * Math.sin(v.z * 13 + v.y * 7));
-    return c;
-  };
-  // ossos: 0 root 1 pelvis 2 chest 3 neck1 4 neck2 5 head ; pernas 6..21 ; rabo 22..24 ; tromba/orelhas 25..
-  const B = { root: 0, pelvis: 1, chest: 2, neck1: 3, neck2: 4, head: 5, tail1: 22, tail2: 23, tail3: 24, trunk1: 25, trunk2: 26, trunk3: 27, earL: 28, earR: 29 };
-  const sk = new Skin();
-  // tronco
-  const rings = [];
-  const st = [[-1.0, 0.04, 0.35, 0.3], [-0.92, 0.0, 0.62, 0.6], [-0.7, 0.03, 0.9, 0.92], [-0.4, 0.0, 0.94, 0.98], [0, -0.03, 0.96, 1.0], [0.35, -0.02, 0.95, 1.0], [0.62, 0.02, 0.9, 1.0], [0.85, 0.06, 0.72, 0.82], [1.0, 0.12, 0.42, 0.5]];
-  const rx0 = 0.34 * k * S.girth, ry0 = 0.36 * k * S.girth;
-  for (const [t, dy, sx, sy] of st) rings.push(ring(DQ < 0.5 ? 10 : 14, 0, cy + dy * k, t * zf * 1.02, rx0 * sx, ry0 * sy, 1.15));
-  const torso = loft(rings);
-  if (S.hump) { const p = torso.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); if (y > cy) p.setY(i, y + 0.45 * k * Math.exp(-((z + 0.05) ** 2) / 0.12) * clamp((y - cy) / (ry0), 0, 1)); } torso.computeVertexNormals(); }
-  sk.add(torso, bodyCol, v => { const w = smooth(zr * 0.4, zf * 0.4, v.z); return [[B.chest, w], [B.pelvis, 1 - w]]; });
-  // pescoço
-  const nRings = [];
-  const n0 = new THREE.Vector3(...J.neck1), n2 = new THREE.Vector3(...J.head), n1 = new THREE.Vector3(...J.neck2);
-  const curve = new THREE.QuadraticBezierCurve3(n0.clone().add(new THREE.Vector3(0, -0.08 * k, -0.1 * k)), n1, n2);
-  const neckR0 = (S.trunk ? 0.42 : species === 'wolf' ? 0.24 : 0.2) * k * S.girth;
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6, p = curve.getPoint(t);
-    const r = lerp(neckR0, neckR0 * (S.trunk ? 0.85 : 0.55), t);
-    nRings.push(ring(DQ < 0.5 ? 8 : 12, 0, p.y, p.z, r * 0.62, r * (species === 'camel' ? 0.75 : 1.05), 1.1));
-  }
-  sk.add(loft(nRings), (v, c) => c.copy(base).lerp(belly, 0.2), v => {
-    const t = clamp((v.y - n0.y) / Math.max(0.01, n2.y - n0.y), 0, 1);
-    if (t < 0.3) { const w = t / 0.3; return [[B.neck1, 0.5 + w * 0.5], [B.chest, 0.5 - w * 0.5]]; }
-    if (t < 0.7) { const w = (t - 0.3) / 0.4; return [[B.neck2, w], [B.neck1, 1 - w]]; }
-    const w = (t - 0.7) / 0.3; return [[B.head, w * 0.5], [B.neck2, 1 - w * 0.5]];
-  });
-  // cabeça
-  const hd = new THREE.Vector3(...J.head);
-  let hl = 0.5 * k, hDir = new THREE.Vector3(0, -0.5, 1).normalize(), hw0 = 0.2 * k;
-  if (S.trunk) trunkHead(sk, R, B, species, base, dark, belly, params);
-  else {
-    hl = 0.55 * k * S.head * (species === 'wolf' ? 0.85 : species === 'elephant' ? 0.55 : 1);
-    hDir = species === 'camel' ? new THREE.Vector3(0, -0.25, 1).normalize() : species === 'wolf' ? new THREE.Vector3(0, -0.15, 1).normalize() : species === 'elephant' ? new THREE.Vector3(0, -0.5, 1).normalize() : new THREE.Vector3(0, -0.75, 0.66).normalize();
-    const hRings = [];
-    hw0 = (species === 'elephant' ? 0.55 : species === 'wolf' ? 0.15 : 0.12) * k * S.head;
-    for (let i = 0; i <= 6; i++) {
-      const t = i / 6, p = hd.clone().addScaledVector(hDir, hl * t);
-      const w = hw0 * lerp(1, S.snout ? 0.35 : species === 'elephant' ? 0.7 : 0.62, t ** 0.8) * (i === 0 ? 0.8 : 1);
-      hRings.push(ring(12, 0, p.y, p.z, w * (species === 'elephant' ? 1 : 0.85), w * (S.snout ? 1.0 - t * 0.3 : 1.25), 1.2));
-    }
-    const muzzle = species === 'horse' || species === 'donkey' ? new THREE.Color('#2a2420').lerp(base, 0.35) : species === 'donkey' ? white : base;
-    sk.add(loft(hRings), (v, c) => { const t = clamp(v.clone().sub(hd).dot(hDir) / hl, 0, 1); return c.copy(base).lerp(species === 'donkey' ? white : muzzle, smooth(0.6, 1, t)); }, () => [[B.head, 1]]);
-    // olhos, orelhas, narinas
-    const eyeY = hd.y + hDir.y * hl * 0.25 + 0.05 * k, eyeZ = hd.z + hDir.z * hl * 0.25;
-    for (const s of [1, -1]) {
-      sk.add(ellip([s * hw0 * 0.82, eyeY, eyeZ], [0.025 * k, 0.03 * k, 0.03 * k], 8, 6), '#0b0a09', () => [[B.head, 1]]);
-      const eb = [s * hw0 * 0.5, hd.y + 0.1 * k, hd.z - 0.02 * k];
-      if (species === 'elephant') {
-        const ear = new THREE.SphereGeometry(1, 12, 8, 0, PI); ear.scale(0.08 * k, 0.55 * k, 0.45 * k); ear.rotateY(s > 0 ? -PI / 2 : PI / 2);
-        ear.translate(s * hw0 * 1.05, hd.y - 0.15 * k, hd.z - 0.15 * k);
-        sk.add(ear, (v, c) => c.copy(base).multiplyScalar(0.92), () => [[s > 0 ? B.earL : B.earR, 1]]);
-      } else {
-        const e = new THREE.ConeGeometry(0.045 * k * S.ears ** 0.5, 0.13 * k * S.ears, 6); e.translate(0, 0.065 * k * S.ears, 0); e.rotateZ(-s * 0.3); e.rotateX(species === 'wolf' ? 0.1 : -0.25); e.translate(...eb);
-        sk.add(e, dark, () => [[s > 0 ? B.earL : B.earR, 1]]);
-      }
-    }
-    // crina / tromba / presas
-    if (species === 'horse' || species === 'donkey') {
-      for (let i = 0; i <= 8; i++) {
-        const t = i / 8, p = curve.getPoint(t * 0.95);
-        const g = new THREE.BoxGeometry(0.035 * k, (species === 'donkey' ? 0.07 : 0.12) * k, 0.1 * k);
-        g.rotateX(-0.6); g.translate(0, p.y + neckR0 * 0.85 * (1 - t * 0.4) + 0.02, p.z - 0.04 * k);
-        sk.add(g, dark, () => [[t < 0.5 ? B.neck1 : t < 0.85 ? B.neck2 : B.head, 1]]);
-      }
-      const fl = new THREE.BoxGeometry(0.03 * k, 0.1 * k, 0.12 * k); fl.rotateX(0.9); fl.translate(0, hd.y + 0.08 * k, hd.z + 0.08 * k);
-      sk.add(fl, dark, () => [[B.head, 1]]);
-    }
-  }
-  // pernas
-  legs.forEach((g, i) => {
-    const b0 = 6 + i * 4, par = g.front ? B.chest : B.pelvis;
-    const thick = (g.front ? 1 : 1.2) * legR;
-    const sock = (v, c) => { c.copy(base).lerp(dark, species === 'horse' || species === 'donkey' ? smooth(0.42 * k, 0.22 * k, v.y) : 0); if (pinto && noise(v) > 0.6) c.copy(white); return c; };
-    sk.add(seg(g.top, g.a, thick * 2.6, thick * 1.7), bodyCol, segW(g.top, g.a, b0, par, b0 + 1));
-    sk.add(seg(g.a, g.b, thick * 1.6, thick * 1.05), sock, segW(g.a, g.b, b0 + 1, b0, b0 + 2));
-    sk.add(seg(g.b, g.c, thick * 0.95, thick * 0.85), sock, segW(g.b, g.c, b0 + 2, b0 + 1, b0 + 3));
-    if (S.trunk) sk.add(seg(g.c, g.d, thick * 1.05, thick * 1.15, 12, 1), '#d8d0c2', () => [[b0 + 3, 1]]);
-    else if (S.digit) { const p = ellip([g.d[0], 0.05 * k, g.d[2] + 0.05 * k], [thick * 1.3, 0.06 * k, thick * 2.2]); sk.add(p, base, () => [[b0 + 3, 1]]); sk.add(seg(g.c, [g.d[0], 0.06 * k, g.d[2]], thick * 0.9, thick * 1.1), base, segW(g.c, g.d, b0 + 3, b0 + 2, null)); }
-    else { sk.add(seg(g.c, [g.d[0], 0.07 * k, g.d[2]], thick * 0.9, thick * 1.0), sock, segW(g.c, g.d, b0 + 3, b0 + 2, null)); sk.add(seg([g.d[0], 0.0, g.d[2]], [g.d[0], 0.08 * k, g.d[2] - 0.01], thick * 1.35, thick * 1.05, 10, 1), hoof, () => [[b0 + 3, 1]]); }
-  });
-  // rabo
-  const tb = [0, cy + 0.12 * k, zr * 1.0];
-  const tt = S.tail;
-  const t1 = [0, tb[1] - (tt === 'bushy' ? 0.05 : 0.15) * k, tb[2] - 0.15 * k], t2 = [0, tb[1] - (tt === 'bushy' ? 0.25 : 0.5) * k, tb[2] - (tt === 'bushy' ? 0.45 : 0.25) * k], t3 = [0, tb[1] - (tt === 'bushy' ? 0.45 : 0.85) * k, tb[2] - (tt === 'bushy' ? 0.7 : 0.3) * k];
-  const tr = tt === 'horse' ? 0.07 : tt === 'bushy' ? 0.1 : 0.03;
-  const tailC = tt === 'bushy' ? base : dark;
-  sk.add(seg(tb, t1, 0.05 * k, tr * k, 8, 2), tailC, segW(tb, t1, B.tail1, B.pelvis, B.tail2));
-  sk.add(seg(t1, t2, tr * k * (tt === 'bushy' ? 1.4 : 1), tr * k * (tt === 'horse' ? 1.3 : 1.2), 8, 3), tailC, segW(t1, t2, B.tail2, B.tail1, B.tail3));
-  sk.add(seg(t2, t3, tr * k * 1.25, tt === 'thin' || tt === 'tuft' ? 0.02 * k : tr * k * 0.6, 8, 3), tailC, segW(t2, t3, B.tail3, B.tail2, null));
-  if (tt === 'tuft' || tt === 'thin') sk.add(ellip(t3, [0.04 * k, 0.09 * k, 0.04 * k], 6, 5), dark, () => [[B.tail3, 1]]);
-  // arreios / sela / armadura / liteira (elefante)
-  const tack = species === 'horse' || species === 'donkey' || species === 'camel' ? TACK[params.tack || (species === 'horse' ? 'medieval' : 'moderna')] : species === 'wolf' ? TACK[params.tack || 'moderna'] : null;
-  const sz = (species === 'camel' ? -0.25 : 0.05) * k, sy = R.by + (S.hump ? 0.42 * k : 0.02);
-  const W2 = v => { const w = smooth(zr * 0.4, zf * 0.4, v.z); return [[B.chest, w], [B.pelvis, 1 - w]]; };
-  if (tack) {
-    const bl = new THREE.CylinderGeometry(rx0 * 1.06, rx0 * 1.06, 0.62 * k, 16, 1, true, -PI * 0.75, PI * 1.5); bl.rotateX(PI / 2); bl.rotateZ(PI); bl.scale(1, 1.02, 1); bl.translate(0, cy + 0.02 * k, sz);
-    sk.add(bl, tack.blanket, W2);
-    const sd = ellip([0, sy + 0.02, sz], [rx0 * 0.62, 0.07 * k, 0.3 * k], 12, 6); sk.add(sd, tack.saddle, W2);
-    sk.add(ellip([0, sy + 0.08, sz + 0.24 * k], [0.08 * k, 0.07 * k, 0.05 * k], 8, 5), tack.saddle, W2);
-    for (const s of [1, -1]) {
-      sk.add(seg([s * rx0 * 1.02, sy, sz], [s * rx0 * 1.08, cy - 0.25 * k, sz], 0.012, 0.012, 5, 1), '#20160e', W2);
-      const st = new THREE.TorusGeometry(0.05 * k, 0.012, 5, 10); st.translate(s * rx0 * 1.08, cy - 0.3 * k, sz); sk.add(st, '#8a8f96', W2);
-    }
-    // cabeçada + rédeas
-    const mz = hd.clone().addScaledVector(hDir, hl * 0.62);
-    const nb2 = new THREE.TorusGeometry(hw0 * 0.75, 0.012, 5, 14); nb2.rotateX(PI / 2 + Math.atan2(hDir.z, -hDir.y) * 0); nb2.scale(1, 1, 1.25); nb2.rotateX(Math.atan2(hDir.z, hDir.y)); nb2.translate(mz.x, mz.y, mz.z);
-    sk.add(nb2, '#20160e', () => [[B.head, 1]]);
-    if (tack.armor) {
-      const ch = ellip([0, hd.y + hDir.y * hl * 0.4 + 0.04, hd.z + hDir.z * hl * 0.4], [hw0 * 0.9, 0.05 * k, hl * 0.45], 10, 6); ch.rotateX(0); sk.add(ch, '#a0a6ad', () => [[B.head, 1]]);
-      const sk2 = new THREE.CylinderGeometry(rx0 * 1.12, rx0 * 1.25, 0.6 * k, 18, 1, true); sk2.translate(0, cy - 0.32 * k, zr * 0.35); sk.add(sk2, tack.blanket, W2);
-      const sk3 = new THREE.CylinderGeometry(rx0 * 1.12, rx0 * 1.25, 0.6 * k, 18, 1, true); sk3.translate(0, cy - 0.32 * k, zf * 0.4); sk.add(sk3, tack.blanket, W2);
-    }
-  }
-  if (species === 'elephant') {
-    const hw = new THREE.BoxGeometry(1.3 * k * 0.5, 0.12, 1.4 * k * 0.5); hw.translate(0, R.by + 0.08, 0); sk.add(hw, '#6a3a1c', W2);
-    const cl = new THREE.CylinderGeometry(0.85, 0.95, 0.5, 20, 1, true); cl.scale(1, 1, 1.1); cl.translate(0, R.by - 0.15, 0); sk.add(cl, '#8a1f2a', W2);
-    for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) sk.add(seg([x, R.by + 0.12, z], [x, R.by + 1.05, z], 0.03, 0.03, 6, 1), '#c9a24a', W2);
-    const roof = new THREE.ConeGeometry(0.95, 0.5, 4); roof.rotateY(PI / 4); roof.translate(0, R.by + 1.3, 0); sk.add(roof, '#b8862f', W2);
-    for (const s of [1, -1]) { const rail = new THREE.BoxGeometry(1.2, 0.06, 0.06); rail.translate(0, R.by + 0.45, s * 0.6); sk.add(rail, '#c9a24a', W2); }
-  }
-  if (species === 'mammoth') {
-    // pelagem: tufos no corpo todo e "saia" de pelo comprido na barriga
-    const G = S.girth, rx = 0.34 * k * G, ry = 0.36 * k * G;
-    const zW = v => { const w = smooth(zr * 0.4, zf * 0.4, v.z); return [[B.chest, w], [B.pelvis, 1 - w]]; };
-    const far = DQ < 0.5;
-    furTufts(sk, R, B, [[[0, cy + 0.02 * k, zf * 0.38], [rx * 1.0, ry * 1.0, zf * 0.62], far ? 40 : 120, zW, -0.35], [[0, cy, zr * 0.38], [rx * 0.98, ry * 0.98, -zr * 0.62], far ? 34 : 100, zW, -0.35]], dark, base, 3);
-    let seed = 77; const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-    for (let i = 0, nS = far ? 34 : 70; i < nS; i++) {
-      const a = PI * (0.15 + 0.7 * rnd()) * (rnd() > 0.5 ? 1 : -1) + PI / 2, z = (rnd() * 2 - 1) * zf * 0.85;
-      const x = Math.cos(a) * rx * 0.95, y = cy - Math.abs(Math.sin(a)) * ry * 0.85;
-      const len = (0.35 + rnd() * 0.3) * k;
-      const strand = DQ >= 1 ? new THREE.ConeGeometry(0.05 * k, len, 4) : new THREE.ConeGeometry(0.055 * k, len, 3, 1, true); strand.translate(x, y - len / 2 + 0.04 * k, z);
-      sk.add(strand, new THREE.Color().copy(dark).lerp(base, rnd() * 0.4), zW);
-    }
-    // plataforma de guerra: assoalho, ameias, escudos e estandartes
-    const by = R.by + 0.06;
-    const deck = new THREE.BoxGeometry(1.25 * k * 0.55, 0.1, 1.5 * k * 0.55); deck.translate(0, by + 0.06, -0.05); sk.add(deck, '#5a3418', W2);
-    const cl = new THREE.CylinderGeometry(rx * 1.05, rx * 1.12, 0.6 * k, nq(22, 12), 1, true); cl.scale(1, 1, 1.15); cl.translate(0, cy + 0.18 * k, -0.05); sk.add(cl, '#5e2580', W2);
-    const trimR = new THREE.TorusGeometry(rx * 1.12, 0.02 * k, 3, nq(26, 12)); trimR.rotateX(PI / 2); trimR.scale(1, 1, 1.15); trimR.translate(0, cy - 0.12 * k, -0.05); sk.add(trimR, '#d6ad3c', W2);
-    const hwx = 1.25 * k * 0.275, hwz = 1.5 * k * 0.275;
-    for (const [x, z, w, d] of [[hwx, 0, 0.06, hwz * 2], [-hwx, 0, 0.06, hwz * 2], [0, hwz, hwx * 2, 0.06], [0, -hwz, hwx * 2, 0.06]]) {
-      const r = new THREE.BoxGeometry(w, 0.32, d); r.translate(x, by + 0.27, z - 0.05); sk.add(r, '#6a3a1c', W2);
-      const n = far ? 0 : Math.round(Math.max(w, d) / 0.22); // ameias: só de perto
-      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n - 0.5; const m = new THREE.BoxGeometry(w > d ? 0.11 : 0.08, 0.14, w > d ? 0.08 : 0.11); m.translate(x + (w > d ? t * w : 0), by + 0.49, z - 0.05 + (w > d ? 0 : t * d)); sk.add(m, '#6a3a1c', W2); }
-    }
-    for (const sx of [1, -1]) for (const z of [-0.35, 0.3]) { const sh = new THREE.CylinderGeometry(0.2, 0.2, 0.04, nq(14, 6)); sh.rotateZ(PI / 2); sh.translate(sx * (hwx + 0.04), by + 0.22, z); sk.add(sh, z > 0 ? '#c9a24a' : '#8d949c', W2); }
-    for (const sx of [1, -1]) {
-      sk.add(seg([sx * hwx, by + 0.1, -hwz - 0.05], [sx * hwx, by + 1.55, -hwz - 0.05], 0.025, 0.02, 6, 1), '#3b2412', W2);
-      const fl = new THREE.BufferGeometry(); fl.setAttribute('position', new THREE.Float32BufferAttribute([sx * hwx, by + 1.5, -hwz - 0.05, sx * hwx, by + 1.05, -hwz - 0.05, sx * hwx, by + 1.28, -hwz - 0.75, sx * hwx + 0.001, by + 1.5, -hwz - 0.05, sx * hwx + 0.001, by + 1.28, -hwz - 0.75, sx * hwx + 0.001, by + 1.05, -hwz - 0.05], 3)); fl.setIndex([0, 1, 2, 3, 4, 5]); fl.computeVertexNormals();
-      sk.add(fl, '#7a2fa0', W2);
-    }
-  }
-  const g = sk.build();
-  g.userData.shared = true;
-  const out = { g, R, B };
-  _cache.set(key, out);
-  return out;
+  try { return buildMeshV6(species, params, key); } finally { DQ = 1; }
 }
 
-// ------------------------------------------------------------------ V5 (30): malhas novas das montarias
-// Proporções reais (dorso alto, barriga funda, pernas compridas com canela fina), tronco com cernelha/garupa/barriga,
-// pescoço arqueado, cabeça com seções perpendiculares ao focinho (antes os anéis ficavam no plano XY e a cabeça saía
-// "torta"), olhos/narinas/boca, orelhas por espécie, crina em mechas e topete, cauda de crina, joelhos/jarretes/boletos
-// marcados, cascos/patas/almofadas, pelagem por vértice (pontas escuras, barriga clara, tordilho rodado, malhado) e
-// arreios completos (manta, sela com patilha e arção, cilha, loros e estribos, cabeçada, bridão e rédeas; armadura de
-// guerra: testeira, peitoral, crineira e capa). Continua UMA malha com pele e ossada (1 desenho), com malha de longe.
+// ------------------------------------------------------------------ V6 (F): corpo contínuo por estações
+// Cada estação é uma seção do corpo dada pelo ponto de CIMA e o de BAIXO no perfil (vista de lado), a meia largura e a
+// forma: [zCima, yCima, zBaixo, yBaixo, meiaLargura, c (altura da parte mais larga: 0 embaixo .. 1 em cima), afina em
+// cima, afina embaixo, quadratura em cima, quadratura embaixo, nw (0 = tronco … 1 = fim do pescoço, dentro da cabeça)].
+// Medidas em metros do animal de referência `ref` = [zf, cy, meia profundidade, meia largura] (se as proporções da
+// espécie mudarem, tudo acompanha; o fim do pescoço é levado até a cabeça da ossada). bumps: [x, y, z, σx, σy, σz,
+// amplitude] (x > 0 vale dos dois lados; x = 0 no meio) — espádua, ponta do ombro, anca, coxa, vazio, sulco da garupa.
+const BODY = {
+  horse: {
+    ref: [0.875, 1.176, 0.328, 0.34], head: [1.165, 1.899], tail: [-0.93, 1.43], mane: [9.3, 15.4],
+    st: [
+      [-0.955, 1.33, -0.955, 1.17, 0.05, 0.5, 1, 1, 2, 2, 0],
+      [-0.93, 1.45, -0.925, 1.04, 0.17, 0.55, 0.85, 0.8, 2.2, 2, 0],
+      [-0.86, 1.535, -0.84, 0.94, 0.265, 0.55, 0.9, 0.85, 2.4, 2.1, 0],
+      [-0.72, 1.575, -0.70, 0.93, 0.315, 0.58, 0.92, 0.88, 2.6, 2.2, 0],
+      [-0.52, 1.57, -0.51, 0.99, 0.325, 0.55, 0.92, 0.88, 2.5, 2.2, 0],
+      [-0.30, 1.525, -0.29, 0.95, 0.325, 0.5, 0.88, 0.85, 2.3, 2.1, 0],
+      [-0.05, 1.49, -0.05, 0.88, 0.335, 0.47, 0.82, 0.85, 2.2, 2.05, 0],
+      [0.18, 1.49, 0.19, 0.845, 0.335, 0.47, 0.8, 0.82, 2.2, 2.0, 0],
+      [0.36, 1.53, 0.40, 0.84, 0.31, 0.48, 0.7, 0.84, 2.1, 2.1, 0],
+      [0.47, 1.585, 0.58, 0.88, 0.275, 0.5, 0.55, 0.8, 2.0, 2.1, 0],
+      [0.545, 1.635, 0.76, 0.98, 0.24, 0.5, 0.45, 0.72, 1.9, 2.1, 0.08],
+      [0.62, 1.69, 0.885, 1.13, 0.20, 0.5, 0.42, 0.7, 1.9, 2.2, 0.2],
+      [0.72, 1.76, 0.95, 1.33, 0.155, 0.5, 0.45, 0.75, 1.9, 2.1, 0.35],
+      [0.85, 1.835, 1.01, 1.52, 0.13, 0.5, 0.5, 0.8, 1.9, 2.1, 0.52],
+      [0.99, 1.895, 1.06, 1.665, 0.115, 0.5, 0.55, 0.8, 2.0, 2.1, 0.7],
+      [1.11, 1.945, 1.09, 1.765, 0.10, 0.5, 0.6, 0.8, 2.0, 2.0, 0.88],
+      [1.17, 1.95, 1.13, 1.80, 0.05, 0.5, 0.8, 0.8, 2, 2, 1],
+    ],
+    bumps: [[0.30, 1.25, 0.50, 0.10, 0.20, 0.14, 0.022], [0.20, 1.08, 0.83, 0.09, 0.09, 0.08, 0.02], [0.27, 1.47, -0.50, 0.07, 0.07, 0.08, 0.022], [0.2, 0.98, 0.55, 0.07, 0.1, 0.1, 0.018], [0.23, 1.02, -0.45, 0.07, 0.08, 0.08, 0.016],
+      [0.30, 1.15, -0.72, 0.10, 0.20, 0.16, 0.02], [0.32, 1.30, -0.30, 0.10, 0.10, 0.10, -0.016], [0, 1.58, -0.62, 0.035, 0.05, 0.28, -0.012], [0, 1.62, 0.52, 0.03, 0.05, 0.08, 0.01]],
+  },
+  donkey: {
+    ref: [0.725, 0.923, 0.286, 0.29], head: [0.901, 1.447], tail: [-0.77, 1.12], mane: [9.5, 15.3],
+    st: [
+      [-0.79, 1.05, -0.79, 0.93, 0.04, 0.5, 1, 1, 2, 2, 0],
+      [-0.77, 1.13, -0.765, 0.82, 0.14, 0.55, 0.85, 0.8, 2.2, 2, 0],
+      [-0.71, 1.195, -0.695, 0.74, 0.21, 0.55, 0.85, 0.85, 2.3, 2.1, 0],
+      [-0.60, 1.235, -0.585, 0.72, 0.255, 0.56, 0.88, 0.88, 2.4, 2.2, 0],
+      [-0.43, 1.24, -0.42, 0.76, 0.27, 0.53, 0.88, 0.88, 2.4, 2.2, 0],
+      [-0.25, 1.215, -0.24, 0.70, 0.285, 0.5, 0.86, 0.86, 2.3, 2.1, 0],
+      [-0.03, 1.195, -0.03, 0.64, 0.295, 0.46, 0.82, 0.88, 2.2, 2.05, 0],
+      [0.15, 1.19, 0.16, 0.62, 0.29, 0.46, 0.8, 0.84, 2.2, 2.0, 0],
+      [0.31, 1.215, 0.34, 0.62, 0.27, 0.48, 0.7, 0.84, 2.1, 2.1, 0],
+      [0.40, 1.24, 0.49, 0.65, 0.245, 0.5, 0.58, 0.8, 2.0, 2.1, 0],
+      [0.46, 1.27, 0.61, 0.73, 0.215, 0.5, 0.5, 0.72, 1.95, 2.1, 0.08],
+      [0.53, 1.31, 0.71, 0.86, 0.18, 0.5, 0.48, 0.7, 1.95, 2.2, 0.2],
+      [0.61, 1.365, 0.77, 1.0, 0.155, 0.5, 0.5, 0.75, 1.95, 2.1, 0.35],
+      [0.71, 1.42, 0.82, 1.14, 0.135, 0.5, 0.55, 0.8, 1.95, 2.1, 0.52],
+      [0.81, 1.47, 0.865, 1.27, 0.12, 0.5, 0.6, 0.8, 2.0, 2.1, 0.7],
+      [0.90, 1.505, 0.89, 1.36, 0.105, 0.5, 0.62, 0.8, 2.0, 2.0, 0.88],
+      [0.95, 1.51, 0.925, 1.39, 0.05, 0.5, 0.8, 0.8, 2, 2, 1],
+    ],
+    bumps: [[0.25, 1.0, 0.40, 0.08, 0.16, 0.11, 0.016], [0.16, 0.85, 0.68, 0.07, 0.07, 0.07, 0.015], [0.21, 1.17, -0.41, 0.06, 0.06, 0.07, 0.016], [0.24, 0.92, -0.58, 0.08, 0.16, 0.13, 0.014]],
+  },
+  camel: {
+    ref: [0.95, 1.44, 0.36, 0.404], head: [1.698, 2.654], tail: [-0.98, 1.75],
+    st: [
+      [-1.0, 1.68, -1.0, 1.52, 0.05, 0.5, 1, 1, 2, 2, 0],
+      [-0.97, 1.79, -0.965, 1.37, 0.17, 0.55, 0.85, 0.8, 2.2, 2, 0],
+      [-0.89, 1.86, -0.87, 1.24, 0.25, 0.55, 0.85, 0.75, 2.3, 2.1, 0],
+      [-0.74, 1.92, -0.72, 1.18, 0.30, 0.55, 0.85, 0.78, 2.3, 2.2, 0],
+      [-0.58, 2.06, -0.56, 1.17, 0.325, 0.52, 0.75, 0.8, 2.1, 2.2, 0],
+      [-0.43, 2.30, -0.41, 1.13, 0.34, 0.45, 0.55, 0.84, 2.0, 2.1, 0],
+      [-0.29, 2.45, -0.27, 1.09, 0.35, 0.42, 0.45, 0.86, 2.0, 2.05, 0],
+      [-0.12, 2.40, -0.11, 1.07, 0.355, 0.43, 0.48, 0.86, 2.0, 2.05, 0],
+      [0.05, 2.18, 0.06, 1.07, 0.35, 0.47, 0.6, 0.84, 2.05, 2.0, 0],
+      [0.22, 1.95, 0.24, 1.08, 0.34, 0.5, 0.75, 0.78, 2.1, 2.0, 0],
+      [0.40, 1.86, 0.43, 1.08, 0.31, 0.5, 0.7, 0.7, 2.1, 2.0, 0],
+      [0.55, 1.84, 0.62, 1.10, 0.27, 0.5, 0.6, 0.62, 2.0, 2.0, 0],
+      [0.66, 1.83, 0.82, 1.20, 0.23, 0.5, 0.5, 0.62, 1.95, 2.1, 0.06],
+      [0.78, 1.82, 0.97, 1.33, 0.19, 0.5, 0.48, 0.68, 1.95, 2.2, 0.15],
+      [0.95, 1.84, 1.12, 1.47, 0.15, 0.5, 0.5, 0.72, 1.95, 2.1, 0.26],
+      [1.15, 1.87, 1.27, 1.60, 0.12, 0.5, 0.55, 0.78, 1.95, 2.1, 0.38],
+      [1.38, 1.90, 1.46, 1.68, 0.105, 0.5, 0.6, 0.8, 2.0, 2.1, 0.52],
+      [1.56, 1.95, 1.62, 1.72, 0.10, 0.5, 0.62, 0.8, 2.0, 2.1, 0.6],
+      [1.62, 2.05, 1.77, 1.86, 0.095, 0.5, 0.62, 0.8, 2.0, 2.0, 0.68],
+      [1.62, 2.25, 1.80, 2.18, 0.09, 0.5, 0.65, 0.8, 2.0, 2.0, 0.78],
+      [1.64, 2.45, 1.79, 2.44, 0.085, 0.5, 0.65, 0.8, 2.0, 2.0, 0.88],
+      [1.66, 2.62, 1.78, 2.58, 0.08, 0.5, 0.65, 0.8, 2.0, 2.0, 0.96],
+      [1.68, 2.68, 1.76, 2.62, 0.04, 0.5, 0.8, 0.8, 2, 2, 1],
+    ],
+    bumps: [[0.33, 1.6, 0.6, 0.1, 0.2, 0.15, 0.02], [0.3, 1.86, -0.72, 0.07, 0.07, 0.08, 0.02], [0, 1.1, 0.62, 0.09, 0.05, 0.1, 0.035]],
+  },
+  wolf: {
+    ref: [0.85, 0.972, 0.304, 0.262], head: [1.084, 1.361], tail: [-0.87, 1.19],
+    st: [
+      [-0.90, 1.15, -0.90, 1.03, 0.04, 0.5, 1, 1, 2, 2, 0],
+      [-0.88, 1.21, -0.875, 0.95, 0.13, 0.55, 0.85, 0.8, 2.1, 2, 0],
+      [-0.80, 1.245, -0.79, 0.88, 0.19, 0.55, 0.85, 0.75, 2.2, 2.1, 0],
+      [-0.66, 1.255, -0.65, 0.87, 0.215, 0.55, 0.85, 0.75, 2.2, 2.1, 0],
+      [-0.48, 1.255, -0.47, 0.92, 0.20, 0.55, 0.85, 0.78, 2.2, 2.0, 0],
+      [-0.30, 1.255, -0.29, 0.91, 0.19, 0.55, 0.85, 0.75, 2.1, 2.0, 0],
+      [-0.12, 1.26, -0.11, 0.82, 0.215, 0.52, 0.82, 0.7, 2.1, 2.0, 0],
+      [0.08, 1.27, 0.09, 0.72, 0.245, 0.5, 0.78, 0.66, 2.1, 1.95, 0],
+      [0.26, 1.29, 0.28, 0.66, 0.255, 0.52, 0.72, 0.62, 2.1, 1.95, 0],
+      [0.40, 1.31, 0.44, 0.645, 0.245, 0.53, 0.65, 0.64, 2.0, 1.95, 0],
+      [0.50, 1.335, 0.60, 0.68, 0.23, 0.53, 0.6, 0.62, 2.0, 1.95, 0.06],
+      [0.58, 1.36, 0.70, 0.79, 0.205, 0.53, 0.62, 0.62, 2.0, 2.0, 0.18],
+      [0.67, 1.385, 0.79, 0.92, 0.185, 0.52, 0.64, 0.7, 2.0, 2.0, 0.32],
+      [0.78, 1.405, 0.89, 1.05, 0.165, 0.52, 0.66, 0.75, 2.0, 2.0, 0.48],
+      [0.90, 1.415, 0.98, 1.15, 0.145, 0.5, 0.68, 0.78, 2.0, 2.0, 0.64],
+      [1.0, 1.42, 1.05, 1.22, 0.125, 0.5, 0.7, 0.8, 2.0, 2.0, 0.8],
+      [1.08, 1.41, 1.1, 1.27, 0.10, 0.5, 0.72, 0.8, 2.0, 2.0, 0.92],
+      [1.13, 1.40, 1.14, 1.30, 0.05, 0.5, 0.8, 0.8, 2, 2, 1],
+    ],
+    bumps: [[0.22, 1.08, 0.45, 0.08, 0.15, 0.12, 0.014], [0.18, 1.13, -0.62, 0.08, 0.14, 0.13, 0.014]],
+  },
+  bear: {
+    ref: [0.875, 1.008, 0.388, 0.412], head: [1.1, 1.27], tail: [-0.9, 1.18],
+    st: [
+      [-0.92, 1.12, -0.92, 0.96, 0.06, 0.5, 1, 1, 2, 2, 0],
+      [-0.89, 1.24, -0.885, 0.82, 0.20, 0.52, 0.85, 0.85, 2.1, 2.0, 0],
+      [-0.80, 1.31, -0.79, 0.72, 0.30, 0.52, 0.88, 0.85, 2.2, 2.1, 0],
+      [-0.64, 1.35, -0.63, 0.68, 0.36, 0.5, 0.88, 0.86, 2.2, 2.1, 0],
+      [-0.44, 1.37, -0.43, 0.66, 0.385, 0.5, 0.86, 0.88, 2.2, 2.1, 0],
+      [-0.20, 1.385, -0.20, 0.63, 0.40, 0.48, 0.85, 0.88, 2.2, 2.1, 0],
+      [0.04, 1.41, 0.04, 0.62, 0.40, 0.47, 0.82, 0.86, 2.2, 2.1, 0],
+      [0.24, 1.48, 0.25, 0.615, 0.395, 0.46, 0.75, 0.84, 2.1, 2.1, 0],
+      [0.40, 1.55, 0.43, 0.63, 0.38, 0.46, 0.68, 0.8, 2.0, 2.1, 0],
+      [0.53, 1.56, 0.60, 0.68, 0.35, 0.47, 0.66, 0.78, 2.0, 2.1, 0],
+      [0.65, 1.52, 0.76, 0.77, 0.31, 0.5, 0.7, 0.78, 2.0, 2.1, 0.1],
+      [0.77, 1.46, 0.88, 0.88, 0.27, 0.5, 0.75, 0.8, 2.0, 2.1, 0.28],
+      [0.89, 1.40, 0.98, 0.98, 0.23, 0.5, 0.78, 0.82, 2.0, 2.0, 0.48],
+      [1.0, 1.35, 1.07, 1.06, 0.20, 0.5, 0.8, 0.82, 2.0, 2.0, 0.68],
+      [1.1, 1.31, 1.14, 1.12, 0.16, 0.5, 0.8, 0.82, 2.0, 2.0, 0.86],
+      [1.17, 1.29, 1.19, 1.15, 0.08, 0.5, 0.8, 0.8, 2, 2, 1],
+    ],
+    bumps: [[0, 1.57, 0.47, 0.18, 0.08, 0.2, 0.03], [0.36, 1.05, 0.45, 0.12, 0.2, 0.17, 0.025], [0.34, 1.05, -0.62, 0.12, 0.2, 0.17, 0.025]],
+  },
+  elephant: {
+    ref: [1.3, 2.001, 0.725, 0.832], head: [1.516, 2.289], tail: [-1.36, 2.2],
+    st: [
+      [-1.38, 2.08, -1.38, 1.80, 0.14, 0.5, 1, 1, 2, 2, 0],
+      [-1.33, 2.34, -1.32, 1.50, 0.42, 0.52, 0.9, 0.85, 2.2, 2.0, 0],
+      [-1.2, 2.51, -1.17, 1.32, 0.6, 0.52, 0.9, 0.85, 2.3, 2.1, 0],
+      [-0.95, 2.645, -0.93, 1.25, 0.7, 0.5, 0.88, 0.85, 2.3, 2.1, 0],
+      [-0.6, 2.735, -0.58, 1.20, 0.76, 0.48, 0.85, 0.86, 2.3, 2.1, 0],
+      [-0.22, 2.785, -0.22, 1.16, 0.79, 0.47, 0.82, 0.88, 2.2, 2.1, 0],
+      [0.15, 2.79, 0.15, 1.165, 0.785, 0.47, 0.8, 0.87, 2.2, 2.1, 0],
+      [0.48, 2.755, 0.50, 1.22, 0.75, 0.48, 0.78, 0.84, 2.2, 2.1, 0],
+      [0.78, 2.69, 0.83, 1.33, 0.68, 0.5, 0.75, 0.8, 2.2, 2.1, 0],
+      [1.02, 2.6, 1.10, 1.5, 0.58, 0.52, 0.75, 0.8, 2.1, 2.1, 0.1],
+      [1.24, 2.54, 1.32, 1.66, 0.5, 0.52, 0.75, 0.82, 2.1, 2.1, 0.3],
+      [1.46, 2.53, 1.52, 1.79, 0.42, 0.52, 0.78, 0.85, 2.1, 2.1, 0.55],
+      [1.7, 2.52, 1.74, 1.9, 0.34, 0.52, 0.8, 0.85, 2.0, 2.0, 0.8],
+      [1.95, 2.48, 1.98, 2.0, 0.24, 0.5, 0.8, 0.85, 2.0, 2.0, 1],
+    ],
+    bumps: [[0.68, 1.95, 0.72, 0.18, 0.4, 0.28, 0.04], [0.62, 2.0, -0.92, 0.2, 0.4, 0.3, 0.04], [0, 2.8, -0.05, 0.12, 0.08, 0.5, 0.025], [0.74, 2.2, -0.35, 0.15, 0.2, 0.25, -0.025]],
+  },
+  mammoth: {
+    ref: [1.375, 2.112, 0.858, 0.9958], head: [1.595, 2.475], tail: [-1.44, 2.35],
+    st: [
+      [-1.46, 2.25, -1.46, 1.95, 0.16, 0.5, 1, 1, 2, 2, 0],
+      [-1.40, 2.48, -1.39, 1.62, 0.48, 0.52, 0.9, 0.85, 2.2, 2.0, 0],
+      [-1.26, 2.64, -1.23, 1.45, 0.68, 0.52, 0.9, 0.85, 2.3, 2.1, 0],
+      [-1.0, 2.76, -0.98, 1.38, 0.8, 0.5, 0.88, 0.85, 2.3, 2.1, 0],
+      [-0.62, 2.86, -0.6, 1.32, 0.86, 0.48, 0.86, 0.86, 2.3, 2.1, 0],
+      [-0.22, 2.93, -0.22, 1.29, 0.89, 0.47, 0.84, 0.88, 2.2, 2.1, 0],
+      [0.14, 3.0, 0.14, 1.29, 0.89, 0.47, 0.8, 0.87, 2.2, 2.1, 0],
+      [0.44, 3.04, 0.46, 1.33, 0.86, 0.48, 0.72, 0.84, 2.1, 2.1, 0],
+      [0.72, 3.07, 0.78, 1.43, 0.79, 0.5, 0.62, 0.8, 2.0, 2.1, 0],
+      [0.98, 3.12, 1.06, 1.6, 0.68, 0.52, 0.6, 0.8, 2.0, 2.1, 0.1],
+      [1.18, 3.03, 1.30, 1.78, 0.58, 0.52, 0.65, 0.82, 2.0, 2.1, 0.3],
+      [1.36, 2.94, 1.50, 1.93, 0.5, 0.52, 0.7, 0.85, 2.0, 2.0, 0.55],
+      [1.58, 2.92, 1.68, 2.04, 0.42, 0.52, 0.75, 0.85, 2.0, 2.0, 0.8],
+      [1.85, 2.9, 1.9, 2.15, 0.3, 0.5, 0.8, 0.85, 2.0, 2.0, 1],
+    ],
+    bumps: [[0, 3.14, 0.98, 0.3, 0.1, 0.28, 0.04], [0.8, 2.1, 0.8, 0.2, 0.45, 0.3, 0.04], [0.72, 2.1, -0.95, 0.2, 0.45, 0.3, 0.04]],
+  },
+};
+function crv(a, b, c, d, t) { const t2 = t * t, t3 = t2 * t; return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3); }
+/** Estação interpolada (Catmull-Rom em todos os números) no índice fracionário f. */
+function stAt(S, f, out) {
+  const n = S.length, i = Math.min(n - 2, Math.max(0, Math.floor(f))), t = clamp(f - i, 0, 1);
+  const A = S[Math.max(0, i - 1)], B = S[i], C = S[i + 1], D = S[Math.min(n - 1, i + 2)];
+  for (let j = 0; j < B.length; j++) out[j] = crv(A[j], B[j], C[j], D[j], t);
+  return out;
+}
+/** Corpo de uma espécie: estações já em metros da espécie + seção interpolada + ponto da superfície. */
+function makeBody(species, R) {
+  const D = BODY[species] || BODY.horse;
+  const [zf0, cy0, rd0, rx00] = D.ref;
+  const kz = R.zf / zf0, ky = R.rd / rd0, kx = (0.34 * R.k * R.S.girth) / rx00;
+  const Y = y => R.cy + (y - cy0) * ky;
+  const S = D.st.map(s => [s[0] * kz, Y(s[1]), s[2] * kz, Y(s[3]), s[4] * kx, s[5], s[6], s[7], s[8], s[9], s[10]]);
+  // o fim do pescoço vai até a cabeça da ossada (vale quando as proporções da espécie mudam)
+  const dz = R.J.head[2] - D.head[0] * kz, dy = R.J.head[1] - Y(D.head[1]);
+  if (Math.abs(dz) + Math.abs(dy) > 1e-4) for (const s of S) { s[0] += dz * s[10]; s[2] += dz * s[10]; s[1] += dy * s[10]; s[3] += dy * s[10]; }
+  const bumps = (D.bumps || []).map(b => [b[0] * kx, Y(b[1]), b[2] * kz, b[3] * kx, b[4] * ky, b[5] * kz, b[6] * kx]);
+  const tmp = new Array(11);
+  /** Seção no índice f → { cz, cy (centro), vz, vy (eixo de baixo p/ cima), W, rT, rB, wT, wB, eT, eB, nw }. */
+  const ring = (f, o = {}) => {
+    const s = stAt(S, f, tmp);
+    const dzs = s[0] - s[2], dys = s[1] - s[3], Hh = Math.hypot(dzs, dys) || 1e-6, c = clamp(s[5], 0.05, 0.95);
+    o.f = f; o.vz = dzs / Hh; o.vy = dys / Hh; o.cz = s[2] + dzs * c; o.cy = s[3] + dys * c; o.rT = Hh * (1 - c); o.rB = Hh * c;
+    o.W = Math.max(0.004, s[4]); o.wT = clamp(s[6], 0.2, 1); o.wB = clamp(s[7], 0.2, 1); o.eT = 2 / Math.max(1.2, s[8]); o.eB = 2 / Math.max(1.2, s[9]); o.nw = clamp(s[10], 0, 1);
+    return o;
+  };
+  const bumpAt = (x, y, z) => {
+    let d = 0;
+    for (const b of bumps) {
+      const ex = b[0] > 0 ? (Math.abs(x) - b[0]) / b[3] : x / b[3], ey = (y - b[1]) / b[4], ez = (z - b[2]) / b[5];
+      const q = ex * ex + ey * ey + ez * ez;
+      if (q < 9) d += b[6] * Math.exp(-q);
+    }
+    return d;
+  };
+  /** Ponto da superfície na seção o, ângulo a (0 = lado +x na parte mais larga, π/2 = em cima), afastado `off`. */
+  const point = (o, a, off, out) => {
+    const cs = Math.cos(a), sn = Math.sin(a), up = sn >= 0, e = up ? o.eT : o.eB, rv = up ? o.rT : o.rB;
+    const X = Math.sign(cs) * Math.abs(cs) ** e, Yv = Math.sign(sn) * Math.abs(sn) ** e;
+    const tp = 1 - (1 - (up ? o.wT : o.wB)) * Math.abs(Yv) ** 1.6;
+    const x = X * o.W * tp, v = Yv * rv;
+    let nx = x / (o.W * o.W), nv = v / (rv * rv); const nl = Math.hypot(nx, nv) || 1; nx /= nl; nv /= nl;
+    const px = x, py = o.cy + o.vy * v, pz = o.cz + o.vz * v;
+    const d = off + (bumps.length ? bumpAt(px, py, pz) : 0);
+    return out.set(px + nx * d, py + o.vy * nv * d, pz + o.vz * nv * d);
+  };
+  let fBody = 0;
+  while (fBody < S.length - 1 && S[fBody + 1][10] === 0) fBody++;
+  const zs = [];
+  for (let i = 0; i <= fBody * 8; i++) zs.push(ring(i / 8).cz);
+  /** Índice da seção do TRONCO cujo centro está em z (para manta, sela, cilha, capa e pelo). */
+  const fAtZ = z => { if (z <= zs[0]) return 0; for (let i = 1; i < zs.length; i++) if (z <= zs[i]) return (i - 1 + (z - zs[i - 1]) / Math.max(1e-6, zs[i] - zs[i - 1])) / 8; return fBody; };
+  const _t = new THREE.Vector3();
+  const topY = z => point(ring(fAtZ(z)), PI / 2, 0, _t).y;
+  const halfW = Math.max(...S.slice(0, fBody + 1).map(s => s[4]));
+  let tops = null;
+  /** Altura do alto do corpo em z, inclusive no pescoço (a linha de cima avança sempre em z). */
+  const topAt = z => {
+    if (!tops) { tops = []; for (let i = 0; i <= (S.length - 1) * 8; i++) { const p = point(ring(i / 8), PI / 2, 0, _t); tops.push([p.z, p.y]); } }
+    if (z <= tops[0][0]) return tops[0][1];
+    for (let i = 1; i < tops.length; i++) if (z <= tops[i][0]) { const a = tops[i - 1], b = tops[i], u = (z - a[0]) / Math.max(1e-6, b[0] - a[0]); return a[1] + (b[1] - a[1]) * u; }
+    return tops[tops.length - 1][1];
+  };
+  return { D, S, ring, point, fAtZ, topY, topAt, fBody, halfW, bumpAt };
+}
+/** Tubo liso por uma polilinha (Catmull-Rom), seção elíptica [largura, profundidade] por ponto; pesos por trecho com
+ *  mistura dos dois lados de cada junta (V6 F: antes só depois da junta, e a seção era redonda). */
+function limb(sk, pts, rads, bones, parent, color, n = 11, sub = 3) {
+  const P = pts.map(p => new THREE.Vector3(...p));
+  const curve = new THREE.CatmullRomCurve3(P, false, 'centripetal');
+  const m = (P.length - 1) * sub;
+  const rings = [], ringW = [];
+  const T = new THREE.Vector3(), Y = new THREE.Vector3(), C = new THREE.Vector3();
+  const last = P.length - 1;
+  for (let i = 0; i <= m; i++) {
+    const u = i / m;
+    curve.getPoint(u, C);
+    curve.getTangent(u, T); T.x = 0; if (T.lengthSq() < 1e-8) T.set(0, -1, 0); T.normalize();
+    const segF = u * last, j = Math.min(last - 1, Math.floor(segF)), t = segF - j;
+    const ra = rads[Math.max(0, j - 1)], rb = rads[j], rc = rads[j + 1], rdd = rads[Math.min(last, j + 2)];
+    const rxx = Math.max(0.0005, crv(ra[0], rb[0], rc[0], rdd[0], t)), rz = Math.max(0.0005, crv(ra[1], rb[1], rc[1], rdd[1], t));
+    Y.crossVectors(T, _X).normalize();
+    const ring = [];
+    for (let q = 0; q < n; q++) { const a = (q / n) * PI * 2; const x = Math.cos(a) * rxx, y = Math.sin(a) * rz; ring.push([C.x + x, C.y + Y.y * y, C.z + Y.z * y]); }
+    rings.push(ring);
+    const bj = bones[j], prev = j > 0 ? bones[j - 1] : parent, next = j < bones.length - 1 ? bones[j + 1] : null;
+    if (t < 0.25 && prev !== bj && prev !== null) ringW.push([[bj, 0.5 + t * 2], [prev, 0.5 - t * 2]]);
+    else if (t > 0.75 && next !== null && next !== bj) ringW.push([[bj, 0.5 + (1 - t) * 2], [next, 0.5 - (1 - t) * 2]]);
+    else ringW.push([[bj, 1]]);
+  }
+  const g = loft(rings);
+  const nv = rings.length * n;
+  sk.add(g, color, (v, idx) => (idx < nv ? ringW[Math.floor(idx / n)] : idx === nv ? ringW[0] : ringW[ringW.length - 1]));
+}
 const _X = new THREE.Vector3(1, 0, 0);
 /** Seção perpendicular à direção D (D no plano yz): raios de cima/de baixo diferentes. */
 function secRing(n, C, D, rx, ryT, ryB, sq = 1.12) {
@@ -483,130 +617,152 @@ function profAt(prof, t) {
   for (let i = 1; i < prof.length; i++) if (t <= prof[i][0]) { const a = prof[i - 1], b = prof[i], u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); return a.map((v, j) => v + (b[j] - v) * u); }
   return prof[prof.length - 1];
 }
-// [t (-1 garupa .. 1 peito), dy (× meia profundidade), largura, alto, baixo]
-const TORSO = {
-  horse: [[-1.02, 0.18, 0.3, 0.42, 0.48], [-0.94, 0.1, 0.66, 0.82, 0.8], [-0.8, 0.05, 0.9, 0.98, 0.92], [-0.56, 0, 0.96, 0.93, 0.98], [-0.3, -0.02, 0.97, 0.88, 1.02], [0, -0.02, 1, 0.86, 1.06], [0.28, 0, 1, 0.9, 1.03], [0.52, 0.04, 0.96, 1.02, 1], [0.72, 0.06, 0.86, 1.08, 0.94], [0.88, 0.02, 0.7, 0.92, 0.9], [0.97, -0.04, 0.5, 0.66, 0.7], [1.03, -0.08, 0.24, 0.34, 0.38]],
-  wolf: [[-1.02, 0.15, 0.32, 0.48, 0.42], [-0.9, 0.1, 0.7, 0.85, 0.72], [-0.7, 0.08, 0.84, 0.9, 0.68], [-0.42, 0.06, 0.8, 0.85, 0.6], [-0.12, 0.02, 0.88, 0.9, 0.8], [0.2, -0.02, 0.98, 0.98, 1], [0.5, 0, 1, 1.02, 1.05], [0.75, 0.02, 0.92, 1, 0.95], [0.92, 0, 0.72, 0.85, 0.85], [1.03, -0.05, 0.38, 0.48, 0.48]],
-  bear: [[-1.02, 0.1, 0.38, 0.52, 0.52], [-0.88, 0.05, 0.78, 0.9, 0.85], [-0.6, 0, 0.97, 0.95, 0.98], [-0.25, 0, 1, 0.95, 1.02], [0.1, 0.02, 1, 1, 1], [0.42, 0.1, 0.98, 1.2, 0.96], [0.7, 0.08, 0.88, 1.12, 0.9], [0.9, 0, 0.68, 0.85, 0.8], [1.03, -0.05, 0.36, 0.48, 0.48]],
-  camel: [[-1.02, 0.15, 0.32, 0.45, 0.45], [-0.88, 0.08, 0.72, 0.85, 0.75], [-0.6, 0.02, 0.92, 0.92, 0.85], [-0.25, 0, 0.95, 0.92, 0.95], [0.1, 0, 0.96, 0.95, 1], [0.45, 0, 0.92, 0.95, 1.05], [0.72, 0, 0.82, 0.92, 1], [0.9, -0.02, 0.62, 0.75, 0.85], [1.03, -0.06, 0.33, 0.44, 0.48]],
-  elephant: [[-1.02, 0.05, 0.42, 0.58, 0.58], [-0.85, 0.03, 0.85, 0.95, 0.9], [-0.55, 0, 1, 1, 1], [-0.2, 0, 1.04, 0.98, 1.06], [0.15, 0, 1.04, 0.98, 1.06], [0.5, 0.02, 1, 1.02, 1], [0.78, 0.03, 0.88, 1, 0.92], [0.95, 0, 0.65, 0.8, 0.75], [1.03, -0.04, 0.34, 0.44, 0.44]],
-};
-TORSO.donkey = TORSO.horse;
 // cabeça: [t (0 nuca .. 1 focinho), meia largura, alto, baixo] × k × S.head ; L = comprimento × k × S.head
+// V6 (F): ganacha (bochecha redonda embaixo-atrás) e chanfro mais fino no cavalo/mula
 const HEADS = {
-  horse: { L: 0.6, dir: [0, -0.74, 0.67], p: [[0, 0.11, 0.11, 0.15], [0.15, 0.118, 0.11, 0.16], [0.36, 0.096, 0.09, 0.11], [0.6, 0.074, 0.075, 0.08], [0.82, 0.067, 0.07, 0.074], [0.93, 0.07, 0.066, 0.072], [1, 0.048, 0.04, 0.045]] },
-  donkey: { L: 0.56, dir: [0, -0.7, 0.71], p: [[0, 0.1, 0.1, 0.14], [0.18, 0.11, 0.1, 0.15], [0.4, 0.092, 0.085, 0.1], [0.65, 0.075, 0.072, 0.08], [0.88, 0.078, 0.07, 0.08], [1, 0.055, 0.045, 0.05]] },
+  horse: { L: 0.6, dir: [0, -0.74, 0.67], p: [[0, 0.1, 0.105, 0.14], [0.12, 0.118, 0.11, 0.172], [0.26, 0.11, 0.098, 0.148], [0.4, 0.088, 0.086, 0.104], [0.6, 0.072, 0.074, 0.08], [0.8, 0.066, 0.07, 0.074], [0.92, 0.07, 0.068, 0.074], [1, 0.05, 0.042, 0.047]] },
+  donkey: { L: 0.56, dir: [0, -0.7, 0.71], p: [[0, 0.1, 0.1, 0.14], [0.15, 0.112, 0.1, 0.16], [0.3, 0.1, 0.09, 0.13], [0.45, 0.088, 0.082, 0.098], [0.65, 0.075, 0.072, 0.08], [0.88, 0.078, 0.07, 0.08], [1, 0.055, 0.045, 0.05]] },
   wolf: { L: 0.46, dir: [0, -0.18, 0.98], p: [[0, 0.135, 0.13, 0.12], [0.2, 0.14, 0.13, 0.12], [0.42, 0.105, 0.095, 0.09], [0.62, 0.068, 0.065, 0.06], [0.86, 0.05, 0.045, 0.045], [1, 0.03, 0.03, 0.03]] },
   bear: { L: 0.34, dir: [0, -0.3, 0.95], p: [[0, 0.17, 0.17, 0.15], [0.25, 0.18, 0.17, 0.15], [0.5, 0.14, 0.12, 0.11], [0.72, 0.085, 0.08, 0.075], [0.9, 0.07, 0.065, 0.06], [1, 0.045, 0.045, 0.04]] },
   camel: { L: 0.55, dir: [0, -0.25, 0.97], p: [[0, 0.08, 0.08, 0.1], [0.25, 0.086, 0.08, 0.09], [0.55, 0.07, 0.065, 0.08], [0.8, 0.06, 0.055, 0.075], [0.94, 0.066, 0.05, 0.072], [1, 0.045, 0.035, 0.05]] },
 };
-// pescoço: meia largura e alturas (cima/baixo) na base e perto da cabeça (× k)
-const NECKS = { horse: [0.17, 0.3, 0.25, 0.075, 0.11, 0.1], donkey: [0.17, 0.27, 0.24, 0.08, 0.1, 0.1], wolf: [0.23, 0.27, 0.26, 0.13, 0.13, 0.12], bear: [0.3, 0.32, 0.3, 0.16, 0.15, 0.14], camel: [0.13, 0.2, 0.16, 0.065, 0.075, 0.07] };
+// pernas: [ponto (fração entre juntas), largura, profundidade] (× raio da perna). Juntas: top (dentro do corpo), a
+// (cotovelo / soldra), b (joelho / jarrete), c (boleto / pata), d (chão)
+const LEGS = {
+  hoofF: [['top', 1.15, 1.5], ['top-a', 0.5, 1.3, 1.7], ['a', 1.45, 1.95], ['a-b', 0.33, 1.22, 1.55], ['a-b', 0.75, 0.95, 1.12], ['b', 0.96, 1.06], ['b-c', 0.28, 0.74, 0.92], ['b-c', 0.72, 0.68, 0.94], ['c', 0.88, 1.06], ['hoof', 0.74, 0.78]],
+  hoofH: [['topH', 1.3, 1.7], ['topH-a', 0.5, 1.5, 2.0], ['a', 1.62, 2.3], ['a-b', 0.32, 1.48, 2.05], ['a-b', 0.72, 1.02, 1.45], ['b', 0.95, 1.42], ['b-c', 0.22, 0.78, 1.04], ['b-c', 0.68, 0.7, 0.95], ['c', 0.88, 1.06], ['hoof', 0.74, 0.78]],
+  pawF: [['top', 1.25, 1.55], ['top-a', 0.5, 1.4, 1.75], ['a', 1.45, 1.85], ['a-b', 0.4, 1.12, 1.3], ['b', 0.86, 0.96], ['b-c', 0.5, 0.8, 0.9], ['c', 0.92, 1.02]],
+  pawH: [['top', 1.4, 1.8], ['top-a', 0.5, 1.55, 2.0], ['a', 1.55, 2.1], ['a-b', 0.4, 1.15, 1.6], ['b', 0.86, 1.12], ['b-c', 0.5, 0.78, 0.9], ['c', 0.92, 1.02]],
+  pillarF: [['top', 1.0, 1.1], ['a', 1.38, 1.46], ['a-b', 0.45, 1.3, 1.36], ['b', 1.22, 1.26], ['b-c', 0.5, 1.13, 1.17], ['c', 1.1, 1.14], ['foot', 1.3, 1.4]],
+  pillarH: [['top', 1.05, 1.2], ['a', 1.48, 1.62], ['a-b', 0.45, 1.36, 1.45], ['b', 1.22, 1.28], ['b-c', 0.5, 1.13, 1.17], ['c', 1.1, 1.14], ['foot', 1.3, 1.4]],
+};
 
-/** Tubo liso por uma polilinha (Catmull-Rom), raio variável; pesos por trecho com mistura nas juntas. */
-function limbLoft(sk, pts, rads, bones, parent, color, n = 11, sub = 3) {
-  const P = pts.map(p => new THREE.Vector3(...p));
-  const curve = new THREE.CatmullRomCurve3(P, false, 'centripetal');
-  const m = (P.length - 1) * sub;
-  const rings = [], ringW = [];
-  const T = new THREE.Vector3(), Y = new THREE.Vector3();
-  for (let i = 0; i <= m; i++) {
-    const u = i / m, C = curve.getPoint(u);
-    curve.getTangent(u, T); T.x = 0; if (T.lengthSq() < 1e-8) T.set(0, -1, 0); T.normalize();
-    const segF = u * (P.length - 1), j = Math.min(P.length - 2, Math.floor(segF)), t = segF - j;
-    const rr = rads[j] + (rads[j + 1] - rads[j]) * t;
-    Y.crossVectors(T, _X).normalize();
-    const ring = [];
-    for (let q = 0; q < n; q++) { const a = (q / n) * PI * 2; const x = Math.cos(a) * rr, y = Math.sin(a) * rr * 1.08; ring.push([C.x + x, C.y + Y.y * y, C.z + Y.z * y]); }
-    rings.push(ring);
-    const bj = bones[j], prev = j > 0 ? bones[j - 1] : parent;
-    ringW.push(t < 0.3 && prev !== bj ? [[bj, 0.5 + t / 0.6], [prev, 0.5 - t / 0.6]] : [[bj, 1]]);
-  }
-  const g = loft(rings);
-  const nv = rings.length * n;
-  sk.add(g, color, (v, idx) => (idx < nv ? ringW[Math.floor(idx / n)] : idx === nv ? ringW[0] : ringW[ringW.length - 1]));
-}
-
-function buildMeshV5(species, params, key) {
+function buildMeshV6(species, params, key) {
   const R = rigDef(species, params);
   const { S, k, J, legs, cy, zr, zf, legR, rd } = R;
+  const far = DQ < 0.5;
   const coat = COATS[params.coat] || COATS[S.coat] || COATS.baio;
   const base = new THREE.Color(coat[0]), dark = new THREE.Color(coat[1]);
-  const lightBelly = species === 'donkey' || species === 'wolf' ? 0.5 : species === 'camel' ? 0.25 : species === 'bear' ? 0.05 : 0.1;
+  const lightBelly = species === 'donkey' || species === 'wolf' ? 0.5 : species === 'camel' ? 0.25 : species === 'bear' ? 0.05 : S.trunk ? 0 : 0.1;
   const belly = base.clone().lerp(new THREE.Color('#f0e6d6'), lightBelly);
   const pinto = coat[2] === 'pinto';
   const dapple = params.coat === 'tordilho';
   const points = (species === 'horse' || species === 'donkey') && (params.coat === 'baio' || !params.coat && species === 'horse'); // pontas escuras (baio)
   const white = new THREE.Color('#ece7de');
-  const hairCol = (species === 'horse' || species === 'donkey') ? (params.coat === 'branco' ? new THREE.Color('#d9d2c4') : params.coat === 'alazao' ? base.clone().lerp(new THREE.Color('#c9873c'), 0.35) : dark) : dark;
+  const equine = species === 'horse' || species === 'donkey';
+  const hairCol = equine ? (params.coat === 'branco' ? new THREE.Color('#d9d2c4') : params.coat === 'alazao' ? base.clone().lerp(new THREE.Color('#c9873c'), 0.35) : dark) : dark;
   const hoof = new THREE.Color(S.digit ? '#2b2826' : '#2a221c');
   const noise = v => Math.sin(v.x * 7.1 + v.z * 3.3) * Math.cos(v.y * 5.2 - v.z * 2.1) + Math.sin(v.z * 9.7 + v.y * 2.2) * 0.5;
+  const wrinkle = v => 0.93 + 0.07 * Math.sin(v.y * 31 / k + Math.sin(v.z * 3.1 / k) * 2.2 + Math.sin(v.x * 5 / k));
   const coatCol = (v, c) => {
     const t = clamp((v.y - (cy - rd)) / (2 * rd), 0, 1);
     c.copy(belly).lerp(base, smooth(0.08, 0.55, t));
     c.multiplyScalar(0.9 + 0.1 * smooth(0.2, 1, t));                                   // dorso pega mais luz
     if (dapple) { const d = Math.sin(v.x * 19 + v.z * 5) * Math.sin(v.z * 17 - v.y * 11) * Math.sin(v.y * 15 + v.x * 7); c.lerp(white, d > 0.25 ? 0.28 : 0); }
     if (pinto && noise(v) > 0.35) c.copy(white);
-    c.multiplyScalar(0.94 + 0.06 * Math.sin(v.z * 13 + v.y * 7));
+    if (species === 'wolf') c.lerp(dark, 0.45 * smooth(cy + 0.5 * rd, cy + 1.05 * rd, v.y)); // sela escura no dorso
+    if (S.trunk && !S.fur) c.multiplyScalar(wrinkle(v));
+    if (S.fur) { const st2 = Math.sin(v.x * 23 / k + v.z * 31 / k + Math.sin(v.y * 4 / k) * 3); c.lerp(dark, 0.3 + 0.25 * st2); }
+    c.multiplyScalar(0.94 + 0.06 * Math.sin(v.z * 13 / k + v.y * 7 / k));
     return c;
   };
   const B = { root: 0, pelvis: 1, chest: 2, neck1: 3, neck2: 4, head: 5, tail1: 22, tail2: 23, tail3: 24, trunk1: 25, trunk2: 26, trunk3: 27, earL: 28, earR: 29 };
   const W2 = v => { const w = smooth(zr * 0.4, zf * 0.4, v.z); return [[B.chest, w], [B.pelvis, 1 - w]]; };
   const H = () => [[B.head, 1]];
   const sk = new Skin();
-  const far = DQ < 0.5;
-  // ---------------------------------------------------------------- tronco
-  const rx0 = 0.34 * k * S.girth;
-  const prof = TORSO[species] || TORSO.horse;
-  const nr = far ? 10 : 18;
-  const rings = prof.map(([t, dy, sx, sT, sB]) => secRing(nr, new THREE.Vector3(0, cy + dy * rd, t * zf), new THREE.Vector3(0, 0, 1), rx0 * sx, rd * sT, rd * sB, 1.12));
-  const torso = loft(rings);
-  if (S.hump === true) { // camelo: corcova
-    const p = torso.attributes.position;
-    for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); if (y > cy) p.setY(i, y + 0.5 * k * Math.exp(-((z + 0.05 * k) ** 2) / (0.13 * k * k)) * clamp((y - cy) / rd, 0, 1) ** 1.5); }
-    torso.computeVertexNormals();
+  const P3 = () => new THREE.Vector3();
+  // ---------------------------------------------------------------- corpo (garupa → pescoço)
+  const body = makeBody(species, R);
+  R.halfW = body.halfW;
+  const nS = body.S.length;
+  const n = far ? 10 : S.fur ? 16 : 18, sub = far ? 1 : 2;
+  const rings = [], info = [];
+  const _p = P3();
+  for (let i = 0, m = (nS - 1) * sub; i <= m; i++) {
+    const o = body.ring(i / sub, {});
+    const r = [];
+    for (let q = 0; q < n; q++) r.push(body.point(o, (q / n) * PI * 2, 0, _p).toArray());
+    rings.push(r); info.push(o);
   }
-  sk.add(torso, coatCol, W2);
-  // ---------------------------------------------------------------- pescoço / cabeça
+  const nv = rings.length * n;
+  const ringOf = idx => (idx < nv ? Math.floor(idx / n) : idx === nv ? 0 : info.length - 1);
+  const spineW = (o, z) => {
+    const w0 = o.nw;
+    if (w0 <= 0) { const w = smooth(zr * 0.4, zf * 0.4, z); return [[B.chest, w], [B.pelvis, 1 - w]]; }
+    if (w0 < 0.25) { const u = w0 / 0.25; return [[B.neck1, u], [B.chest, 1 - u]]; }
+    if (w0 < 0.6) { const u = (w0 - 0.25) / 0.35; return [[B.neck2, u], [B.neck1, 1 - u]]; }
+    const u = ((w0 - 0.6) / 0.4) * 0.85; return [[B.head, u], [B.neck2, 1 - u]];
+  };
+  // pele perto do ombro/coxa acompanha a perna (some a "placa" do alto da perna e o facetado no galope)
+  const legInf = legs.map((L, i) => ({ s: L.s, b: 6 + i * 4, top: L.top, a: L.a, zc: L.front ? (L.top[2] + L.a[2]) / 2 + 0.03 * k : (L.top[2] + L.a[2]) / 2 - 0.05 * k, sz: (L.front ? 0.17 : 0.22) * k * (S.trunk ? 1.4 : 1), w: S.trunk ? 0.5 : L.front ? 0.62 : 0.55, x0: Math.abs(L.top[0]) }));
+  const legPull = v => {
+    let wl = 0, lb = 0;
+    for (const L of legInf) {
+      if (v.x * L.s <= 0) continue;
+      const lat = smooth(0.02 * k, L.x0 + 0.05 * k, v.x * L.s);
+      const vert = smooth(L.top[1] + 0.04 * k, L.a[1] + 0.03 * k, v.y);
+      const dz2 = (v.z - L.zc) / L.sz;
+      const w = L.w * lat * vert * Math.exp(-dz2 * dz2);
+      if (w > wl) { wl = w; lb = L.b; }
+    }
+    return [wl, lb];
+  };
+  const bodyW = (v, idx) => {
+    const o = info[ringOf(idx)];
+    const sw = spineW(o, v.z);
+    if (o.nw > 0) return sw;
+    const [wl, lb] = legPull(v);
+    if (wl < 0.02) return sw;
+    return [[lb, wl], ...sw.map(([b, w]) => [b, w * (1 - wl)])];
+  };
+  const qH = Array.from({ length: n }, (_, q) => (Math.sin((q / n) * PI * 2) + 1) / 2);
+  const aoLegs = (v, base0) => {
+    let ao = base0;
+    for (const L of legs) {
+      if (v.x * L.s <= 0) continue;
+      const ez = (v.z - L.a[2]) / (0.14 * k), ey = (v.y - L.a[1] - 0.05 * k) / (0.13 * k);
+      ao -= 0.2 * Math.exp(-ez * ez - ey * ey);
+    }
+    return ao;
+  };
+  const bodyC = (v, c, idx) => {
+    coatCol(v, c);
+    const ri = ringOf(idx), o = info[ri];
+    const hr = idx < nv ? qH[idx % n] : 0.5;
+    let ao = 1 - 0.17 * smooth(0.34, 0.02, hr) + 0.04 * smooth(0.75, 1, hr);   // barriga na sombra, dorso claro
+    if (o.nw === 0) ao = aoLegs(v, ao);
+    else if (o.nw < 0.4) ao -= 0.13 * smooth(0.42, 0.08, hr) * (1 - o.nw / 0.4);  // dobra pescoço × peito
+    if (S.ruff && o.nw > 0 && o.nw < 0.6) c.lerp(belly, 0.3 * smooth(0.6, 0.1, hr));
+    return c.multiplyScalar(Math.max(0.55, ao));
+  };
+  sk.add(loft(rings), bodyC, bodyW);
+  if (!S.trunk) { // coalheira da carruagem/carroça: seção da base do pescoço (models.js)
+    const o = body.ring(body.fBody + 1.3, {}), H2 = (o.rT + o.rB) / 2;
+    R.collar = { y: o.cy + o.vy * (o.rT - o.rB) / 2, z: o.cz + o.vz * (o.rT - o.rB) / 2, rx: Math.atan2(o.vz, o.vy), sx: o.W + 0.035 * k, sy: H2 + 0.03 * k };
+  }
+  R.seatZ = (species === 'camel' ? -0.25 : 0.05) * k;
+  R.seatY = body.topY(R.seatZ);
+  // ---------------------------------------------------------------- cabeça
   const hd = new THREE.Vector3(...J.head);
-  let hl = 0.5 * k, hDir = new THREE.Vector3(0, -0.5, 1).normalize(), hw0 = 0.2 * k, hProf = null;
-  const n0 = new THREE.Vector3(...J.neck1), n1 = new THREE.Vector3(...J.neck2);
-  const ns = NECKS[species];
-  let curve = null;
-  if (S.trunk) trunkHead(sk, R, B, species, base, dark, belly, params);
+  let hl = 0.5 * k, hDir = new THREE.Vector3(0, -0.5, 1).normalize(), hProf = null;
+  if (S.trunk) trunkHead(sk, R, B, species, base, dark, S.fur ? (v, c) => { coatCol(v, c); return c.multiplyScalar(0.95); } : (v, c) => { c.copy(base).multiplyScalar(wrinkle(v) * (0.97 + 0.03 * Math.sin(v.x * 23 + v.y * 17))); return c; });
   else {
     const HS = HEADS[species] || HEADS.horse;
     hl = HS.L * k * S.head;
     hDir = new THREE.Vector3(...HS.dir).normalize();
     hProf = HS.p;
-    hw0 = hProf[1][1] * k * S.head;
-    // pescoço: começa dentro do peito, crista arqueada, garganta mais reta
-    curve = new THREE.QuadraticBezierCurve3(n0.clone().add(new THREE.Vector3(0, -0.12 * k, -0.2 * k)), n1, hd.clone().addScaledVector(hDir, 0.08 * k));
-    const nRings = [];
-    const NR = far ? 5 : 8;
-    for (let i = 0; i <= NR; i++) {
-      const t = i / NR, p = curve.getPoint(t), d = curve.getTangent(t);
-      d.x = 0; d.normalize();
-      const e = t ** 0.8;
-      nRings.push(secRing(far ? 8 : 14, p, d, lerp(ns[0], ns[3], e) * k * S.girth, lerp(ns[1], ns[4], e) * k, lerp(ns[2], ns[5], e) * k, 1.1));
-    }
-    sk.add(loft(nRings), (v, c) => coatCol(v, c).lerp(base, 0.4), v => {
-      const t = clamp((v.y - n0.y + 0.1 * k) / Math.max(0.01, hd.y - n0.y + 0.1 * k), 0, 1);
-      if (t < 0.3) { const w = t / 0.3; return [[B.neck1, 0.5 + w * 0.5], [B.chest, 0.5 - w * 0.5]]; }
-      if (t < 0.7) { const w = (t - 0.3) / 0.4; return [[B.neck2, w], [B.neck1, 1 - w]]; }
-      const w = (t - 0.7) / 0.3; return [[B.head, w * 0.6], [B.neck2, 1 - w * 0.6]];
-    });
-    // cabeça (seções perpendiculares ao focinho)
     const hRings = [];
     const muzzleC = species === 'horse' ? new THREE.Color('#2a2420').lerp(base, params.coat === 'branco' || dapple ? 0.75 : 0.3) : species === 'donkey' ? white.clone().lerp(base, 0.2) : species === 'camel' ? base.clone().lerp(new THREE.Color('#e8d6b8'), 0.3) : dark;
     const st0 = hd.clone().addScaledVector(hDir, -0.06 * k);
-    for (const [t, w, hT, hB] of hProf) {
+    const ts = far ? hProf.map(p => p[0]) : [0, 0.07, 0.14, 0.22, 0.32, 0.45, 0.6, 0.75, 0.87, 0.95, 1];
+    for (const t of ts) {
+      const [, w, hT, hB] = profAt(hProf, t);
       const C = st0.clone().addScaledVector(hDir, (hl + 0.06 * k) * t);
-      hRings.push(secRing(far ? 8 : 14, C, hDir, w * k * S.head, hT * k * S.head, hB * k * S.head, 1.15));
+      hRings.push(secRing(far ? 8 : 16, C, hDir, w * k * S.head, hT * k * S.head, hB * k * S.head, 1.15));
     }
-    sk.add(loft(hRings), (v, c) => { const t = clamp(v.clone().sub(st0).dot(hDir) / hl, 0, 1); return c.copy(base).lerp(muzzleC, smooth(0.6, 0.95, t)); }, H);
-    const Y = new THREE.Vector3().crossVectors(hDir, _X).normalize(); if (Y.y < 0) Y.negate();
-    const at = (t, x, y) => st0.clone().addScaledVector(hDir, (hl + 0.06 * k) * t).addScaledVector(_X, x).addScaledVector(Y, y);
+    sk.add(loft(hRings), (v, c) => { const t = clamp(v.clone().sub(st0).dot(hDir) / hl, 0, 1); c.copy(base).lerp(muzzleC, smooth(0.6, 0.95, t)); if (species === 'wolf') c.lerp(belly, 0.35 * smooth(hd.y, hd.y - 0.12 * k, v.y)); return c; }, H);
+    const Yh = new THREE.Vector3().crossVectors(hDir, _X).normalize(); if (Yh.y < 0) Yh.negate();
+    const at = (t, x, y) => st0.clone().addScaledVector(hDir, (hl + 0.06 * k) * t).addScaledVector(_X, x).addScaledVector(Yh, y);
     const sh = k * S.head;
     // olhos (globo escuro + pálpebra), narinas, boca
     const eyeT = species === 'camel' ? 0.2 : 0.24;
@@ -614,8 +770,11 @@ function buildMeshV5(species, params, key) {
     for (const s of [1, -1]) {
       const e = at(eyeT, s * ep[1] * sh * 0.9, ep[2] * sh * 0.4);
       sk.add(ellip(e.toArray(), [0.022 * sh, 0.026 * sh, 0.028 * sh], 8, 6), '#120d0b', H);
-      if (!far) sk.add(ellip(at(eyeT + 0.01, s * ep[1] * sh * 0.88, ep[2] * sh * 0.62).toArray(), [0.03 * sh, 0.012 * sh, 0.034 * sh], 8, 4), (v, c) => c.copy(base).multiplyScalar(0.8), H);
-      if (!S.snout) { const np = profAt(hProf, 0.95); sk.add(ellip(at(0.955, s * np[1] * sh * 0.55, np[2] * sh * 0.15).toArray(), [0.014 * sh, 0.02 * sh, 0.016 * sh], 6, 4), '#15100e', H); }
+      if (!far) {
+        sk.add(ellip(at(eyeT + 0.01, s * ep[1] * sh * 0.88, ep[2] * sh * 0.62).toArray(), [0.03 * sh, 0.012 * sh, 0.034 * sh], 8, 4), (v, c) => c.copy(base).multiplyScalar(0.8), H);
+        sk.add(ellip(at(eyeT + 0.012, s * ep[1] * sh * 0.97, ep[2] * sh * 0.48).toArray(), [0.006 * sh, 0.006 * sh, 0.006 * sh], 5, 4), '#d9d4cc', H); // brilho
+      }
+      if (!S.snout) { const np = profAt(hProf, 0.95); sk.add(ellip(at(0.955, s * np[1] * sh * 0.55, np[2] * sh * 0.15).toArray(), [0.016 * sh, 0.022 * sh, 0.017 * sh], 6, 4), '#15100e', H); }
     }
     if (S.snout) sk.add(ellip(at(1.0, 0, 0.03 * sh).toArray(), [0.032 * sh, 0.026 * sh, 0.026 * sh], 8, 6), '#101010', H); // trufa
     { const mp = profAt(hProf, 0.86); sk.add(ellip(at(0.86, 0, -mp[3] * sh * 0.55).toArray(), [mp[1] * sh * 0.8, 0.008 * sh, 0.05 * sh], 8, 4), '#1a1210', H); }
@@ -627,74 +786,95 @@ function buildMeshV5(species, params, key) {
       if (species === 'bear') { g = new THREE.SphereGeometry(1, 8, 6, 0, PI); g.scale(0.045 * sh, 0.045 * sh, 0.022 * sh); g.translate(0, 0.02 * sh, 0); }
       else {
         const eh = 0.13 * k * S.ears, er = (species === 'wolf' ? 0.05 : 0.038) * k * S.ears ** 0.4;
-        g = new THREE.ConeGeometry(er, eh, species === 'wolf' ? 4 : 7, 1); g.scale(1, 1, 0.55); g.translate(0, eh / 2, 0);
+        g = new THREE.ConeGeometry(er, eh, species === 'wolf' ? 4 : 7, 2); g.scale(1, 1, 0.55);
+        // V6 (F): orelha em concha (a frente afunda) e mais larga no meio
+        const ep2 = g.attributes.position;
+        for (let j = 0; j < ep2.count; j++) { const y = ep2.getY(j), z = ep2.getZ(j); const u = 0.5 - y / eh; ep2.setX(j, ep2.getX(j) * (1 + 0.25 * Math.sin(PI * clamp(u, 0, 1)))); if (z > 0) ep2.setZ(j, z * 0.35); }
+        g.computeVertexNormals();
+        g.translate(0, eh / 2, 0);
       }
       g.rotateZ(-s * (species === 'donkey' ? 0.42 : species === 'wolf' ? 0.25 : 0.2)); g.rotateX(species === 'wolf' ? 0.15 : -0.15);
       g.translate(eb.x, eb.y, eb.z);
       sk.add(g, (v, c) => c.copy(species === 'wolf' || species === 'donkey' ? dark : base).multiplyScalar(0.92), () => [[s > 0 ? B.earL : B.earR, 1]]);
     }
-    // crina (mechas caindo para a direita), topete e "escova" da mula; colar de pelo do lobo
-    if (S.mane && curve) {
-      const N = far ? 6 : 13;
-      for (let i = 0; i < N; i++) {
-        const t = 0.06 + 0.9 * (i / (N - 1)), p = curve.getPoint(t), d = curve.getTangent(t); d.x = 0; d.normalize();
-        const Yn = new THREE.Vector3().crossVectors(d, _X).normalize(); if (Yn.y < 0) Yn.negate();
-        const top = p.clone().addScaledVector(Yn, lerp(ns[1], ns[4], t ** 0.8) * k * 0.92);
-        const brush = S.mane === 'brush';
-        const len = (brush ? 0.07 : 0.16 + 0.07 * Math.sin(i * 2.3) * Math.sin(i * 0.7 + 1)) * k;
-        const g = new THREE.BoxGeometry(0.018 * k, len, (brush ? 0.07 : 0.085) * k * (1 - 0.3 * t));
-        g.translate(0, brush ? len / 2 : -len / 2 + 0.03 * k, 0);
-        if (!brush) g.rotateZ(-0.95 - 0.15 * Math.sin(i * 1.7)); // cai para o lado direito do pescoço
-        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), Yn));
-        g.translate(top.x, top.y, top.z);
-        sk.add(g, hairCol, () => [[t < 0.35 ? B.neck1 : t < 0.8 ? B.neck2 : B.head, 1]]);
-      }
-      if (S.mane === 'horse') for (const s of [1, -1, 0]) { // topete
-        const tp = at(0.06, s * 0.025 * sh, eT[2] * sh * 1.02);
-        const g = new THREE.BoxGeometry(0.03 * sh, 0.15 * sh, 0.015 * sh); g.translate(0, -0.07 * sh, 0);
-        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), hDir.clone().multiplyScalar(0.8).addScaledVector(Y, -0.6).normalize()));
-        g.translate(tp.x, tp.y, tp.z);
-        sk.add(g, hairCol, H);
-      }
+    if (S.mane === 'horse') for (const s of [1, -1, 0]) { // topete
+      const tp = at(0.06, s * 0.025 * sh, eT[2] * sh * 1.02);
+      const g = new THREE.BoxGeometry(0.03 * sh, 0.15 * sh, 0.015 * sh); g.translate(0, -0.07 * sh, 0);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), hDir.clone().multiplyScalar(0.8).addScaledVector(Yh, -0.6).normalize()));
+      g.translate(tp.x, tp.y, tp.z);
+      sk.add(g, hairCol, H);
     }
-    if (S.ruff && false) furTufts(sk, R, B, [[n0.toArray(), [ns[0] * k * 1.25, ns[1] * k * 1.1, 0.24 * k], 46, v => [[B.neck1, 0.7], [B.chest, 0.3]], -0.6]], dark, base, 5);
   }
-  // ---------------------------------------------------------------- pernas (tubo liso por perna: músculo → joelho → canela)
+  // ---------------------------------------------------------------- crina (segue a crista do pescoço)
+  if (S.mane && body.D.mane) {
+    // V6 (21/F): faixa contínua com volume que sai da crista e cai pelo lado (+x) com a borda ondulada; a mula tem a
+    // "escova" curta em pé. Agora encosta na superfície do pescoço (antes podia sobrar fresta)
+    const [f0, f1] = body.D.mane;
+    const N = far ? 6 : 16;
+    const mr = [], mw = [];
+    const pt = (o, a, off) => body.point(o, a, off * k, P3()).toArray();
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, o = body.ring(f0 + (f1 - f0) * u, {});
+      if (S.mane === 'horse') {
+        const wav = far ? 0 : 0.028 * Math.sin(i * 2.1) * Math.sin(i * 0.9 + 0.7);
+        const dropA = 1.0 + 0.12 * Math.sin(i * 1.3) - 0.3 * u;
+        mr.push([pt(o, PI / 2 + 0.32, 0.002), pt(o, PI / 2 + 0.14, 0.03), pt(o, PI / 2 - 0.06, 0.05 - 0.01 * u), pt(o, PI / 2 - 0.42, 0.04), pt(o, PI / 2 - dropA, 0.022 + wav), pt(o, PI / 2 - dropA + 0.1, -0.008)]);
+      } else {
+        const hh = 0.065 * (1 - 0.35 * u);
+        mr.push([pt(o, PI / 2 + 0.22, 0.002), pt(o, PI / 2 + 0.06, hh), pt(o, PI / 2 - 0.06, hh), pt(o, PI / 2 - 0.22, 0.002)]);
+      }
+      mw.push(spineW(o, o.cz));
+    }
+    const npm = mr[0].length, nvm = mr.length * npm;
+    sk.add(loft(mr), hairCol, (v, idx) => (idx < nvm ? mw[Math.floor(idx / npm)] : idx === nvm ? mw[0] : mw[mw.length - 1]));
+  }
+  // ---------------------------------------------------------------- pernas
   legs.forEach((g, i) => {
     const b0 = 6 + i * 4, par = g.front ? B.chest : B.pelvis;
-    const r = legR * (g.front ? 1 : 1.12);
+    const r = legR;
     const legCol = (v, c) => {
       c.copy(base).multiplyScalar(0.92 + 0.08 * smooth(0.2 * k, cy, v.y));
       if (points) c.lerp(dark, smooth(0.44 * k, 0.3 * k, v.y));
-      else if (species === 'horse' || species === 'donkey') c.lerp(dark, 0.35 * smooth(0.3 * k, 0.12 * k, v.y));
+      else if (equine) c.lerp(dark, 0.35 * smooth(0.3 * k, 0.12 * k, v.y));
+      if (species === 'wolf' || species === 'donkey') c.lerp(belly, 0.35 * smooth(0, -0.6, (v.x - g.top[0]) * g.s / r));
       if (dapple && v.y > 0.4 * k) { const d = Math.sin(v.x * 19 + v.z * 5) * Math.sin(v.z * 17 - v.y * 11); c.lerp(white, d > 0.3 ? 0.22 : 0); }
       if (pinto && noise(v) > 0.6) c.copy(white);
-      return c;
+      if (S.trunk && !S.fur) c.multiplyScalar(wrinkle(v));
+      if (S.fur) c.lerp(dark, 0.35 + 0.25 * Math.sin(v.x * 29 / k + v.z * 37 / k));
+      // lado de dentro e alto da perna (junto do corpo) mais escuros
+      const inner = smooth(0, -0.9, (v.x - g.top[0]) * g.s / r);
+      return c.multiplyScalar(1 - 0.12 * inner - 0.12 * smooth(g.a[1] - 0.1 * k, g.top[1], v.y));
     };
-    const L = (u, p, q) => p.map((v, j) => v + (q[j] - v) * u);
-    let pts, rads, bones;
-    const top = [g.top[0], g.top[1], g.top[2]];
-    if (S.trunk) {
-      pts = [top, g.a, L(0.5, g.a, g.b), g.b, g.c, [g.d[0], 0.02 * k, g.d[2]]];
-      rads = [r * 2.6, r * 2.35, r * 2.2, r * 2.05, r * 2.05, r * 2.25];
-      bones = [b0, b0 + 1, b0 + 1, b0 + 2, b0 + 3];
-    } else if (g.front) {
-      const hoofTop = S.digit ? [g.d[0], 0.07 * k, g.d[2] + 0.02 * k] : [g.d[0], 0.085 * k, g.d[2] + 0.012 * k];
-      pts = [top, g.a, L(0.45, g.a, g.b), L(0.9, g.a, g.b), g.b, L(0.5, g.b, g.c), g.c, hoofTop];
-      rads = [r * 2.0, r * 1.8, r * 1.45, r * 1.05, r * 1.0, r * 0.8, r * 0.95, r * 0.8];
-      bones = [b0, b0 + 1, b0 + 1, b0 + 1, b0 + 2, b0 + 2, b0 + 3];
-    } else {
-      const hoofTop = S.digit ? [g.d[0], 0.07 * k, g.d[2] + 0.02 * k] : [g.d[0], 0.085 * k, g.d[2] + 0.005 * k];
-      pts = [top, g.a, L(0.35, g.a, g.b), L(0.85, g.a, g.b), g.b, L(0.5, g.b, g.c), g.c, hoofTop];
-      rads = [r * 2.3, r * 2.0, r * 1.75, r * 1.1, r * 1.05, r * 0.82, r * 0.95, r * 0.8];
-      bones = [b0, b0 + 1, b0 + 1, b0 + 1, b0 + 2, b0 + 2, b0 + 3];
+    const Lp = (u, p, q) => p.map((v, j) => v + (q[j] - v) * u);
+    const top = g.top;
+    let topH = top;
+    if (!g.front && !S.digit && !S.trunk) {
+      // V6 (21): a ponta de cima (dentro da garupa) segue a linha jarrete→soldra (antes ia para a frente e a coxa
+      // voltava: a curva fechada dobrava o tubo e uma placa saía da coxa)
+      const dx = g.a[1] - g.b[1], dz = g.a[2] - g.b[2], dl = Math.hypot(dx, dz) || 1;
+      const len = Math.hypot(top[1] - g.a[1], top[2] - g.a[2]);
+      topH = [top[0], g.a[1] + dx / dl * len, g.a[2] + dz / dl * len];
     }
-    if (S.paw === 'bear') rads = rads.map((x, j) => x * (j > 3 ? 1.35 : 1.15));
-    limbLoft(sk, pts, rads, bones, par, legCol, far ? 7 : 11, far ? 2 : 3);
+    const hoofTop = S.digit ? [g.d[0], 0.07 * k, g.d[2] + 0.02 * k] : [g.d[0], 0.09 * k, g.d[2] + (g.front ? 0.012 : 0.005) * k];
+    const J5 = { top, topH, a: g.a, b: g.b, c: g.c, hoof: hoofTop, foot: [g.d[0], 0.006 * k, g.d[2]] };
+    const tab = S.trunk ? (g.front ? LEGS.pillarF : LEGS.pillarH) : S.digit ? (g.front ? LEGS.pawF : LEGS.pawH) : (g.front ? LEGS.hoofF : LEGS.hoofH);
+    const boneOf = { top: b0, topH: b0, a: b0 + 1, b: b0 + 2, c: b0 + 3, hoof: b0 + 3, foot: b0 + 3 };
+    const pts = [], rads = [], bones = [];
+    let prevJ = null;
+    for (const e of tab) {
+      if (e[0].includes('-')) { const [p, q] = e[0].split('-'); pts.push(Lp(e[1], J5[p], J5[q])); rads.push([e[2] * r, e[3] * r]); }
+      else { pts.push(J5[e[0]]); rads.push([e[1] * r, e[2] * r]); }
+      const jn = e[0].includes('-') ? e[0].split('-')[0] : e[0];
+      if (pts.length > 1) bones.push(boneOf[prevJ]);
+      prevJ = jn;
+    }
+    if (S.paw === 'bear') rads.forEach((x, j) => { const f = j > 3 ? 1.35 : 1.15; x[0] *= f; x[1] *= f; });
+    if (species === 'camel') rads.forEach((x, j) => { if (j < 3) { x[0] *= 0.82; x[1] *= 0.85; } if (j === (g.front ? 5 : 5)) { x[0] *= 1.15; x[1] *= 1.12; } });
+    limb(sk, pts, rads, bones, par, legCol, far ? 7 : 12, far ? 1 : 2);
     if (!g.front && !S.trunk && !S.digit && !far) // ponta do jarrete
-      sk.add(ellip([g.b[0], g.b[1] + 0.01 * k, g.b[2] - r * 0.85], [r * 0.5, r * 0.75, r * 0.6], 6, 4), legCol, () => [[b0 + 2, 1]]);
-    if (S.trunk) { // unhas do elefante
-      if (!far) for (const a2 of [-0.5, 0, 0.5]) sk.add(ellip([g.d[0] + Math.sin(a2) * r * 2.1, 0.05 * k, g.d[2] + Math.cos(a2) * r * 2.1], [r * 0.45, r * 0.4, r * 0.25], 6, 4), '#d8d0c2', () => [[b0 + 3, 1]]);
+      sk.add(ellip([g.b[0], g.b[1] + 0.012 * k, g.b[2] - r * 1.25], [r * 0.5, r * 0.8, r * 0.55], 6, 4), legCol, () => [[b0 + 2, 1]]);
+    if (S.trunk) { // unhas do elefante/mamute
+      if (!far) for (const a2 of [-0.55, 0, 0.55]) sk.add(ellip([g.d[0] + Math.sin(a2) * r * 1.32, 0.05 * k, g.d[2] + Math.cos(a2) * r * 1.34], [r * 0.34, r * 0.3, r * 0.2], 6, 4), '#d8d0c2', () => [[b0 + 3, 1]]);
       return;
     }
     if (S.digit) { // pata (lobo/urso): almofada + garras
@@ -712,69 +892,87 @@ function buildMeshV5(species, params, key) {
       if (g.front && !far) sk.add(ellip([g.b[0], g.b[1], g.b[2] + r * 0.85], [r * 0.85, r * 0.95, r * 0.35], 6, 4), '#5a4a38', () => [[b0 + 2, 1]]);
       return;
     }
-    // casco (mais largo embaixo)
-    const hz = g.d[2] + (g.front ? 0.02 : 0.01) * k;
-    sk.add(seg([g.d[0], 0, hz + 0.008 * k], [g.d[0], 0.095 * k, hz - 0.008 * k], r * 1.3, r * 0.92, far ? 8 : 12, 1), hoof, () => [[b0 + 3, 1]]);
+    // V6 (F): casco = tronco inclinado (pinça para a frente), coroa estreita e sola larga
+    const hz = g.d[2] + (g.front ? 0.02 : 0.01) * k, hn = far ? 8 : 12;
+    const hring = (y, dz, rx, rz) => { const o = []; for (let q = 0; q < hn; q++) { const a = (q / hn) * PI * 2; o.push([g.d[0] + Math.cos(a) * rx, y, hz + dz + Math.sin(a) * rz]); } return o; };
+    sk.add(loft([hring(0, 0.022 * k, r * 1.28, r * 1.46), hring(0.05 * k, 0.008 * k, r * 1.1, r * 1.2), hring(0.1 * k, -0.008 * k, r * 0.86, r * 0.9)]), (v, c) => c.copy(hoof).multiplyScalar(0.85 + 0.3 * smooth(0, 0.1 * k, v.y)), () => [[b0 + 3, 1]]);
   });
   // ---------------------------------------------------------------- cauda
-  const tb = [0, cy + 0.42 * rd, zr * 1.0];
   const tt = S.tail;
+  const t0 = body.D.tail, tRoot = [0, R.cy + (t0[1] - body.D.ref[1]) * (R.rd / body.D.ref[2]), t0[0] * (R.zf / body.D.ref[0])];
   const tl = tt === 'tuft' ? 0.62 : 1; // tufo (mula/camelo): cauda mais curta
-  const tA = [0, tb[1] - 0.12 * k, tb[2] - 0.12 * k], tB = [0, tb[1] - 0.45 * k * tl, tb[2] - 0.22 * k], tC = [0, tb[1] - 0.8 * k * tl, tb[2] - 0.26 * k];
-  const tailW = v => { const t = clamp((tb[1] - v.y) / Math.max(0.01, tb[1] - tC[1]), 0, 1); if (t < 0.2) return [[B.tail1, 1]]; if (t < 0.55) { const w = (t - 0.2) / 0.35; return [[B.tail2, w], [B.tail1, 1 - w]]; } const w = Math.min(1, (t - 0.55) / 0.3); return [[B.tail3, w], [B.tail2, 1 - w]]; };
+  const tA = [0, tRoot[1] - 0.12 * k, tRoot[2] - 0.12 * k], tB = [0, tRoot[1] - 0.45 * k * tl, tRoot[2] - 0.2 * k], tC = [0, tRoot[1] - 0.8 * k * tl, tRoot[2] - 0.24 * k];
+  const tailW = v => { const t = clamp((tRoot[1] - v.y) / Math.max(0.01, tRoot[1] - tC[1]), 0, 1); if (t < 0.12) return [[B.tail1, 0.6 + t * 3.3], [B.pelvis, 0.4 - t * 3.3]]; if (t < 0.2) return [[B.tail1, 1]]; if (t < 0.55) { const w = (t - 0.2) / 0.35; return [[B.tail2, w], [B.tail1, 1 - w]]; } const w = Math.min(1, (t - 0.55) / 0.3); return [[B.tail3, w], [B.tail2, 1 - w]]; };
   if (tt === 'horse') {
-    sk.add(seg(tb, tA, 0.06 * k, 0.045 * k, 8, 2), coatCol, segW(tb, tA, B.tail1, B.pelvis, B.tail2));
-    const NS = far ? 4 : 9;
-    let sd = 17; const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280);
-    for (let i = 0; i < NS; i++) {
-      const a = (i / NS) * PI * 2, j = 0.035 * k;
-      const s0 = [tA[0] + Math.cos(a) * j, tA[1], tA[2] + Math.sin(a) * j * 0.6];
-      const end = [tC[0] + Math.cos(a) * 0.07 * k * (0.6 + rnd()), tC[1] - 0.18 * k * (0.7 + rnd() * 0.6), tC[2] - 0.02 * k + Math.sin(a) * 0.06 * k];
-      const mid = [(s0[0] + end[0]) / 2, (s0[1] + end[1]) / 2 + 0.02 * k, tB[2] - 0.02 * k];
-      sk.add(seg(s0, mid, 0.03 * k, 0.026 * k, 5, 2), hairCol, tailW);
-      sk.add(seg(mid, end, 0.026 * k, 0.008 * k, 5, 2), hairCol, tailW);
-    }
+    // V6 (F): cauda de crina com volume (tubo achatado que abre e afina, ponta desfiada) — antes 9 fios finos
+    const P = [[0, 0, 0.04], [0, -0.035, -0.07], [0, -0.17, -0.14], [0, -0.42, -0.18], [0, -0.68, -0.17], [0, -0.9, -0.13], [0, -1.02, -0.1]].map(p => [0, tRoot[1] + p[1] * k, tRoot[2] + p[2] * k]);
+    const rads2 = [[0.045, 0.05], [0.048, 0.055], [0.062, 0.072], [0.078, 0.085], [0.075, 0.08], [0.05, 0.055], [0.012, 0.012]].map(([a, b]) => [a * k, b * k]);
+    const tailC = (v, c) => { const t = clamp((tRoot[1] - v.y) / (1.0 * k), 0, 1); c.copy(t < 0.08 ? base : hairCol).multiplyScalar(0.9 + 0.12 * Math.sin(v.x * 140 / k + v.z * 60 / k)); return c; };
+    limbTail(sk, P, rads2, tailC, tailW, far ? 7 : 10, far ? 1 : 3, far ? 0 : 0.06 * k);
   } else if (tt === 'bushy') {
-    sk.add(seg(tb, tA, 0.05 * k, 0.07 * k, 8, 2), coatCol, segW(tb, tA, B.tail1, B.pelvis, B.tail2));
-    const t2 = [0, tb[1] - 0.25 * k, tb[2] - 0.45 * k], t3 = [0, tb[1] - 0.45 * k, tb[2] - 0.7 * k];
-    sk.add(seg(tA, t2, 0.1 * k, 0.11 * k, 9, 3), coatCol, segW(tA, t2, B.tail2, B.tail1, B.tail3));
-    sk.add(seg(t2, t3, 0.11 * k, 0.03 * k, 9, 3), (v, c) => c.copy(base).lerp(dark, smooth(tb[1] - 0.3 * k, tb[1] - 0.45 * k, v.y)), segW(t2, t3, B.tail3, B.tail2, null));
+    const P = [[0, 0, 0.02], [0, -0.03, -0.09], [0, -0.12, -0.24], [0, -0.28, -0.38], [0, -0.45, -0.46], [0, -0.56, -0.5]].map(p => [0, tRoot[1] + p[1] * k, tRoot[2] + p[2] * k]);
+    const rads2 = [[0.045, 0.05], [0.07, 0.075], [0.1, 0.105], [0.1, 0.1], [0.07, 0.07], [0.02, 0.02]].map(([a, b]) => [a * k, b * k]);
+    limbTail(sk, P, rads2, (v, c) => c.copy(base).lerp(dark, smooth(tRoot[1] - 0.3 * k, tRoot[1] - 0.5 * k, v.y)), tailW, far ? 7 : 10, far ? 1 : 2, 0);
   } else if (tt === 'stub') {
-    sk.add(ellip([0, tb[1] - 0.04 * k, tb[2] - 0.06 * k], [0.07 * k, 0.07 * k, 0.07 * k], 8, 6), coatCol, () => [[B.tail1, 1]]);
-  } else { // tufo (mula, camelo) / fino (elefante)
-    sk.add(seg(tb, tA, 0.045 * k, 0.03 * k, 8, 2), coatCol, segW(tb, tA, B.tail1, B.pelvis, B.tail2));
-    sk.add(seg(tA, tB, 0.028 * k, 0.022 * k, 7, 3), coatCol, segW(tA, tB, B.tail2, B.tail1, B.tail3));
-    sk.add(seg(tB, tC, 0.022 * k, 0.016 * k, 7, 3), coatCol, segW(tB, tC, B.tail3, B.tail2, null));
+    sk.add(ellip([0, tRoot[1] - 0.04 * k, tRoot[2] - 0.04 * k], [0.07 * k, 0.07 * k, 0.07 * k], 8, 6), coatCol, () => [[B.tail1, 1]]);
+  } else { // tufo (mula, camelo) / fino (elefante, mamute)
+    const P = [[0, tRoot[1], tRoot[2] + 0.03 * k], tA, tB, tC];
+    const r0 = (tt === 'thin' ? 0.03 : 0.04) * k;
+    limbTail(sk, P, [[r0, r0], [r0 * 0.72, r0 * 0.72], [r0 * 0.55, r0 * 0.55], [r0 * 0.42, r0 * 0.42]], coatCol, tailW, far ? 6 : 8, far ? 1 : 2, 0);
     sk.add(ellip([tC[0], tC[1] - 0.04 * k, tC[2]], [0.045 * k, 0.11 * k, 0.045 * k], 7, 5), hairCol, () => [[B.tail3, 1]]);
   }
   // ---------------------------------------------------------------- arreios
   const tackOk = species === 'horse' || species === 'donkey' || species === 'camel' || species === 'wolf' || species === 'bear';
   const tack = tackOk ? TACK[params.tack || (species === 'horse' ? 'medieval' : species === 'bear' ? 'guerra' : 'moderna')] : null;
-  const sz = (species === 'camel' ? -0.25 : 0.05) * k, sy = R.by + (S.hump === true ? 0.48 * k : 0.01);
-  if (tack) {
-    const leather = new THREE.Color(tack.saddle), strap = '#20160e', metal = '#9aa0a6';
-    const ry = rd * 0.95;
-    // manta: casca curvada sobre o dorso descendo pelos lados
-    const bl = new THREE.CylinderGeometry(1, 1, 0.66 * k, far ? 10 : 18, 1, true, -PI * 0.72, PI * 1.44);
-    bl.rotateX(PI / 2); bl.rotateZ(PI); bl.scale(rx0 * 1.07, ry * 1.04, 1); bl.translate(0, cy + (sy - R.by) * 0.4 + 0.012, sz);
-    sk.add(bl, tack.blanket, W2);
-    if (!far) { const tr = new THREE.TorusGeometry(1, 0.012 / rx0, 3, 18, PI * 1.44); tr.rotateZ(-PI * 0.72 + PI / 2 - PI * 0.72 + PI * 0.72); tr.scale(rx0 * 1.08, ry * 1.05, 1); tr.translate(0, cy + (sy - R.by) * 0.4 + 0.012, sz - 0.33 * k); sk.add(tr, '#c9a24a', W2); }
-    // sela: assento, patilha (trás), arção (frente) e saia
-    sk.add(ellip([0, sy + 0.03 * k, sz], [rx0 * 0.6, 0.05 * k, 0.27 * k], 14, 6), leather, W2);
-    sk.add(ellip([0, sy + 0.06 * k, sz - 0.2 * k], [rx0 * 0.52, 0.045 * k, 0.06 * k], 10, 6), leather, W2); // patilha
-    sk.add(ellip([0, sy + 0.065 * k, sz + 0.23 * k], [rx0 * 0.32, 0.045 * k, 0.05 * k], 10, 6), leather, W2); // arção
-    if (params.tack === 'moderna' && species === 'horse') { sk.add(seg([0, sy + 0.14 * k, sz + 0.26 * k], [0, sy + 0.22 * k, sz + 0.28 * k], 0.018 * k, 0.018 * k, 6, 1), leather, W2); sk.add(ellip([0, sy + 0.23 * k, sz + 0.28 * k], [0.04 * k, 0.015 * k, 0.04 * k], 8, 4), leather, W2); }
-    for (const s of [1, -1]) {
-      const fl = new THREE.BoxGeometry(0.012 * k, 0.24 * k, 0.34 * k); fl.rotateZ(s * 0.32); fl.translate(s * rx0 * 0.88, sy - 0.1 * k, sz); sk.add(fl, leather, W2);
-      // loro + estribo
-      sk.add(seg([s * rx0 * 0.98, sy - 0.04 * k, sz + 0.05 * k], [s * rx0 * 1.08, cy - 0.2 * k, sz + 0.05 * k], 0.012 * k, 0.012 * k, 4, 1), strap, W2);
-      const st = new THREE.TorusGeometry(0.055 * k, 0.012 * k, 4, 4); st.rotateY(PI / 2); st.rotateX(PI / 4); st.scale(1, 1.2, 1); st.translate(s * rx0 * 1.09, cy - 0.27 * k, sz + 0.05 * k); sk.add(st, metal, W2);
+  const sz = R.seatZ;
+  /** Grade sobre o corpo: z0..z1 (tronco), ângulos a0..a1, afastamento off(u, w) (u ao longo, w de -1 a 1 em volta). */
+  //  (z0 = [f0, f1]: pelo índice das seções — serve para o peito/pescoço, fora do tronco)
+  const drape = (z0, z1, a0, a1, nr, nc, off, colorFn, weights = W2, us = null, ws = null) => {
+    const rows = [];
+    const uu = us || Array.from({ length: nr + 1 }, (_, i) => i / nr), wwv = ws || Array.from({ length: nc + 1 }, (_, j) => j / nc);
+    const byF = Array.isArray(z0);
+    for (const u of uu) {
+      const o = body.ring(byF ? lerp(z0[0], z0[1], u) : body.fAtZ(lerp(z0, z1, u)), {});
+      rows.push(wwv.map(w => body.point(o, lerp(a0, a1, w), off(u, w * 2 - 1), P3()).toArray()));
     }
-    // cilha (barrigueira)
-    const gi = new THREE.TorusGeometry(1, 0.028 / rx0, 3, far ? 10 : 18, PI); gi.rotateZ(PI); gi.scale(rx0 * 1.04, rd * 1.07, 1); gi.translate(0, cy - 0.02 * k, sz + 0.06 * k); sk.add(gi, strap, W2);
+    const g = shell(rows, cy);
+    const ncol = wwv.length;
+    sk.add(g, colorFn ? (v, c, i) => colorFn(v, c, uu[Math.floor(i / ncol)], wwv[i % ncol]) : '#ffffff', weights);
+  };
+  const edge9 = [0, 0.05, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.9, 0.95, 1];
+  if (tack) {
+    const leather = new THREE.Color(tack.saddle), strap = '#20160e', metal = '#9aa0a6', trim = new THREE.Color('#c9a24a'), blanketC = new THREE.Color(tack.blanket);
+    const hump = S.hump === true;
+    // manta: assenta no dorso e desce pelos lados, barra dourada na borda
+    const bl0 = sz - 0.34 * k, bl1 = sz + 0.3 * k, bSpan = hump ? 0.95 : 1.12;
+    const bandC = (v, c, u, w) => { const e = Math.min(u, 1 - u, w, 1 - w); return c.copy(e < 0.07 ? trim : blanketC).multiplyScalar(0.92 + 0.08 * Math.sin(w * 40)); };
+    drape(bl0, bl1, PI / 2 - bSpan, PI / 2 + bSpan, 0, 0, (u, w) => (Math.min(u, 1 - u, 1 - Math.abs(w)) < 0.01 ? 0.006 * k : 0.014 * k), bandC, W2, far ? [0, 0.5, 1] : edge9, far ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.04, 0.09, 0.2, 0.32, 0.44, 0.5, 0.56, 0.68, 0.8, 0.91, 0.96, 1]);
+    // sela: assento colado no dorso com patilha (atrás) e arção (frente) em relevo
+    const s0 = sz - 0.24 * k, s1 = sz + 0.23 * k;
+    drape(s0, s1, PI / 2 - 0.72, PI / 2 + 0.72, far ? 3 : 7, far ? 4 : 8, (u, w) => {
+      const bell = (1 - w * w) ** 1.2;
+      return (0.017 + 0.022 * bell * Math.sin(PI * u) + 0.07 * Math.exp(-(((u - 0.07) / 0.09) ** 2)) * (1 - w * w) ** 1.5 + 0.055 * Math.exp(-(((u - 0.94) / 0.07) ** 2)) * clamp(1 - (w / 0.65) ** 2, 0, 1)) * k;
+    }, (v, c, u, w) => c.copy(leather).multiplyScalar(0.85 + 0.2 * (1 - Math.abs(w * 2 - 1)) * Math.sin(PI * u)));
+    // abas da sela (dos dois lados)
+    for (const s of [1, -1]) {
+      const a0 = s > 0 ? PI / 2 - 1.22 : PI / 2 + 0.6, a1 = s > 0 ? PI / 2 - 0.6 : PI / 2 + 1.22;
+      drape(sz - 0.15 * k, sz + 0.17 * k, a0, a1, far ? 1 : 3, far ? 2 : 4, (u, w) => (0.019 + 0.004 * Math.sin(PI * u)) * k, (v, c) => c.copy(leather).multiplyScalar(0.8));
+    }
+    if (params.tack === 'moderna' && species === 'horse') { const pm = body.point(body.ring(body.fAtZ(sz + 0.22 * k), {}), PI / 2, 0.07 * k, P3()); sk.add(seg([0, pm.y, pm.z], [0, pm.y + 0.09 * k, pm.z + 0.02 * k], 0.018 * k, 0.018 * k, 6, 1), leather, W2); sk.add(ellip([0, pm.y + 0.1 * k, pm.z + 0.02 * k], [0.04 * k, 0.015 * k, 0.04 * k], 8, 4), leather, W2); }
+    // cilha (barrigueira): faixa que passa por baixo da barriga, das abas de um lado ao outro
+    const gz = sz + 0.05 * k;
+    drape(gz - 0.035 * k, gz + 0.035 * k, PI / 2 - 1.2, -PI - (PI / 2 - 1.2), 1, far ? 8 : 16, () => 0.012 * k, () => new THREE.Color(strap));
+    // loros e estribos
+    for (const s of [1, -1]) {
+      const o = body.ring(body.fAtZ(sz + 0.03 * k), {});
+      const p0 = body.point(o, s > 0 ? PI / 2 - 1.05 : PI / 2 + 1.05, 0.024 * k, P3());
+      const yb = Math.min(p0.y - 0.12 * k, cy - 0.2 * k);
+      sk.add(seg(p0.toArray(), [p0.x + s * 0.012 * k, yb, p0.z], 0.011 * k, 0.011 * k, 4, 1), strap, W2);
+      const st = new THREE.TorusGeometry(0.055 * k, 0.012 * k, 4, 6); st.rotateY(PI / 2); st.rotateX(PI / 4); st.scale(1, 1.2, 1); st.translate(p0.x + s * 0.016 * k, yb - 0.065 * k, p0.z); sk.add(st, metal, W2);
+    }
     // cabeçada, focinheira, bridão e rédeas
     if (hProf) {
-      const Y = new THREE.Vector3().crossVectors(hDir, _X).normalize(); if (Y.y < 0) Y.negate();
+      const Yh = new THREE.Vector3().crossVectors(hDir, _X).normalize(); if (Yh.y < 0) Yh.negate();
       const st0 = hd.clone().addScaledVector(hDir, -0.06 * k), Lh = hl + 0.06 * k, sh = k * S.head;
       const band = (t, grow = 1.08) => {
         const p = profAt(hProf, t), C = st0.clone().addScaledVector(hDir, Lh * t);
@@ -789,50 +987,127 @@ function buildMeshV5(species, params, key) {
       const mp = profAt(hProf, 0.8);
       const bit = [];
       for (const s of [1, -1]) {
-        const p = st0.clone().addScaledVector(hDir, Lh * 0.8).addScaledVector(_X, s * mp[1] * sh * 1.05).addScaledVector(Y, -mp[3] * sh * 0.4);
+        const p = st0.clone().addScaledVector(hDir, Lh * 0.8).addScaledVector(_X, s * mp[1] * sh * 1.05).addScaledVector(Yh, -mp[3] * sh * 0.4);
         bit.push(p);
         const rg = new THREE.TorusGeometry(0.025 * k, 0.006 * k, 3, 8); rg.rotateY(PI / 2); rg.translate(p.x, p.y, p.z); sk.add(rg, metal, H);
       }
-      if (!far) for (const p of bit) { // rédeas: do bridão até a frente da sela, com barriga
-        const end = new THREE.Vector3(Math.sign(p.x) * 0.06 * k, sy + 0.08 * k, sz + 0.22 * k);
-        const mid = p.clone().lerp(end, 0.5); mid.y -= 0.18 * k;
-        const tube = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p, mid, end), 10, 0.008 * k, 4, false);
-        const yh = p.y, ye = end.y;
-        sk.add(tube, strap, v => { const w = clamp((v.z - end.z) / Math.max(0.01, p.z - end.z), 0, 1); return [[B.head, w * 0.8], [B.neck1, (1 - w) * 0.5], [B.chest, (1 - w) * 0.5 + 0.2 * w]]; });
-        void yh; void ye;
+      if (!far) {
+        const pom = body.point(body.ring(body.fAtZ(sz + 0.21 * k), {}), PI / 2, 0.05 * k, P3());
+        for (const p of bit) { // rédeas: do bridão até a frente da sela, com barriga
+          const end = new THREE.Vector3(Math.sign(p.x) * 0.06 * k, pom.y + 0.03 * k, pom.z);
+          const mid = p.clone().lerp(end, 0.5); mid.y -= 0.18 * k;
+          const tube = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p, mid, end), 10, 0.008 * k, 4, false);
+          sk.add(tube, strap, v => { const w = clamp((v.z - end.z) / Math.max(0.01, p.z - end.z), 0, 1); return [[B.head, w * 0.8], [B.neck1, (1 - w) * 0.5], [B.chest, (1 - w) * 0.5 + 0.2 * w]]; });
+        }
       }
       if (tack.armor && species !== 'bear') { // testeira (chanfron): placa de metal escura na testa
         const p = profAt(hProf, 0.4);
         const g = new THREE.SphereGeometry(1, far ? 8 : 12, 6);
         g.scale(p[1] * sh * 0.95, 0.03 * sh, hl * 0.36);
         g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), hDir));
-        const C = st0.clone().addScaledVector(hDir, Lh * 0.42).addScaledVector(Y, p[2] * sh * 0.92);
+        const C = st0.clone().addScaledVector(hDir, Lh * 0.42).addScaledVector(Yh, p[2] * sh * 0.92);
         g.translate(C.x, C.y, C.z);
         sk.add(g, '#5e646b', H);
       }
     }
-    if (tack.armor) { // peitoral de couro e capa (caparazão) com barra dourada
-      const pe = new THREE.TorusGeometry(1, 0.03 / rx0, 4, far ? 8 : 16, PI); pe.rotateX(-PI / 2); pe.scale(rx0 * 0.98, 1, 0.42 * k); pe.translate(0, cy + 0.05 * rd, zf * 0.62); sk.add(pe, strap, W2);
-      for (const z of [zr * 0.42, zf * 0.38]) {
-        const ca = new THREE.CylinderGeometry(rx0 * 1.1, rx0 * 1.24, 0.55 * k, far ? 10 : 20, 1, true); ca.translate(0, cy - 0.3 * k, z); sk.add(ca, tack.blanket, W2);
-        if (!far) { const tr = new THREE.TorusGeometry(rx0 * 1.24, 0.015 * k, 3, 20); tr.rotateX(PI / 2); tr.translate(0, cy - 0.57 * k, z); sk.add(tr, '#d6ad3c', W2); }
+    if (tack.armor) {
+      // peitoral de couro (segue o peito) e capa (caparazão): dois panos que descem dos lados, barra dourada embaixo
+      drape([body.fBody + 0.75, body.fBody + 1.05], 0, 0.12, -PI - 0.12, 1, far ? 6 : 12, () => 0.02 * k, () => new THREE.Color(strap));
+      for (const s of [1, -1]) {
+        const cols = far ? 6 : 14, rows = [];
+        const zA = zr * 0.9, zB = zf * 0.8;
+        for (let j = 0; j <= cols; j++) {
+          const u = j / cols, z = lerp(zA, zB, u), o = body.ring(body.fAtZ(z), {});
+          const top = body.point(o, s > 0 ? 0.5 : PI - 0.5, 0.02 * k, P3()), mid = body.point(o, s > 0 ? 0 : PI, 0.035 * k, P3());
+          // barra de baixo acompanha a barriga e sobe nas pontas (antes: pano reto, de lado parecia uma caixa)
+          const yb = Math.max(body.point(o, -PI / 2, 0, P3()).y - (0.05 + 0.09 * Math.sin(PI * u) ** 0.7) * k, 0.3 * S.h);
+          const yt = yb + 0.035 * k;
+          rows.push([top.toArray(), mid.toArray(), [mid.x + s * 0.035 * k, lerp(mid.y, yt, 0.55), mid.z], [mid.x + s * 0.053 * k, yt + 0.012 * k, mid.z], [mid.x + s * 0.055 * k, yt, mid.z], [mid.x + s * 0.06 * k, yb, mid.z]]);
+        }
+        // linhas = posições ao longo (z), colunas = de cima para baixo; as duas de baixo são a barra dourada
+        sk.add(shell(rows, cy), (v, c, i) => c.copy((i % 6) >= 4 ? trim : blanketC).multiplyScalar(0.9 + 0.1 * Math.sin(v.z * 30)), W2);
       }
     }
   }
   if (species === 'elephant') {
-    const by = R.by;
+    // manta vermelha com barra dourada (assenta nas costas) e liteira em cima
+    const red = new THREE.Color('#8a1f2a'), gold = new THREE.Color('#c9a24a');
+    drape(-0.8 * k * 0.55, 0.85 * k * 0.55, PI / 2 - 1.3, PI / 2 + 1.3, far ? 2 : 8, far ? 6 : 14, (u, w) => (Math.min(u, 1 - u, 1 - Math.abs(w)) < 0.01 ? 0.01 : 0.03), (v, c, u, w) => { const e = Math.min(u, 1 - u, w, 1 - w); return c.copy(e < 0.08 ? gold : red).multiplyScalar(0.9 + 0.1 * Math.sin(w * 30)); }, W2, far ? null : [0, 0.05, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.9, 0.95, 1], far ? null : [0, 0.03, 0.07, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 0.97, 1]);
+    const by = body.topY(0) - 0.01;
+    R.howdahY = by + 0.14;
     const hw = new THREE.BoxGeometry(1.3 * k * 0.5, 0.12, 1.4 * k * 0.5); hw.translate(0, by + 0.08, 0); sk.add(hw, '#6a3a1c', W2);
-    const cl = new THREE.CylinderGeometry(0.85, 0.95, 0.55, 20, 1, true); cl.scale(1, 1, 1.1); cl.translate(0, by - 0.18, 0); sk.add(cl, '#8a1f2a', W2);
-    if (!far) { const tr = new THREE.TorusGeometry(0.95, 0.025, 3, 24); tr.rotateX(PI / 2); tr.scale(1, 1.1, 1); tr.translate(0, by - 0.45, 0); sk.add(tr, '#c9a24a', W2); }
     for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) sk.add(seg([x, by + 0.12, z], [x, by + 1.05, z], 0.03, 0.03, 6, 1), '#c9a24a', W2);
     const roof = new THREE.ConeGeometry(0.95, 0.5, 4); roof.rotateY(PI / 4); roof.translate(0, by + 1.3, 0); sk.add(roof, '#b8862f', W2);
     for (const s of [1, -1]) { const rail = new THREE.BoxGeometry(1.2, 0.06, 0.06); rail.translate(0, by + 0.45, s * 0.6); sk.add(rail, '#c9a24a', W2); }
+    for (const s of [1, -1]) { const rail = new THREE.BoxGeometry(0.06, 0.06, 1.2); rail.translate(s * 0.6, by + 0.45, 0); sk.add(rail, '#c9a24a', W2); }
+    { let wN = 0; for (let f = body.fBody; f <= body.S.length - 1; f += 0.25) { const o = body.ring(f, {}); if (Math.abs(o.cz - J.neck2[2]) < 0.2 * k) wN = Math.max(wN, o.W); } R.neckSeat = [body.topAt(J.neck2[2]) + 0.02, J.neck2[2], wN || 0.4 * k]; }
+  }
+  if (species === 'mammoth') {
+    // pelagem: dois "mantos" de pelo comprido dos lados que acompanham a barriga e caem em franjas (pontas de comprimentos
+    // diferentes) — antes 220 cones + 70 fios espetados
+    const cols = far ? 10 : 34;
+    for (const s of [1, -1]) {
+      const rows = [];
+      for (let j = 0; j <= cols; j++) {
+        const z = lerp(zr * 0.97, zf * 0.86, j / cols), o = body.ring(body.fAtZ(z), {});
+        const A = a => (s > 0 ? a : PI - a);
+        const p0 = body.point(o, A(0.6), 0.004 * k, P3()), p1 = body.point(o, A(0.15), 0.03 * k, P3()), p2 = body.point(o, A(-0.4), 0.05 * k, P3()), p3 = body.point(o, A(-0.85), 0.065 * k, P3());
+        const lng = far ? 0.3 : 0.18 + 0.2 * ((j % 3) === 1 ? 1 : (j % 3) === 2 ? 0.45 : 0) + 0.06 * Math.sin(j * 2.7);
+        const yb = Math.max(0.8 * k * 0.5, p3.y - lng * k), jz = far ? 0 : 0.03 * k * Math.sin(j * 1.7);
+        rows.push([p0.toArray(), p1.toArray(), p2.toArray(), p3.toArray(), [p3.x + s * 0.02 * k, lerp(p3.y, yb, 0.5), p3.z + jz * 0.5], [p3.x + s * 0.035 * k, yb, p3.z + jz]]);
+      }
+      const NR = 6;
+      sk.add(shell(rows, cy), (v, c, i) => { const j = Math.floor(i / NR), r2 = i % NR; c.copy(base).lerp(dark, 0.3 + 0.18 * Math.sin(j * 1.9 + r2) + 0.3 * (r2 / (NR - 1))); return c.multiplyScalar(0.98 - 0.15 * (r2 / (NR - 1))); }, W2);
+    }
+    furTufts(sk, R, B, [[[0, R.cy + 0.7 * rd, zf * 0.62], [0.55 * k, 0.32 * rd, 0.3 * k], far ? 0 : 22, W2, 0.2]], dark, base, 3);
+    // plataforma de guerra: assoalho, ameias, escudos e estandartes (o assoalho na altura do dorso R.by)
+    const byp = R.by + 0.06;
+    const purple = new THREE.Color('#5e2580'), gold = new THREE.Color('#d6ad3c');
+    drape(-0.75 * k * 0.55, 0.62 * k * 0.55, PI / 2 - 1.25, PI / 2 + 1.25, far ? 2 : 7, far ? 6 : 14, (u, w) => (Math.min(u, 1 - u, 1 - Math.abs(w)) < 0.01 ? 0.03 : 0.055) * k, (v, c, u, w) => { const e = Math.min(1 - Math.abs(w * 2 - 1)); return c.copy(e < 0.1 ? gold : purple).multiplyScalar(0.9 + 0.1 * Math.sin(w * 30)); }, W2, null, far ? null : [0, 0.04, 0.08, 0.2, 0.32, 0.44, 0.5, 0.56, 0.68, 0.8, 0.92, 0.96, 1]);
+    const deck = new THREE.BoxGeometry(1.25 * k * 0.55, 0.1, 1.38 * k * 0.55); deck.translate(0, byp + 0.06, -0.05); sk.add(deck, '#5a3418', W2);
+    const hwx = 1.25 * k * 0.275, hwz = 1.38 * k * 0.275;
+    for (const [x, z, w, d] of [[hwx, 0, 0.06, hwz * 2], [-hwx, 0, 0.06, hwz * 2], [0, hwz, hwx * 2, 0.06], [0, -hwz, hwx * 2, 0.06]]) {
+      const r2 = new THREE.BoxGeometry(w, 0.32, d); r2.translate(x, byp + 0.27, z - 0.05); sk.add(r2, '#6a3a1c', W2);
+      const nm = far ? 0 : Math.round(Math.max(w, d) / 0.22); // ameias: só de perto
+      for (let i = 0; i < nm; i++) { const t = (i + 0.5) / nm - 0.5; const m2 = new THREE.BoxGeometry(w > d ? 0.11 : 0.08, 0.14, w > d ? 0.08 : 0.11); m2.translate(x + (w > d ? t * w : 0), byp + 0.49, z - 0.05 + (w > d ? 0 : t * d)); sk.add(m2, '#6a3a1c', W2); }
+    }
+    for (const sx of [1, -1]) for (const z of [-0.35, 0.3]) { const sh = new THREE.CylinderGeometry(0.2, 0.2, 0.04, nq(14, 6)); sh.rotateZ(PI / 2); sh.translate(sx * (hwx + 0.04), byp + 0.22, z); sk.add(sh, z > 0 ? '#c9a24a' : '#8d949c', W2); }
+    for (const sx of [1, -1]) {
+      sk.add(seg([sx * hwx, byp + 0.1, -hwz - 0.05], [sx * hwx, byp + 1.55, -hwz - 0.05], 0.025, 0.02, 6, 1), '#3b2412', W2);
+      const fl = new THREE.BufferGeometry(); fl.setAttribute('position', new THREE.Float32BufferAttribute([sx * hwx, byp + 1.5, -hwz - 0.05, sx * hwx, byp + 1.05, -hwz - 0.05, sx * hwx, byp + 1.28, -hwz - 0.75, sx * hwx + 0.001, byp + 1.5, -hwz - 0.05, sx * hwx + 0.001, byp + 1.28, -hwz - 0.75, sx * hwx + 0.001, byp + 1.05, -hwz - 0.05], 3)); fl.setIndex([0, 1, 2, 3, 4, 5]); fl.computeVertexNormals();
+      sk.add(fl, '#7a2fa0', W2);
+    }
   }
   const g = sk.build();
   g.userData.shared = true;
   const out = { g, R, B };
   _cache.set(key, out);
   return out;
+}
+/** Cauda: tubo como a perna, pesos pela altura (tailW); jag = ponta desfiada (anel final com comprimentos alternados). */
+function limbTail(sk, pts, rads, color, weights, n, sub, jag) {
+  const P = pts.map(p => new THREE.Vector3(...p));
+  const curve = new THREE.CatmullRomCurve3(P, false, 'centripetal');
+  const last = P.length - 1, m = last * sub;
+  const rings = [];
+  const T = new THREE.Vector3(), Y = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i <= m; i++) {
+    const u = i / m;
+    curve.getPoint(u, C); curve.getTangent(u, T); T.x = 0; if (T.lengthSq() < 1e-8) T.set(0, -1, 0); T.normalize();
+    const segF = u * last, j = Math.min(last - 1, Math.floor(segF)), t = segF - j;
+    const ra = rads[Math.max(0, j - 1)], rb = rads[j], rc = rads[j + 1], rdd = rads[Math.min(last, j + 2)];
+    const rx = Math.max(0.0005, crv(ra[0], rb[0], rc[0], rdd[0], t)), rz = Math.max(0.0005, crv(ra[1], rb[1], rc[1], rdd[1], t));
+    Y.crossVectors(T, _X).normalize();
+    const ring = [];
+    for (let q = 0; q < n; q++) {
+      const a = (q / n) * PI * 2;
+      const x = Math.cos(a) * rx, y = Math.sin(a) * rz;
+      const dj = jag && i >= m - 1 ? (q % 2 ? -jag : jag * 0.3) * (i === m ? 1 : 0.4) : 0;
+      ring.push([C.x + x, C.y + Y.y * y - dj, C.z + Y.z * y]);
+    }
+    rings.push(ring);
+  }
+  sk.add(loft(rings), color, weights);
 }
 
 const _inv = new THREE.Matrix4(), _ray = new THREE.Ray(), _hit = new THREE.Vector3(), _sph = new THREE.Sphere();
@@ -866,6 +1141,7 @@ export function buildAnimal(species, params = {}) {
   params = pp;
   const { g, R, B } = buildMesh(species, params);
   const { J, legs, S, k } = R;
+  void B;
   const bones = [];
   const mk = (name, pos, parent) => { const b = new THREE.Bone(); b.name = name; b.userData.world = pos; bones.push(b); if (parent) { b.position.set(pos[0] - parent.userData.world[0], pos[1] - parent.userData.world[1], pos[2] - parent.userData.world[2]); parent.add(b); } else b.position.set(...pos); return b; };
   const root = mk('root', J.root);
@@ -914,7 +1190,10 @@ export function buildAnimal(species, params = {}) {
     lod.visible = false;
   }
   const saddle = new THREE.Object3D();
-  saddle.position.set(0, R.by + (S.hump ? 0.45 * k : 0.06) - J.root[1], (species === 'camel' ? -0.25 : 0.05) * k);
+  // V6 (F): a sela fica na superfície do dorso (antes R.by + 0,45 m em toda espécie com "hump" — o urso, cujo hump é a
+  // corcova do ombro, levava o cavaleiro flutuando 40 cm acima das costas)
+  const seatZ = R.seatZ ?? (species === 'camel' ? -0.25 : 0.05) * k;
+  saddle.position.set(0, (R.seatY ?? R.by) + (S.hump === true ? 0.075 : 0.065) * k - J.root[1], seatZ);
   root.add(saddle);
   const rig = { mesh, lod, root, pelvis, chest, neck1, neck2, head, legs: legB, tail: [tail1, tail2, tail3], trunk: [trunk1, trunk2, trunk3], ears: [earL, earR], R, S, k, phase: Math.random(), idle: 0, graze: 0, base: J.root[1], saddle };
   return rig;
@@ -933,14 +1212,19 @@ export function animateRig(rig, st) {
   const A = rig.amp;
   const off = gait === 3 ? [0.55, 0.45, 0.1, 0] : gait === 2 ? (S.pace ? [0, 0.5, 0, 0.5] : [0, 0.5, 0.5, 0]) : (S.pace ? [0, 0.5, 0, 0.5] : [0.25, 0.75, 0, 0.5]);
   const swing = (gait === 3 ? 0.62 : gait === 2 ? 0.42 : 0.3) * (S.trunk ? 0.6 : 1);
+  // V6 (F): a perna dobra logo depois de sair do chão e estica antes de pousar; cotovelo, joelho, soldra, jarrete e boleto
+  // dobram para o lado certo (antes o antebraço ia para trás e o jarrete do cavalo abria no balanço: perna "de pau")
+  const fk = gait === 3 ? 1.5 : gait === 2 ? 1.25 : 0.9;
+  const air = st.air ? 1 : 0;
   rig.legs.forEach((L, i) => {
     const front = i < 2;
     const th = (rig.phase + off[i]) * PI * 2;
-    const s = Math.sin(th), c = Math.cos(th);
-    const lift = Math.max(0, c);
-    L[0].rotation.x = -s * swing * A + (st.air ? (front ? -0.7 : 0.6) : 0);
-    if (front) { L[1].rotation.x = lift * 0.25 * A; L[2].rotation.x = lift * 1.1 * A * (S.trunk ? 0.4 : 1) + (st.air ? 1.3 : 0); L[3].rotation.x = -lift * 0.3 * A; }
-    else { L[1].rotation.x = -lift * 0.35 * A; L[2].rotation.x = (S.digit ? -1 : 1) * lift * 0.55 * A + (st.air ? 0.9 : 0); L[3].rotation.x = -lift * 0.4 * A; }
+    const s = Math.sin(th);
+    const lift = Math.max(0, Math.cos(th + (front ? 0.55 : 0.35)));
+    L[0].rotation.x = -s * swing * A * (front || S.trunk ? 1 : 0.75) + air * (front ? -0.7 : 0.6);
+    if (S.trunk) { L[1].rotation.x = -lift * 0.12 * A; L[2].rotation.x = lift * 0.45 * A; L[3].rotation.x = lift * 0.2 * A; }
+    else if (front) { L[1].rotation.x = -lift * 0.4 * A - air * 0.35; L[2].rotation.x = lift * fk * A + air * 1.3; L[3].rotation.x = lift * 0.45 * A + air * 0.3; }
+    else { L[1].rotation.x = lift * 0.45 * A + air * 0.45; L[2].rotation.x = -lift * fk * 0.75 * A - air * 0.9; L[3].rotation.x = lift * 0.45 * A + air * 0.3; }
   });
   const ph2 = rig.phase * PI * 2;
   const bob = gait === 3 ? Math.abs(Math.sin(ph2)) * 0.09 * k : gait === 2 ? Math.abs(Math.sin(ph2 * 2)) * 0.05 * k : gait === 1 ? Math.sin(ph2 * 2) * 0.015 * k : Math.sin(st.t * 1.6) * 0.006;
@@ -979,7 +1263,7 @@ function deadRig(rig, st) {
   const t = rig.dk, e = t * t * (3 - 2 * t);
   const fall = Math.min(1, t * 1.25), ef = fall * fall;            // a queda acelera (gravidade)
   rig.deadSide ??= Math.sin(rig.phase * 977) >= 0 ? 1 : -1;       // lado em que tomba (fixo por animal)
-  const rx = 0.34 * k * S.girth * 0.96;                            // meia largura do tronco = altura deitado
+  const rx = (rig.R.halfW || 0.34 * k * S.girth) * 0.96;           // meia largura do tronco = altura deitado
   const drop = (st.hover || 0) + (rig.base - rx * 1.02);           // flutuante: desce também a levitação
   rig.root.position.y = rig.base - drop * ef;
   rig.root.rotation.set(0, 0, rig.deadSide * 1.42 * ef);
@@ -1060,10 +1344,20 @@ export function buildMount(species, params = {}) {
     }
     stepPh = rig.phase;
   };
-  const seats = [{ pos: [0, rig.saddle.position.y + rig.R.J.root[1] - 0.3, rig.saddle.position.z], anchor: 'saddle', dy: -0.3 * rig.k, pose: 'ride', scale: 0.88, label: 'Sela', exit: [rig.R.k * 0.9 + 0.4, 0, 0] }];
-  if (species === 'elephant' || species === 'camel') seats.push({ pos: [0, rig.saddle.position.y + rig.R.J.root[1] - 0.3, rig.saddle.position.z - 0.5], pose: 'ride', scale: 0.88, label: 'Garupa', exit: [-1.4, 0, -0.4] });
-  if (species === 'elephant') seats.push({ pos: [0.35, rig.R.by + 0.2, 0.3], pose: 'sit', scale: 0.8, label: 'Liteira (frente)', exit: [2, 0, 0.3] }, { pos: [-0.35, rig.R.by + 0.2, -0.3], pose: 'sit', scale: 0.8, label: 'Liteira (trás)', exit: [-2, 0, -0.3] });
-  if (species === 'horse' && params.tack !== 'guerra') seats.push({ pos: [0, rig.saddle.position.y + rig.R.J.root[1] - 0.25, rig.saddle.position.z - 0.45 * rig.k], pose: 'ride', scale: 0.85, label: 'Garupa', exit: [-1.3, 0, -0.4] });
+  const R = rig.R;
+  const seats = [{ pos: [0, rig.saddle.position.y + R.J.root[1] - 0.3, rig.saddle.position.z], anchor: 'saddle', dy: -0.3 * rig.k, pose: 'ride', scale: 0.88, label: 'Sela', exit: [rig.R.k * 0.9 + 0.4, 0, 0] }];
+  if (species === 'camel') seats.push({ pos: [0, rig.saddle.position.y + R.J.root[1] - 0.3, rig.saddle.position.z - 0.5], pose: 'ride', scale: 0.88, label: 'Garupa', exit: [-1.4, 0, -0.4] });
+  if (species === 'elephant') {
+    // V6 (F): o condutor vai no pescoço (cornaca) e os outros na liteira (antes todos na altura do dorso antigo, por
+    // dentro da liteira)
+    const ny = R.neckSeat ? R.neckSeat[0] : R.by, nz = R.neckSeat ? R.neckSeat[1] : R.J.neck2[2];
+    const neck = new THREE.Object3D(); neck.position.set(0, ny + 0.06 * rig.k - R.J.root[1], nz); rig.root.add(neck); parts.anchors.neck = neck;
+    const hy = R.howdahY ?? R.by + 0.2;
+    seats[0] = { pos: [0, ny + 0.06 * rig.k, nz], anchor: 'neck', dy: -0.3 * rig.k, pose: 'ride', scale: 0.88, label: 'Cornaca (pescoço)', exit: [rig.R.k * 0.9 + 0.5, 0, nz], side: (R.neckSeat?.[2] || 0.4 * rig.k) * 0.85 };
+    seats.push({ pos: [0, hy + 0.06, -0.35], pose: 'sit', scale: 0.8, label: 'Garupa (liteira)', exit: [-1.4, 0, -0.4] });
+    seats.push({ pos: [0.35, hy + 0.06, 0.3], pose: 'sit', scale: 0.8, label: 'Liteira (frente)', exit: [2, 0, 0.3] }, { pos: [-0.35, hy + 0.06, -0.3], pose: 'sit', scale: 0.8, label: 'Liteira (trás)', exit: [-2, 0, -0.3] });
+  }
+  if (species === 'horse' && params.tack !== 'guerra') seats.push({ pos: [0, rig.saddle.position.y + R.J.root[1] - 0.25, rig.saddle.position.z - 0.45 * rig.k], pose: 'ride', scale: 0.85, label: 'Garupa', exit: [-1.3, 0, -0.4] });
   const big = S.trunk;
   const w = 0.75 * rig.k * S.girth * (big ? 2 : 1), l = S.len + 0.9 * rig.k;
   const meta = {
@@ -1075,6 +1369,8 @@ export function buildMount(species, params = {}) {
     // colisão: corpo (as pernas ficam embaixo dele)
     boxes: [[0, 0, w / 2 * 0.85, l / 2 * 0.8, big ? 0.3 : 0.5, S.h * 0.95]],
     boardTime: big ? 1.6 : 1.2, boardAnim: 'mount_up', exitAnim: 'dismount',
+    // V6 (F): meia largura do corpo na sela — o cavaleiro 2,5D vai para o flanco do lado da câmera (pernas aparecem)
+    riderSide: (R.halfW || 0.34 * rig.k * S.girth) * 0.92,
   };
   return { root, parts, meta };
 }

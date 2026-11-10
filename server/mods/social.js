@@ -31,6 +31,9 @@ export function register(api) {
   const dead = (room, t) => (api.isDeadTok ? api.isDeadTok(room, t) : isDeadToken(room, t));
   const drunkDown = t => (Number(t?.drunk) || 0) >= 0.95;
   const busyPose = t => !!(t.pose && t.pose !== 'stand');
+  // V6 (13): conversa continua sentado (cadeira/sofá/banco ou no chão); deitar, agachar etc. encerram
+  const SEAT_TALK = new Set(['sit', 'sit_floor']);
+  const busyFor = (t, s) => busyPose(t) && !(s?.k === 'talk' && SEAT_TALK.has(t.pose));
   const sceneOf = (room, msg) => {
     const sc = room.state.scenes[msg.sceneId];
     if (!sc) throw new Error('Cena não encontrada');
@@ -182,7 +185,7 @@ export function register(api) {
     const s = t.social;
     if (!s) return;
     const moved = Array.isArray(s.p) && Array.isArray(t.position) && flat(s.p, t.position) > MOVE_STOP;
-    if (moved || busyPose(t) || t.vehicleId || t.mountId || t.climbing || t.carry?.id || dead(room, t) || drunkDown(t)) stopSocial(client, room, sceneId, t, s);
+    if (moved || busyFor(t, s) || t.vehicleId || t.mountId || t.climbing || t.carry?.id || dead(room, t) || drunkDown(t)) stopSocial(client, room, sceneId, t, s);
   }
   const wrap = (name, list) => {
     const orig = handlers[name];

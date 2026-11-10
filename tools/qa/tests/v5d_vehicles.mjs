@@ -25,7 +25,8 @@ export default async ({ page, base, outDir, msgs }) => {
     const E = n => Object.values(st.scene.entities).find(e => e.name === n)?.id;
     const ids = { car: E('Carro'), truck: E('Caminhao'), moto: E('Moto'), plane: E('Aviao'), drv: E('Motorista'), pas: E('Carona'), img: E('Imagem'), trk: E('Caminhoneiro'), bike: E('Motoqueiro'), pil: E('Piloto') };
     const V = app.vehicles;
-    for (let i = 0; i < 40 && !(app.vehicles.manager.metaOf(ids.car) && app.vehicles.manager.metaOf(ids.plane)); i++) await new Promise(r => setTimeout(r, 250));
+    // V7-Q: espera os QUATRO veículos (sem GPU os modelos levam ~10 s; o caminhão chegava 0,5 s depois do carro)
+    for (let i = 0; i < 120 && ![ids.car, ids.truck, ids.moto, ids.plane].every(id => app.vehicles.manager.metaOf(id)); i++) await new Promise(r => setTimeout(r, 250));
     const res = [];
     for (const [t, v, s] of [[ids.drv, ids.car, 0], [ids.pas, ids.car, 1], [ids.img, ids.car, 2], [ids.trk, ids.truck, 0], [ids.bike, ids.moto, 0], [ids.pil, ids.plane, 0]]) res.push(await V.enter(t, v, s).then(r => r?.result || 'ok', e => String(e)));
     await new Promise(r => setTimeout(r, 3500));

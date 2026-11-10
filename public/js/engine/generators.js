@@ -17,6 +17,9 @@ import { createEntity } from '../shared/entities.js';
 import { seededRandom, uid } from '../core/util.js';
 import { fillLoot, slotsFor } from '../build/loot.js';
 import { acForRoom } from '../temperature/generate.js';
+import { statueParams } from './assetStatues.js'; // V7 (W2c, 24)
+import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
+import { waterInfo } from './water.js';
 
 export const FLOOR_H = 3;
 
@@ -54,7 +57,7 @@ const PACK = {
   campfire: [1.2, 1.2, 0, 'Fogueira', 'none'], anvil: [0.8, 0.5, 0, 'Bigorna'], 'bookshelf-old': [1.2, 0.45, 1, 'Estante antiga'],
   'bed-medieval': [1.5, 2.1, 0, 'Cama'], 'wardrobe-old': [1.3, 0.6, 1, 'Armário'], throne: [1.0, 1.0, 1, 'Trono'], 'table-long': [2.4, 1.0, 0, 'Mesa comprida'],
   'bench-wood': [2.0, 0.4, 0, 'Banco', 'none'], stool: [0.4, 0.4, 0, 'Banquinho', 'none'], 'chair-wood': [0.5, 0.5, 0, 'Cadeira', 'none'],
-  candle: [0.2, 0.2, 0, 'Vela', 'none'], candelabra: [0.45, 0.45, 0, 'Candelabro', 'none'], 'torch-wall': [0.3, 0.2, 0, 'Tocha de parede', 'none'],
+  candle: [0.2, 0.2, 0, 'Vela', 'none'], candelabra: [0.45, 0.45, 0, 'Candelabro', 'none'], 'torch-wall': [0.3, 0.2, 0, 'Tocha de parede', 'none'], 'lantern-post': [0.5, 0.4, 1, 'Poste com lampião'],
   chandelier: [1.0, 1.0, 0, 'Lustre', 'none'], banner: [1.0, 0.1, 1, 'Estandarte', 'none'], 'weapon-rack': [1.2, 0.4, 1, 'Suporte de armas'],
   'hay-bale': [1.2, 0.8, 0, 'Fardo de feno'], 'market-stall': [2.5, 1.5, 1, 'Barraca de mercado'], statue: [1.0, 1.0, 1, 'Estátua'],
   cauldron: [0.8, 0.8, 0, 'Caldeirão'], cage: [1.2, 1.2, 1, 'Jaula'], altar: [1.6, 0.9, 0, 'Altar'], rug: [2.0, 3.0, 0, 'Tapete', 'none'],
@@ -133,6 +136,9 @@ export const FURNITURE = {
   safe: { kind: 'safe' }, tansu: { kind: 'drawer', clothes: true }, 'supply-crate': { kind: 'crate' }, 'tool-cabinet': { kind: 'cabinet', loot: 'crate' },
 };
 export const FURNITURE_LABELS = { wardrobe: 'Guarda-roupa', locker: 'Armário', fridge: 'Geladeira', freezer: 'Freezer', drawer: 'Gavetas', cabinet: 'Armário', coffin: 'Caixão', microwave: 'Micro-ondas', washer: 'Máquina de lavar', oven: 'Forno', bin: 'Lixeira', safe: 'Cofre', crate: 'Caixa' };
+
+/** V6 (2): mesas com louça/comida no próprio modelo (params.set = false tira) — ver Furnisher.tableSet. */
+export const TABLEWARE = new Set(['restaurant-table', 'round-table', 'low-table', 'table-long']);
 
 /** Aparelhos que dependem de energia (o circuito do cômodo liga/desliga o brilho). */
 export const POWERED = new Set(['tv-stand', 'floor-lamp', 'ceiling-lamp', 'ceiling-panel', 'fridge', 'display-fridge', 'freezer-chest', 'computer', 'microwave',
@@ -332,6 +338,8 @@ export class Builder {
   /** V5 (56): veículo de verdade (dirigível, abastece; sem groupId — não é parte da construção). */
   vehicle(kind, x, y, z, rot = 0, o = {}) { return this.push(vehicleEntity(kind, this.V(x, y, z), this.R(rot), o)); }
   light(x, y, z, o = {}) {
+    // V7 (U, 2): cyberpunk — luz pontual só no térreo (andares de cima e corredores ficam sem luz real: pesam no shader)
+    if (this.theme === 'cyber' && (o.level ?? 0) > 0 && /^Luz do /.test(o.name || '')) return null;
     return this.push(createEntity('light', this._g({
       name: o.name || 'Luz', type: 'point', position: this.V(x, y, z), useKelvin: o.color ? false : true, kelvin: o.kelvin ?? 3200,
       color: o.color || '#ffcc88', intensity: o.intensity ?? 4, distance: o.distance ?? 7, decay: 2, animation: o.animation || 'none',
@@ -496,7 +504,10 @@ export class Furnisher {
     if (!s) s = this.centerSpot(tm[0] + (seatId === 'bench-wood' ? 0 : 0.2), tm[1] + 1.2);
     if (!s) return null;
     const rot = s.rot ?? (s.rot90 ? Math.PI / 2 : 0);
-    const rec = this._put(tableId, s.x, s.z, rot, itemBox(tableId, s.x, s.z, rot), { params: o.tableParams });
+    // V6 (2): mesa cujo modelo já traz louça/comida de enfeite + comida de verdade servida = pratos um dentro do outro
+    // (tigelas do giratório, bule e copos da mesa baixa, vela/pratos da mesa de restaurante, canecas da mesa longa)
+    const tp = o.food?.length && TABLEWARE.has(tableId) ? { ...(o.tableParams || {}), set: false } : o.tableParams;
+    const rec = this._put(tableId, s.x, s.z, rot, itemBox(tableId, s.x, s.z, rot), { params: tp });
     const long = tm[0], short = tm[1];
     const seats = [];
     if (seatId === 'bench-wood') seats.push([0, short / 2 + 0.45, Math.PI], [0, -(short / 2 + 0.45), 0]);
@@ -630,7 +641,9 @@ function furnishDefault(ctx) {
       // cadeira na frente da mesa (reservada)
       const off = 0.75, dx = Math.sin(s.rot) * off, dz = Math.cos(s.rot) * off;
       const c = F.place('office-chair', s.x + dx, s.z + dz, s.rot + Math.PI);
-      if (c && R.chance(0.7)) F.deco('computer', s.x, s.z - Math.cos(s.rot) * 0.1, s.rot, { y: 0.75 });
+      // V6 (2): a "Mesa de escritório" já vem com monitor e teclado no modelo — o "Computador" extra nascia dentro dele.
+      // O sorteio fica (mesma semente = mesmo resto do mapa).
+      if (c) R.chance(0.7);
     }
   }
   if (detail === 'full' && set.center) F.centerItem(set.center);
@@ -938,6 +951,7 @@ export function buildFromPlan(o, plan) {
       return td.floor?.[style] || (modern ? MODERN : MEDIEVAL)[r.type]?.floor || (modern ? 'parquet' : 'planks');
     };
     for (const r of rooms) {
+      if (typeDef(r).noFloor) continue; // V7 (W2a): vão de escada rolante — o piso fica aberto (a escada passa por ele)
       const fm = r.floor || floorMat(r);
       B.prop('floor', (r.x0 + r.x1) / 2, slabY, (r.z0 + r.z1) / 2, 0, { name: 'Piso', collider: 'none', level: L, surface: FOOT[fm] || 'wood', params: { w: r3(r.x1 - r.x0), d: r3(r.z1 - r.z0), thickness: L === 0 ? 0.1 : 0.2, material: fm } });
     }
@@ -990,13 +1004,17 @@ export function buildFromPlan(o, plan) {
     const roomOpenings = r => {
       const out = [];
       for (const d of [...doors, ...front]) {
+        if (d.open) continue; // V6 (12): fronteira aberta vem abaixo (antes entrava aqui com largura ZERO — t0 = t1 —
+        // e a de baixo era pulada: só 0,5 m do vão ficava livre e armários/estantes iam "contra a parede" que não existe,
+        // no meio da passagem; ex.: lockers da escola entre o pátio e o corredor)
         const side = sideOf(r, d);
-        if (side) out.push({ side, t0: d.open ? Math.max(d.t0, d.axis === 'x' ? r.z0 : r.x0) : d.t0, t1: d.open ? Math.min(d.t1, d.axis === 'x' ? r.z1 : r.x1) : d.t1, door: d, depth: d.open ? 0.9 : 1.1 });
+        if (side) out.push({ side, t0: d.t0, t1: d.t1, door: d, depth: 1.1 });
       }
       for (const d of doors.filter(x => x.open)) {
-        // fronteira aberta: a abertura é a fronteira inteira
+        // fronteira aberta: a abertura é a fronteira inteira (no trecho que toca este cômodo)
         const side = sideOf(r, { axis: d.axis, c: d.c, t0: d.lo, t1: d.hi });
-        if (side && !out.some(q => q.door === d)) out.push({ side, t0: d.lo, t1: d.hi, door: d, depth: 0.9 });
+        const a = d.axis === 'x' ? r.z0 : r.x0, b = d.axis === 'x' ? r.z1 : r.x1;
+        if (side) out.push({ side, t0: Math.max(d.lo, a), t1: Math.min(d.hi, b), door: d, depth: 0.9 });
       }
       return out;
     };
@@ -1077,7 +1095,7 @@ export function buildFromPlan(o, plan) {
     const ov = roofStyle === 'flat' ? 0.1 : (modern ? 0.25 : 0.45);
     B.prop('roof', 0, topY, 0, 0, {
       name: 'Telhado', collider: 'none', level: floors, surface: 'tile',
-      params: { w: W + wallT, d: D + wallT, height: r3(roofH), style: roofStyle, material: rmat, gableMaterial: wallMat, overhang: ov },
+      params: { w: W + wallT, d: D + wallT, height: r3(roofH), style: roofStyle, material: rmat, gableMaterial: wallMat, overhang: ov, ...(o.roofCeiling ? { ceiling: true, ceilingMaterial: modern ? 'plaster' : 'planks' } : {}) },
       extra: { roof: true, roofHidden: false },
     });
   }
@@ -1096,6 +1114,7 @@ const FILLERS = {
 };
 /** Garante mobília mínima (o pedido: "NUNCA faça estruturas vazias"). Corredores: 1 objeto; cômodos: 2–3. */
 function ensureFurnished(ctx, td = {}) {
+  if (td.noFill) return; // V7 (W2a): corredor de shopping fica vazio (sem enchimento automático)
   const { F, style, o } = ctx;
   const solid = () => F.items.filter(it => !/^(light-switch|breaker-panel|ceiling-lamp|ceiling-panel|torch-wall)$/.test(it.id)).length;
   const area = (F.inner.x1 - F.inner.x0) * (F.inner.z1 - F.inner.z0);
@@ -1126,6 +1145,24 @@ function switchSpot(room, op, F) {
 }
 
 /** Luz padrão de um cômodo: lâmpada de teto (moderno) ou tocha na parede (medieval). */
+/**
+ * V6 (16): há parede (de verdade, não porta/janela) logo atrás do ponto local (x, z) virado para rot, cobrindo a
+ * altura y0..y1 (locais ao Builder)? Para objetos de parede (tocha) não ficarem soltos num vão aberto.
+ */
+export function wallBehind(B, x, z, rot, y0, y1, back = 0.16) {
+  const [px, pz] = B.P(x - Math.sin(rot) * back, z - Math.cos(rot) * back);
+  const Y0 = y0 + B.baseY, Y1 = y1 + B.baseY;
+  for (const w of B.ents) {
+    if (w.kind !== 'wall' || !w.a) continue;
+    const bot = w.bottom || 0;
+    if (bot > Y0 + 0.05 || bot + (w.height ?? FLOOR_H) < Y1 - 0.05) continue;
+    const ax = w.a[0], az = w.a[1], dx = w.b[0] - ax, dz = w.b[1] - az, L2 = dx * dx + dz * dz || 1;
+    const t = clamp(((px - ax) * dx + (pz - az) * dz) / L2, 0, 1);
+    if (Math.hypot(px - ax - dx * t, pz - az - dz * t) <= (w.thickness ?? 0.2) / 2 + 0.1) return w;
+  }
+  return null;
+}
+
 export function defaultLights(ctx) {
   const { B, F, room, modern, detail, L, by, type, circuit } = ctx;
   const r = ctx.rect;
@@ -1141,9 +1178,13 @@ export function defaultLights(ctx) {
       if (detail !== 'none') B.item('ceiling-lamp', x, by + 0.05, z, 0, { level: L, collider: 'none', circuit });
     }
   } else if (detail !== 'none' && type !== 'tavern' && type !== 'hall') {
-    const s = F.wallSpot(0.3, 0.2, false);
+    // V6 (16): a vaga pode cair num vão aberto (corredor que encontra o salão sem parede) → só onde há parede atrás
+    let s = null;
+    for (let k = 0; k < 4 && !s; k++) { const c = F.wallSpot(0.3, 0.2, false); if (!c) break; if (wallBehind(B, c.x, c.z, c.rot, by + 1.5, by + 2.05)) s = c; }
     if (s) {
-      B.item('torch-wall', s.x, by + 1.7, s.z, s.rot, { level: L });
+      // V6 (16): o modelo da tocha já tem o suporte a 1,55–2 m da origem → origem no chão (antes by + 1,7 = tocha
+      // a 3,3 m, enfiada no teto) e encostada na parede (o centro da vaga fica 0,1 m dentro do cômodo)
+      B.item('torch-wall', s.x - Math.sin(s.rot) * 0.08, by, s.z - Math.cos(s.rot) * 0.08, s.rot, { level: L });
       const ix = s.x + Math.sin(s.rot) * 0.45, iz = s.z + Math.cos(s.rot) * 0.45;
       B.light(ix, by + 1.95, iz, { kelvin: 1900, intensity: 3.5, distance: 7, animation: 'flicker', level: L, name: 'Tocha' });
     }
@@ -1437,7 +1478,7 @@ function genDungeon(o, R) {
       for (let k = 0; k < nT; k++) {
         const s = F.wallSpot(0.3, 0.2, false);
         if (!s) break;
-        B.item('torch-wall', s.x, 1.8, s.z, s.rot, {});
+        B.item('torch-wall', s.x - Math.sin(s.rot) * 0.08, 0, s.z - Math.cos(s.rot) * 0.08, s.rot, {}); // V6 (16): origem no chão
         const ix = s.x + Math.sin(s.rot) * 0.45, iz = s.z + Math.cos(s.rot) * 0.45;
         B.light(ix, 2.0, iz, { kelvin: 1900, intensity: 4, distance: 8, animation: 'flicker', castShadow: k === 0, name: 'Tocha' });
       }
@@ -1678,7 +1719,7 @@ function genTavern(o, R) {
   }
   if (o.lights !== false) {
     for (const sx of [-1, 1]) {
-      B.item('torch-wall', sx * 1.6, 1.8, D / 2 + 0.15, 0, {});
+      B.item('torch-wall', sx * 1.6, 0, D / 2 + 0.12, 0, {}); // V6 (16): origem no chão (o modelo já sobe 1,55 m)
       B.light(sx * 1.6, 2.0, D / 2 + 0.6, { kelvin: 1900, intensity: 4, distance: 8, animation: 'flicker', name: 'Tocha da entrada' });
     }
   }
@@ -1719,7 +1760,7 @@ function genVillage(o, R) {
   for (let k = 0; k < bySize(o, [2, 3, 4]); k++) {
     const a = (k / bySize(o, [2, 3, 4])) * Math.PI * 2 + 0.7;
     const x = Math.cos(a) * 7, z = Math.sin(a) * 7, rot = -a - Math.PI / 2;
-    if (occ.take('market-stall', x, z, rot, 0.4)) P.item('market-stall', x, 0, z, rot, {});
+    if (occ.take('market-stall', x, z, rot, 0.4)) P.item('market-stall', x, 0, z, rot, { params: stallParamsAt(x, z, 'medieval') });
   }
   const placed = [{ x0: -9, x1: 9, z0: -9, z1: 9 }];
   const roadDist = (x, z) => Math.min(...roads.map(rd => distToPoly(x, z, rd)));
@@ -1873,7 +1914,7 @@ function genForest(o, R) {
   const B = new Builder({ groupId: uid('floresta-') });
   B.ents = ents;
   for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; B.item(R.chance(0.6) ? 'pillar-broken' : 'pillar-stone', cx + Math.cos(a) * 4, 0, cz + Math.sin(a) * 4, a, {}); }
-  B.item('statue', cx, 0, cz, R.range(0, 6.28), {});
+  B.item('statue', cx, 0, cz, R.range(0, 6.28), { params: statueParams(cx, cz) });
   return {
     entities: ents,
     scene: {
@@ -2125,11 +2166,46 @@ export function registerMapType(def, fn) {
  * Gera um mapa completo. opts: { size: 'small'|'medium'|'large', seed, style, material, season,
  * furnish, lights, traps, night, culture, … } → { entities, scene }
  */
+/**
+ * V7-P2: tokens de NPC/monstro (sem nadar) dentro de uma água e abaixo do nível dela (y da entidade 'water')
+ * são levados para o ponto seco mais próximo (anéis de 1,5 a 8 m); sem lugar, saem do mapa. Usa waterInfo
+ * (espelho do shader). Só mexe na posição — o resto da entidade fica como o gerador deixou.
+ * @returns {{ moved: number, removed: number }}
+ */
+export function keepOutOfWater(entities) {
+  const waters = entities.filter(e => e.kind === 'water' && e.position);
+  if (!waters.length) return { moved: 0, removed: 0 };
+  const wetAt = (x, z, y) => waters.some(w => { const i = waterInfo(w, x, z); return !!i && i.edge > 0 && y < i.level - 0.02; });
+  let moved = 0, removed = 0;
+  const gone = new Set();
+  for (const e of entities) {
+    if (e.kind !== 'token' || !e.position || (!e.npc && !e.monster) || e.swim) continue;
+    const [x, y, z] = e.position;
+    if (!wetAt(x, z, y)) continue;
+    let spot = null;
+    for (const r of [1.5, 3, 4.5, 6, 8]) {
+      for (let k = 0; k < 8 && !spot; k++) {
+        const a = k * Math.PI / 4 + r;
+        const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+        if (!wetAt(nx, nz, y)) spot = [nx, nz];
+      }
+      if (spot) break;
+    }
+    if (spot) { e.position = [Math.round(spot[0] * 100) / 100, y, Math.round(spot[1] * 100) / 100]; moved++; }
+    else { gone.add(e); removed++; }
+  }
+  if (gone.size) for (let i = entities.length - 1; i >= 0; i--) if (gone.has(entities[i])) entities.splice(i, 1);
+  return { moved, removed };
+}
+
 export function generateMap(type, opts = {}) {
   const fn = GENERATORS[type];
   if (!fn) throw new Error('Tipo de mapa desconhecido: ' + type);
   const o = { size: 'medium', seed: 1, furnish: true, lights: true, traps: true, ...opts };
   const out = fn(o, makeRng(`${type}-${o.seed}`));
+  // V7-P2: nenhum NPC/monstro nasce dentro d'água abaixo do nível (sem estar nadando): vai para a margem
+  const wet = keepOutOfWater(out.entities || []);
+  if (wet.moved || wet.removed) console.warn(`[mapa ${type}] NPCs fora d'água: ${wet.moved} movidos, ${wet.removed} removidos`);
   out.scene ||= {};
   out.scene.bounds ||= boundsOf(out.entities, 10);
   // camadas ambientes explícitas: gerado por cima da cena atual, o mapa não herda as do anterior

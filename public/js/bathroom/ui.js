@@ -14,7 +14,7 @@ import { myFocus } from '../needs/client.js';
 import { needsCfg, needOn, needValue } from '../needs/registry.js';
 import {
   bathCfg, BATH_DEFAULT, isToilet, isWasher, isTub, toiletFront, bowlPoint, sexOf, itemSize, sizeText, maskPower, dollMask, isPlunger,
-  stinkAt, insideWasher, KIND_SIZES, KIND_LABELS,
+  stinkAt, insideWasher, KIND_SIZES, KIND_LABELS, propPoint,
 } from './model.js';
 import { SFX, playBath, loopUrl, sfxPreviews } from './sounds.js';
 
@@ -282,7 +282,10 @@ export function installBathUI(app, R) {
       const tub = isTub(e);
       const ry = e.rotation?.[1] || 0;
       const p = e.position;
-      await walkTo(tok, [p[0], p[1] + (tub ? 0.08 : 0.06), p[2]], tub ? ry : ry + Math.PI / 2);
+      // V6 (18): na banheira o quadril fica perto da cabeceira (+x local) e o corpo olha para a torneira (−x local),
+      // com as pernas ao longo da banheira
+      if (tub) { const q = propPoint(e, 0.3, 0.08, 0); await walkTo(tok, q, Math.atan2(Math.sin(ry), -Math.cos(ry))); }
+      else await walkTo(tok, [p[0], p[1] + 0.06, p[2]], ry + Math.PI / 2);
       if (!st.entity(e.id)?.bath?.on) await req('bath.shower', { id: e.id, tokenId: tok.id, on: true });
     } catch (err) { toastErr(err); }
   }
@@ -571,7 +574,8 @@ export function installBathUI(app, R) {
       o.anim = 'poo_squat';
       return o;
     }
-    for (const w of R.washers) if (w.bath?.on && insideWasher(w, e.position)) { o.anim = 'shower'; return o; }
+    // V6 (18): banheira = sentado/reclinado dentro dela; chuveiro continua em pé
+    for (const w of R.washers) if (w.bath?.on && insideWasher(w, e.position)) { o.anim = isTub(w) ? 'bath_tub' : 'shower'; return o; }
     return null;
   };
   function lateHooks() {

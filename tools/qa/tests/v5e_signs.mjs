@@ -38,7 +38,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const byPrim = p => ids.map(id => st.entity(id)).find(e => e?.primitive === p);
     const res = {};
     const edit = async (prim, fill) => {
-      const e = byPrim(prim); const before = canvasOf(e.id);
+      const e = byPrim(prim);
+      // V7-Q: o letreiro só ganha malha depois do pré-aquecimento dos shaders (máquina carregada: > 4 s) — espera a textura
+      for (let i = 0; i < 80 && !canvasOf(e.id); i++) await new Promise(r => setTimeout(r, 250));
+      const before = canvasOf(e.id);
       app.signs.open(e.id); await new Promise(r => setTimeout(r, 200));
       const w = document.querySelector('.sign-editor');
       await fill(w);

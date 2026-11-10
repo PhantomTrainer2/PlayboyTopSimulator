@@ -38,6 +38,16 @@ function crackTexture() {
   return _crackTex;
 }
 /** Material das rachaduras do vidro (exportado para a pré-compilação de shaders do pacote E). */
+/** V7 (U): vidro aceso do cyberpunk — padrão 4×4 de cores neon (determinístico, igual em todos os clientes), emissivo. */
+export function windowLitMaterial() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  const COLS = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#cfe8ff', '#9b5cff', '#ffd23f'];
+  g.fillStyle = '#05060a'; g.fillRect(0, 0, 256, 256);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { if (((i * 7 + j * 13) % 10) < 7) { g.fillStyle = COLS[(i * 3 + j * 5) % COLS.length]; g.fillRect(i * 64 + 6, j * 64 + 6, 52, 52); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshStandardMaterial({ color: '#15182a', map: t, emissiveMap: t, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 3.2, roughness: 0.2, metalness: 0.2, transparent: true, opacity: 0.95 });
+}
 export const windowCrackMaterial = () => sharedMaterial('wcrack', () => new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, opacity: 0.9 }));
 
 // ------------------------------------------------------------------ janela
@@ -68,7 +78,7 @@ export class WindowView {
     this._broken = broken;
     this._destroyed = destroyed;
     const cracked = !broken && typeof e.glassHp === 'number' && e.glassHp < windowMaxHp(e);
-    const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness]);
+    const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness, !!e.lit]);
     this.e = e;
     // nada que mude o desenho (ex.: só os PV da moldura baixaram): mantém as malhas/instâncias
     if (key === this._key && !this._articulated && this.meshes) return;
@@ -98,7 +108,7 @@ export class WindowView {
     const fd = Math.max(0.16, (host?.thickness ?? 0) + 0.04); // moldura cobre a espessura da parede
     const r = n => Math.round(n * 100) / 100;
     const fm = sharedMaterial('wframe|' + (e.color || '#5b4a3a'), () => new THREE.MeshStandardMaterial({ color: new THREE.Color(e.color || '#5b4a3a'), roughness: 0.8 }));
-    const glassMat = sharedMaterial('wglass', () => windowGlassMaterial());
+    const glassMat = e.lit ? sharedMaterial('wglassL', () => windowLitMaterial()) : sharedMaterial('wglass', () => windowGlassMaterial()); // V7 (U): janela acesa (cyberpunk)
     const meshes = [];
     // janelas não projetam sombra (a moldura fina quase não aparece e economiza um draw por janela no passe de sombra)
     const mk = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = false; m.receiveShadow = true; m.userData.entityId = e.id; parent.add(m); meshes.push(m); return m; };

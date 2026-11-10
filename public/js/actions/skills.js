@@ -1,6 +1,6 @@
 // Perícias da ficha usadas pelo movimento (pedidos 7/25 e 80): app.rules.skill (pacote K) quando existir;
 // senão lê a ficha direto (componente "skills" do sistema, mesma fórmula de total que a ficha mostra).
-// Altura do pulo: a maior entre Atletismo e Acrobacia; sem ficha, 0,95 m.
+// Altura do pulo: a maior entre Atletismo e Acrobacia; sem ficha, 1,15 m (V6, item 10: era 0,95).
 import { evaluateDetailed } from '../shared/formula.js';
 
 const ALIASES = {
@@ -8,7 +8,7 @@ const ALIASES = {
   acrobatics: ['acrobacia', 'acrobatics', 'acrobacias', 'saltar', 'esquivar', 'reflexos'],
   stealth: ['furtividade', 'stealth', 'furtivo'],
 };
-const DEFAULT_JUMP = 0.95;
+const DEFAULT_JUMP = 1.15; // V6 (10): +20 cm; com a "borda" de 60 cm do pulo (movement.js) passa cerca e sobe em carro
 
 function findSkillsNodes(node, out = []) {
   if (!node || typeof node !== 'object') return out;
@@ -68,7 +68,7 @@ export function skillBonus(r) {
 }
 
 const _cache = new Map();
-/** Altura do pulo (m): 0,95 + 6 cm por ponto de bônus da melhor perícia (Atletismo ou Acrobacia), 0,55..2,0 m. */
+/** Altura do pulo (m): 1,15 + 6 cm por ponto de bônus da melhor perícia (Atletismo ou Acrobacia), 0,55..2,0 m. */
 export function jumpHeight(app, tokenId) {
   const now = performance.now();
   const c = _cache.get(tokenId);

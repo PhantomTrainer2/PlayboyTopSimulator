@@ -86,6 +86,7 @@ export class WallView {
   async update(e) {
     const prev = this.e;
     this.e = e;
+    this._lotOff = false; // V7 (P3): atualização da parede volta a permitir o lote (ver engine/staticLots.js)
     if (this.mesh) { this.root.remove(this.mesh); this.mesh.geometry.dispose(); this._disposeMat(this.mesh.material); this.mesh = null; }
     if (this.handle) { this.root.remove(this.handle); this.handle.geometry.dispose(); this.handle.material.dispose(); this.handle = null; }
     for (const o of [this.cracks, this.dents]) if (o) { o.removeFromParent(); o.traverse(c => { if (c.isMesh) { c.geometry.dispose(); if (!c.material.userData?.keep && c.material !== this.mesh?.material) c.material.dispose(); } }); }
@@ -160,6 +161,7 @@ export class WallView {
       this.handle.userData.helper = true;
       this.root.add(this.handle);
     }
+    this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): refaz o lote desta quadra (se a parede entrar/sair dele)
   }
   _addDamage(e, len, bottom, h, t) {
     const kind = MATERIAL_FX[e.material] || 'masonry';
@@ -362,6 +364,7 @@ export class WallView {
   }
   dispose() {
     this.e = null;
+    this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): sai do lote antes de as malhas serem descartadas
     for (const o of [this.mesh, this.handle]) if (o) { o.geometry.dispose(); this._disposeMat(o.material); }
     this._clearDebris();
     for (const o of [this.cracks, this.dents]) if (o) o.traverse(c => { if (c.isMesh) { c.geometry.dispose(); if (!c.material.userData?.keep && c.material !== this.mesh?.material) c.material.dispose(); } });

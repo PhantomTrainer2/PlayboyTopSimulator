@@ -9,8 +9,15 @@
 // Mostra tudo: telhado oculto (mestre ou andares), token seguido/selecionado/de jogador dentro, câmera perto/dentro.
 // Verifica 3×/s, sem alocar por quadro. app.cityLod = { stats, set({ on, near, far }), refresh() }.
 import { PACK_FOOTPRINTS as PACK } from '../engine/generators.js';
+import { levelOf, FLOOR_H } from '../engine/levels.js';
+// V7 (W2d): dentro de prédio com vários andares (shopping, sobrado), só o andar do "meu" token (ou da câmera, se ela
+// está dentro) e os vizinhos de um andar (±1) ficam desenhados; os outros saem do desenho pelo mesmo corte de camada.
+// Guarda-corpo do átrio e escada rolante ficam sempre (é pelo vão que se vê o andar de cima). Fora do prédio: nada.
+const FLOOR_KEEP = /átrio|Escada rolante/;
 
 const HIDE_LAYER = 30;
+const VEH_FAR = 150; // V7 (U-perf): m; carro parado além disso não é desenhado nem projeta sombra
+const VEH_SHADOW = 30; // V7 (V4, 3): m; carro parado além disso é desenhado sem projetar sombra (castShadow desligado)
 const HIDE = 1 << HIDE_LAYER;
 const SMALL_SKIP = /^(tree|floor|fence|roof|stairs|water:|veh:|mount:|terrain)/;
 // estes saem do grafo da cena (nem percorridos por matriz/sombra/AO); luzes, partículas e tokens só mudam de camada
@@ -19,7 +26,7 @@ const DETACH = new Set(['prop', 'wall', 'door', 'note']);
 
 export function install(app) {
   const st = app.store, sm = app.scenes;
-  const S = { on: app.settings?.cityLod !== false, near: 26, far: 110, t: 0, dirty: true, groups: new Map(), small: [], stats: { groups: 0, hiddenGroups: 0, hiddenViews: 0, small: 0, hiddenSmall: 0 } };
+  const S = { on: app.settings?.cityLod !== false, near: 26, far: 110, t: 0, dirty: true, groups: new Map(), small: [], veh: [], stats: { groups: 0, hiddenGroups: 0, hiddenViews: 0, small: 0, hiddenSmall: 0 } };
   const mark = () => { S.dirty = true; S.changedAt = performance.now(); };
   for (const ev of ['entity.created', 'entity.deleted', 'view.scene', 'load']) st.on(ev, mark);
   st.on('entity.updated', (sid, e, ch) => { if (ch && ('groupId' in ch || 'footprint' in ch || 'primitive' in ch || ('position' in ch && e?.kind !== 'token'))) mark(); });
@@ -30,7 +37,7 @@ export function install(app) {
     S.dirty = false;
     // refaz o índice mantendo escondido o que continua escondido (sem tirar/pôr milhares de objetos na cena à toa)
     const oldG = S.groups, oldS = S.small;
-    S.groups = new Map(); S.small = [];
+    S.groups = new Map(); S.small = []; const oldV = S.veh; S.veh = [];
     const ents = Object.values(st.scene?.entities || {});
     for (const e of ents) {
       if (!e.groupId || !e.roof || !e.footprint) continue;
@@ -56,6 +63,8 @@ export function install(app) {
         if (e.kind === 'token' && e.npc && inside(g, e.position[0], e.position[2], 0.05)) { g.toks.push(e.id); continue; }
         continue;
       }
+      // V7 (U-perf): carro estacionado vai para a lista de longe (ver pass); não entra nos objetos pequenos
+      if (e.kind === 'prop' && e.position && /^veh:/.test(e.primitive || '')) { S.veh.push({ id: e.id, x: e.position[0], z: e.position[2], hidden: false }); continue; }
       // objeto pequeno solto (rua, praça, quintal)
       if (e.kind !== 'prop' || !e.position || SMALL_SKIP.test(e.primitive || '')) continue;
       const id = String(e.primitive || '').replace(/^pack:/, '');
@@ -64,6 +73,12 @@ export function install(app) {
       S.small.push({ id: e.id, x: e.position[0], z: e.position[2], hidden: false });
     }
     for (const [k, g] of S.groups) if (!g.ids.length && !g.toks.length) S.groups.delete(k);
+    // V7 (W2d): prédio com mais de um andar (ids e NPCs de andares diferentes)
+    for (const g of S.groups.values()) {
+      let lo = Infinity, hi = -Infinity;
+      for (const id of g.ids.concat(g.toks)) { const e = st.scene?.entities?.[id]; if (!e) continue; const L = levelOf(e); if (L < lo) lo = L; if (L > hi) hi = L; }
+      g.multi = hi > lo;
+    }
     S.stats.groups = S.groups.size; S.stats.small = S.small.length;
     for (const [gid, og] of oldG) {
       if (!og.hidden) continue;
@@ -72,8 +87,19 @@ export function install(app) {
       for (const id of og.ids.concat(og.toks)) if (!keep?.has(id)) { const v = sm.view(id); if (v) { setView(v, false); v._lodSleep = false; } }
       if (ng) { ng.hidden = true; for (const id of ng.ids) { const v = sm.view(id); if (v && !v._lodHidden) setView(v, true); } for (const id of ng.toks) { const v = sm.view(id); if (v && !v._lodHidden) { setView(v, true); v._lodSleep = true; } } }
     }
+    const nowVeh = new Map(S.veh.map(x => [x.id, x]));
+    for (const ov of oldV) if (ov.hidden) { const nv = nowVeh.get(ov.id); if (nv) nv.hidden = true; else setView(sm.view(ov.id), false); }
     const nowSmall = new Map(S.small.map(x => [x.id, x]));
     for (const os of oldS) if (os.hidden) { const ns = nowSmall.get(os.id); if (ns) ns.hidden = true; else setView(sm.view(os.id), false); }
+  }
+
+  /** V7 (V4, 3): liga/desliga a sombra das malhas de um veículo (guarda o valor original em userData). */
+  function vehShadow(v, on) {
+    v?.content?.traverse(o => {
+      if (!o.isMesh) return;
+      if (on) { if (o.userData._shOrig !== undefined) { o.castShadow = o.userData._shOrig; delete o.userData._shOrig; } }
+      else if (o.userData._shOrig === undefined) { o.userData._shOrig = o.castShadow; o.castShadow = false; }
+    });
   }
 
   function setView(v, hide) {
@@ -93,10 +119,47 @@ export function install(app) {
       v._lodContent = null;
     }
   }
-  function setGroup(g, hide) {
-    g.hidden = hide;
-    for (const id of g.ids) setView(sm.view(id), hide);
-    for (const id of g.toks) { const v = sm.view(id); if (!v) continue; setView(v, hide); v._lodSleep = hide; }
+  // V7 (W2d): andar de referência de um prédio com vários andares: o do token "meu" dentro dele, senão o da câmera
+  // (se ela está dentro). null = câmera de fora: nenhum andar é cortado (a fachada mostra tudo, como antes).
+  const floorOf = y => Math.floor((y + 0.6) / FLOOR_H);
+  function floorRef(g, cp, pts) {
+    const inside = p => p.x >= g.x0 && p.x <= g.x1 && p.z >= g.z0 && p.z <= g.z1 && p.y < g.y1 + 0.5;
+    for (const p of pts) if (inside(p)) return floorOf(p.y);
+    return inside(cp) ? floorOf(cp.y) : null;
+  }
+  // V7 (W2e): dentro de prédio de vários andares, o que está no MESMO andar mas longe da câmera (horizontal, > 24 m)
+  // também sai do desenho: num shopping grande o andar inteiro (lojas, praça, poltronas) ficava desenhado de uma vez.
+  const FAR_IN = 24 * 24;
+  function farFrom(e, v, tok, cx, cz) {
+    if (cx == null) return false;
+    let x, z;
+    if (tok) { const p = v.displayPos; if (!p) return false; x = p.x; z = p.z; }
+    else if (e.position) { x = e.position[0]; z = e.position[2]; }
+    else if (e.a && e.b) { x = (e.a[0] + e.b[0]) / 2; z = (e.a[1] + e.b[1]) / 2; }
+    else return false;
+    const dx = x - cx, dz = z - cz;
+    return dx * dx + dz * dz > FAR_IN;
+  }
+  // V7 (W2d): aplica o estado (escondido ou não) de cada parte do grupo; só mexe onde difere do atual (sem custo
+  // quando nada mudou). Escondido = grupo longe OU andar fora do corte. Devolve quantas partes saíram pelo andar.
+  function syncGroup(g, show, ref, cx, cz) {
+    const ents = st.scene?.entities || {};
+    let cut = 0;
+    const one = (id, tok) => {
+      const v = sm.view(id);
+      if (!v) return;
+      const e = ents[id];
+      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(levelOf(e, tok ? v.displayPos?.y : null) - ref) > 1 || farFrom(e, v, tok, cx, cz));
+      if (byFloor) cut++;
+      const want = !show || byFloor;
+      const stale = !want ? false : DETACH.has(e?.kind) ? !!v.root.parent : v._lodContent !== (v.content || v.mesh || null);
+      if (!!v._lodHidden !== want || stale) setView(v, want);
+      if (tok) v._lodSleep = want;
+    };
+    for (const id of g.ids) one(id, false);
+    for (const id of g.toks) one(id, true);
+    g.hidden = !show;
+    return cut;
   }
 
   // tokens que obrigam a mostrar o interior (seguido, selecionado, de jogador)
@@ -110,12 +173,32 @@ export function install(app) {
     return focus;
   }
 
+  // V7 (23): o NPC que nasceu dentro de uma casa e SAIU (correndo, arrastado, seguido em 3ª pessoa) deixa de ser
+  // "interior": antes ele continuava na lista da casa (só refeita quando a cena muda — posição de token não conta) e
+  // sumia junto com o interior quando a câmera se afastava da casa, mesmo andando lá fora. Também nunca esconde o token
+  // seguido/selecionado nem o de jogador.
+  const tokOut = (g, p) => p.x < g.wx0 - 0.3 || p.x > g.wx1 + 0.3 || p.z < g.wz0 - 0.3 || p.z > g.wz1 + 0.3;
+  function pruneToks() {
+    const f = app.cameras?.followTarget;
+    const sel = app.interaction?.selectedEntities?.() || [];
+    for (const g of S.groups.values()) {
+      for (let i = g.toks.length - 1; i >= 0; i--) {
+        const v = sm.view(g.toks[i]);
+        if (!v?.displayPos) continue;
+        if (!tokOut(g, v.displayPos) && v !== f && !sel.some(e => e.id === v.e?.id) && !sm.isPlayerOwned?.(v.e)) continue;
+        if (v._lodHidden) { setView(v, false); v._lodSleep = false; }
+        g.toks.splice(i, 1);
+      }
+    }
+  }
+
   function pass() {
     if (S.dirty && (!S.groups.size || performance.now() - (S.changedAt || 0) > 1200)) rebuild();
+    pruneToks();
     const cam = app.engine.camera, cp = cam.position;
     const levelsHidden = app.levels?.hidden;
     const pts = focusPoints();
-    let hg = 0, hv = 0, hs = 0;
+    let hg = 0, hv = 0, hs = 0, hf = 0;
     for (const g of S.groups.values()) {
       const roof = st.scene?.entities?.[g.roofId];
       let show = !S.on || !roof || roof.roofHidden || levelsHidden?.has?.(g.roofId);
@@ -124,13 +207,26 @@ export function install(app) {
         show = Math.hypot(dx, dy, dz) < S.near;
       }
       if (!show) for (const p of pts) if (p.x > g.x0 - 0.5 && p.x < g.x1 + 0.5 && p.z > g.z0 - 0.5 && p.z < g.z1 + 0.5) { show = true; break; }
-      if (show === g.hidden) setGroup(g, !show);
-      else if (g.hidden) {
-        // reconstruído enquanto escondido (mídia nova do token, objeto refeito): esconde de novo
-        for (const id of g.ids) { const v = sm.view(id); if (v && (DETACH.has(v.e?.kind) ? !!v.root.parent : v._lodContent !== (v.content || v.mesh || null))) setView(v, true); }
-        for (const id of g.toks) { const v = sm.view(id); if (v && v._lodContent !== (v.content || v.mesh || null)) { setView(v, true); v._lodSleep = true; } }
-      }
+      // V7 (W2d): o corte por andar muda só quando o andar de referência muda; grupo escondido/cortado é conferido
+      // a cada tick (objeto refeito enquanto escondido volta a sumir)
+      const ref = show && g.multi ? floorRef(g, cp, pts) : null;
+      const key = !show ? 'h' : ref == null ? 's' : 'f' + ref;
+      // V7 (W2e): com a câmera dentro, refaz a cada passada (o corte por distância acompanha a câmera; 3×/s)
+      if (key !== g.key || key !== 's') { g.key = key; hf += syncGroup(g, show, ref, ref != null ? cp.x : null, ref != null ? cp.z : null); }
       if (g.hidden) { hg++; hv += g.ids.length + g.toks.length; }
+    }
+    // V7 (U-perf): carros estacionados a mais de 150 m (no chão) saem do grafo (sem desenho e sem sombra)
+    const farVeh = VEH_FAR * VEH_FAR, shadowVeh = VEH_SHADOW * VEH_SHADOW;
+    for (const s of S.veh) {
+      const dx = s.x - cp.x, dz = s.z - cp.z;
+      const hide = S.on && dx * dx + dz * dz > farVeh; // só distância no chão: na visão de cima os carros perto continuam
+      if (hide !== s.hidden) { s.hidden = hide; setView(sm.view(s.id), hide); }
+      else if (hide) { const v = sm.view(s.id); if (v?.root.parent) setView(v, true); }
+      // V7 (V4, 3): carro parado a mais de VEH_SHADOW m (no chão) continua desenhado, mas sem sombra: uma passada a menos
+      if (!hide) {
+        const v = sm.view(s.id), noSh = S.on && dx * dx + dz * dz > shadowVeh;
+        if (v?.content && (noSh !== !!s.noSh || (noSh && s.shC !== v.content))) { s.noSh = noSh; s.shC = v.content; vehShadow(v, !noSh); }
+      }
     }
     const far2 = S.far * S.far;
     for (const s of S.small) {
@@ -140,7 +236,7 @@ export function install(app) {
       else if (hide) { const v = sm.view(s.id); if (v?.root.parent) setView(v, true); }
       if (s.hidden) hs++;
     }
-    S.stats.hiddenGroups = hg; S.stats.hiddenViews = hv; S.stats.hiddenSmall = hs;
+    S.stats.hiddenGroups = hg; S.stats.hiddenViews = hv; S.stats.hiddenSmall = hs; S.stats.hiddenFloor = hf;
   }
 
   app.frameHooks.push(dt => {

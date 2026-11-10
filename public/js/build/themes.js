@@ -12,6 +12,7 @@ import { createEntity } from '../shared/entities.js';
 import { shopData } from './catalog.js';
 import './establishments.js'; // registra 'dining', 'pro-kitchen', 'stockroom', 'restroom'
 import './themeFootprints.js';
+import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 
 export const KANJI = ['ラーメン', '居酒屋', 'カラオケ', '薬局', 'ホテル', '寿司', '喫茶', 'ゲーム', '焼肉', 'コンビニ', 'パチンコ', '書店'];
 const NEONS = ['#ff2fb0', '#00e5ff', '#b6ff00', '#ffd23f', '#9b5cff', '#ff4d4d', '#2bffb8'];
@@ -129,7 +130,7 @@ T('ripper', { label: 'Clínica do ripperdoc', hub: true, floor: { modern: 'tiles
   const s = F.centerItem('ripper-chair'); if (s) F.deco('surgical-lamp', s.x, s.z, 0, {});
   wallMany(F, ['cyber-limbs', 'server-rack', 'medical-cabinet', 'heart-monitor', 'tool-cabinet'], 5);
   const d = F.wallItem('desk-office');
-  if (d) { F.deco('computer', d.x, d.z - Math.cos(d.rot) * 0.1, d.rot, { y: 0.75 }); npc(ctx, d.x + Math.sin(d.rot) * 0.9, d.z + Math.cos(d.rot) * 0.9, d.rot + Math.PI, 'Ripperdoc ' + R.pick(['Viktor', 'Mama Wu', 'Dr. Okada', 'Lena']), 'vendor', shop, 'cyberpunk'); }
+  if (d) { npc(ctx, d.x + Math.sin(d.rot) * 0.9, d.z + Math.cos(d.rot) * 0.9, d.rot + Math.PI, 'Ripperdoc ' + R.pick(['Viktor', 'Mama Wu', 'Dr. Okada', 'Lena']), 'vendor', shop, 'cyberpunk'); }
 } });
 T('capsules', { label: 'Hotel-cápsula', hub: true, floor: { modern: 'tiles', medieval: 'planks' }, lights: ctx => panels(ctx, '#d6c8ff'), furnish(ctx) {
   const { F } = ctx;
@@ -239,7 +240,7 @@ function genFeudal(o, R) {
   const shop = shopData('general', 'medieval', { name: 'Barraca do mercador' });
   const st = [6.5, shrineZ + 9];
   if (occ.take('market-stall', st[0], st[1], 0, 0.5)) {
-    B.item('market-stall', st[0], 0, st[1], Math.PI, { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Barraca do mercador' });
+    B.item('market-stall', st[0], 0, st[1], Math.PI, { params: stallParamsAt(st[0], st[1], 'medieval'), extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Barraca do mercador' });
     npc({ B, L: 0, by: 0, R }, st[0], st[1] - 1.1, Math.PI, 'Mercador ' + R.pick(['Tanaka', 'Hiro', 'Kenji', 'Emi']), 'vendor', shop, 'feudal');
     B.item('komodaru', st[0] + 2, 0, st[1], 0, {}); occ.take('komodaru', st[0] + 2, st[1], 0, 0.1);
   }
@@ -451,3 +452,6 @@ registerMapType({ id: 'japan-feudal', label: 'Japão feudal', icon: '⛩️', de
 registerMapType({ id: 'japan-modern', label: 'Tóquio', icon: '🗼', desc: 'Ruas estreitas com konbini, izakaya, lámen, máquinas de bebidas, letreiros verticais, postes e fios', cat: 'tema', era: 'moderno' }, genTokyo);
 registerMapType({ id: 'cyberpunk', label: 'Cyberpunk', icon: '🌃', desc: 'Avenida molhada com neon animado, hologramas, drones, arranha-céus, bar, ripperdoc, hotel-cápsula e fliperama', cat: 'tema', era: 'cyberpunk' }, genCyber);
 export { genFeudal, genTokyo, genCyber };
+// V6 (25): peças reaproveitadas pelos mapas temáticos no padrão das cidades/vilas (build/themeCity.js, que registra os
+// mesmos ids de mapa por cima destes)
+export { jpHouse, themedShop, npc as themeNpc, NEONS, CYBER_WORDS, it as shopItem, counterBack, warmLight, wallMany, panels, eraOf };

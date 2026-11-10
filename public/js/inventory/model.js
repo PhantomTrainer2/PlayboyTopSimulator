@@ -198,17 +198,28 @@ export function slotMap(items, slots) {
   return at;
 }
 
-/** Item da ficha do sistema → Item (preserva kind/data em vttKind/vttData). */
+// V7 (10): campos da linha da ficha que o inventário já entende; o resto (formula, espacos, categoria…) viaja com o
+// item em data.sx e volta para a linha — assim a fórmula de ataque não se perde ao passar por um baú ou outro jogador.
+const SHEET_KNOWN = new Set(['id', 'name', 'qtd', 'qty', 'quantity', 'icon', 'peso', 'weight', 'desc', 'description', 'vttKind', 'vttData', 'kind', 'data', 'slot', 'prop', 'consumable', 'vttItem', 'fuel', 'capacity']);
+/** Item da ficha do sistema → Item (preserva kind/data em vttKind/vttData; colunas do sistema em data.sx). */
 export function fromSheet(x) {
   const it = normItem(x);
+  let sx = null;
+  for (const [k, v] of Object.entries(x || {})) {
+    if (SHEET_KNOWN.has(k) || v == null || v === '' || typeof v === 'function') continue;
+    (sx ||= {})[k] = v;
+  }
+  if (sx) { const c = cleanData(sx); if (c && Object.keys(c).length) it.data = { ...(it.data || {}), sx: c }; }
   return it;
 }
 /** Item → linha do inventário da ficha (campos usados pelos sistemas: name, qtd, peso, icon). */
 export function toSheet(it, id) {
-  const out = { id, name: it.name, qtd: it.qty, icon: it.icon, vttKind: it.kind };
+  const sx = it.data?.sx && typeof it.data.sx === 'object' ? it.data.sx : null;
+  const out = { ...(sx || {}), id, name: it.name, qtd: it.qty, icon: it.icon, vttKind: it.kind };
   if (it.weight != null) out.peso = it.weight;
   if (it.desc) out.desc = it.desc;
-  if (it.data) out.vttData = it.data;
+  if (Number.isInteger(it.slot)) out.slot = it.slot; // V7: posição na grade (mochila = ficha)
+  if (it.data) { const { sx: _sx, ...rest } = it.data; if (Object.keys(rest).length) out.vttData = rest; }
   if (it.kind === 'jerrycan') { out.vttItem = 'jerrycan'; out.fuel = it.data?.fuel ?? 0; out.capacity = it.data?.capacity ?? 20; }
   if (it.data?.prop) out.prop = it.data.prop;
   if (it.data?.consumable) out.consumable = it.data.consumable;

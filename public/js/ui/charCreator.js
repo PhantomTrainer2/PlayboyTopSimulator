@@ -5,14 +5,26 @@ import { h, clear, openWindow, closeWindow, isWindowOpen, tabs, confirm } from '
 import { createEntity } from '../shared/entities.js';
 import {
   OPTIONS, PALETTES, OUTFITS, OUTFIT_SLOTS, OUTFIT_SETS, HAIRSTYLES, ACCESSORIES, ACC_SLOTS, MARKS, WEAPONS, WEAPON_INFO,
-  EXPRESSIONS, ANIM_LIST, BASE_PRESETS, ERAS, normalize, randomRecipe, applyOutfit, outfitById, isLegacyRecipe,
+  EXPRESSIONS, ANIM_LIST, BASE_PRESETS, BODY_TYPES, applyBodyType, ERAS, normalize, randomRecipe, applyOutfit, outfitById, isLegacyRecipe, CLOTH_PATTERNS,
 } from '../characters/catalog.js';
 import { paintFrame, paintPortrait, prepare, FRAME } from '../characters/painter.js';
 import { ANIMS, resolveAnim } from '../characters/anims.js';
 import { DIR_THETA } from '../characters/frames.js';
+
+// V7 (C2b): categorias das peças no criador e materiais sem estampa
+const CLOTH_ERAS = { medieval: 'Medieval', fantasia: 'Fantasia', feudal: 'Japão feudal', cyberpunk: 'Cyberpunk' };
+const PAT_OFF = new Set(['metal', 'latex', 'chain', 'lacquer', 'holo', 'leather', 'leather_shiny', 'leather_hard', 'fur', 'wood']);
+function clothCat(o) {
+  if (o.id === 'none' || o.id === 'barefoot') return 'Sem peça';
+  if (CLOTH_ERAS[o.era]) return CLOTH_ERAS[o.era];
+  if (o.g?.pat) return 'Estampadas';
+  if (/terno|social|paletó|blazer|colete|gala|smoking|gravata|linho/i.test(o.label)) return 'Sociais e ternos';
+  return 'Casuais e esportivas';
+}
 import { dollTokenSize } from '../characters/dollMedia.js';
 import { makeCanvas } from '../characters/paint/util.js';
 import { createDnd } from '../dnd/creatorTabs.js';
+const HAIR_GREYS = ['#6e655c', '#8a8078', '#a8a29a', '#dcd8d0']; // V7 (46): grisalhos (sal e pimenta) e branco
 
 const WIN = 'char-creator';
 const DIR_LABELS = ['Frente', 'Frente ¾ (esq.)', 'Lado esquerdo', 'Costas ¾ (esq.)', 'Costas', 'Costas ¾ (dir.)', 'Lado direito', 'Frente ¾ (dir.)'];
@@ -178,7 +190,11 @@ export function openCharacterCreator(app, opts = {}) {
   const rerender = () => { const i = S.tab; renderControls(); tabsEl.select(i); };
   const TABS = [
     { icon: '🧍', label: 'Corpo', render: p => p.append(
+      // V7 (46): estilo do desenho — Anime/Toon (padrão: cabeça maior, olhos grandes, sombra em 2 tons) ou o Clássico pintado
+      chips('Estilo do desenho', OPTIONS.art, () => R().style.art || 'toon', v => { R().style.art = v; }),
       chips('Base', OPTIONS.base, () => R().base, v => { R().base = v; Object.assign(R().body, BASE_PRESETS[v].body); Object.assign(R().face, BASE_PRESETS[v].face); }, { after: rerender }),
+      // V7 (46, C3c): tipo de corpo — aplica os valores do tipo (os controles abaixo continuam livres para ajuste fino)
+      chips('Tipo de corpo', Object.entries(BODY_TYPES).map(([k, t]) => [k, t.label]), () => null, v => applyBodyType(R(), v), { after: rerender }),
       colors('Pele', PALETTES.skin, () => R().body.skin, v => { R().body.skin = v; }),
       h('div.cc2-two',
         slider('Altura', 'body.height', 0.7, 2.6, 0.01, v => v.toFixed(2) + ' m'),
@@ -225,12 +241,13 @@ export function openCharacterCreator(app, opts = {}) {
         if (list.length) p.append(field(title, chips(null, list, () => R().hair.style, v => { R().hair.style = v; })));
       }
       p.append(
-        colors('Cor do cabelo', PALETTES.hair, () => R().hair.color, v => { R().hair.color = v; }),
+        colors('Cor do cabelo', PALETTES.hair.concat(HAIR_GREYS), () => R().hair.color, v => { R().hair.color = v; }),
         chips('Brilho neon (cyberpunk)', [[false, 'Não'], [true, 'Sim']], () => !!R().hair.neon, v => { R().hair.neon = v; }),
         colors('Pontas / mechas coloridas', PALETTES.hair.slice(9), () => R().hair.highlight, v => { R().hair.highlight = v; }, { none: true }),
+        slider('Grisalho (fios brancos misturados)', 'hair.salt', 0, 1, 0.01), // V7 (C1)
         h('div.cc2-h', 'Barba e pelos'),
         chips('Barba / bigode', OPTIONS.facialHair, () => R().hair.facial, v => { R().hair.facial = v; }),
-        colors('Cor da barba (vazio = igual ao cabelo)', PALETTES.hair, () => R().hair.facialColor, v => { R().hair.facialColor = v; }, { none: true }),
+        colors('Cor da barba (vazio = igual ao cabelo)', PALETTES.hair.concat(HAIR_GREYS), () => R().hair.facialColor, v => { R().hair.facialColor = v; }, { none: true }),
         colors('Cor das sobrancelhas (vazio = automática)', PALETTES.hair, () => R().hair.browColor, v => { R().hair.browColor = v; }, { none: true }));
     } },
     { icon: '👕', label: 'Roupas', render: p => {
@@ -245,17 +262,28 @@ export function openCharacterCreator(app, opts = {}) {
           const cur = R().clothes[slot] || { id: 'none' };
           const def = outfitById(slot, cur.id);
           box.append(h('div.cc2-label', h('b', title), def && def.id !== 'none' && def.id !== 'barefoot' ? h('span', def.label) : null));
-          box.append(chips(null, items.map(o => [o.id, o.label]), () => R().clothes[slot]?.id, v => {
+          const pick = v => {
             const prev = R().clothes[slot];
             const d = outfitById(slot, v);
             const keep = prev && prev.id !== 'none' && prev.id !== 'barefoot' && prev.color;
             R().clothes[slot] = { id: v, color: keep ? prev.color : (d?.color || '#888888') };
             if (d?.color2) R().clothes[slot].color2 = prev?.color2 || d.color2;
             if (d?.g?.dress && slot === 'top') R().clothes.bottom = { id: 'none' };
-          }, { after: paint }));
+          };
+          // V7 (C2b): peças agrupadas por categoria (casuais, estampadas, ternos, eras) em vez de uma lista só
+          const groups = new Map();
+          for (const o of items) { const k = clothCat(o); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
+          for (const [gname, list] of groups) {
+            box.append(h('div', { style: { margin: '6px 0 2px', fontSize: '12px', opacity: '0.75' } }, gname));
+            box.append(chips(null, list.map(o => [o.id, o.label]), () => R().clothes[slot]?.id, pick, { after: paint }));
+          }
           if (def && def.g) {
             box.append(colors('Cor', PALETTES.cloth.concat(PALETTES.metal.slice(0, 4)), () => R().clothes[slot]?.color, v => { R().clothes[slot].color = v; }));
-            if (def.color2) box.append(colors('Cor secundária', PALETTES.cloth, () => R().clothes[slot]?.color2, v => { R().clothes[slot].color2 = v; }));
+            // V7 (C2b): estampa escolhida pelo usuário (vale para a peça inteira); a da peça aparece marcada
+            const canPat = ['top', 'outer', 'armor', 'bottom'].includes(slot) && !PAT_OFF.has(def.g.mat);
+            const effPat = () => R().clothes[slot]?.pat ?? def.g.pat ?? 'none';
+            if (canPat) box.append(chips('Estampa', CLOTH_PATTERNS, effPat, v => { R().clothes[slot].pat = v; }, { after: paint }));
+            if (def.color2 || (canPat && effPat() !== 'none')) box.append(colors('Cor secundária (cor do desenho)', PALETTES.cloth, () => R().clothes[slot]?.color2, v => { R().clothes[slot].color2 = v; }));
           }
         };
         paint();
@@ -297,6 +325,7 @@ export function openCharacterCreator(app, opts = {}) {
       field('Expressão padrão do personagem (auras e ações podem trocar durante o jogo)', h('div.cc2-row', EXPRESSIONS.map(([v, l, i]) => h('button.chip' + (R().face.expression === v ? '.active' : ''), { onclick: e => { R().face.expression = v; S.expr = ''; exprSel.value = ''; changed(); for (const b of e.target.parentElement.children) b.classList.toggle('active', b === e.target); } }, `${i} ${l}`)))),
       field('Testar expressão na prévia', h('div.cc2-row', EXPRESSIONS.map(([v, l, i]) => h('button.chip', { onclick: () => { S.expr = v; exprSel.value = v; } }, i)))),
       h('div.cc2-h', 'Estilo da pintura'),
+      chips('Desenho', OPTIONS.art, () => R().style.art || 'toon', v => { R().style.art = v; }),
       chips('Luz', OPTIONS.light, () => R().style.light, v => { R().style.light = v; stage.classList.toggle('paranormal', v === 'paranormal'); }),
       slider('Contorno', 'style.outline', 0, 1, 0.01),
       h('div.cc2-h', 'Animações'),

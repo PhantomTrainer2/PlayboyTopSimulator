@@ -2,14 +2,18 @@
 // transforma em mapa: paredes pelas linhas escuras, portas pelos vãos, cômodos pelas regiões fechadas
 // (pisos + mobília de verdade — nada de cômodo vazio), água (azul) e grama (verde) fora das construções.
 // Escala ajustável (px por metro), prévia antes de criar e opção de usar a própria imagem como chão.
-//   analyzeImage(file, { ppm, threshold, doors, colors }) → { result, scale, width, height, bitmap }
+// V7: dois tipos — planta (traços no papel) e battlemap colorida (fundo preto/pergaminho = rocha, grama = chão,
+// paredes desenhadas escuras); escala automática pela grade da imagem (1 quadrado = 1,5 m) e o mapa alinhado à grade
+// da mesa. Antes a escala "sugerida" realimentava a si mesma (mapa de 3–6 m com 1 parede).
+//   analyzeImage(file, { ppm (null = automático), threshold, doors, colors, mode: 'auto'|'lines'|'map', outside: 'auto'|'wall'|'floor' })
+//     → { result, scale, width, height, bitmap, ppmUsed }
 //   planToEntities(analysis, { ppm, style, wallHeight, material, furnish, useAsFloor, seed }) → { entities, scene, stats }
 //   drawAnalysis(canvas, analysis) → prévia (imagem + paredes/portas/cômodos detectados)
 import { Builder, Furnisher, makeRng, furnishRoom, defaultLights, r3, clamp, boundsOf } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 
-const MAX_SIDE = 1024;
+const MAX_SIDE = 1280;
 let worker = null, seq = 0;
 const pending = new Map();
 function getWorker() {
@@ -30,13 +34,13 @@ export async function analyzeImage(file, opts = {}) {
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
   g.drawImage(bitmap, 0, 0, w, h);
   const img = g.getImageData(0, 0, w, h);
-  const ppm = Math.max(2, (opts.ppm || 20) * scale);
+  const ppm = opts.ppm > 0 ? Math.max(1.5, opts.ppm * scale) : null; // V7: null = automático (grade/tamanho do desenho)
   const id = ++seq;
   const result = await new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, w, h, data: img.data, ppm, opts: { threshold: opts.threshold || null, doors: opts.doors !== false, colors: opts.colors !== false } }, [img.data.buffer]);
+    getWorker().postMessage({ id, w, h, data: img.data, ppm, opts: { threshold: opts.threshold || null, doors: opts.doors !== false, colors: opts.colors !== false, mode: opts.mode || 'auto', outside: opts.outside || 'auto' } }, [img.data.buffer]);
   });
-  return { result, scale, width: bitmap.width, height: bitmap.height, bitmap, ppmUsed: opts.ppm || 20 };
+  return { result, scale, width: bitmap.width, height: bitmap.height, bitmap, ppmUsed: result.ppm / scale };
 }
 
 const FLOOR_BY_COLOR = ([r, g, b]) => {
@@ -53,14 +57,21 @@ const FLOOR_BY_COLOR = ([r, g, b]) => {
 export function planToEntities(an, o = {}) {
   const r = an.result;
   const ppm = r.ppm; // px (da análise) por metro
-  const X = px => r3((px - r.w / 2) / ppm), Z = py => r3((py - r.h / 2) / ppm);
+  const map = r.mode === 'map';
+  // V7: imagem com grade de 1,5 m → desloca tudo para as linhas dela caírem nas linhas da grade da mesa
+  let ax = 0, az = 0;
+  if (r.grid && !r.grid.dots && Math.abs(r.grid.period / ppm - 1.5) < 0.08) {
+    const sh = v => { let s = ((v % 1.5) + 1.5) % 1.5; if (s > 0.75) s -= 1.5; return -s; };
+    ax = r3(sh((r.grid.phaseX - r.w / 2) / ppm)); az = r3(sh((r.grid.phaseY - r.h / 2) / ppm));
+  }
+  const X = px => r3((px - r.w / 2) / ppm + ax), Z = py => r3((py - r.h / 2) / ppm + az);
   const R = makeRng(o.seed || 1);
   const style = o.style === 'medieval' ? 'medieval' : 'modern';
   const modern = style === 'modern';
   const groupId = uid('planta-');
   const B = new Builder({ groupId, theme: o.theme || style });
   const H = o.wallHeight || 3;
-  const mat = o.material || (modern ? 'plaster' : 'stone');
+  const mat = o.material || (map ? (r.voidFrac > 0.25 ? 'rock' : 'stone') : modern ? 'plaster' : 'stone');
   // paredes (pontas que encostam em outra parede crescem meia espessura: cantos fechados)
   const key = p => `${Math.round(p[0])},${Math.round(p[1])}`;
   const deg = new Map();
@@ -126,16 +137,17 @@ export function planToEntities(an, o = {}) {
   });
   // água e grama (fora das construções)
   for (const [x0, y0, x1, y1] of r.water) B.push(createEntity('water', { name: 'Água (planta)', position: [r3((X(x0) + X(x1)) / 2), 0.05, r3((Z(y0) + Z(y1)) / 2)], size: [r3(X(x1) - X(x0)), r3(Z(y1) - Z(y0))], shallowColor: '#2f8fa6', deepColor: '#0a2c3a', waveHeight: 0.03, waveSpeed: 0.5 }));
-  for (const [x0, y0, x1, y1] of r.grass) B.ents.push(createEntity('prop', { name: 'Grama', primitive: 'floor', position: [r3((X(x0) + X(x1)) / 2), 0.006, r3((Z(y0) + Z(y1)) / 2)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', surface: 'grass', params: { w: r3(X(x1) - X(x0)), d: r3(Z(y1) - Z(y0)), thickness: 0.05, material: 'grass' }, noCompanions: true }));
+  if (!o.useAsFloor) for (const [x0, y0, x1, y1] of r.grass) B.ents.push(createEntity('prop', { name: 'Grama', primitive: 'floor', position: [r3((X(x0) + X(x1)) / 2), 0.006, r3((Z(y0) + Z(y1)) / 2)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', surface: 'grass', params: { w: r3(X(x1) - X(x0)), d: r3(Z(y1) - Z(y0)), thickness: 0.05, material: 'grass' }, noCompanions: true }));
   const Wm = r3(r.w / ppm), Hm = r3(r.h / ppm);
   const scene = {
     name: o.name || 'Planta importada',
     environment: modern ? { sky: true, skyPreset: 'afternoon', timeOfDay: 15, ambient: 1, fog: { enabled: false } } : { sky: true, skyPreset: 'day', timeOfDay: 11, ambient: 1, fog: { enabled: false } },
     vision: { fogOfWar: true, globalLight: true }, weather: { type: 'none', intensity: 0.5 },
     background: { color: '#3b3d40' }, grid: { size: 1.5, unit: 'm', type: 'square' },
-    bounds: boundsOf(B.ents, 6),
+    // V7: a imagem inteira cabe nos limites (com a imagem como chão)
+    bounds: boundsOf([...B.ents, { a: [ax - Wm / 2, az - Hm / 2], b: [ax + Wm / 2, az + Hm / 2] }], 6),
   };
-  return { entities: B.ents, scene, size: [Wm, Hm], stats: { walls: B.ents.filter(e => e.kind === 'wall').length, doors: doorsW.length, rooms: rooms.length, water: r.water.length, grass: r.grass.length } };
+  return { entities: B.ents, scene, size: [Wm, Hm], offset: [ax, az], stats: { walls: B.ents.filter(e => e.kind === 'wall').length, doors: doorsW.length, rooms: rooms.length, water: r.water.length, grass: o.useAsFloor ? 0 : r.grass.length, mode: r.mode, grid: !!(r.grid && !r.grid.dots), ppmSrc: r.ppmSrc } };
 }
 
 /** Prévia: imagem + paredes (vermelho), portas (laranja), cômodos (cores), água/grama. */

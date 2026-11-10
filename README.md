@@ -1,4 +1,4 @@
-# 🎲 VTT Engine — Mesa Virtual 3D para RPG
+# 🎲 PlayboyTop Simulator — Mesa Virtual 3D para RPG
 
 Virtual Tabletop 3D que roda **no navegador** (Three.js / WebGL2), com servidor próprio para você
 **mestrar com seus amigos pela internet**, em **qualquer sistema** (Ordem Paranormal, D&D 5e,
@@ -23,7 +23,7 @@ npm install      # só na primeira vez
 npm start        # inicia em http://localhost:3000
 ```
 
-No Windows você também pode dar dois cliques em **`iniciar.bat`**.
+No Windows, o jeito mais fácil: dois cliques em **`PlayboyTop Simulator.exe`** — ele confere o Node.js, instala o que falta na 1ª vez, liga a mesa, abre o navegador e (com o `cloudflared` instalado) já abre o link de internet, que aparece pronto em **✉️ Convidar**. Passo a passo para o mestre e para os jogadores: **[`Guia de uso.txt`](Guia%20de%20uso.txt)**. (O `iniciar.bat` continua funcionando; para recompilar o .exe: `powershell -ExecutionPolicy Bypass -File tools/launcher/build.ps1`.)
 
 Abra `http://localhost:3000`, crie uma mesa (defina a **senha do mestre**) e pronto.
 Porta diferente: `PORT=8080 npm start` (ou `npm start -- --port=8080`).
@@ -1015,3 +1015,1427 @@ No criador de personagens, clique em **🖼️ Importar PNG** (ou, no token, bot
 O personagem vira um token que anda, corre, senta, deita, ataca e morre como os demais. O mestre pode travar a aparência do token.
 
 Limitações honestas: a frente é a sua imagem pixel a pixel, mas costas, lados e ¾ são reconstruídos a partir de uma única vista (sem imagem de lado, o perfil não tem o desenho do rosto). Mãos da mesma cor da roupa, braços cruzados ou poses que não são de frente pedem conferência manual (o assistente avisa). Não há expressões faciais nem dedos animados.
+
+## 🆕 Versão 5 — o que mudou
+
+Tudo o que foi pedido no "Caludio V3". Situação de cada pedido, números de desempenho e limitações em
+[`docs/RELATORIO_V5.md`](docs/RELATORIO_V5.md). Testes automáticos em `tools/qa/`.
+
+### 🎙️ Voz, músicas e sons
+
+#### 🎙️ Microfone: agora todo mundo se escuta
+
+**O problema:** a voz ia direto de navegador para navegador (P2P/WebRTC) e o servidor só apresentava um ao outro.
+Pela internet (link do `npm run share`), muitas redes — 4G, roteadores com NAT "simétrico", redes de faculdade
+ou empresa — não deixam essa conexão direta fechar. Sem um servidor de retransmissão, ninguém se ouvia, embora o
+resto do jogo funcionasse (ele usa a conexão com o servidor).
+
+**A correção:** a voz continua tentando o caminho direto (menor atraso). Se em ~6 s a conexão direta com alguém
+não fechar (ou cair), a voz dessa pessoa passa **automaticamente pelo servidor da mesa** — só enquanto ela fala,
+em pacotes pequenos (~16 KB/s por pessoa falando). Tudo continua valendo: proximidade, paredes, eco, rádio,
+celular, volume de cada um.
+
+- **👥 Jogadores** (mestre) mostra como a voz de cada um está chegando: 🟢 P2P · 🟠 servidor · ⏳ conectando.
+- **⚙️ Ajustes → 🎙️ Voz e microfone** (todos, inclusive jogadores com a interface simples):
+  - **Medidor** do seu microfone e **🎧 Ouvir minha voz** (use fone) para testar.
+  - **Conexão da voz:** Automática (padrão) · Sempre pelo servidor · Só direta.
+  - **Mixer só para você:** geral, música, ambiência, efeitos, fogo, vozes **e o volume de cada pessoa**.
+- Diagnóstico ao vivo também na aba **📡 Comunicação** (mestre).
+
+#### 🎛️ Filtros de voz
+
+O microfone passa pelo filtro **antes** de sair, então todos ouvem o efeito (voz direta, rádio, celular e relé).
+
+- **📡 Comunicação → 🎛️ Filtros de voz** (mestre): um filtro para cada pessoa — Grave, Agudo, Robô, Demônio,
+  Monstro, Gigante, Fantasma, Fada, Alienígena, Rádio, Telefone, Megafone, Caverna, Eco, Debaixo d'água.
+- **⚙️** ajusta tudo na hora: tom (−12 a +12 semitons), robô, distorção, abafar, cortar graves, eco, reverberação,
+  tremor, volume.
+- **🔒** trava o filtro de um jogador. A caixa "Jogadores podem escolher o próprio filtro" libera cada um a
+  escolher o seu em ⚙️ Ajustes → Voz.
+
+#### 🎵 Músicas, YouTube e soundboard
+
+- **🎵 Áudio → Playlist:** **Importar** vários arquivos de uma vez (ou arraste para a lista), escolha da Biblioteca ou
+  **cole um link do YouTube** (vídeo, youtu.be, shorts, `?t=`). Toca sincronizado para todos; o volume segue o mixer
+  "Música" de cada um. Ordene arrastando, com ↑↓, A–Z ou 🔀; ⏮⏯⏭⏹, barra de progresso e "no fim": repetir a
+  lista, repetir a faixa ou tocar uma vez. Se o YouTube não carregar (sem internet/bloqueado), aparece um aviso e as
+  músicas de arquivo continuam.
+- **Faixas simultâneas:** o ＋ numa música a põe tocando junto da trilha principal, com play/pausa, volume e
+  repetição próprios (chuva + taverna + tensão, por exemplo).
+- **Soundboard (mestre):** cada áudio importado vira um botão que toca **para todos**. ⚙️ no botão: volume,
+  velocidade/tom, eco, reverberação, abafado, rádio/telefone, distorção e loop (o loop fica salvo — quem entra depois
+  também ouve). "Testar só para mim" e "⏹ Parar tudo".
+- **🎵 Música numa área:** num som espacial, marque "Música de área": volume cheio até o raio interno, caindo até o
+  externo; para quem está dentro, a música geral pode continuar, abaixar pela metade, abaixar bastante ou silenciar.
+
+#### 🔥 Fogo e chuva no fone
+
+- O som do incêndio sai **das chamas** (antes ficava preso no centro do mapa, por isso parecia invertido). Novo
+  slider **Fogo** no mixer de cada um.
+- **Dentro de casa** a chuva, o vento e o trovão ficam abafados (~15 dB a menos, sem agudos) e voltam ao sair.
+
+#### 🔊 Sons da mesa — o mestre edita todos os sons do tabuleiro
+
+**Aba 🔊 Sons (só o mestre).** Todos os ~390 sons do jogo num lugar só, por categoria: portas e janelas (um par
+abrir/fechar para cada tipo de porta), móveis que abrem (geladeira, cofre, gaveta…), energia (gerador ligando,
+desligando, falhando e o motor em loop, disjuntor, cilindros), clima (chuva, vento, chuva no telhado, trovão perto e
+longe, estalo do raio), fogo e explosões, impactos e destruição, armas (disparos, golpes, recargas), passos por piso
+(pedra, madeira, grama, neve, água…) e detalhes (poça, salto alto, grevas…), ações dos tokens, água e pesca, itens,
+rádio e celular, veículos (motores, buzinas, portas, freio a ar…), sangue, dados/ping/avisos e **classes** (os sons
+base e cada uma das 143 habilidades das 32 classes). Busca, filtro por categoria e "só os alterados".
+
+Para cada som:
+- **📁 Importar arquivo…** (ou arraste o arquivo de áudio para cima do editor) · **🗂️ Da Biblioteca…** ·
+  **🎲 Outro som do jogo** (ex.: a porta toca o sino);
+- **Volume** (0–300%) e **Tom/velocidade** (0,5–2×; nos sons sintetizados na hora o tom vale com arquivo);
+- **🔇 Silenciar**, **▶ Ouvir** (como está), **▶ Original** e **↺ Voltar ao original**. "↺ Restaurar todos" no topo.
+
+Vale na hora para todos e fica salvo na mesa. Sons em loop (chuva, vento, motor do gerador, fogo, motor de veículo)
+tocam o arquivo em loop — no motor do veículo o tom acompanha a rotação.
+
+**Atalhos.** Botão direito numa porta, janela, quadro de luz/gerador, móvel, baú ou veículo → **🔊 Sons deste
+objeto…**; no chão → **🔊 Sons do clima…**. Na aba **🎭 Classes** (mestre): **🔊 Editar** os sons de todas as
+habilidades da classe, 🔊 em cada habilidade e a seção "Som desta habilidade" no 🎚️. O arquivo de uma habilidade toca
+uma vez por uso ou em cada som da animação (cada tiro, cada golpe).
+
+Dica: prefira arquivos curtos (até ~1 min); arquivos grandes só são carregados quando tocam pela primeira vez.
+
+### 🛠️ Mestre: ferramentas, interface e modo Criativo
+
+#### 🔐 Ferramentas do mestre e interface
+
+- **Ferramentas dos jogadores:** tudo começa bloqueado (menos o ping). ⚙️ Ajustes → "🔐 Ferramentas e abas dos
+  jogadores": libere ferramentas e abas para todos ou por jogador ("Liberar tudo", "Bloquear tudo", "Padrão"). O
+  servidor recusa o que não foi liberado.
+- **Letreiros editáveis:** botão direito → "🪧 Editar letreiro…" (texto, cor, fundo, fonte, animação do neon,
+  cardápio), "Aplicar aos iguais" e "🪧 Letreiros da cena" no menu do chão — inclusive os das fachadas geradas.
+- **HUD de combate compacta:** retrato, barras finas (clique edita, roda soma/subtrai), números que rolam no clique,
+  brilho no turno; ⤢ completa, ⚙ tamanho/opacidade, ✥ arrastar, ✕ esconder.
+- **Menus móveis:** janelas lembram a posição; "🧩 Organizar a tela" move as HUDs; "↺ Lugar padrão" volta tudo.
+  ⚙️ Ajustes → 🖥️ Interface: escala de janelas, texto e HUDs.
+- **Início e fim de combate:** letreiro "INÍCIO DE COMBATE" (5 cores), som (fanfarra, tambores, gongo, lâmina,
+  arquivo seu ou nenhum), música de combate opcional; "VITÓRIA!" automático quando os hostis caem e "FIM DO COMBATE"
+  quando o mestre encerra, cada um com seu som (ou nenhum). Configure em ⚔️ Combate.
+
+#### 🛠️ Modo Criativo do mestre (editar e mover TUDO)
+
+**Entrar/sair:** **F4** (ou o 🛠️ da barra de ferramentas; **Esc** com nada selecionado ou **✕ Sair** também saem). Só o
+mestre: o servidor confirma a entrada e recusa para jogadores qualquer criação, alteração ou exclusão.
+
+**No mapa (como o modo construção do The Sims):**
+- **Clique seleciona qualquer coisa** — objetos, paredes/pisos/telhados/portas/janelas das casas geradas, árvores e
+  arbustos, luzes, sons, zonas, emissores, água, tokens, veículos. Clique no **chão** = **terreno e grama**.
+  **Shift+clique** soma à seleção · **Ctrl+clique** pega a **construção inteira** · arrastar no vazio = **seleção em caixa**.
+- **Arraste com o botão esquerdo para mover** (encaixa na grade; **Shift** solta da grade; **Alt** = sobe/desce).
+  O que estava apoiado no chão assenta na superfície do lugar novo (botão ⬇️). Luz/chama da tocha vêm junto.
+- **Girar / tamanho / altura:** gizmo **G/R/B** (setas, anéis, cubos), ou **,** e **.** (15°; Shift 90°), **[** e **]**
+  (±10%; Shift ×2/÷2), **PgUp/PgDn** (±25 cm; Shift 1 m) — ou os botões ⟲ ⟳ ➖ ➕ ⬇ ⬆ do Editor. Parede/porta/janela:
+  arraste as **esferas amarelas** das pontas; girar/tamanho mexem nas pontas (comprimento).
+- **Del** apaga · **Ctrl+D** duplica · **Ctrl+C/X/V** copiam/recortam/colam · **Ctrl+Z/Y** desfazem/refazem (o arrasto
+  de uma construção inteira e a edição em lote são um passo só) · **H** oculta (camada do mestre).
+
+**Catálogo (barra de baixo):** 📦 Objetos · 🌳 Natureza · 🧱 Construção (paredes, portas, janelas, zonas, água, rio,
+casa, spray, pincel de terreno, geradores…) · 💡 Luz, som e efeitos · 🎒 Itens · 👹 Monstros D&D · 🧟 Terror ·
+♟️ Personagens, com busca e filtros. **Clique no item e clique no mapa** (Shift: vários) **ou arraste para o mapa**.
+Ferramentas de construção voltam sozinhas ao Modo Criativo no Esc.
+
+**Janela 🛠️ Editor:** mostra **todos os campos** do que está selecionado — o formulário do inspetor, os
+**parâmetros da peça** (espécie/altura/estação/frutas da árvore, tipo e cor do arbusto, animal da carroça, texto e cor
+do letreiro, bandeira…), seções de **fogo** (acender/apagar, cozinhar) e **veículo** (PV), e **🧬 Todos os dados**
+(qualquer outro valor guardado na entidade: estado do veículo, necessidades do token, módulos…). Com **vários
+selecionados**: **edição em lote** dos campos em comum (ex.: 🔁 Iguais → todas as árvores para o outono), "Só:" para
+filtrar por tipo, girar/escalar/subir o grupo, ocultar/travar/apagar todos. Sem seleção: atalhos e as **camadas da
+cena** (terreno, sangue/marcas, spray, sujeira, fogo na vegetação, entulho) para editar ou limpar.
+
+**Janela 🗺️ Cena** (botão 🗺️): Cena (grade, mapa de fundo, céu, hora, névoa, clima, visão, física) · Luz e céu
+(presets, escuridão, filtros, cor) · Natureza e vento (estação, flores, frutas, vento, zonas de vento) · Terreno e
+grama (densidade, altura, largura, cor, flores, vento + pincel e área) · Painéis do mestre (atalhos para todas as abas
+de módulos e ⚙️ Ajustes) · **Outros dados** (tudo o mais que a cena guarda: água, temperatura, show, veículos…).
+
+O inspetor normal (⚙️ Propriedades) também ganhou os parâmetros das peças e as seções de fogo/veículo/terreno.
+Desligado, o modo não custa nada por quadro; ligado, o clique testa só os objetos cujo volume cruza o raio do mouse e
+o arrasto usa um plano (sem varrer a cena a cada movimento).
+
+### 🛡️ Regras, movimento e animação
+
+#### 🛡️ Regras dos tokens (mortos, bêbados, lanterna, visão)
+
+- **Mortos:** não atiram, não usam armas nem poderes, não abrem portas, não entram/saem de veículos, não pegam itens
+  nem comem — o servidor recusa. O mestre continua movendo e revivendo.
+- **Montaria morta** não pode ser montada; **veículo destruído** dá para entrar, mas não liga até o mestre reparar.
+- **Embriaguez:** botão direito no token → "🍺 Embriaguez…" (só o mestre): slider, atalhos (Sóbrio… Caído) e
+  resistência ao álcool. Comida, água (também do rio) e doces baixam a embriaguez. A partir de 95% o token fica no
+  chão até baixar (só o mestre move).
+- **Lanterna:** largada no chão mantém bateria, durabilidade e cor; a ponta agora aponta para a frente.
+- **Visão:** botão direito → "👁️ Visão…" com sliders que valem na hora (alcance, escuro, térmica, detecção) e
+  "ver pelos olhos do token". Na aba ♟️ Tokens, o botão direito numa linha abre o mesmo menu do mapa.
+- **Veículo depois de bater:** a ré funciona na hora (antes demorava ~4 s).
+
+#### 🏃 Movimento e animação
+
+- **Sentar:** mãos nas coxas (em poltrona/sofá/trono, encostado com os braços abertos).
+- **Escalada estilo Link:** braços e pernas abertos alternando; não atravessa paredes nem telhados; com o teste de
+  Escalar ligado, o token fica preso na parede enquanto o dado rola e, se falhar, cai.
+- **Queda alta:** cai deitado e leva dano (padrão: a partir de 10 pés, 1d6 a cada 10 pés). Botão direito no token →
+  "🤕 Dano de queda…" para o mestre ajustar.
+- **Armas nas mãos** do token, do boneco pintado e do personagem de PNG, inclusive no ataque.
+- **3ª pessoa:** **Y** liga a câmera pelo mouse (ponteiro preso; Esc solta). O botão direito arrastando continua.
+- **Escadas:** sobe e desce andando, sem E.
+- **Veículos:** cabeça abaixo do teto e mãos no volante/guidão (carro, caminhão, moto, avião).
+
+#### Animações sociais e de postura
+
+
+Tudo funciona no **boneco pintado**, no **personagem de PNG** (quadros próprios, 8 lados) e no **token comum**
+(imagem/spritesheet/modelo: balanço, pulos e inclinação procedurais + balões de emoji). O estado fica no token e
+aparece igual para todos; só o dono do token (ou o mestre) pode mudar — o servidor confere.
+
+##### Onde fica
+Botão direito no seu token → seção **💃 Social e posturas**:
+
+| Item | O que faz |
+|---|---|
+| **Dançar…** | 8 danças: Gingado, Disco, Samba, Robô, Balada (pulando), Balé, Coreografia, Dança lenta. Em loop, todos no mesmo ritmo. Andar para a dança. |
+| **Encostar na parede…** | Só aparece com uma parede (ou objeto alto de lado reto) perto. O token vai até ela, fica de costas e encosta: "braços e pernas cruzados" ou "pé na parede". |
+| **Árvore: encostar ou descansar…** | Perto de uma árvore: em pé encostado no tronco, sentado descansando (braço no joelho) ou mãos atrás da cabeça com as pernas esticadas. |
+| **Estilo de andar…** | Normal, Delicado, Feminino (passarela), Rebolando, Bruto, Desengonçado, Elegante, Com postura (militar), Cansado, Gingado (malandro). Vale para andar e correr; fica salvo no token. |
+| **Jeito de sentar no chão…** | Como no Ragnarok: cada classe senta de um jeito (monge medita em lótus, samurai em seiza, ladino/ninja de cócoras, paladino ajoelhado num joelho, bárbaro esparramado…). O jogador pode escolher outro para o próprio token (fica salvo). "Sentar no chão" (Poses e ações) usa esse jeito. |
+| **Postura nos assentos…** | Automático (poltrona/sofá com braços abertos, cadeira com mãos nas coxas), reto, pernas cruzadas, esparramado, inclinado (cotovelos nos joelhos), braço no encosto. Vale em qualquer cadeira/sofá/banco. |
+| **Conversar com quem está perto…** / **Conversar com Fulano…** | Escolha o tipo: 😊 Agradável, 😬 Tensa, 😠 Desagradável. Os participantes se viram uns para os outros; a cada ~3,6 s um fala e os outros reagem (acenar com a cabeça, rir, pensar, cruzar os braços, dar de ombros, coçar a cabeça, mãos na cintura, balançar a cabeça, apontar, mão na testa…), sempre reações diferentes entre si e de acordo com o tipo. Com vários tokens selecionados: "Conversar (N selecionados)". |
+
+Também: botão direito numa **parede** ("Encostado…") ou numa **árvore** (encostar/descansar) encosta o token que age.
+
+##### Como para
+Andar (arrastar, setas, 3ª pessoa), pular, sentar, deitar, agachar, entrar em veículo, escalar ou morrer encerra
+dança/encosto/conversa. Também: **U** ("Sair da ação") e "Destravar". Na conversa, quem sai deixa os outros
+conversando; quando sobra um, acaba.
+
+##### Regras
+- Morto não dança, não encosta e não conversa; caído de bêbado também não (cliente e servidor).
+- Jogador puxa conversa com os próprios tokens e com NPCs (sem dono jogador) a até 6 m. Token de **outro jogador**
+  recebe um **convite** (janela "Entrar na conversa / Agora não") e só entra se o dono aceitar.
+- O mestre pode pôr qualquer token para dançar/conversar (selecione vários e use o menu).
+
+##### Para módulos
+`app.social` = { `dance(ids, estilo)`, `lean(id, estilo, { targetId, near })`, `stop(ids)`, `talk(ids, tipo)`,
+`join(g, tokenId)`, `setWalkStyle/setSitStyle/setSeatStyle(ids, id)`, `reaction(tokenId)`, `animFor(view, e)`,
+`findWall(pos)`, `findTree(pos)` e as listas `DANCES`, `WALK_STYLES`, `FLOOR_SITS`, `SEAT_STYLES`, `LEAN_STYLES`,
+`TALK_MOODS`, `CLASS_FLOOR_SIT` }. Estado: `token.social = { k: 'dance'|'lean'|'talk', s, t, p, id?, g?, m?, n?, N?, c? }`,
+`token.walkStyle`, `token.sitStyle`, `token.seatStyle`. Mensagens do servidor: `social.talk`, `social.join`,
+`social.leave` (e `social.invite` para o convidado). Spritesheet/modelo com animação `dance_<estilo>`, `dance` ou
+`talk` usa a própria.
+
+### 🎨 Visual
+
+#### 🎨 Correções visuais
+
+- **Contorno preto do GTAO** atravessando os tokens: corrigido.
+- **Quadrado em volta do token no SSR:** corrigido (partículas e efeitos também saíram do SSR).
+- **Borrões rosa/coloridos** e **"bola de luz" no para-brisa:** o sol no vidro/verniz estourava o brilho e o bloom
+  espalhava pela tela. Agora há um teto de brilho antes do bloom e do SSR (a área estourada caiu de até 72% da tela
+  para 0,2%).
+- **Bolinhas verdes na vila:** eram vaga-lumes que sobravam de outro mapa e acendiam rápido demais. Agora não sobram,
+  acendem devagar e quase somem de dia.
+- **Tempo passando:** sol, lua e sombras andam suaves (antes pulavam de tempos em tempos).
+- **Vento:** a vegetação balança 1,75× mais (arbustos, flores, samambaias e juncos também) e há o slider
+  **Vento aleatório** (rajadas) em 🌿 Natureza → Vento global.
+
+#### ✨ Efeitos visuais: profundidade de campo, luz volumétrica, fachos e tinta sumi-e
+
+Tudo é **escolha de cada um** (mestre e jogadores, cada um no seu computador): ⚙️ **Ajustes → 🖥️ Gráficos**. Fica salvo
+no navegador junto com o resto dos gráficos.
+
+| Ajuste | O que faz | Padrão |
+|---|---|---|
+| **Profundidade de campo (DoF)** + *Intensidade do desfoque* + *Faixa em foco* | Desfoque de câmera de cinema. Em 3ª pessoa o foco fica no **token seguido**; nas outras câmeras, no **centro da tela** (o que estiver na mira), mudando suave quando a distância muda. Na visão tática (orbital) o desfoque é mais leve, para o mapa continuar legível. | Ultra |
+| **Luz volumétrica** + *Intensidade* | **Feixes de sol (ou de lua) entrando pelas janelas** das casas — cortados pelo beiral, telhado, móveis e prédios vizinhos (usa a sombra do sol); e **halos de luz no ar** em volta de tochas, postes, lareiras e lâmpadas (somem de dia). | Ultra |
+| **Fachos de lanterna e faróis** + *Intensidade* | O **cone de luz no ar** da lanterna do token (tecla **L**), dos **faróis dos veículos** (um facho por farol) e de refletores/spots. Não atravessa paredes. De dia quase não aparecem. | Média, Alta, Ultra |
+| **Rastro de tinta nas armas japonesas** | Golpes de **katana, wakizashi, tantō, ninjatō, nodachi, naginata e kusarigama** (e armas com nome japonês) deixam uma **pincelada de tinta preta** que sai da lâmina na mão, segue o arco do golpe, seca com falhas de pincel e se desfaz em **respingos** que caem e mancham o chão; no alvo, um corte de tinta no lugar do corte branco. | Média, Alta, Ultra |
+
+- **Baixa**: nenhum desses efeitos (nem são criados). Dá para ligar qualquer um à mão em qualquer preset.
+- **Arsenal (🗡️)**: as armas japonesas novas estão nos modelos prontos (Wakizashi, Tantō, Ninjatō, Nodachi, Naginata,
+  Kusarigama, além da Katana). No editor da arma: **Rastro de tinta (sumi-e)** liga/desliga e **Cor da tinta** muda a
+  cor (tinta vermelha, dourada…) — vale também para armas da mesa com qualquer forma.
+- **Classes**: os cortes de iaijutsu, katana e naginata (samurai, ronin, sohei) também saem em tinta.
+- Desempenho: tudo é desenhado depois da cena, em meia resolução, sem mexer nos materiais do mapa; sem lanterna/farol
+  aceso na tela, sem janela com sol ou com o efeito desligado, o custo é zero.
+
+#### 🐎 Montarias novas
+
+Cavalos (todas as pelagens e arreios), mula, camelo, lobo gigante e elefante foram **remodelados**: proporções reais
+(dorso alto, barriga funda, pernas compridas com canela fina), cernelha e garupa marcadas, pescoço arqueado, cabeça com
+olhos, narinas e boca, **crina em mechas e topete**, **cauda de crina**, joelhos/jarretes/boletos e cascos (patas com
+garras no lobo, almofadas no camelo), pelagem com barriga clara, pontas escuras no baio, tordilho rodado e malhado.
+**Arreios completos**: manta com barra, sela com patilha e arção (cabeça de laço na sela moderna), cilha, loros e
+estribos, cabeçada, focinheira, bridão e **rédeas** até a sela; o **cavalo de guerra** tem testeira, crineira,
+peitoral e capa com barra dourada. Novo: **🐻 Urso de guerra** (Veículos → Montarias). Cada animal continua uma malha só
+(1 desenho) com **malha de longe** automática; o elefante psíquico (mamute) segue como estava.
+
+#### 🌲 Pinheiros e arbustos novos
+
+**Pinheiros** agora têm galhos em andares (verticilos): cada galho é um leque de ramos de agulhas com textura e
+transparência, galhinhos de madeira, broto no topo e um miolo escuro (não ficam "ocos" de longe). Balançam com o vento
+como as outras árvores (inclusive o vento aleatório), cada árvore tem um tom um pouco diferente, e as folhas ganham
+**translucidez** (o sol atrás da copa acende as folhas) e uma borda levemente clara — vale para todas as árvores.
+No **inverno** (estação da cena) os pinheiros ficam com geada nas agulhas viradas para cima, mesmo sem nevar; com neve
+caindo eles acumulam neve por cima dos galhos. Pinheiro morto perde as agulhas.
+
+**Arbustos** (🌳 Arbusto do catálogo e os dos mapas gerados) deixaram de ser bolhas: hastes saindo do chão e cachos de
+folhas num domo, desenhados junto com as árvores (milhares cabem na tela com poucas chamadas de desenho). Há dois tipos:
+**caducifólio** (floresce na primavera com cores variadas, fica laranja/vermelho no outono e sobra um emaranhado de
+galhos no inverno) e **perene** (folhinhas miúdas, sempre verde). Nos mapas gerados o tipo, o tamanho e a cor variam
+sozinhos; no objeto o mestre escolhe em params: `kind` (`auto` | `deciduous` | `evergreen`), `color` (cor das folhas)
+e `size` (multiplicador da altura). Balançam com o vento, levam neve e pegam fogo.
+
+#### 🔥 Fogo que se espalha na vegetação
+
+Grama, arbustos e árvores pegam fogo e **o fogo se espalha sozinho** — decidido pelo servidor, todos veem o mesmo:
+- **Grama:** o terreno vira uma grade de ~1 m. Célula queimando acende as vizinhas; o **vento** empurra o fogo para a
+  frente (e quase não deixa voltar contra ele), com vento forte saltam **fagulhas** alguns metros adiante. A
+  **estação seca** (fim do verão/outono) acelera; primavera e inverno seguram. **Chuva** apaga aos poucos (e as brasas
+  esfriam rápido), **chão molhado** e **neve** quase não deixam queimar. Onde o fogo passou o chão fica **preto com
+  manchas de cinza**, com brasas piscando enquanto esfria, e a grama vira **toco preto baixo**. Só queima onde há grama
+  (não em terra, estrada, pedra, areia, água, nem dentro de casas).
+- **Arbustos e árvores:** o fogo da grama acende o que está em cima; árvore queimando acende a grama embaixo e passa o
+  fogo **de copa em copa** (a favor do vento). Enquanto queima, a parte por onde o fogo passou fica **preta** — o
+  carvão sobe do pé até o topo, as folhas acima chamuscam e as de baixo somem; no fim sobra o **tronco preto sem
+  folhas** (o arbusto vira galhos pretos). Se a chuva (ou o mestre) apaga no meio, a árvore fica **meio queimada**.
+- Objetos inflamáveis (móveis, barris, caixotes…) na grama também pegam fogo, e quem fica no meio do fogo se queima
+  (1–3 de dano a cada 2 s, se "Fogo fere quem está perto" estiver ligado).
+- **Mestre:** botão direito no chão → 🔥 **Atear fogo na grama aqui** (ou numa área de 4 m), 🧯 **Apagar todo o fogo
+  da cena**, 🌱 **Limpar o queimado** (a grama volta e as árvores/arbustos carbonizados voltam ao normal). Na aba
+  💥 Destruição → 🔥 Fogo: **Fogo se espalha** (liga/desliga a propagação), **Velocidade do fogo** e **Umidade da
+  vegetação** (seca espalha mais); 🧯 Apagar todos os incêndios também apaga a grama (o carvão fica) e 🔧 Reparar tudo
+  limpa o queimado. Molotov, explosões e "Incendiar" num arbusto/árvore começam o incêndio do mesmo jeito.
+- **Limites (desempenho):** no máximo 2500 células de grama queimando e 350 novas por segundo; chamas, fagulhas e
+  fumaça usam as mesmas malhas do fogo dos objetos (as mais perto da câmera primeiro), os focos são agrupados em blocos
+  de 8 m que dividem as 2 luzes fixas do fogo (sem sombra) e os sons de crepitar; nada de material novo durante o fogo.
+
+### 🗺️ Mapas e lugares
+
+#### 🏗️ Geradores, terreno, grama, clima dentro de casa, igreja, fogueiras e veículos
+
+**Escolas.** As salas de aula agora são montadas a partir da lousa: ela fica na parede de frente para os alunos, a
+mesa do professor na frente dela e todas as carteiras olham para a lousa — nunca mais quadro atrás das cadeiras.
+
+**Terreno sem o limite de 240 m.** O terreno pintável vai até ~1 km de lado com a mesma precisão (0,5 m), ou maior
+com amostras maiores (até 4 km).
+- 🖌️ Pincel → **"Ampliar ao pintar fora"** (ligado): pintar além da borda aumenta o terreno sozinho, sem apagar nada.
+- **📐 Área**: digite o tamanho (20–4096 m); a pintura e o relevo ficam (o que sair da área nova é cortado).
+- Gerar um mapa **na cena atual** que já tem terreno amplia o terreno e pinta nele as estradas/trilhas do mapa novo —
+  dá para montar uma região grande juntando vila, floresta, cemitério, cidade…
+- Desempenho: a malha é dividida em blocos com menos detalhe longe da câmera, a grama só existe perto da câmera e só
+  as linhas pintadas sobem para a placa de vídeo. Medido (qualidade alta): cidade grande + terreno de 240 m igual ao
+  terreno antigo; com 1 km, +0–1,5 ms por quadro.
+
+**Grama nos mapas gerados (e editável depois).**
+- Aba 🏗️ → **🌾 Grama**: Nenhuma / Pouca / Normal / Muita / Densa e **Altura** (vale para vila, floresta, cemitério,
+  acampamento, Japão feudal).
+- Seção **🌾 Grama desta cena** (aba 🏗️): liga/desliga, quantidade e altura da grama do mapa já gerado, e atalhos
+  do pincel.
+- 🖌️ Pincel: **✂️ Cortar grama** (Shift repõe), **🌱 Repor grama**, **📏 Grama alta** (Shift: mais baixa) — mexem
+  só na grama, não no chão. Mais opções (cor, flores, vento, largura) em 🖌️ → 🌾 Grama e flores.
+- Pisos, ruas, calçadas e casas **nunca têm grama** — também nos mapas antigos, ao abrir.
+
+**Chuva e neve não entram nas casas.** Telhados, lajes e marquises protegem: a chuva, a neve, as folhas e as cinzas
+caindo somem embaixo deles (vê-se a chuva lá fora pela janela), os respingos não aparecem no chão de dentro, e a neve
+acumulada e as poças ficam só do lado de fora. Vale também com o telhado **oculto pelo mestre** para ver dentro.
+(Emissores de chuva/neve que o mestre põe de propósito — uma goteira — continuam livres.)
+
+**Igreja** (aba 🏗️ → Estabelecimentos → ⛪ Igreja, moderna ou medieval). Nave com bancos dos dois lados do corredor
+com tapete, altar virado para a entrada com crucifixo e velas, púlpito, confessionários, velas votivas, pia batismal,
+lustres, vitrais nas janelas e rosácea na fachada, sacristia (e capela lateral nas maiores), padre junto ao altar e
+**torre do sino** — o sino toca para todos (E / duplo clique / menu "🔔 Tocar o sino") e balança. Vilas médias e
+grandes ganham uma igreja (as pequenas, às vezes) e toda cidade moderna tem uma quadra com a igreja do bairro.
+Os objetos estão no catálogo, categoria **Igreja**.
+
+**Fogueiras e lareiras** (catálogo, categoria **Fogo**): lareira de pedra, lareira moderna, fogueira grande, fogueira
+de quintal — além da fogueira e do braseiro antigos. Todas **acendem e apagam** (E / duplo clique / menu, inclusive
+jogadores): luz, chamas, brasas e o crepitar 3D (volume no mixer "Fogo"). O mestre acende ou apaga todos os fogos da
+cena de uma vez pelo menu. Salões e tavernas medievais ganham lareira de pedra; salas modernas às vezes uma lareira
+moderna; o acampamento tem a fogueira ligada à luz. Fogueiras e lareiras servem para cozinhar.
+
+**Veículos de verdade em todo lugar.** Os carros, motos, bicicletas e carroças "de enfeite" saíram do catálogo e
+dos geradores: cidades, Tóquio, estabelecimentos, vilas (carroça/carruagem), taverna, acampamento e terror vêm com
+veículos do sistema de veículos — dá para entrar, dirigir, abastecer, abrir o porta-malas. O carro abandonado do
+terror vem sem gasolina e com um vidro trincado. Cenas antigas: ao abrir, os veículos de enfeite viram veículos de
+verdade no mesmo lugar e com a mesma cor.
+
+#### 🏙️ Cidades e vilas inteiras, formatos e vilas de terror
+
+**Cidade moderna nova** (aba 🏗️ → Mapas → 🏙️ Cidade moderna). Toda cidade gerada tem **hospital, escola, biblioteca,
+açougue, mercado, shopping, supermercado e restaurante**, mais lojas menores (roupas, armas, joias, cabeleireiro,
+armazém), farmácia, cafeteria, sorveteria, boate e igreja (nas médias e grandes), **casas pequenas, casas grandes,
+mansões** (piscina e grade de ferro) e **prédios de apartamentos**. Os tamanhos se adaptam: na cidade pequena os
+prédios grandes vêm na versão menor; a cidade grande ficou bem maior (~300 m de lado, ~40 construções, 4–5 praças).
+- **Praças**: grama de verdade, caminhos, árvores, canteiros, bancos, postes, chafariz ou estátua e, nas maiores, **lago
+  com ponte de madeira**. Bairros com quintal, caminho até a calçada, cerca/grade, jardim e carro na garagem; quadras de
+  comércio com calçada inteira, banco e vaso na fachada; estacionamentos com vagas pintadas; carros de verdade no meio-fio.
+- **Gente por toda parte** (NPCs já vestidos): vendedores **conversando com um cliente no balcão** (comprando), gente
+  olhando as prateleiras, clientes **sentados às mesas** do restaurante, da praça de alimentação e da cafeteria
+  conversando, alunos em grupinhos, professor na sala, médico, pacientes, bibliotecária, fiéis na igreja, **famílias nas
+  casas** (casal no sofá, filhos, avós) conversando, governanta na mansão, gente nos bancos das praças, crianças
+  brincando e pedestres conversando nas calçadas. As conversas são as (gestos e balões); as necessidades dos
+  NPCs continuam desligadas. Só vendedores e funcionários mostram o nome.
+- NPCs parecidos **compartilham o mesmo boneco** (um pequeno elenco por época/sexo/idade — crianças mais baixas, idosos
+  grisalhos, uniforme de açougueiro, médico, enfermeira, garçom, padre…): cada desenho é pintado uma vez só.
+
+**Formatos** (campo "Formato"; "Aleatório" sorteia pela semente):
+- Cidade: quadriculada, praça central, avenida principal (canteiro arborizado), cortada por um rio (orla e pontes nas
+  ruas), em cruz, irregular e em L. Quadras de tamanhos diferentes; quadras vazias da borda saem do mapa.
+- Vila (medieval): encruzilhada, ao longo da estrada, em volta da praça, à beira do rio (com ponte), espalhada e
+  murada (muro de pedra com portões nas estradas). A praça tem poço e **feira** (barracas com feirante e freguês).
+- **🏢 Quantas construções**: digite quantas quer de cada tipo (hospital, escola, biblioteca, açougue, mercado,
+  supermercado, shopping, restaurante, lojas, farmácia, cafeteria, sorveteria, boate, igreja, casas pequenas, casas
+  grandes, mansões, prédios, praças). Vazio = automático (o número sugerido aparece apagado). Pedindo muitas, o mapa
+  cresce para caber; a pré-visualização mostra "colocadas/pedidas" e quantos NPCs.
+
+**Terror inteiro** (aba 🏗️ → 🩸 Terror):
+- **🏚️ Vila assombrada**: casas destruídas (sujeira, janelas quebradas, portas arrombadas, sangue, às vezes um monstro),
+  igreja abandonada, **cemitério** (grade de ferro, lápides, covas abertas, mausoléu com sarcófago e velas, árvores
+  mortas, coveiro), **catacumbas** (uma masmorra inteira cercada por muro de pedra) e **lugares macabros**: círculo
+  ritual com encapuzados, árvore dos enforcados, vala comum, praça da tortura com o carrasco; poço dos ossos na praça.
+  Noite, névoa rasteira e filtro de terror.
+- **🌆 Cidade fantasma**: a cidade moderna abandonada — carros largados sem gasolina, prédios destruídos ou escuros com
+  luzes falhando, hospital e igreja macabros, cemitério e túneis (masmorra) sob a cidade, poucos sobreviventes estranhos.
+
+**Mais leve e sem travar** (vale para todos os mapas, não só as cidades):
+- **Interiores longe da câmera não são desenhados**: com o telhado no lugar, os móveis, paredes e portas internas e os
+  NPCs de dentro só aparecem com a câmera perto (vê pelas janelas) ou dentro da construção; telhado oculto ou token
+  seguido/selecionado/de jogador lá dentro, tudo aparece. Objetos pequenos de rua (bancos, vasos, postes) somem a mais
+  de ~110 m. Na cidade grande: de ~180 ms para ~42 ms por quadro na vista geral (qualidade alta).
+- Criar e abrir cenas grandes ficou muito mais rápido: shaders já compilados não são recompilados, a compilação vai
+  em fila curta (nada de esperar dezenas de segundos parado) e paredes/portas/água esperam o shader ficar pronto (no
+  máximo ~2,5 s) antes de aparecer. A entrada de uma jogadora numa vila caiu de ~50–60 s para ~6–7 s nesta máquina.
+
+#### 👺 Acampamentos de monstros
+
+**Aba 🏗️ → Mapas → 👺 Acampamento de monstros.** "Formato" escolhe a tribo: **Goblins** (goblins, hobgoblins, um bugbear
+chefe e lobos), **Orcs** (orcs, ogro senhor da guerra, lobos atrozes), **Kobolds** (kobolds, ratos gigantes e um
+filhote de dragão vermelho como "rei"), **Gnolls** ou **Bugbears e goblins**; Tamanho = quantas tendas e monstros.
+- **Estruturas espinhosas:** paliçada circular de estacas pontiagudas inclinadas para fora (crânios espetados nas
+  pontas), portão entre dois **totens de crânios** com tochas, **barricadas de estacas** do lado de fora, **torres de
+  vigia** de toras com parapeito de estacas e telhado de couro (com um arqueiro lá em cima).
+- Dentro: **fogueira grande com espeto de javali**, troncos de banco, **tendas de peles** em roda, a **tenda do chefe**
+  (iurta de couro com chifres e estandartes da tribo), **montes de saque** (abrem como contêiner: moedas, poções,
+  joias), suporte de armas, **tambor de guerra**, **jaulas com um prisioneiro** (NPC humano amigável), ossos e caixotes.
+- **Monstros com ficha e arma:** são os do bestiário 👹 — cada um ganha a **sua** ficha automática (CA, PV,
+  ataques, ND) e leva as **armas da ficha no inventário** (cimitarra, arco curto, machado grande…). O chefe aparece
+  com o nome. Mapa sozinho: terreno de terra batida, trilha até o portão e floresta em volta, fim de tarde.
+- **Dentro de outros mapas:** a ferramenta 🏠 (lista "Construção") tem o acampamento; ou **botão direito no chão →
+  👺 Acampamento de monstros aqui…** (tribo e tamanho; o portão fica virado para a câmera; o chão vira terra batida
+  sem grama). A cidade medieval também põe acampamentos fora das muralhas.
+
+#### 🧩 Masmorras com enigmas
+
+**Aba 🏗️ → Mapas → 🧩 Masmorra de enigmas.** Uma corrente de salas: entrada (com alavanca que abre a 1ª grade) → uma
+sala por enigma → cofre. Cada sala termina numa **grade selada** (trancada, sem gazua, indestrutível) que só abre com
+o enigma resolvido; o último enigma também **acende as luzes do cofre e revela o baú do tesouro**.
+Em **"Quantas…"** o mestre escolhe **quais enigmas entram** e quantos de cada (vazio = sorteio pelo tamanho):
+- 🕹️ **Alavancas em sequência** — cada alavanca tem um símbolo; a inscrição diz a ordem por enigma ("o que aquece o
+  dia; depois, a que guia a noite…"). Ordem errada: todas voltam. O mestre pode trocar para **combinação** (quais
+  ficam para cima).
+- ⬛ **Placas de pressão** — pisar na ordem certa (andar até ela ou E em cima). Errou: as placas sobem e a armadilha
+  fere (opcional). Pular de longe (teleporte) não conta.
+- 🗿 **Estátuas giratórias** — E/clique gira 45°; todas devem olhar para o altar (ou para onde o mestre mandar).
+- 🔣 **Enigma de runas** — pedras com tambor de símbolos (Sol, Lua, Estrela, Fogo, Água, Folha, Olho, Caveira); a
+  inscrição é uma charada. Resolvido, os símbolos acendem.
+- ⚖️ **Pesos na balança** — pesos de ferro em pedestais; ponha no prato os que somam o número do contrapeso.
+- 🔦 **Espelhos e feixe de luz** — a tocha eterna solta um feixe que bate nos espelhos; gire-os até acertar o cristal.
+- 🗝️ **Portas trancadas e chaves** — três salinhas: cada chave (no chão, nos ossos, num caixote) abre a próxima
+  porta.
+- 💣 **Armadilha desarmável** — corredor com zonas de armadilha armadas; no painel, **corte o fio certo** (a pista diz a
+  cor). Fio errado: a armadilha dispara e fere quem cortou. Fio certo: as armadilhas desarmam e a grade abre.
+
+**Jogando:** E (3ª pessoa), clique ou duplo clique na peça — o rótulo do E diz o que faz ("Puxar a alavanca (Sol)",
+"Pôr o peso de 3 kg na balança"…). É preciso estar com o seu personagem perto (o servidor confere). **📜 Ler a
+inscrição** na placa de pedra de cada sala. Resolvido: som, brilho, aviso no chat e a grade abre para todos.
+
+**Mestre:** botão direito numa peça (ou na nota 🧩 da sala) → **🧩 Enigma…**: status (resolvido por quem, progresso,
+erros), título, **solução** (ordem das alavancas/placas, direção de cada estátua — "🎯 todas para o centro" —, símbolo
+de cada runa, peso-alvo, fio certo, embaralhar os espelhos), **pista** (o texto da inscrição; "↺ pista automática"),
+**o que ele faz ao resolver** (abrir/destrancar portas, acender/apagar luzes, revelar/esconder objetos, desarmar
+armadilhas — selecione no mapa e "➕ Ligar os selecionados"), travar as peças depois de resolvido, dano ao errar,
+**🔄 Resetar** (peças voltam ao começo, efeitos desfeitos, portas trancadas de novo, chaves devolvidas aos lugares) e
+**✅ Resolver agora**. **Botão direito no chão → 🧩 Enigma aqui…** cria um enigma avulso em qualquer mapa (depois ligue
+o que ele abre). A solução fica numa nota oculta: os jogadores não a recebem, e o servidor recusa qualquer tentativa de
+mudar peças, portas ou o enigma pelo console.
+
+#### 🏰 Cidade medieval grande com castelo
+
+Aba 🏗️ → Mapas → **🏰 Cidade medieval** (Formato: muralha redonda, octogonal ou quadrada; tamanho pequeno/médio/grande).
+
+- **Muralha de verdade**: paredes de pedra de 7 m (indestrutíveis) com ameias, torres redondas nos cantos e ao longo
+  dos lanços, e **4 portões** (porta dupla de 4,6 m no vão da muralha, abertos) com torres de bandeira, tochas,
+  guardas na frente e arqueiros no alto das torres.
+- **Castelo no centro**: muralha interna com 4 torres de telhado cônico, portão de grade, pátio de pedra com
+  **estábulo e cavalos de verdade** (dá para montar), poço, ferraria com forja acesa, campo de treino (bonecos e alvos
+  com um cavaleiro treinando) e jardim com sebes, canteiros, chafariz e macieiras.
+  **Torreão de 2–3 andares** (escada para subir, ameias e torrinhas no topo): sala do trono (tronos do rei e da
+  rainha no estrado, tapete real, colunas, tapeçarias, braseiros e lareira), cozinha, arsenal, quartel, salão de
+  banquetes (mesas com comida), biblioteca, capela, sala da guarda, aposentos reais (cama com dossel), solar, quarto
+  dos servos e o **tesouro** — porta trancada, baús com moedas e a coroa cerimonial; **a chave fica com o rei**.
+- **Gente no castelo**: rei e rainha sentados nos tronos conversando com o conselheiro, cavaleiros da guarda real
+  (fichas do bestiário D&D), guardas e sentinelas em cada andar, nobres à mesa do banquete, menestrel, cozinheiro e
+  ajudante, criadas, camareira, príncipe e princesa no solar, padre e fiel na capela, estudioso na biblioteca,
+  cavalariço, ferreiro, escudeiro. Rei, rainha, guardas, nobres, servos e camponeses já vêm com roupa do papel
+  (coroa, cota de malha com lança, gibão…); os demais ganham o elenco medieval compartilhado.
+- **Cidade**: ruas calçadas em cruz até os portões, anel em volta do castelo e anel do meio, vielas de terra;
+  **praça do mercado** com tendas de feira listradas (lojas de verdade: feirante e freguês conversando) e chafariz;
+  igreja; lojas (ferraria, alfaiataria, ourivesaria, armazém, barbeiro), tavernas, açougue, empório, biblioteca e casa
+  de cura; casas pequenas, grandes e casarões com famílias dentro; gente conversando nas ruas, crianças brincando,
+  **parque** com lago, sebes, canteiros e árvores floridas.
+- **Fora da muralha**: estradas até a borda, **rio com peixes** e ponte (com um troll na margem…) e um pescador,
+  fazendas com plantações (trigo, repolho, milho), espantalho, medas de feno, galinhas e lavradores, **pasto cercado**
+  com vacas, ovelhas e cavalos, prados com cervos e coelhos, floresta ao norte com javalis, **lobos e urso** (bestiário),
+  bandidos na estrada e **1–3 acampamentos de monstros** (goblins, orcs, kobolds, gnolls…).
+- Objetos novos no catálogo (categorias "Castelo e muralhas", "Cidade medieval", "Animais"): torre redonda, ameias,
+  trono real, tapeçaria, estandarte do castelo, cama real, boneco de treino, alvo, estábulo, tenda de feira, chafariz,
+  sebe, canteiro, plantação, espantalho, meda de feno e os animais **vaca, ovelha, cervo, javali, coelho e galinha**
+  (pastam/bicam com a cabeça; o coelho dá pulinhos).
+
+**Desempenho** (cidade grande: ~4.300 objetos, ~200 NPCs, 55 construções). Geração dos dados 0,1–0,15 s; criar 13–20 s
+com a máquina dividida (os objetos surgem aos poucos). Qualidade alta: visão geral 36 ms/quadro, rua 29 ms; ultra
+50/36 ms. As construções entram no LOD de interiores do T1 (com a câmera longe, 51 de 55 interiores fora do desenho).
+No mesmo navegador, a cidade moderna grande do T1 deu 34,6 ms (geral) e 34,4 ms (rua).
+
+#### ✏️ Desenhar mapa
+
+Gerador de mapas **personalizado e desenhável**, no estilo do Dungeon Alchemist. Só o mestre.
+
+##### Como abrir
+Aba **🏗️ Construir** → "🗺️ Gerar cenário":
+- **✏️ Desenhar mapa** — prancheta em branco com o tamanho, o estilo (vila = medieval, cidade = moderno), os
+  contadores "🏢 Quantas construções" e a grama escolhidos no gerador. Reabrir continua o último desenho.
+- **🖍️ Desenhar sobre o mapa atual** — a prancheta começa do mapa da cena: estradas pintadas, ruas de asfalto, rios,
+  lagos, mar, construções (como zonas de casa/estabelecimento), florestas (aglomerados de árvores) e relevo são
+  detectados e aparecem tracejados ("da cena"); a planta da cena fica ao fundo. "Gerar" cria **só o que é novo**, no
+  mesmo lugar, sem mexer no que existe (o terreno é ampliado e pintado, como no "Cena atual" do gerador).
+
+A prancheta cobre a tela (a cena 3D para de desenhar enquanto ela está aberta) e é um canvas 2D vista de cima do
+terreno escolhido (30 a 600 m). Roda do mouse = zoom; botão do meio/direito ou Espaço + arrastar = mover a vista; 🔍
+ajusta a vista ao mapa.
+
+##### Ferramentas (atalhos 1–9 ou letras)
+| | Ferramenta | Como |
+|---|---|---|
+| 🖐️ V | Selecionar/mover | clique seleciona (painel com tudo editável), arraste move, **Del** apaga, **R** gira o ponto |
+| 🛣️ E | Estrada | arraste à mão (fica suave) ou clique a clique (duplo clique/Enter termina). Trilha de terra, estrada de pedra ou rua de cidade (asfalto na cidade, calçamento na vila, postes); largura em metros |
+| 🌊 A | Água | **rio** (traço com largura), **lago**/**pântano** (arraste a caixa; Shift = redondo), **mar** (retângulo; perto da borda gruda nela e passa do mapa, com praia) |
+| 🟩 Z | Zonas | retângulo, polígono (clique a clique) ou laço à mão: **casas** (pequenas/grandes/mansões/prédios; número ou "enche"), **estabelecimento** do tipo escolhido, **praça** (arborizada ou da feira), **floresta** (rala/normal/densa/morta), **campo** (florido ou pasto), **plantação**, **cemitério**, **acampamento**, **área de terror**, **masmorra/catacumbas** |
+| 🏠 C | Cômodos | arraste retângulos na grade de 0,75 m com o tipo do cômodo (sala, cozinha, quarto, banheiro… e todos os tipos dos estabelecimentos). Cômodos encostados viram **uma construção**: paredes externas no contorno (L, T, U…), paredes internas, **portas automáticas** entre vizinhos (todo cômodo alcançável), porta de entrada virada para a estrada mais próxima, janelas, piso, **mobília e luz pelo tipo**, telhado. Contorno retangular usa a mesma montagem das casas (energia, interruptores, ar-condicionado). Estilo/material/telhado por construção no painel |
+| 📍 P | Pontos | NPC, monstro (bestiário D&D, com ficha), baú (com moedas), fogueira (acende/apaga), poço, ponte (atravessa o rio mais próximo), árvore, poste/lampião, carroça/carro (de verdade), barraca, estátua, barraca de feira (com feirante), rochedo, chafariz. Arraste ao clicar para apontar a direção |
+| ⛰️ H | Relevo | elevar (morro/espinhaço) ou rebaixar (vale/fosso), raio e altura em metros |
+| 🧽 X | Borracha | clique ou arraste por cima |
+| ✋ | Vista | arrastar a vista |
+
+**Ctrl+Z / Ctrl+Y** desfazem/refazem tudo (inclusive borracha e movimentos). Os atalhos da mesa ficam desligados
+enquanto a prancheta está aberta.
+
+##### Automático, prévia e gerar
+- **Completar o que não desenhei** (ligado por padrão): os contadores por tipo do gerador valem; o que foi desenhado
+  conta (3 zonas de casa = 3 casas a menos) e o resto vai ao longo das estradas, fora das zonas. Árvores soltas
+  (nenhuma/poucas/normal/muitas), grama, NPCs, mobília e luzes.
+- Barra de cima: nome, tamanho do terreno, estilo, 🩸 terror (decoração macabra, névoa), 🌙 noite, semente (🎲 = outra
+  versão do mesmo desenho).
+- **👁 Prévia** gera na memória e mostra a planta do resultado por cima do desenho, com o resumo (zonas colocadas,
+  construções automáticas que couberam, avisos).
+- **✨ Gerar mapa**: nova cena ou cena atual (no centro da vista, ou sobre o mapa). Cria pelo mesmo caminho do gerador
+  (lotes, NPCs vestidos antes, aquecimento de shaders aos poucos). Estradas cruzando rios ganham **ponte** sozinhas.
+- **💾 Salvar / 📂 Abrir**: desenhos ficam na mesa (só o mestre vê; jogadores nem recebem), até 60 por mesa.
+
+##### Para quem mexe no código
+- `public/js/build/drawingData.js` — formato do desenho, limpeza (`normalizeDrawing`, usada também pelo servidor),
+  geometria 2D. Sem imports.
+- `public/js/build/fromDrawing.js` — `generateFromDrawing(drawing, { skipScene, obstacles })` → `{ entities, scene,
+  report }` (dados puros, determinístico pela semente), `buildDrawnBuilding(rooms, o)`, `drawingFromScene(entities)`,
+  `sceneObstacles(entities)`. Reaproveita `build/city.js` (casas, estabelecimentos, quintais, moradores, praças,
+  cemitério, catacumbas, lugares macabros) e `buildFromPlan`/`Furnisher`/`planDoors` de `engine/generators.js`.
+- `public/js/ui/mapDraw.js` — a prancheta; `public/js/mods/mapDraw.js` — `app.mapDraw` (carrega a prancheta só na
+  primeira abertura); `server/mods/mapDraw.js` — `mapdraw.list/get/save/delete` (requireGM).
+- Testes: `tools/qa/tests/v5x_draw.mjs` (mouse de verdade, mestre + jogadora), `v5x_over.mjs` (sobre o mapa atual),
+  `v5x_ui.mjs` (seleção, arrastar, borracha, atalhos), `v5x_node.mjs` (Node: todos os tipos, validação),
+  `v5x_perf.mjs` (informativo).
+
+#### Estabelecimentos e objetos
+
+##### 🥫 Produtos com paródias de marcas
+- 65 produtos com nomes e rótulos de paródia (nenhuma marca ou logotipo real): refrigerantes (Koka-Lola, Pepsei,
+  Fantasma, Spraite, Guaraná Pinguim, Tubaína Bolinha), energéticos (Red Boi, Monstrão), água, sucos, cervejas
+  (Brahmosa, Skool, Heinekão, Coroa Extra, Itaipeba), destilados (Smirnova, Johnny Talker, Jack Danúbio, Pinga 52,
+  Jägermestre, Bacardão, Sangue de Boiada), salgadinhos e doces (Dorinhos, Rúfulos, Chitos, Pringuels, Kit Kot, Orelo,
+  Trakinhas, Nutelinha), mercearia (Miojinho, Tio Joca, Kicalvo, Café Pilantra, Heinsz, Hellmão…), remédios (Dorflexo,
+  Neosaudina, Tylenou, Engove, Benegripe, Xarope Vique, Sal de Enho), higiene e limpeza (Colgato, Pombo, Rexonha,
+  Pumpers, Omô, Ipezinho, Bombrilho, Raide) e versões japonesas/cyberpunk (Pokari Suor, Kirim, Poky, Kap Nudo,
+  Neo-Kola, Synth-Up).
+- Rótulos desenhados no próprio navegador (um atlas de 2048 px): latas, garrafas long neck, PET, garrafas de destilado,
+  caixinhas, pacotes, potes, tubos, cartelas de remédio.
+- Onde aparecem: gôndolas dos mercados e konbinis, expositores refrigerados (portas de vidro que abrem), prateleiras de
+  farmácia/armazém/conveniência, estante de bebidas dos bares e boates, e DENTRO de geladeiras, armários, gavetas,
+  armários de remédio e freezers dos mapas gerados (viram itens de verdade).
+- Como item: comida/bebida/remédio com preço (aba 🧺 Itens, valor/raridade), nutrição (fome, sede, cansaço, estômago) e
+  quente/gelado; cervejas e destilados embriagam; remédios curam ou tiram a ressaca. Mercado, farmácia, lanchonete e
+  armazém passam a vender os produtos.
+- Objeto avulso "Produto (paródia)" (catálogo → Mercado): escolha o produto no inspetor (parâmetro id); dá para pegar,
+  examinar e comer/beber.
+
+##### 🍦 Sorveterias e ☕ Cafeterias
+- Aba 🏗️ → Estabelecimentos → **Sorveteria** / **Cafeteria**, com "Formato": loja de rua ou loja de shopping
+  (gera o shopping com ela). Também aparecem sozinhas no sorteio das lojas do shopping e nas cidades grandes
+  (9 quadras); a ferramenta 🏠 põe só a loja no mapa atual.
+- Sorveteria: balcão refrigerado com 12 cubas de sabores atrás do vidro curvo, casquinhas e copinhos, bancada de
+  coberturas, freezer de picolés, letreiro com casquinha gigante (texto editável), cardápio de parede, mesinhas
+  bistrô, luminárias pendentes. Sorveteiro(a) vende casquinha, copinho, sundae, banana split, milkshake, açaí e picolé
+  (cada sabor com a sua cor).
+- Cafeteria: balcão com caixa, máquina de espresso (com vapor), moedor, vitrine de doces, cardápio, prateleira de
+  cafés, sacas de café, cantinho do sofá, mesinhas. Barista vende espresso, coado, cappuccino (com desenho na espuma),
+  latte, mocha, chocolate quente, chá, café gelado, croissant, pão de queijo, bolo e cookie.
+- O pedido aparece no balcão/mesa e é consumível (E / duplo clique). Sorvetes e bebidas geladas vêm marcados como
+  gelados (etiquetas "sorvete"/"gelado"), cafés e chás como quentes — a resistência ao calor/frio usa isso.
+
+##### 🪩 Boates e show de luzes
+- Aba 🏗️ → Estabelecimentos → **Boate** (Formato: Moderna ou Cyberpunk). A cidade moderna ganha uma boate num
+  quarteirão e o mapa Cyberpunk pode sortear uma.
+- Por dentro: entrada com bilheteria e dois seguranças, pista de LED, cabine do DJ (toca-discos girando, painel de
+  LED), caixas de som com anel de luz, treliças com moving heads e estrobos, lasers em leque, globo espelhado, fitas
+  de LED, bar com bartender e estante de bebidas, área VIP com sofás e corda, banheiros. Gente dançando na pista (as
+  danças).
+- **Show de luzes** (só o mestre): botão direito no DJ, na pista, numa caixa/luz do show → "🪩 Show de luzes…".
+  Ligar/desligar, modo (Balada pesada, Disco, Arco-íris, Lounge, Uma cor, Só estrobo), 4 cores, velocidade, BPM,
+  intensidade, luz da casa, e liga/desliga estrobo, lasers, moving heads e globo. "Sincronizar com a música": as
+  luzes seguem os graves da música tocada na aba Áudio (sem música, seguem o BPM). Todos veem o mesmo show.
+- Leve: as luzes são materiais e cones aditivos animados (nenhum shader muda); as luzes de verdade são só as 2 do
+  palco + a da casa, que o show muda de cor/brilho.
+
+##### ♨️ Fontes termais
+- Aba 🏗️ → Temas → **Fonte termal (onsen)** (Japão feudal ou moderno): casa de banho com recepção (toalha, yukata,
+  leite com café gelado, chá), vestiários masculino e feminino (cestos, armários, estações de banho), e duas fontes de
+  água quente ao ar livre com pedras, vapor, bica de bambu, lanternas de pedra e cerca de bambu. Banhistas já relaxando.
+- Botão direito na fonte → "♨️ Entrar na fonte termal" (ou E / duplo clique): o token anda até a borda, pula para
+  dentro, senta no banco submerso encostado nas pedras, rosto sereno. "Sair da fonte" (ou andar / U) volta para fora.
+- De molho, o cansaço baixa bem mais rápido (necessidades), e a água quente aquece quem está perto (temperatura).
+
+### 🌊 Água, fogo e bombeiros
+
+#### 🌊 Água com corpo, mundo aquático e natação
+
+- **Água de verdade, vista de lado:** a água funda agora RECORTA o chão/terreno embaixo dela — a bacia real (fundo
+  de areia, pedras, cascalho ou azulejo, plantas, troncos, peixes nadando em cardumes, itens que afundaram e tokens
+  mergulhados) aparece pela água transparente, de cima e de lado. A parte da água ACIMA do chão em volta ganha
+  **paredes d'água** transparentes que acompanham as ondas: olhando na horizontal, a água tem corpo (não é mais um
+  tapete fino). Água rebaixada (nível abaixo do chão) ganha um barranco de terra até a superfície.
+- **Volume de água que estica:** selecione uma água (ferramenta Selecionar) → aparece a caixa do volume com duas
+  alças: **▲ topo** (sobe/desce a superfície, o fundo fica) e **▼ fundo** (profundidade, inclusive abaixo do chão).
+  Botão direito no chão → **🧊 Criar volume de água aqui** (caixa d'água clara 1,5 m acima do chão). A ferramenta
+  🌊 Água da lista da esquerda já cria água com 1,6 m de fundo.
+- **Água avançada** (botão direito na água): "Chão em volta (m)", "Ver o fundo real", "Paredes d'água", "Peixes"
+  (0 a 3), transparência (turva ↔ cristalina — em água clara dá para procurar itens no fundo).
+- **Plataforma e fosso no terreno:** pincel 🖌️ → **🧱 Plataforma / fosso**: arraste para erguer um platô na altura
+  escolhida (borda íngreme) ou cavar (altura negativa ou Shift). Se a altura passar da faixa do terreno, ela é
+  ampliada sozinha mantendo o relevo já feito. Ponha a água em cima da plataforma ou dentro do fosso.
+- **Gerador — água em volta do mapa:** "Mar (costa curva de um lado)" agora contorna os cantos do mapa com baías e
+  cabos (não é mais uma faixa reta); "Mar em volta (ilha, costa irregular)" e a nova **"Lagoa clara em volta"**.
+  A ilha ganhou a forma "Orgânica" também na janela da água.
+- **Natação:** quem entra em água funda nada (animação de nado vista por todos). Em 3ª pessoa: **Ctrl mergulha,
+  Espaço sobe**; parado, quem nada bem fica na profundidade e quem nada mal afunda. No tabuleiro: botão direito no
+  token → **🤿 Mergulhar 1 m / ⬆️ Subir**.
+- **Quão bem nada:** botão direito no token (mestre) → **🏊 Natação…**: slider de 0 (não sabe nadar) a 100
+  (excelente). Afeta a velocidade de nado (0,45× a 1,55×), quanto tempo segura o ar (15 s a 120 s) e a flutuação
+  (quem não sabe nadar fica com a cabeça debaixo d'água). Sem valor, usa o Atletismo da ficha.
+- **Fôlego (🫁):** barra que só aparece debaixo d'água; esvazia com a cabeça submersa e enche na superfície. Sem
+  fôlego, a regra do mestre (⚙️ Ajustes → Natação): perde PV aos poucos (padrão 2 PV a cada 3 s), cai a 0 PV, ou
+  só avisa. **Equipamento de mergulho** (itens prontos em "Equipamento"): cilindro de mergulho (não perde fôlego),
+  snorkel (respira logo abaixo da superfície) e máscara de mergulho (enxerga mais longe e perde fôlego mais devagar).
+
+Limitações: o oceano infinito (mar/ilha/lagoa em volta) continua com o fundo desenhado pelo shader (sem recorte do
+chão) — peixes e plantas dele só aparecem debaixo d'água; as paredes d'água de lagos arredondados usam a elipse
+(não a costa irregular) para calcular a espessura; o cilindro de mergulho não esvazia; a velocidade pela ficha só
+vale no cliente (o fôlego no servidor usa o valor do mestre, ou 50); o relevo do terreno continua com 256 degraus
+de altura (plataformas muito altas ficam em degraus de alguns centímetros).
+
+#### Água, bombeiros e barro
+
+
+##### Torneiras e recipientes (79)
+- **Pias com torneira** (pia de cozinha, pia de banheiro, pia inox): botão direito → **🚰 Abrir/Fechar a torneira**
+  (ou duplo clique / **E** em 3ª pessoa). Torneira aberta = fio d'água caindo na cuba e som de água correndo (para todos).
+  **💧 Beber da torneira** = um gole (sede, estômago e bexiga pelo sistema de necessidades).
+- **Recipientes**: itens novos na 📚 Biblioteca (Ferramentas e utilidades) — copo (0,3 L), caneca, garrafa d'água,
+  cantil (1 L), odre, jarra, regador (6 L), balde (10 L), galão de água (20 L). Itens comuns que já existem com nome de
+  recipiente (ex.: "Cantil" do D&D, "Copo", "Balde") também viram recipiente. O mestre muda a capacidade e a água de
+  qualquer item no ✏️ Editar (🪣 Recipiente). O quadradinho do inventário mostra o nível da água.
+- **Encher** em qualquer água do cenário: torneira, chuveiro/banheira, poço, fonte, pia batismal, onsen, hidrante,
+  tanque do caminhão de bombeiros e **rio, lago, mar e piscina** — botão direito na fonte ou na água → **🫗 Encher …**
+  (o personagem vai até lá), ou no inventário **🫗 Encher aqui** (fonte a até ~2,5 m).
+- **Usar**: **🥤 Beber** (um gole de 0,25 L por vez — mata a sede), **💦 Jogar a água** (botão direito no chão, num
+  token ou num objeto em chamas, até ~6 m): apaga **fogo pequeno** (a grama que queima e objetos — um balde de 10 L
+  apaga uma cadeira; um copo não), **molha** quem estiver lá (e o molhado esfria pela temperatura), **🌱 Regar** (1 L:
+  a muda plantada cresce mais rápido), **🚿 Esvaziar**.
+
+##### Hidrantes e bombeiros (78)
+- **Hidrante** (catálogo → Moderno; as cidades geradas já colocam um por quarteirão): **🚒 Abrir o registro** (qualquer
+  um perto) faz a água jorrar para o lado; **hidrante quebrado** (dano/explosão/batida) jorra para cima. Nos dois casos a
+  água **se espalha pelo chão** (a mesma grade do vaso entupido: paredes e portas fechadas seguram), molha quem passa e
+  apaga o fogo por onde corre. Mestre: **🔧 Fechar o registro geral** (hidrante quebrado), **🛠️ Consertar**,
+  **🧽 Secar a água**.
+- **Caminhão de bombeiros** (catálogo → Veículos → 🚒): dirigível como os outros caminhões; giroflex e barra de luzes
+  vermelha/branca piscando e **sirene** (tecla **J** ou menu), estribo traseiro para ir em pé, carretel de mangueira,
+  painel da bomba, compartimentos (inventário), **tanque de 3000 L**.
+- **Mangueira**: botão direito no caminhão → **🧯 Pegar a mangueira** (até 2 por caminhão). A mangueira aparece como
+  uma curva do carretel até a mão. **F7** abre/fecha o jato (aviso no canto com o tanque e a distância); o jato vai
+  para onde o personagem olha, ou botão direito → **🎯 Mirar o jato aqui**. O jato apaga as células do fogo da grama, os
+  objetos em chamas (objeto maior precisa de mais água), molha e lava quem estiver no caminho, e gasta o tanque. Longe
+  demais do caminhão (40 m) a mangueira escapa da mão.
+- **Acoplar no hidrante**: com a mangueira na mão, botão direito no hidrante → **🔗 Acoplar a mangueira** (ou E): a
+  água passa a vir do hidrante, **sem fim**. **⛓️ Desacoplar** devolve a mangueira ao caminhão.
+- **Encher o tanque**: botão direito no caminhão → **🔗 Ligar ao hidrante mais perto** (até 30 m): uma mangueira grossa
+  liga os dois e o tanque enche (40 L/s). O mestre também enche/esvazia o tanque pelo menu.
+
+##### Barro (85)
+- Com **chuva** (depois de ~2 min o chão fica encharcado), **terra e grama viram barro**: aparecem manchas de barro
+  molhado no chão (iguais para todos).
+- Andar no barro **suja os pés e as canelas**; **correr** suja mais rápido e **espirra barro** (gotas marrons); correndo
+  no barro dá para **escorregar** e cair (o corpo inteiro suja). **Deitado/caído** no barro (deitar, dormir, caído de
+  bêbado, desmaiado, morto) também suja o **corpo inteiro**. O barro aumenta a 🧼 Sujeira.
+- **Limpar**: chuveiro/banheira ligados, entrar fundo num rio/lago/mar, ou levar um jato de mangueira/hidrante. Sem
+  lavar, o barro seco sai sozinho devagar (pés em ~20 min, corpo em ~90 min; o mestre muda). Mestre: botão direito no
+  token → 🟫 Barro (sujar pés/corpo, limpar).
+
+##### Ajustes do mestre
+⚙️ Ajustes → **🚒 Água, bombeiros e barro**: comprimento da mangueira, alcance/vazão/raio do jato, água para apagar
+objetos, tanque e enchimento, mangueiras por caminhão, vazamento do hidrante (liga/desliga, m²/s, área máxima), barro
+(liga/desliga, quão molhado o chão precisa estar, sujeira, chance de escorregar, tempo para sair sozinho, respingos).
+Sons novos na aba 🔊 Sons, categoria **🚒 Água e bombeiros** (torneira, enchendo, água jogada, jato, hidrante, sirene,
+engate da mangueira): o mestre troca por arquivo, muda volume/tom ou silencia.
+
+##### Para quem gera mapas
+O gerador de cidades já põe `pack:fire-hydrant` nas esquinas dos quarteirões (`engine/generators.js`, `tryPut('fire-hydrant', …)`).
+
+### 🧺 Itens, fichas, D&D, livros e calendário
+
+#### 🧺 Biblioteca de itens, valores, dinheiro dos NPCs e fichas aleatórias
+
+**Biblioteca de itens (aba 🧺 Itens, só o mestre).** Todos os itens do jogo num lugar só, por categoria — comida,
+bebidas, poções e remédios, armas (as do Arsenal), munição e explosivos, armaduras, lanternas e eletrônicos, chaves,
+ferramentas, livros e papéis, roupas, tesouros e joias, dinheiro, ingredientes, frutas e sementes, pesca e tudo o que
+os armários dos mapas gerados guardam. Busca, quantidade e:
+- **arraste para o chão** → o item fica num saquinho que qualquer jogador pega ("🎒 Guardar na mochila");
+- **arraste para cima de um token ou baú** → vai direto para o inventário dele;
+- 🎒 dar ao token selecionado · ⬇️ pôr no chão · ✏️ editar (nome, valor, raridade, dados) · ➕ item novo.
+Os cartões do **Arsenal** também podem ser arrastados para o mapa. Só o mestre cria itens (o servidor recusa o resto).
+
+**Valor dos itens.** Cada item tem preço e raridade (sem valor, comum, incomum, raro, muito raro, lendário — cor na
+borda do slot). Itens medievais seguem os livros de D&D (pc, pp, po, pl); modernos, preços reais (R$ ou US$).
+A moeda vem do sistema da mesa (D&D: moedas · Tormenta20: T$ · Chamado de Cthulhu: US$ · outros: R$) ou de
+⚙️ Ajustes → 💰 Economia. O valor aparece na dica e nos detalhes do item; o mestre muda o valor de qualquer item (✏️).
+
+**Dinheiro dos NPCs e venda.** NPCs têm dinheiro no inventário (vendedores têm mais; animais, nada). Botão direito
+no NPC → **💰 Vender itens…** (ou "Vender itens aqui" na loja): o NPC paga metade do valor (ajustável) com o dinheiro
+dele e fica com o item; sem dinheiro, hostil ou longe, ele recusa. Você recebe na ficha (moedas do D&D, tibares) ou em
+notas no inventário — e esse dinheiro também paga as compras nas lojas.
+
+**Fichas aleatórias.** Ficha nova já vem com atributos sorteados do jeito do sistema (D&D, Tormenta20, Ordem
+Paranormal, Chamado de Cthulhu, Genérico e sistemas próprios). Todo token novo sem ficha — inimigos, aliados, NPCs dos
+mapas gerados e montarias — ganha uma ficha própria (grupo "🎲 Automáticas" na aba Fichas). Fichas já preenchidas não
+mudam. 🎲 "Rolar de novo" na ficha ou no menu do token; desligar em ⚙️ Ajustes → 🎲 Fichas automáticas.
+
+#### 🐉 D&D: raças, equipamento e bestiário (criador de personagens)
+
+**Raças (aba 🧝 Raça do criador).** 54 raças e 108 opções com sub-raças/ancestralidades do Livro do Jogador (2014 e
+2024) e dos suplementos: humano (e variante), anão (colina, montanha, duergar), elfo (alto, floresta, drow, eladrin,
+do mar, shadar-kai, pálido, astral), halfling (4 + 2024), draconato (as 10 cores + cromático, metálico e de gema),
+gnomo (floresta, rochas, svirfneblin), meio-elfo, meio-orc, tiferino (9 legados infernais + abissal/ctônico/infernal de
+2024), aasimar (protetor, flagelo, caído), firbolg, golias (e as 6 ancestralidades de gigante de 2024), kenku,
+povo-lagarto, tabaxi, tritão, bugbear, goblin, hobgoblin, kobold, orc, yuan-ti, tortle, aarakocra, genasi (ar, terra,
+fogo, água), centauro, leonino, minotauro, sátiro, changeling, kalashtar, metamorfo/shifter (4), forjado bélico,
+githyanki, githzerai, fada, lebrino (harengon), corujino (owlin), dhampir, sangue de bruxa, renascido, plasmoide,
+thri-kreen, giff, hadozee, autognomo, loxodonte, vedalken, híbrido simic, verdan, locathah, grung, kender e linhagem
+personalizada. Cada uma mostra tamanho, deslocamento (voo/natação/escalada), visão no escuro, bônus de atributo,
+idiomas, CA natural, armas naturais e os traços resumidos.
+- **O boneco muda junto**: cor de pele/cabelo/olhos da raça, altura (halfling ~0,9 m, golias ~2,3 m) e proporções,
+  orelhas (pontudas, élficas, de goblin, barbatanas, caídas, de elefante), **chifres** (tiferino, carneiro, bode,
+  touro, espinhos dracônicos), **cauda** (diabólica, réptil, felina, leão, lobo, touro, cavalo, coelho), **focinho ou
+  bico** (dragão, réptil, felino, touro, corvo, coruja, tartaruga, hipopótamo, tromba, mandíbulas), **presas**,
+  orelhas no alto da cabeça (gato, coelho, tufos de coruja, antenas), **pele com escamas, penas, pelo, manchas, pedra,
+  placas de forjado, quitina ou gosma**, pernas de bode/centauro, casco de tortle e olhos que brilham. Tudo ajustável
+  na mesma aba ("Traços visuais") e vale nos 8 lados e em todas as animações. 🎲 "Variar aparência" sorteia outra
+  aparência da mesma raça.
+- **Ficha D&D**: ao aplicar, a raça entra na ficha — bônus de atributo, deslocamento, visão no escuro (também no
+  token), idiomas, traços (bloco "【Raça】" nas notas), armas naturais e sopro do draconato. Trocar de raça depois
+  desfaz os bônus antigos. O mestre escolhe a regra em ⚙️ Ajustes → 🐉 D&D: clássica (bônus fixos), flexível (Tasha:
+  os mesmos bônus nos atributos que quiser) ou 2024 (sem bônus de raça).
+
+**Equipamento (aba 🛡️ Equipamento).** Armaduras leves/médias/pesadas, escudo (heráldico, redondo ou torre), elmos,
+todas as armas simples e marciais (corpo a corpo e à distância), munição, pacotes (explorador, aventureiro, assaltante,
+artista, diplomata, sacerdote, estudioso), equipamento de aventura, ferramentas e focos de conjuração — com CA, dano,
+propriedades, peso e preço do Livro do Jogador (na moeda da mesa). O quadro do topo mostra a **CA final** e o
+**ataque de cada arma** (+acerto, dano) já com os atributos da ficha. A armadura, o elmo, o escudo (no braço esquerdo)
+e a arma (na mão) aparecem no boneco. Ao aplicar, a ficha recebe CA, ataques, itens do inventário (os pacotes vêm item
+por item) e, se marcar, o preço sai das moedas. As armas e o equipamento também estão na 🧺 biblioteca de itens.
+
+**Monstros (aba 👹 Monstros, só o mestre — ou botão direito no chão → "Monstro aqui").** 50 monstros com billboard e
+ficha (CA, PV, deslocamento, atributos, ataques, traços, ND/XP): goblin, hobgoblin, bugbear, kobold, orc, gnoll,
+bandido, cultista, homem-lagarto, drow, cavaleiro, esqueleto, zumbi, carniçal, múmia, espectro, fantasma, vampiro,
+lich, lobisomem, ogro, troll, gigante da colina, minotauro, harpia, gárgula, diabrete, diabo barbado, quasit, vrock,
+cão infernal, lobo, lobo atroz, urso-pardo, urso-coruja, rato e morcego gigantes, aranha gigante, basilisco, filhote
+de dragão vermelho, dragão vermelho jovem, serpe, hidra, o "Olho Tirano" (paródia de contemplador), mímico, cubo
+gelatinoso e os 4 elementais. Busca, filtro por ambiente e ND.
+- **Arraste o cartão para o mapa** (ou ➕ Colocar / 📍 Escolher lugar).
+- **🎲 Inimigos aleatórios**: ND/nível do grupo + ambiente → um monstro, um grupo (líder + capangas) ou uma horda, com
+  o XP do encontro; "Colocar" põe todos no mapa.
+- **⚔️ Exército em lote**: N monstros (até 300) em grade, linha, coluna, cunha, círculo ou espalhados; inimigos,
+  neutros ou aliados; PV médios ou rolados. **Cada um ganha a própria ficha.**
+- Os billboards são pintados uma vez por tipo de monstro (50 goblins usam a mesma imagem), viram para o lado em que
+  andam, respiram e os voadores pairam.
+
+#### 📚 Livros, notas, estantes, calendário e examinar
+
+###### 🔍 Examinar objetos
+- Botão direito num objeto do mapa → **🔍 Examinar (ver em 3D)**. O objeto flutua no centro da **sua** tela
+  (ninguém mais vê): **arraste** para girar em qualquer direção, **roda do mouse** aproxima/afasta, botão direito
+  (ou Shift) arrastando desloca, **duplo clique** volta ao enquadramento, setas giram, **Esc** ou ✕ fecha.
+- Itens da mochila com forma 3D também: objetos pegos do chão, armas do Arsenal e itens com o mesmo nome de um
+  objeto do catálogo ("Barril", "Caveira"…) ganham o botão **🔍 Examinar** nos detalhes do item.
+- Enquanto examina, as teclas não vão para o jogo (WASD não anda) e as janelas abertas somem; voltam ao fechar.
+- É só uma cópia da forma: o objeto real não muda.
+
+###### 📜 Notas e 📕 livros (mestre)
+- Aba **📚 Livros** → **➕ Livro** ou **➕ Nova nota…** (papel amassado, pergaminho que desenrola, carta moderna,
+  carta medieval com lacre, bilhete, folha de caderno).
+- Editor: título, autor, **nome no inventário** (o que os jogadores veem, ex.: "Livro de capa preta"), papel, letra,
+  cor da tinta, tamanho da letra, cor da capa, **capa e contracapa em PNG** (📁 importar ou 🗂️ Biblioteca),
+  **nº de páginas**, texto de cada página (`# ` título, `## ` subtítulo, `---` linha), imagem por página e
+  **📷 Importar páginas (PNG)** — várias imagens de uma vez, em ordem de nome (páginas digitalizadas).
+  Prévia da página ao lado (avisa quando o texto não cabe) e **👁 Prévia 3D**.
+- **🎒 Entregar…** põe o livro/nota no inventário de um token; **⬇️ Pôr no mapa** deixa no chão (vira um livro
+  fechado, um rolo de pergaminho, uma carta lacrada ou um papel dobrado — não um saquinho).
+- Marque **"Aparece no catálogo"** para todos verem o nome na aba 📚, ou **"Qualquer um lê"** para dispensar o item.
+- Quem tem o item lê: **📖 Ler** no inventário (ou duplo clique). O livro abre em 3D: clique na página da
+  direita/esquerda (ou ← →) e a folha vira de verdade; **📄 Texto** mostra o texto ao lado para ler com calma.
+- Itens "Livro", "Carta", "Diário"… que já existiam (achados dos móveis, biblioteca de itens) abrem em branco; o mestre
+  usa **📝 Escrever este livro** no item para transformá-lo num livro de verdade.
+
+###### 📚 Estantes
+- As estantes dos mapas gerados (estante antiga, moderna, estante dupla de biblioteca) já funcionam: duplo clique
+  ou **E** abre a estante com as lombadas. Qualquer objeto vira estante pelo menu do mestre (**📚 Tornar estante**).
+- Mestre (na janela da estante): **➕ Pôr livro** da coleção (livre, à venda, para alugar ou os dois),
+  **📷 Novo livro com páginas PNG**, **💲 Preço / aluguel** por livro (venda, aluguel por N dias, multa por dia de
+  atraso, "dá para folhear antes"), **🗑 Tirar**, **✏️ Nome**.
+- Jogador perto da estante (2 m): **🎒 Pegar** (livre), **💰 Comprar**, **📅 Alugar** (cobra da carteira — moedas da
+  ficha no D&D/T20 ou dinheiro do inventário — e marca a devolução no calendário dele), **↩️ Devolver** (com multa se
+  atrasou), **📥 Guardar** um livro seu. Livro à venda/aluguel não sai pelo inventário comum.
+
+###### 📅 Calendário
+- Aba **📅 Calendário** (todos) e app **📅 Calendário** no 📱 celular.
+- A data do jogo é da campanha: o mestre escolhe o calendário (gregoriano, fantasia de 12 meses × 30 dias ou
+  personalizado com meses e dias da semana próprios) e a data de hoje em **⚙️ Data e calendário…**; **◀ dia / dia ▶ /
+  semana ⏩**. O dia vira sozinho quando a hora da cena ativa passa da meia-noite (relógio automático ou o mestre
+  pulando a noite).
+- Eventos: **📢 públicos** (só o mestre cria/edita), **👥 do grupo** (todos os jogadores, ou os escolhidos) e
+  **🔒 privados** (só o dono — e o mestre). Missões, lembretes e devoluções de livros (atrasadas ficam vermelhas;
+  o mestre é avisado quando um aluguel atrasa). Duplo clique num dia cria um evento.
+
+**Para quem programa:** `app.examine` (`entity(e)`, `item(it)`, `close()`), `app.books` (`list/get/read/readItem/save/
+give/spawn/shelf*/buy/rent/giveBack`), `app.calendar` (`today`, `events`, `format`, `save/remove/shift/setToday/
+setConfig`), `app.phoneApps.push({ id, icon, label, badge?, render })` (apps do celular). Servidor:
+`server/mods/books.js` (`books.*`, `shelf.*`), `server/mods/calendar.js` (`cal.*`, `api.calendar`). Estado:
+`room.state.books`, `room.state.calendar`. Itens: `kind: 'book'|'note'` com `data.bookId`.
+
+### 🍖 Necessidades, temperatura e higiene
+
+#### Necessidades, cansaço e estados com animação
+
+
+##### Fome, sede, cansaço e estômago
+Cada personagem tem barras de 0 a 100 que andam com o **tempo de JOGO** (a hora da cena ativa + o dia do
+calendário): quando a hora corre, quando o mestre adianta a hora ou quando vira a meia-noite. Parar o relógio para
+tudo. Mudar a data pelo calendário (◀ dia ▶, "definir data") não conta como tempo passado.
+
+| Barra | Padrão | Diminui com |
+|---|---|---|
+| 🍖 Fome | +4 por hora (metade dormindo) | comer |
+| 💧 Sede | +6 por hora (metade dormindo) | beber (água do rio também) |
+| 😴 Cansaço | +4 por hora acordado | dormir (−12,8/h) e descansar sentado/deitado (−2/h); café e energético tiram um pouco |
+| 🫃 Estômago | −20 por hora (digere) | — comida e bebida **ocupam** o estômago |
+
+**Limite para comer:** com o estômago cheio o personagem não come nem bebe mais (o servidor recusa: "🫃 Estômago
+cheio — não cabe mais nada agora"). Comendo algo grande na mão, ele come mordida por mordida e para quando enche
+(o resto fica na mão). Poções de cura não são barradas.
+
+**Limiares** (avisam o dono e mostram um balão): Com fome (50), Faminto (75: anda curvado com a mão na barriga, mais
+devagar), Inanição (100: perde 1 PV por hora). Com sede / Desidratado / Desidratação grave (perde 2 PV/h, a tela
+escurece para o dono). Cansado (boceja), Muito cansado (curvado, mais devagar), Exausto (cambaleia). Empanturrado.
+Nos limiares fortes entram as **condições do sistema da mesa** (Tormenta20: fraco, fatigado, exausto; Ordem:
+debilitado, fatigado; D&D: exaustão) — saem sozinhas quando a barra baixa.
+
+**HUD** (canto superior direito): o dono vê as barras do seu token (o da 3ª pessoa, o selecionado ou o primeiro dele),
+os estados e o descanso em andamento; botões **💤 Dormir** e **☕ Descansar**. O mestre vê a do token selecionado
+(⚙ abre a janela do token). Clique no título encolhe; ✕ esconde (Ajustes → 🍖 Necessidades mostra de novo). Move com
+"🧩 Organizar a tela".
+
+##### Dormir e descansar
+Botão direito no seu token (ou a HUD): **💤 Dormir** (deita e dorme) ou **☕ Descansar** (senta). Também vale deitar
+numa cama ou sentar numa cadeira. Com o tempo de jogo passando:
+- **8 h dormindo = descanso longo**; **1 h sentado/deitado = descanso curto** (o mestre muda as horas). Acordar antes
+  das 8 h (com pelo menos 1 h) dá o curto.
+- As regras são as do **sistema da mesa**:
+  - **D&D 5e** — longo: PV cheios e todos os espaços de magia · curto: 1 dado de vida + mod. de Constituição.
+  - **Tormenta20** — longo: PV e PM + nível (dobro numa cama) · curto: o sistema não tem (só o cansaço baixa).
+  - **Ordem Paranormal** — longo ("Dormir"): PV e PE + limite de PE (dobro numa cama) · curto ("Relaxar"): SAN + limite de PE.
+  - **Chamado de Cthulhu** — longo: +1 PV e PM cheios · curto: +1 PM por hora.
+  - **Genérico / outros** — longo: recursos cheios · curto: PV +25%, os outros +50%.
+  - Recursos de **classe** do token (espaços, fúria, ki…) também voltam (longo: todos; curto: os de descanso curto).
+  - Estados que melhoram com descanso (resfriado, debilitado, tonto…) baixam.
+- O chat mostra o que voltou: "🌙 completou um descanso longo: +7 PV · +7 PE".
+
+##### Estados com animação (só o mestre)
+Botão direito no token → **🤒 Aplicar estado ▸** (rápido) ou **🍖 Necessidades e estados…**; também na janela
+**✚ Condições…** (seção "Estados com animação") e no botão **🤒 Estados** da ficha. Jogadores só veem.
+
+| Estado | Animação | Efeitos padrão |
+|---|---|---|
+| 🤧 Resfriado | treme um pouco, espirra e tosse | −5% velocidade; **quentes aliviam** |
+| 🤒 Febre | treme, curvado, tosse | −15%; tela mais pálida para o dono |
+| 🥵 Com calor | abana o rosto, enxuga a testa | **gelados aliviam** |
+| 🥶 Com frio | abraça o corpo e treme | −10%; **quentes aliviam** |
+| 😩 Debilitado | curvado, sem força | −20%; condição do sistema (Ordem: debilitado; T20: fraco) |
+| 🩸 Sangrando | aperta o ferimento, pinga sangue | perde 3 PV/h de jogo; condição "sangrando" |
+| 🦯 Mancando | manca (por cima do estilo de andar) | −35% |
+| 🦵 Perna ferida | arrasta a perna, braço abre para equilibrar | −50%; T20/Ordem: lento |
+| 💪 Braço ferido | segura o braço junto ao corpo | — |
+| 😵‍💫 Tonto | cambaleia, mão na testa | −20%; a tela gira um pouco para o dono |
+| 🤢 Enjoado | mão na barriga, ânsia de vômito | −10%; T20: enjoado |
+
+Cada estado tem **intensidade** (slider), e por token o mestre liga/desliga **🔥 quentes diminuem** e **🧊 gelados
+diminuem**. Em **Ajustes → 🍖 Necessidades → 🤒 Estados da mesa…** o mestre muda, para a mesa toda, a animação
+(perna, braços, curvado, tremendo, rosto, animação de vez em quando), a velocidade, quanto quentes/gelados/descanso
+aliviam, se passa sozinho com o tempo, PV perdidos por hora, gotas de sangue e a condição do sistema — e cria
+**estados novos** ("➕ Novo estado").
+
+Funciona no **boneco pintado** e no **personagem de PNG** (quadros próprios; mancar e tremer compõem com o estilo de
+andar) e no **token comum** (balança, afunda o passo, treme — por transformação, sem trocar shader).
+
+##### Comida e bebida
+Cada comida/bebida sacia fome/sede e ocupa o estômago por tipo (água, suco, café — que tira cansaço —, cerveja,
+destilado — que dá sede —, sopa, refeição, banquete, pão, fruta, doce, sorvete…) e sabe se é **quente** ou **gelada**
+pelo nome. O mestre muda no item (**✏️ Editar → 🍖 Nutrição**) ou no prato do mapa (botão direito → **🍖 Nutrição
+deste prato…**). Os detalhes do item mostram "🍖 −35 · 💧 −0 · 🫃 30% · 🔥 quente".
+
+##### Mestre: Ajustes → 🍖 Necessidades e cansaço
+Liga/desliga a mesa; **NPCs também** (desligado: só personagens de jogadores); avisos; condições do sistema; cada barra
+(liga e multiplicador da taxa); velocidade geral; horas do descanso longo/curto; recuperação ×; **⏩ Passar o tempo**
+(+1/+4/+8/+24 h). Por token (janela do token): valores ao vivo, **🥴 Exausto agora** (cansaço imediato), +25 cansaço,
++25 fome e sede, zerar, "neste token: padrão / sempre ligado / desligado", **☕ Descanso curto agora**, **🌙 Descanso
+longo agora**, mandar dormir, acordar e os estados.
+
+#### Temperatura: frio, calor, roupas, fogueiras, ar-condicionado e aquecedor
+
+
+##### Frio e calor
+Cada personagem tem duas barras novas na HUD de necessidades (aparecem quando passam de 25): **🥶 Frio** e **🥵 Calor**.
+Elas seguem a **temperatura sentida** pelo token e andam em tempo real (cerca de 2,5 min para chegar quase lá, o
+mestre muda) e também com o relógio de jogo. A HUD mostra a temperatura sentida (🌡️ −6 °C · ar −2 °C) e um 🏠 quando
+o personagem está dentro de casa; clicar abre "de onde vem" o frio/calor.
+
+| Limiar | Frio | Calor |
+|---|---|---|
+| 25 | 🥶 Com frio — abraça o corpo, treme, pele perde a cor | 🥵 Com calor — abana o rosto, enxuga o suor, pele corada |
+| 60 | 🧊 Congelando — mais lento (T20/Ordem: lento) | 🌡️ Muito calor — fatigado |
+| 85 | 💀 Hipotermia — perde 2 PV por hora de jogo, tela escurece | 💀 Insolação — cambaleia, perde 2 PV por hora de jogo |
+
+As animações usam os estados "com frio"/"com calor", que entram e saem **sozinhos** pela barra (o mestre
+continua podendo aplicá-los à mão; os dele não são mexidos). Tremor e pele azulada/pálida valem para boneco pintado,
+personagem de PNG, imagem e modelo 3D.
+
+##### De onde vem a temperatura
+- **Clima da cena** (botão direito no chão → "🌡️ Clima / temperatura da cena…", ou Ajustes → 🌡️): automático por
+  clima (temperado, subtropical, tropical, deserto com noites frias, frio, polar) + estação (a da natureza da cena ou
+  escolhida) + hora do dia; ou **fixo** (o mestre digita os °C). Ajuste ±°C, temperatura de dentro de casa e isolamento.
+- **Ao ar livre**: chuva esfria (−2 a −5 °C), nevando o ar fica abaixo de zero, vento esfria.
+- **Dentro de casa**: sem vento nem chuva e mais perto da temperatura de dentro. O servidor sabe onde é "dentro" pelo
+  telhado das construções geradas e pelas paredes (cômodo fechado; porta aberta deixa entrar o ar de fora). Cena com
+  o céu desligado = masmorra/interior (12 °C no automático).
+- **Fogueiras e lareiras acesas**, objetos pegando fogo e efeitos de fogo do mestre aquecem; **aquecedores** e
+  **ar-condicionado** aquecem/esfriam até a temperatura escolhida. O calor **contorna paredes**: porta fechada segura
+  no cômodo; porta aberta e o raio passa do cômodo → vaza para o lado de lá. Perto do fogo o frio "derrete" mais rápido.
+- **Roupas**: casacos, agasalhos, capas, luvas, gorros, botas… vestidos pelo inventário (🧥 Vestir / 👕 Tirar) e a
+  roupa do boneco pintado (casaco, sobretudo, capa, luvas). Casaco pesado esquenta no deserto; chapéu de palha e
+  roupas leves protegem do calor.
+- **Molhado** (chuva, rio) sente mais frio.
+- **Comidas e bebidas quentes/geladas** (abaixo).
+
+##### Roupas quentes e fontes de calor (mestre)
+- Ajustes → 🌡️ → **🧥 Roupas quentes…**: tabela de regras (palavras do nome do item ou da peça do boneco → quanto
+  aquece no frio e quanto protege do calor). Cada item também pode ter o seu valor (✏️ Editar → "🧥 Roupa quente").
+- Ajustes → 🌡️ → **🔥 Fontes de calor…**: força (°C), raio (m) e "derrete o frio ×" por tipo (lareira de pedra,
+  lareira moderna, fogueira, braseiro, objeto pegando fogo, ar-condicionado, aquecedor…).
+- Botão direito em qualquer objeto → **🌡️ Fonte de calor…**: raio/força só daquela lareira, ou transforma qualquer
+  objeto em fonte de calor (forno) ou de frio (bloco de gelo, câmara fria: força negativa). **👁 Mostrar alcance**
+  pinta no chão até onde ela chega (respeitando paredes e portas).
+- Botão direito num token → **🌡️ Temperatura…**: tudo o que está somando (ar, lugar, cada fonte com a distância,
+  roupas, resistências, molhado), resistência natural ao frio/calor, "não sente frio nem calor" (morto-vivo, robô),
+  dar/tirar resistência.
+
+##### Ar-condicionado e aquecedor
+Catálogo → categoria **Climatização**: ar-condicionado split (parede, só com controle remoto), ar-condicionado
+portátil, aquecedor a óleo e aquecedor elétrico (as resistências acendem). Casas e estabelecimentos **modernos**
+gerados já vêm com ar-condicionado na parede dos cômodos (desligado), com o **controle numa gaveta/armário** do cômodo.
+- Ligar/desligar: E, duplo clique ou botão direito; **🎛️ Ajustar temperatura…** abre o painel (16–30 °C, resfriar,
+  aquecer, ventilar).
+- **Controle remoto** (item 🎛️, aba 🧺 Itens → Luz e eletrônicos, ou "🎛️ Dar controle remoto…" no aparelho): funciona
+  até 15 m **apontado para o aparelho** (parede ou porta fechada no caminho bloqueia). Pode ser universal ou só de
+  aparelhos escolhidos.
+- Mestre: **⚙️ Configurar aparelho** — raio, força, "só com controle remoto", mostrar alcance.
+- Sons de ligar, desligar, bipe e funcionando (loop) — editáveis na aba 🔊 Sons → "❄️ Ar-condicionado e aquecedor".
+
+##### Gelados e quentes (estilo Breath of the Wild)
+Bebidas geladas, sorvetes, picolés, açaí, milkshake… dão **resistência ao calor**; chocolate quente, café, chá, sopa,
+ensopado, quentão… dão **resistência ao frio**, por alguns **minutos reais**, e aliviam a barra na hora. Valores
+naturais por tipo (sorvete +8 °C por 6 min; refrigerante gelado +5 °C por 4 min; sopa +9 °C por 8 min; café +5 °C por
+5 min); o mestre muda com os sliders no ✏️ Editar do item ("🛡️ Resistência"). Aparece na HUD com o tempo que falta.
+Na aba 🧺 Itens há as categorias **🧊 Gelados** e **♨️ Quentes** e as roupas de frio (casaco de inverno, de peles, parka,
+agasalho, manto de lã, luvas, gorro, cachecol, botas de neve…).
+
+##### Configuração da mesa (Ajustes → 🌡️ Temperatura e clima, mestre)
+Liga/desliga a simulação; animação automática; pele perdendo a cor; jogadores veem a temperatura; roupa do boneco
+conta; velocidade (segundos reais e horas de jogo); faixa de conforto; frio/calor máximos; quanto o molhado esfria.
+As barras 🥶/🥵 também podem ser ligadas/desligadas em Ajustes → 🍖 Necessidades (e só valem para os personagens que as
+necessidades acompanham: jogadores, ou NPCs com "NPCs também").
+
+##### Segurança
+Jogadores não mudam temperatura, resistências, roupas vestidas de outros, nem configuram aparelhos pelo console: o
+servidor recusa (`thermo`, `tbuff`, `worn`, `thermal`, `heat`, `interact` do aparelho, `temp.cfg`, `temp.token`,
+`temp.device { cfg }`, clima da cena).
+
+#### Banheiro, necessidades fisiológicas, nojo e higiene
+
+
+##### Bexiga e intestino
+Duas barras novas na HUD de necessidades: **💦 Bexiga** e **💩 Intestino** (0–100). Começam vazias e sobem quando o
+personagem **bebe** (bexiga) ou **come** (intestino): o que entra fica "a caminho" e escoa em tempo real — quanto mais
+bebeu, mais rápido sobe (a água leva ~1,5 min para chegar quase toda; o mestre muda). Com o relógio de jogo correndo
+também sobem devagar. Cada comida/bebida tem um **slider** de quanto enche cada barra (✏️ Editar → 🍖 Nutrição; padrão
+pelo quanto sacia: água ~29, cerveja ~14, banquete enche o intestino ~50).
+
+| Limiar | Efeito |
+|---|---|
+| 1% | já dá para urinar/evacuar |
+| 60% | 🚻 vontade (aviso ao dono e balão) |
+| 90% | 😖 **apertado**: pernas juntas e pulinhos, mãos segurando, anda mais devagar (×0,6), e chance de **acidente** |
+| 100% | faz na roupa |
+
+**Como fazer** (o personagem precisa estar vivo e fora de veículo):
+- **Atalhos**: **F8** urinar aqui, **F9** evacuar aqui (⚙️ Ajustes → ⌨️ Atalhos; "os dois" e "tapar o nariz" também têm
+  atalho configurável). Os botões 💦/💩 também aparecem na HUD. Apertar de novo para.
+- **Botão direito no chão** → "💦 Urinar aqui / 💩 Evacuar aqui / 🚽 Os dois aqui": o personagem vai até o lugar.
+  Masculino urina em pé e o jato vai até o ponto; feminino agacha em cima do lugar.
+- **Vaso sanitário** (botão direito → "Urinar/Evacuar/Os dois no vaso", ou duplo clique/E → painel do vaso): sem limite,
+  menos entupido; feminino senta, masculino urina em pé na frente; evacuar é sentado para os dois. Urinar e evacuar
+  juntos alivia as duas barras.
+- A sujeira fica no chão do tamanho da porcentagem (1% = poça/pilha pequena, 100% = grande). A poça de urina seca em
+  20 min reais e o vômito em 40 (o mestre muda; 0 = nunca); fezes ficam até o mestre limpar.
+
+**Acidente (≥ 90%)**: de vez em quando sobe uma notificação **só para o dono** do token: **😣 Segurar** (a barra sobe
+1% por minuto real; em 100% acontece na roupa) ou **💦 Fazer aqui**. Sem resposta, segura. Feito na roupa: poça embaixo,
+o personagem fica **🦨 sujo** (fede) até tomar banho. NPCs seguram sozinhos.
+
+O **sexo da animação** vem do boneco pintado (base feminina/masculina) ou da ficha; o mestre escolhe no token.
+
+##### Fedor e nojo
+Poças, pilhas, vômito, vaso sem descarga e gente imunda/suja de acidente têm um **raio de fedor** proporcional ao
+tamanho. Dentro dele sobe a barra **🤢 Nojo** — mais rápido perto da origem (o próprio fedor não conta). Opções:
+- **Máscara** (item da biblioteca: cirúrgica, de gás, de bico; ou a máscara do boneco pintado): anula o fedor. Coloque
+  pelo inventário (😷 Pôr a máscara) ou pelo botão direito no token.
+- **Tapar o nariz**: perto do fedor aparece o botão "🤏 Tapar o nariz" no canto esquerdo (não cobre os outros
+  prompts); reduz o nojo para 25% e o personagem segura o nariz. Solta sozinho longe do fedor.
+- **Constituição/Vigor** alto resiste (D&D CON, T20 CON, Ordem VIG, CoC CON).
+- Longe do fedor o nojo cai. Com 65% o personagem fica enjoado (mão na barriga, ânsias); em **100% vomita** (poça
+  verde, que também fede) e **todos os atributos da ficha caem 1** por 10 minutos reais (o mestre muda a penalidade e
+  o tempo); depois voltam sozinhos.
+
+##### Sujeira, suor e banho
+**🧼 Sujeira** sobe com o tempo de jogo, correndo, em combate e no calor.
+Com 70% o personagem **fede** (afeta o nojo de quem está perto). Só **chuveiro**, **banheira** ou banho em **rio/lago/
+mar** limpam: botão direito no chuveiro → "🧼 Tomar banho" (entra no box e abre a água) ou "Abrir/Fechar a água";
+a água cai do chuveirinho, o personagem esfrega a cabeça e o corpo e fica molhado. Na água grande, basta entrar.
+
+##### Vaso sanitário
+Painel do vaso (botão direito → "🚽 Vaso sanitário…" ou duplo clique/E): estado, entupimento, itens dentro, sentar,
+urinar/evacuar, **🌊 Dar descarga**, **🗑️ Jogar item no vaso…** (da mochila), **🪠 Desentupir** (precisa de um
+desentupidor na mochila), **🧤 Tirar os itens** (dá nojo).
+- Cada item tem um **tamanho** (1 = entope sozinho): papel e moedas quase nada; chaves, comida pequenos; livro médio;
+  espadas, armaduras, roupas e botas grandes. O mestre muda por item (✏️ Editar → 🚽 Tamanho) e por tipo (Ajustes →
+  🚽 → 📏 Tamanho dos itens por tipo). Itens pequenos acumulam aos poucos.
+- **Entupido + descarga**: a água transborda e **se espalha pelo chão do cômodo respeitando paredes e portas** (porta
+  fechada segura a água no banheiro; aberta, passa). Quem pisa fica molhado e faz respingos. Seca sozinha (15 min
+  reais) ou pelo mestre.
+- **Desentupidor**: cada uso baixa o entupimento e empurra os itens; desentupido, a próxima descarga leva tudo.
+- **Vaso destruído** (qualquer dano/explosão/fogo): **jorra água para cima** sem parar e a água se espalha, até o mestre
+  **fechar o registro** ou **consertar**.
+
+##### Mestre
+- Ajustes → **🚽 Banheiro e higiene**: liga/desliga o sistema e cada parte (acidentes, fedor/nojo, vômito, sujeira,
+  inundação, jato), NPCs também, velocidades, chance de acidente, % por minuto segurando, tempo para responder, raio do
+  fedor, Constituição, penalidade do vômito e duração, chuveiro, inundação (m² por descarga, por segundo, máximo,
+  secagem), tamanhos por tipo, limpar toda a sujeira da cena. As barras também ligam/desligam e têm taxa em Ajustes →
+  🍖 Necessidades.
+- Botão direito num token → **🚽 Banheiro e higiene…**: sliders de bexiga, intestino, nojo e sujeira; sexo da
+  animação; nariz tapado, máscara, sujo, segurando; na hora: urinar, evacuar, os dois, acidente, vomitar, parar, banho
+  instantâneo, tirar a penalidade; simulação deste token sempre ligada/desligada.
+- Painel do vaso: slider de **entupimento**, tirar itens, limpar, fechar/abrir o registro, consertar, secar a água.
+- Botão direito no chão: "🧽 Limpar a sujeira aqui".
+- Todo token gerado já vem com o sistema (NPCs também, a menos que o mestre desligue).
+- Sons no catálogo editável (🔊 Sons → 🚽 Banheiro): descarga, entupido, desentupidor, plop, vômito, xixi, chuveiro,
+  jato do vaso quebrado.
+
+##### Limitações
+- O fedor não é bloqueado por paredes (é um raio). A inundação é rasa (uma lâmina por célula de 0,5 m) e só no andar
+  do vaso; não sobe escadas nem sai por janelas.
+- O "banho" em água grande é avisado pelo cliente do dono quando o personagem está dentro de um rio/lago/mar com
+  profundidade (o servidor confere a área da água por alto).
+- O personagem de imagem comum (sem boneco/PNG) só agacha/inclina; as poses completas são do boneco pintado e do PNG.
+
+### 🩸 Combate, gore, terror e portas
+
+#### 💀 Morte e gore
+
+**Morte por cenário.** O personagem morre do jeito em que está: **sentado** numa cadeira, banco ou sofá morre sentado
+(tranco, cabeça tombada para a frente ou jogada para trás, braços pendurados) e continua no assento; **na cama** fica
+deitado na cama; **dentro do carro** o motorista cai sobre o volante e o passageiro tomba no banco; **na água** o corpo
+boia de bruços, balançando; **em pé** cai de costas (golpe pela frente) ou de bruços (golpe pelas costas). Vale para o
+boneco pintado, o personagem de PNG e a imagem comum (que tomba de lado na cadeira/no banco do carro). Quem entra
+depois vê igual (o cenário fica gravado no token).
+
+**Corpo que desliza (ragdoll leve).** Ao cair, o corpo recebe o empurrão do golpe que matou: escorrega um pouco no chão,
+**desce rampas e telhados inclinados**, cai da beira de mesas e degraus e para nas paredes, deixando um **rastro de
+sangue**. Parado, o sangue continua **jorrando** por alguns segundos, a **poça cresce** e escorre para o lado mais baixo.
+Dura no máximo ~3,5 s e depois o corpo congela (custo zero). Desligável em 💥 → "Gore em combate".
+
+**Sangue no sentido do corte.** Golpes de espada, machado, faca e tiros espirram sangue **para onde a lâmina/bala foi**:
+golpe lateral → o rastro corre pelo chão para o lado do corte, sobe no tampo da mesa que estiver no caminho, respinga
+na lateral do armário e termina na **parede mais próxima** com respingo e escorrido; estocada e tiro → atrás do alvo;
+golpe de cima → à frente. Luta longa suja a sala inteira: até 1400 manchas por cena, e quando enche as manchas antigas
+**se fundem** em poças maiores (nada some de repente). **O mestre controla a quantidade**: aba 💥 Destruição →
+"Quantidade de sangue nos golpes" (**0 = sem sangue**, 1 = normal, 3 = muito). Cada jogador ainda pode esconder o sangue
+só para si (⚙️ Ajustes → 🩸 Sangue).
+
+**Desmembrar pelo menu (mestre).** Botão direito em qualquer token → 🪓 **Desmembrar (parte e atacante)…**: escolha a
+parte (braço/mão esquerda ou direita, perna esquerda ou direita, cabeça) e **quem executa** (monstro/NPC com arma branca;
+sem arma = garras/dentes). O atacante avança, golpeia, a parte voa com o toco jorrando e o sangue corre no sentido do
+corte. Braço/mão: grito e recuo; perna: o alvo desaba; cabeça: o corpo fica de pé um instante jorrando pelo pescoço e cai
+morto. **Jogadores podem desmembrar** (golpes cortantes e explosões em tokens com desmembramento ligado) só se o mestre
+deixar: 💥 → "Gore em combate" → *Jogadores podem desmembrar* (desligado, o servidor recusa).
+
+**GLORY KILLS.** Ligue em 💥 → "Gore em combate" → *GLORY KILLS* e escolha se vale **só para jogadores** ou **para todos**
+(o mestre também escolhe). Quando um golpe vai zerar o PV do alvo, **o alvo não cai**: quem bateu vê
+**💀 GLORY KILL · 🏳️ Poupar · 💤 Desmaiar** (teclas 1/2/3; sem escolha no prazo, morte comum).
+- **GLORY KILL**: execução animada conforme o **tamanho** do alvo — pequeno (pisão, chute para longe), médio
+  (decapitação, braço + estocada, pernas e cabeça), grande (tendões e cabeça com salto, escalada com estocadas), enorme
+  (estripar, golpe na coroa) — atacante e vítima animados, membros arrancados, jorros, tremor e câmera cinematográfica
+  opcional (para quem escolheu; os outros ligam em ⚙️ Ajustes → 💀 Glory kills). Todos veem a mesma cena.
+- **Poupar**: o alvo volta com 1 PV e foge correndo.
+- **Desmaiar**: o alvo só cai (PV 0, deitado), **sem sangue**. O mestre acorda pelo botão direito → 🫁 Acordar.
+
+#### 🧟 Monstros de terror
+
+**Só o mestre.** Aba **🧟 Terror** na barra lateral (jogadores não veem; o servidor recusa jogador que tente criar,
+salvar ou transformar o próprio token em monstro). Também: botão direito no chão → "🧟 Monstro de terror aqui…".
+
+**Criador próprio, separado do de personagens.** Prévia grande (gira nos 8 lados, toca 🧍 parado, 🚶 andar, 🏃 correr,
+😱 grito, 🌀 espasmo e 🩸 ataque **com som**). A prévia usa os mesmos quadros que vão para o mapa. Abas:
+- **🧬 Corpo**: humanoide, curvado e esquelético, gigante pesado, rastejante (de quatro), **aracnídeo** (torso sobre corpo
+  de aranha com 8 patas), **cauda de serpente**, **massa amorfa** de carne, **fantasma** flutuante; altura de 0,6 a 5 m,
+  músculos, gordura, braços compridos demais, corcunda, pescoço esticado.
+- **🦴 Partes**: 2/4/6 braços; cabeça (rosto humano, sem rosto, caveira, **sem cabeça**, elmo de sino, elmo de cunha,
+  gaiola de ferro, caixa, saco costurado, cacho de olhos, **cabeça que se abre em 3 mandíbulas**, duas cabeças, pescoço
+  comprido); olhos (órbitas vazias escorrendo, brilhando, olhos demais, um olho só, costurados, nenhum); boca (**rasgada de
+  orelha a orelha**, **mandíbula deslocada**, costurada, presas); garras, costelas expostas, pele costurada, espinhos de
+  osso, boca na barriga, tentáculos (0–6), asas rasgadas ou de osso, cabelo (inclusive longo cobrindo o rosto).
+- **⛓️ Arma**: cutelo gigante, lâmina enorme, marreta, gancho de açougue — **arrastada no chão** ao andar —
+  e até 3 correntes arrastando com ganchos.
+- **🎨 Pele**: cor, material (pálida, podre, queimada em brasa, retalhos costurados, mofo, veias, quitina, ossos),
+  sangue, brilho nos olhos, translucidez fantasmagórica, roupa (trapos, avental de açougueiro, vestido, manto, hospital).
+- **🏃 Movimento**: parado (espasmos, balanço pesado, **cabeça girando 360°**, agachado de quatro, imóvel), andar
+  (**quebrado** com a perna arrastando, pesado, rastejar, **de costas como aranha**), correr (frenético, **de quatro**,
+  investida) e expressão exagerada (grito, sorriso arreganhado, fúria, vazio, agonia).
+- **🔊 Sons**: passos, arrasto, rosnado, grito, respiração e ambiente — cada um pode ser automático, uma das 19
+  sínteses de terror, **outro som do jogo**, um áudio da mesa (🗂️) ou um **arquivo importado** (📁), com volume e tom.
+  As sínteses também ficam no **🔊 Sons** do mestre (categoria 🧟 Monstros de terror) para trocar em toda a mesa.
+- **📜 Ficha**: ameaça (ND automático ou escolhido), notas; mostra o bloco de estatísticas.
+- **📚 Presets**: 15 criaturas prontas (Carrasco de Ferro, Açougueiro, Coisa sem Rosto, Noiva Afogada, Rastejante do
+  Porão, Mãe-Aranha, Serpente de Carne, Massa Faminta, Decapitado Acorrentado, Gêmeos Costurados, Anjo Carbonizado,
+  Criança da Caixa, Pescoço Comprido, Cão de Carne, Enxame de Olhos) e os monstros **💾 salvos na mesa**.
+- **🎲 Aleatório** com a barra "simples ↔ bizarro"; **✅ Criar no mapa** (vários de uma vez) ou **📍** escolher o lugar.
+
+**No mapa.** O monstro é um token comum (mesmo material dos outros tokens): vira para os 8 lados, anda/corre com as
+animações contorcidas, pode ser desmembrado, morrer e sofrer o gore como os outros. Faz barulho sozinho: pisadas e
+corrente/lâmina a cada passada, respiração e rosnados parado, grito quando dispara a correr. Botão direito no monstro
+(mestre): **😱 Gritar**, **🌀 Espasmo**, **🔄 Girar a cabeça**, ✏️ Editar. Fantasmas ficam translúcidos e tremulando.
+
+**Ficha automática.** Em D&D 5e o monstro ganha um bloco de monstro (CA, PV em dados, ataques pelas partes — garras,
+mordida, arma gigante, correntes, tentáculos —, Presença Aterrorizante, Grito Horrendo, traços do corpo); nos outros
+sistemas, ficha de criatura hostil com os ataques e traços nas notas. "Rolar de novo" rola os PV do monstro.
+
+#### 🔑 Portas trancadas, chaves e arrombamento
+
+**O mestre tranca e destranca qualquer porta** (botão direito → 🔒 Trancar / 🔓 Destrancar, ou ⚙️ Configurar porta →
+"Trancada"). Vale para as portas das paredes e para as portas soltas do catálogo.
+
+**Chaves (só o mestre cria).** Botão direito numa porta → 🗝️ **Criar chave para esta porta…**: nome, ícone (🗝️ 🔑 💳)
+e onde ela fica — **no chão, ao lado da porta** (pode ficar *oculta* até alguém achar) ou **no inventário de um token**.
+Selecione várias portas (Shift+clique) antes para uma chave que abre todas. 🔎 **Onde estão as chaves** mostra quem
+está com cada uma (e apaga, se quiser). A chave é um item do inventário: passa de mão em mão, vai para baús etc.
+Jogadores não criam nem copiam chaves (o servidor recusa).
+
+**Com a chave.** Num personagem seu perto da porta (até ~3 m): **E / duplo clique** destranca e abre a porta trancada;
+botão direito → 🔑 Destrancar / Trancar com a chave. Sem a chave: "🔒 Está trancada" — só arrombando ou, se o mestre
+deixar, forçando a fechadura. Na chave caída no chão, **E** pega direto para a mochila.
+
+**Porta do mestre.** ⚙️ Configurar porta → **Porta do mestre** (ou botão direito → 👑): os jogadores não abrem, não
+fecham, não trancam, não usam chave e não forçam a fechadura — só o mestre (e botões/alavancas que ele ligou à porta).
+
+**Arrombar.** 🦶 **Arrombar (chute)** perto da porta: o servidor rola o chute (1d6+2) contra os **PV da porta** e conta
+no chat ("PV da porta 18/25"); a 0 PV ela se despedaça (porta solta: sobra só o batente). O mestre escolhe em
+⚙️ Configurar porta: **Pode ser arrombada/destruída** (desmarcado = indestrutível: "ela não cede"), **PV máximos** e
+**PV atuais** (vazio = padrão: madeira 25, metal 70), e **Fechadura aceita gazua**. 🔧 Consertar devolve a porta.
+Armas de jogador também tiram PV da porta (no máximo 40 por golpe).
+
+### ⚡ Desempenho
+
+#### ⚡ Sem travadas
+
+- **Entrar na mesa:** uma jogadora entrando numa mesa com vila levava ~50 s (compilação de shaders sem paralelismo e
+  uma busca interna refeita a cada objeto). Agora 3–7 s. Construções aparecem aos poucos enquanto a placa de vídeo
+  prepara os gráficos (no máximo 2,5 s escondidas cada), em vez de a tela parar.
+- **1º token da sessão** numa cena vazia: 1,2 s (alta) / 2,7 s (ultra) de tela parada → um soluço único de ~0,4 s.
+- **Lanterna, farol e golpe com tinta** não compilam nada no meio do jogo (a 1ª lanterna em ultra travava 1,5 s).
+- **Cidades grandes** têm LOD: com o telhado no lugar e a câmera longe, o interior sai do desenho (182 → 43 ms por
+  quadro na cidade grande em "alta").
+- **Vegetação:** pinheiros e arbustos novos ficaram mais leves (floresta grande em ultra: 69 → 8 ms de GPU).
+- **Efeitos novos** (profundidade de campo, luz volumétrica) vêm desligados em "alta" e ligados em "ultra"; ligue em
+  ⚙️ Ajustes → Gráficos.
+- **Para quem cria módulos:** pré-aqueça com `app.scenes.warmObject`, nunca troque o shader de algo visível, e meça
+  com `tools/qa/tests/{hitch,spawnhitch,tokenhitch,joinprof}.mjs` (programas novos e pior quadro).
+
+## 🆕 Versão 6 — o que mudou
+
+Tudo o que foi pedido no "Claudio4". Situação de cada pedido, números e limitações em
+[`docs/RELATORIO_V6.md`](docs/RELATORIO_V6.md). Testes automáticos em `tools/qa/tests/v6*`.
+
+### 🎮 Ajustes rápidos
+
+- **Novo nome:** o projeto agora se chama **PlayboyTop Simulator**.
+- **Frio:** a barra de frio sobe 2× mais rápido (esquentar perto do fogo continua igual).
+- **Pulo mais alto:** 1,15 m sem ficha (antes 0,95 m), e no ar o personagem agarra bordas baixas (até 60 cm acima dos pés) e sobe: dá para pular
+  cercas e subir no teto de carros correndo + Espaço.
+- **d10:** o lado 10 agora mostra "10". No d100 os dados continuam 00–90 e 0–9.
+- **Desfoque (profundidade de campo):** intensidade mais gradual — 15% é leve, 45% (padrão) moderado, 100% forte.
+- **Mortos ficam parados:** personagem morto (ou com PV zerado) não anda, não levanta, não vira e não anima pelo
+  jogador — só o mestre move. Outro personagem ainda pode carregar o corpo.
+- **Proteção da aba (Ctrl+W):** atalhos do navegador (Ctrl+S, Ctrl+D, Ctrl+P, F3…) não atrapalham mais o jogo fora de
+  campos de texto. Ctrl+W, Ctrl+T e Ctrl+N o navegador não deixa bloquear numa aba comum, então fechar ou recarregar
+  a aba no meio da mesa pede confirmação. Para bloquear até o Ctrl+W, use a **tela cheia do jogo** (botão ⛶ na barra
+  de cima ou F11); para sair dela, segure Esc. Liga/desliga em ⚙️ Ajustes → "🛡️ Proteção da aba".
+
+### 🌊 Água, gelo e pontes
+
+**Pontes firmes.** Dá para andar, correr e pular por cima de todas as pontes (rio da vila, praças e rio da cidade,
+cidade medieval, ponte arqueada do Japão, pontes do mapa desenhado) sem cair no rio nem "quicar" na água. Os
+corrimãos seguram quem anda de lado e, por baixo da ponte, quem está nadando passa normalmente. Na cidade medieval
+a ponte de pedra agora atravessa o rio no caminho da estrada. Os passos em cima da ponte soam como madeira, não como
+água.
+
+**Grama só em terra.** A grama, as flores do terreno e a "Grama animada (área)" não nascem mais dentro de nenhuma
+água: mar, rio, lago, piscina, pântano, água rasa, volume de água ou poça. Criou, moveu ou apagou uma água, a grama
+em volta se ajusta sozinha.
+
+**Mar mais leve.** O mar não é mais desenhado embaixo da terra (ilha, costa ou morros do terreno que saem da água), e
+corais, algas, pedras e peixes não aparecem onde a terra cobre a água. Nada muda na aparência — só sobra processamento.
+
+**Água congelada.** Com **neve no máximo** (🗺️ Cena → Clima → ❄️ Neve no último ponto), toda a água da cena — mar, rios,
+lagos, piscinas, pântanos — vai virando gelo em cerca de 40 segundos (e derrete em cerca de 1 minuto quando a neve
+diminui). Com o gelo firme:
+- dá para andar por cima (ninguém afunda nem nada; quem estava nadando sobe para cima do gelo);
+- em 3ª pessoa o personagem **desliza**: arranca devagar e continua escorregando depois de soltar as teclas;
+- correndo — e principalmente virando de repente — ele pode **escorregar e cair** (levanta sozinho em seguida);
+  quem tem Acrobacia/Atletismo alto na ficha cai menos;
+- os passos soam como piso duro (ou neve, se estiver acumulando).
+
+O mestre controla em **⚙️ Ajustes → 🌊 Água e umidade → Água congelada** ou clicando com o botão direito em qualquer água:
+*Automático (congela com a neve no máximo)*, *Congelar agora* ou *Nunca congelar*. Só o mestre muda isso. Quando derrete,
+quem estiver em cima do gelo cai na água.
+
+### 🧍 Personagens e animações
+
+#### 🧍 Personagem de PNG visto de lado e de ¾
+O personagem importado de um PNG ("Personagem a partir de PNG") continuava perfeito de frente e de costas, mas de lado
+e na diagonal aparecia quebrado. Agora:
+- **Cabeça**: não fica mais com o alto em forma de "taça" de perfil nem com uma placa de cabelo solta atrás do rosto na
+  diagonal — a profundidade da cabeça segue a altura dela (mesmo quando a pele e o cabelo têm cores parecidas) e o alto
+  da cabeça fecha como numa esfera. O pescoço não vira mais uma "gola" funda quando o cabelo cai pelos ombros.
+- **Braços e mãos**: o pedaço de calça/quadril que aparece entre o punho e o corpo na imagem não é mais "colado" no braço
+  (na diagonal virava uma faixa ou um bloco de calça no meio do braço, com a mão solta embaixo). A parte do tronco e da
+  coxa escondida atrás do braço só é usada de frente e de costas; na diagonal e de lado ela some.
+- Nada muda de frente: a imagem continua pixel a pixel.
+- Billboards de 2 e 4 lados (Propriedades → Mídia → Lados do billboard) foram conferidos em 8 ângulos e estão certos.
+
+Limitação: os lados e o ¾ continuam reconstruídos a partir de uma imagem só — para perfis fiéis, envie uma imagem de lado
+no assistente.
+
+#### 💬 NPCs e personagens conversando sentados
+Quem está **sentado** (cadeira, sofá, banco, banquinho ou no chão) agora **conversa sentado**: as pernas e o jeito de
+sentar continuam (pernas cruzadas, esparramado, lótus…) e o tronco, a cabeça, os braços e o rosto fazem os gestos da
+conversa — quem fala gesticula, quem escuta acena, ri, cruza os braços, coça a cabeça, aponta…, alternando quem fala.
+- Vale para os grupos que os geradores já criam sentados: mesas de bar, restaurante e refeitório, bancos de praça,
+  guardas no quartel, príncipes no salão etc.
+- Para começar: botão direito no seu personagem sentado → 💬 Conversar com quem está perto (ou selecione vários e
+  converse), como de pé.
+- Levantar no lugar continua a conversa de pé; andar para longe sai dela. Editar o token não encerra mais a conversa de
+  quem está sentado.
+
+#### ⚔️ Finalizações (ataque letal)
+Com 💥 → "Gore em combate" → **💀 Finalizações** ligado, quando um golpe vai zerar o PV do alvo ele **não cai** e quem
+atacou escolhe (teclas **1 a 5**, só enquanto a escolha está aberta):
+1. **🥊 Nocautear** — golpe na nuca ou dois socos; o alvo cai **desacordado e vivo** (PV 0). O mestre acorda pelo botão
+   direito → 🫁 Acordar.
+2. **💀 Matar** — execução animada conforme o tamanho do alvo (estocada no peito, golpes em sequência, pisão, chute para
+   longe, escalada e estocadas, estripar) **sem arrancar membros**.
+3. **🗡️ Desarmar** — a arma do alvo voa da mão e **cai no chão** (num saquinho que dá para pegar); o alvo **se rende de
+   joelhos com as mãos para o alto**, com 1 PV, até andar.
+4. **🦵 Desmembrar** — arranca **um braço ou uma perna**; o alvo cai **em choque, vivo** (PV 0), sangrando.
+5. **🪓 Decapitar** — arranca a cabeça (degola, salto e degola, golpe na coroa…); morto.
+- **Ataque de NPC** (token sem dono jogador): a escolha aparece para o **mestre**, nunca para os jogadores ("Finalizações
+  valem para: Todos" — padrão novo). Ataque de jogador: só aquele jogador escolhe (nem o mestre escolhe por ele).
+- A escolha reaparece sozinha se a página for recarregada enquanto o prazo corre.
+- **Sem escolha no prazo** (padrão 20 s, ajustável): morte comum, como antes.
+
+#### 🛁 Banho de banheira
+"Tomar banho na banheira" agora é **sentado e reclinado dentro da banheira** — o corpo fica abaixo da borda, as pernas
+esticadas ao longo dela, um braço apoiado na borda e a outra mão esfregando o braço (trocando de lado). O personagem se
+encaixa na banheira mesmo girada. O chuveiro continua de pé.
+
+#### 🐎 Cavalos
+- A coxa de trás tinha uma "placa" solta saindo do corpo (parado, andando e galopando): sumiu.
+- A crina era uma fileira de plaquinhas soltas que, de lado, pareciam dentes pretos; agora é uma crina contínua que cai
+  pelo lado do pescoço, com a ponta ondulada.
+- Conferido parado, a passo, a trote, a galope e montado, de 6 ângulos (mula e camelo também).
+
+#### 👻 Monstros de terror translúcidos
+Os monstros com translucidez (fantasmas e qualquer criatura com "Translucidez fantasmagórica") ficavam riscados por
+**linhas pretas** — a transparência era um pontilhado que deixava buracos e o contorno/sombreamento dos gráficos "alta" e
+"ultra" desenhava uma grade escura em cima. Agora a translucidez é **de verdade** (suave, tremulando como antes), sem
+linhas, em todas as qualidades. O 1º fantasma da sessão aparece sem travar.
+
+### 🛠️ Mestre e interação
+
+#### 🎒 Guardar na mochila o que você pega do cenário
+- Olhando para um objeto pequeno (vela, garrafa, livro, comida…), o aviso mostra **"E — Pegar … · B guarda na mochila"**.
+  **E** põe na mão; **B** pega e guarda direto na mochila, num passo só.
+- Com algo na mão aparece a etiqueta **"✋ Na mão"** na tela, com **🎒 Guardar (B)**, **⬇️ Largar** e um atalho para abrir
+  a mochila. Dá para **arrastar a etiqueta** para dentro da mochila aberta (tecla I) — ou o bloco "✋ Na mão" que aparece
+  dentro da própria janela da mochila.
+- Botão direito no objeto: **🎒 Guardar direto na mochila**. Botão direito no seu personagem segurando algo:
+  **🎒 Guardar na mochila**.
+- Se não couber (mochila cheia ou pesada demais), aparece o aviso e o objeto continua onde estava. Ao guardar, a
+  confirmação mostra quantos espaços sobraram (e o peso, se o mestre limitou).
+- A tecla pode ser trocada em ⚙️ Ajustes → Atalhos ("Guardar na mochila").
+
+#### 🧱 Nada de interagir através das paredes
+- Cadeiras, camas, armários, baús, geladeiras, portas, aparelhos e objetos do outro lado de uma parede (ou de uma porta
+  ou janela fechada) não mostram mais o "E", e o botão direito avisa **"Tem uma parede no caminho — dê a volta"**.
+- Abra a porta e passe por ela (ou chegue pelo outro lado) para usar. O mestre continua podendo mexer em tudo.
+
+#### 🖱️ Mouse leve depois do Modo Criativo
+- Fora do Modo Criativo, cada movimento do mouse procurava "o que está embaixo do cursor" na cena inteira — numa cidade
+  isso deixava girar a câmera pesado. Agora a procura só acontece com o mouse solto e no máximo algumas vezes por
+  segundo; girar/arrastar a câmera não faz busca nenhuma.
+
+#### 🚧 Áreas do mestre: área travada e área de teleporte
+Ferramenta **🚧** na barra da esquerda (ou botão direito no chão → "🚧 Áreas do mestre"). Só o mestre vê as áreas.
+- **Desenhar**: escolha o tipo e a forma na barra da ferramenta. *Retângulo*: arraste no chão. *Polígono*: clique os
+  cantos; duplo clique ou Enter fecha, Backspace desfaz o último ponto, Esc cancela. Botão direito no chão também cria uma
+  área 6 × 6 m na hora.
+- **🚧 Área travada ("paredes invisíveis de mão única")**: entrar é livre; o personagem de jogador que estiver dentro
+  **não sai** — nem andando, pulando, escalando, pela janela, empurrado, de veículo/montaria ou "teleportando". Não há
+  parede para escalar. O mestre move qualquer token livremente, desliga a área ou **libera um token** (propriedades da
+  área, ou botão direito no token → "Liberar da área travada").
+- **🌀 Área de teleporte (ATP)**: cada uma ganha um número da mesa — ATP1, ATP2, ATP3… (números nunca se repetem, mesmo
+  apagando). Nas **propriedades** (duplo clique ou botão direito na área) você escolhe o **destino** entre todas as ATPs
+  de **todas as cenas**. Nada é ligado à força: a ATP1 pode levar à ATP2 sem que a ATP2 volte para a ATP1.
+  - Quem entra é levado para o destino. Na mesma cena, aparece lá na hora; em **outra cena**, você escolhe: a mesa vai
+    junto com todos os personagens dos jogadores (padrão), a mesa vai só com quem entrou, ou só o token vai.
+  - Quem chega numa ATP que também tem destino não é mandado de volta: precisa sair e entrar de novo.
+  - "Quem usa": personagens dos jogadores (padrão) ou qualquer token (inclusive os que o mestre arrastar).
+  - A câmera de quem atravessou acompanha o personagem.
+- **📋 Áreas da mesa**: lista de todas as áreas de todas as cenas, com liga/desliga, propriedades e "ir até".
+
+### 🗺️ Geradores e desempenho
+
+**Nada nascendo duplicado.** Os mapas gerados foram varridos em busca de objetos repetidos um dentro do outro. Além
+do computador extra em cima da mesa de escritório (a mesa já vem com monitor e teclado), saíram:
+- a louça e a comida "de enfeite" das mesas quando o gerador serve comida de verdade nelas (mesa de restaurante, mesa
+  redonda com giratório, mesa baixa japonesa/árabe e mesa longa da taverna) — antes o bule, as tigelas, a vela e as
+  canecas do modelo ficavam por baixo/dentro dos pratos servidos. Mesas sem comida continuam com a louça;
+- a luz de emergência das casas de terror, que ficava no mesmo ponto da luz do teto (agora fica no alto da parede);
+- xícaras empilhadas quatro vezes no mesmo lugar no balcão da cafeteria, uma rodela de cebolinha repetida no lámen e
+  os raios da roda da mesa de tortura (eram a mesma barra repetida; agora são raios de verdade).
+
+**Escolas sem armário no meio do caminho.** Os armários (lockers), estantes e outros móveis de parede não vão mais
+para a "parede" que não existe entre o pátio e o corredor da escola (nem em nenhuma outra passagem aberta entre dois
+cômodos, em casas, hospitais e lojas). Ficam encostados nas paredes de verdade, longe das portas.
+
+**Tochas no lugar.** As tochas de parede de todos os mapas (vila, cidade medieval, taverna, masmorra, igreja,
+acampamento de monstros, castelo e portões da cidade) estavam 1,6 m acima do lugar — enfiadas no teto ou flutuando
+acima da parede. Agora ficam na altura dos olhos, encostadas na parede, e mostram a chama. Nas praças da vila (e no
+mapa desenhado), o "lampião" que era uma tocha de parede solta no ar virou um **poste de madeira com lampião** (também
+no catálogo: Medieval → "Poste com lampião"). Os lustres dos salões medievais agora ficam onde está a luz deles, e
+uma tocha não cai mais num vão aberto sem parede.
+
+**Modelos mais leves (mesma aparência).** Os objetos mais usados foram revisados para tirar polígonos que nunca
+aparecem ou estavam sobrando: miolo das chamas escondido dentro da chama, fundo e costas dos livros e produtos nas
+prateleiras, metade dos aros de barril enterrada no barril, tampas das hastes das flores, grãos de café, folhas de
+vaso, almofadas de sofá/cama. Resultado: a cidade gerada tem cerca de 10% menos triângulos nos objetos e a vila cerca
+de 12% (barril −35%, estantes −28%, sofá −24%, vaso de planta −31%, lustre −15%).
+
+### 🏯 Mapas temáticos e NPCs especiais
+
+#### 🗾 Mapas temáticos no padrão das cidades e vilas (Japão feudal, Tóquio e Cyberpunk)
+Os três mapas temáticos do gerador (🗺️ Gerar mapa → aba "tema") foram refeitos com o mesmo capricho da cidade moderna e
+da vila: bairros inteiros, construções mobiliadas com portas e janelas que abrem, gente por toda parte e detalhes de rua.
+- **⛩️ Japão feudal** — uma vila inteira: santuário com caminho de torii, lanternas de pedra (acesas), pagode e jardim
+  zen (com monge, miko e fiéis rezando); casas machiya com a família sentada no tatame em volta da mesa baixa,
+  conversando; casa de chá (chaya) com fregueses sentados no chão e a dona no balcão; ryokan (pousada) com hóspede;
+  ferreiro de katanas; loja de saquê; dojo com o sensei e alunos nos bonecos de treino; feira no cruzamento com poço,
+  barracas e fregueses; lago de carpas com ponte arqueada e pescador; onsen (médio/grande); **arrozais alagados** com
+  lavradores de chapéu de palha e espantalho; bambuzais, cerejeiras e pinheiros; samurais e rōnin pela estrada.
+  Telhados de telha japonesa cinza (kawara).
+- **🗼 Tóquio** — bairro quadriculado de ruas estreitas: **faixa de pedestres em todos os cruzamentos**, postes com
+  transformador e **fios** entre eles, konbini (com apartamentos em cima), izakaya, lámen, sushi, fliperama (game
+  center), hotel-cápsula, **estação de metrô** (bilheteria com atendente e máquinas de bilhete), escola, hospital,
+  supermercado, farmácia, cafeteria, lojas, casas e prédios com famílias, praça com **santuário de bairro** (torii,
+  lanternas e cerejeiras), máquinas de bebidas em cada fachada (dá para comprar), letreiros verticais e luminosos,
+  lanternas vermelhas nos izakaya, bicicletas, **carrinhos de lámen (yatai)** com clientes sentados conversando, carros
+  e táxis. Nomes japoneses. Horário: aleatório, dia ou noite (no gerador).
+- **🌃 Cyberpunk** — megacidade à noite, na chuva: bares neon, ripperdocs, hotéis-cápsula, fliperamas, noodles 24h,
+  konbini 24/7, boate, clínica, **megablocos** de apartamentos com famílias, **arranha-céus** nas quadras vazias e no
+  horizonte, **mercado noturno** (fileiras de barracas com feirantes e fregueses, holograma no meio), neon animado em
+  todas as fachadas, hologramas nas esquinas, drones, vapor saindo do chão, poças refletindo, fios atravessando a rua,
+  barracas de comida nas calçadas e postes de luz colorida.
+- Tóquio e Cyberpunk têm, como a cidade, **formato** (quadriculada, avenida, rio…) e **quantas construções de cada tipo**
+  no gerador; os interiores longe da câmera somem sozinhos (como na cidade), então o peso fica igual ao da cidade
+  moderna do mesmo tamanho (medido: ver relatório).
+
+#### 🎭 Personagens especiais escondidos entre os NPCs (easter eggs)
+- Ao gerar mapas, construções avulsas ou mapas desenhados, **raramente** um NPC comum é, na verdade, um personagem de
+  série ou jogo — com a aparência dele no boneco (cabelo, barba, roupa, cores e acessórios marcantes) e uma ficha com a
+  descrição e os atributos que combinam com ele:
+  - **The Mentalist**: Patrick Jane, Teresa Lisbon, Wayne Rigsby, Grace Van Pelt, Kimball Cho
+  - **House**: Dr. House, Cuddy, Wilson, Foreman, Chase, Cameron (no hospital eles aparecem mais)
+  - **Sherlock**: Sherlock Holmes e John Watson · **Lucifer**: Lucifer Morningstar e Chloe Decker
+  - **Assassin's Creed**: Ezio, Altaïr, Connor, Edward Kenway, Arno, Jacob e Evie Frye
+- Chance padrão: **1 em 100** por NPC; e **1 em 100** por grupo (uma família em casa, gente conversando na praça, na mesa
+  ou na calçada) de o grupo inteiro virar o **elenco completo** de uma série, conversando junto.
+- **No máximo 1 de cada personagem por mapa** (contando os que já estão na cena).
+- Séries modernas aparecem em mapas modernos e cyberpunk; Assassin's Creed em mapas medievais, feudais e de fantasia.
+- O mestre liga/desliga, muda as chances ("1 em N") e escolhe as séries em **⚙️ Ajustes → 🎭 NPCs especiais**. A seção
+  também mostra quem está na cena atual.

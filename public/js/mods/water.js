@@ -25,6 +25,10 @@ import { installFloaters, isFloatable } from '../water/floaters.js';
 import { installUnderwater } from '../water/underwater.js';
 import { installWaterUI, openWaterDialog, WATER_PRESETS } from '../water/ui.js';
 import { installHoles } from '../water/holes.js';
+import { installWaterCover } from '../water/cover.js';
+import { installLandCut } from '../water/landcut.js';
+import { installIce } from '../water/ice.js';
+import { ICE_STATE } from '../water/iceModel.js';
 import { installBodyHandles } from '../water/body.js';
 import { WATER_KINDS as GEN_WATER } from '../build/waterDecor.js';
 import '../water/breath.js'; // V5 (S): barra 🫁 Fôlego (registerNeed) também no cliente
@@ -62,7 +66,7 @@ export function install(app) {
       if (!q) return null;
       const L = o.length ?? 4, W = o.width ?? 1.6, hd = o.heading ?? 0, t = o.t ?? waterTime();
       const fx = Math.cos(hd), fz = Math.sin(hd), px = -fz, pz = fx;
-      const H = (ax, az) => waveAt(ax, az, t, q.e.waveHeight ?? 0.08, q.e.waveSpeed ?? 1, _wv).y;
+      const H = (ax, az) => waveAt(ax, az, t, (q.e.waveHeight ?? 0.08) * (1 - ICE_STATE.amount), q.e.waveSpeed ?? 1, _wv).y; // V6: gelo sem ondas
       const hb = H(x + fx * L / 2, z + fz * L / 2), hs = H(x - fx * L / 2, z - fz * L / 2);
       const hp = H(x + px * W / 2, z + pz * W / 2), hst = H(x - px * W / 2, z - pz * W / 2);
       const level = q.info.level;
@@ -102,6 +106,12 @@ export function install(app) {
   installWaterUI(app);
   // V5 (S): chão recortado sob a água funda (bacia real à vista) e alças do mestre para esticar a água em altura
   water.holes = installHoles(app, world);
+  // V6 (item 4): máscara de toda água vista de cima (grama/flores não nascem dentro d'água)
+  water.cover = installWaterCover(app, world);
+  // V6 (item 3): água e vida marinha embaixo de terra (ilha/terreno acima do nível) não são desenhadas nem criadas
+  water.landCut = installLandCut(app);
+  // V6 (item 6): água congelada com a neve no máximo (ou pelo mestre) — anda-se por cima, deslizando
+  water.ice = installIce(app, world);
   water.handles = installBodyHandles(app);
   installSwimUI(app);
   warmWaterSounds();

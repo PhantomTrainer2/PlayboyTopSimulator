@@ -252,6 +252,7 @@ export class Interaction extends Emitter {
   }
   clearSelection() { this.selected.clear(); this._syncSelection(); }
   _syncSelection() {
+    this.scenes.selection = this.selected; // V7 (P6): props selecionados saem do grupo de instâncias (engine/instancing.js)
     for (const v of this.scenes.tokens()) {
       const s = this.selected.has(v.e.id);
       if (v.selected !== s) { v.selected = s; v._plateKey = ''; v.drawPlate(); }
@@ -372,12 +373,24 @@ export class Interaction extends Emitter {
     if (this.draw?.type === 'segment') this._moveSegment(ndc, ev);
     // cursor
     if (this.tool === 'select' && !this.drag) {
-      const hit = this.scenes.pick(ndc);
-      const e = hit?.entity;
-      const interactive = e && (['door', 'window', 'note'].includes(e.kind) || (e.kind === 'prop' && e.interact?.type && e.interact.type !== 'none'));
-      this.dom.style.cursor = e ? (this.canControl(e) ? 'grab' : interactive ? 'pointer' : '') : '';
-      if (this.hover !== (e?.id || null)) { this.hover = e?.id || null; this.emit('hover', e || null, ev); }
+      // V6 (23): o "hover" fazia um raycast na cena inteira a CADA movimento do mouse (2–20 ms numa cidade): girar a
+      // câmera ficava lento fora do Modo Criativo (que já limitava o dele). Agora nada com botão apertado (girando ou
+      // arrastando a câmera) e no máximo ~16 por segundo, com um último depois que o mouse para.
+      clearTimeout(this._hoverTimer);
+      if (ev.buttons) return;
+      const now = performance.now();
+      if (now - (this._hoverT || 0) < 60) { this._hoverTimer = setTimeout(() => this._hoverPick(ndc, ev), 70); return; }
+      this._hoverPick(ndc, ev);
     }
+  }
+  _hoverPick(ndc, ev) {
+    if (this.tool !== 'select' || this.drag) return;
+    this._hoverT = performance.now();
+    const hit = this.scenes.pick(ndc);
+    const e = hit?.entity;
+    const interactive = e && (['door', 'window', 'note'].includes(e.kind) || (e.kind === 'prop' && e.interact?.type && e.interact.type !== 'none'));
+    this.dom.style.cursor = e ? (this.canControl(e) ? 'grab' : interactive ? 'pointer' : '') : '';
+    if (this.hover !== (e?.id || null)) { this.hover = e?.id || null; this.emit('hover', e || null, ev); }
   }
 
   _moveDrag(ev, ndc) {
@@ -397,6 +410,8 @@ export class Interaction extends Emitter {
       if (!v) continue;
       const o = d.origins.get(id);
       const target = o.clone().add(delta);
+      // V7 (12): jogador — o token corre atrás do mouse na velocidade de corrida (mods/dragLimit.js)
+      if (v.e.kind === 'token' && this.dragChase?.(v, d, id, target, bypass)) continue;
       if (v.e.kind === 'token') {
         // arrastar = andar pelo chão (não "erguer" o token); a levitação do token (mestre) decide o quanto
         // ele pode subir: 1 = só degraus; 10 = passa por cima do que for mais alto (telhados, 2º andar)
@@ -472,6 +487,7 @@ export class Interaction extends Emitter {
       const v = this.scenes.view(id);
       if (!v) continue;
       v.dragging = false;
+      if (v.e.kind === 'token' && this.dragChaseEnd?.(v, d, id, ev)) continue; // V7 (12): termina de correr até o ponto
       const last = d.last.get(id);
       if (!last) continue;
       if (v.e.kind === 'token') {
@@ -857,8 +873,12 @@ export class Interaction extends Emitter {
     const msg = { t: 'drag', sceneId: this.store.viewSceneId, id, position: position.map(n => +n.toFixed(3)), facing, hover: !!hover, walk: !!walk };
     const hidden = !!e.hidden;
     const toGMOnly = p => this.store.state.users[p.userId]?.role === 'gm';
-    if (this.rtc?.allChannelsOpen()) this.rtc.broadcast(msg, hidden ? toGMOnly : null);
-    else this.socket.send('drag', msg);
+    if (this.rtc?.allChannelsOpen()) {
+      this.rtc.broadcast(msg, hidden ? toGMOnly : null);
+      // V7 (12): pelo P2P o servidor não vê o caminho; uma amostra a cada ~0,4 s (só conferência, não é repassada)
+      const now = performance.now();
+      if (!this.store.isGM && now - (this._auditT || 0) > 400) { this._auditT = now; this.socket.send('drag', { ...msg, audit: true }); }
+    } else this.socket.send('drag', msg);
   }
   /** Quanto o token pode subir ao ser arrastado (m acima da altura atual), pela levitação 1..10 do token. */
   liftReach(e, bypass = false) {
@@ -1025,7 +1045,7 @@ export class Interaction extends Emitter {
       v.dragRun = run; // 3ª pessoa: corre só com Shift
       v.displayPos.set(pos[0], y, pos[2]);
       v.targetPos.copy(v.displayPos);
-      v.e.facing = Math.atan2(dir.z, dir.x);
+      v.e.facing = this.faceDir?.(v, dir) ?? Math.atan2(dir.z, dir.x); // V7 (1): mirando, o corpo segue a mira (strafe)
       v.lastMoveTime = this.engine.elapsed;
       this.sendDrag(v.e.id, [pos[0], y, pos[2]], v.e.facing, false, !run);
       this._followMoving = true;

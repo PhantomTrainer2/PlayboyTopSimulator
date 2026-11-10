@@ -100,7 +100,7 @@ const _rd = new THREE.Raycaster(), _od = new THREE.Vector3(), _down = new THREE.
 function materialSurface(app, x, y, z) {
   const sc = app.scenes;
   _rd.set(_od.set(x, y + 0.6, z), _down); _rd.far = 2.5;
-  for (const h of _rd.intersectObjects(sc.surfaces(), true)) {
+  for (const h of _rd.intersectObjects(sc.surfaces(null, [x, z]), true)) { // V7: só as superfícies sob o ponto
     if (h.object !== sc.ground && !sc.isVisibleObject(h.object)) continue;
     if (h.object === sc.ground || h.object === sc.mapPlane) return null;
     let o = h.object, surf = null, id = null;
@@ -127,7 +127,7 @@ export function sheltered(app, view, pos) {
   try {
     _o.set(pos[0], pos[1] + 1.9, pos[2]);
     _rc.set(_o, _up); _rc.far = 40;
-    v = _rc.intersectObjects(app.scenes.surfaces(), true).some(h => h.object !== app.scenes.ground && h.object !== app.scenes.mapPlane);
+    v = _rc.intersectObjects(app.scenes.surfaces(null, [pos[0], pos[2]]), true).some(h => h.object !== app.scenes.ground && h.object !== app.scenes.mapPlane);
   } catch { v = false; }
   if (view) _roof.set(view, { t: now, x: pos[0], z: pos[2], v });
   return v;

@@ -23,6 +23,9 @@ const hash2 = (x, z, k = 0) => fract(Math.sin(x * 127.1 + z * 311.7 + k * 74.7) 
 /** Estado da câmera (preenchido por water/underwater.js): debaixo d'água? */
 export const WB_STATE = { under: false };
 
+/** V6 (item 3): buried(x, z, nível) → true se o terreno fica acima da água ali (preenchido por water/landcut.js). */
+export const BASIN_HOOKS = { buried: null, version: 0 };
+
 /** Uniforms compartilhados (tempo, cor das cáusticas, nível de referência da decoração). */
 export const WB_U = {
   uWbTime: { value: 0 },
@@ -621,6 +624,7 @@ function scatter(e, look, bbox, seed, info = waterInfo) {
       const x = (i + hash2(i, j, seed + 1)) * d.spacing, z = (j + hash2(i, j, seed + 2)) * d.spacing;
       const q = info(e, x, z);
       if (!q) continue;
+      if (BASIN_HOOKS.buried?.(x, z, level)) continue; // V6 (item 3): embaixo de terra não nasce vida
       if (d.minBed && q.bed < d.minBed) continue;
       if (d.maxBed && q.bed > d.maxBed) continue;
       if (d.minEdge && q.edge < d.minEdge) continue;
@@ -890,11 +894,12 @@ export class WaterBasin {
       const cx = (i + hash2(i, j, seed + 1)) * sp, cz = (j + hash2(i, j, seed + 2)) * sp;
       const q = waterInfo(e, cx, cz);
       if (!q || q.bed < 0.9 || q.edge < 1.2) continue;
+      if (BASIN_HOOKS.buried?.(cx, cz, level)) continue; // V6 (item 3): sem cardume embaixo de terra
       let r = Math.min(3.5, q.edge * 0.7, 0.8 + hash2(i, j, seed + 3) * 2.5);
       // o círculo inteiro precisa ficar na água funda
       for (let k = 0, guard = 0; k < 8 && r > 0.4 && guard < 40; k++, guard++) {
         const a = k / 8 * Math.PI * 2, w = waterInfo(e, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
-        if (!w || w.bed < 0.7) { r *= 0.7; k = -1; }
+        if (!w || w.bed < 0.7 || BASIN_HOOKS.buried?.(cx + Math.cos(a) * r, cz + Math.sin(a) * r, level)) { r *= 0.7; k = -1; }
       }
       if (r <= 0.4) continue;
       const cy = level - Math.max(0.35, Math.min(q.bed * 0.45, q.bed - 0.3));
@@ -965,6 +970,8 @@ export class WaterBasin {
     g.rotateX(-Math.PI / 2);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 170);
     this._sbBase = Float32Array.from(g.attributes.position.array);
+    this._sbIndex = g.index.array.slice(); // V6 (item 3): triângulos todos em terra saem do índice
+    this._sbWet = new Uint8Array(g.attributes.position.count);
     const mesh = new THREE.Mesh(g, floorMat);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -982,14 +989,26 @@ export class WaterBasin {
   _updateSeabed(cx, cz) {
     const e = this.e, g = this.seabed.geometry, pos = g.attributes.position.array, base = this._sbBase;
     const level = e.position[1], top = Math.min(level, groundOf(e) - 0.02);
+    const wet = this._sbWet;
     for (let i = 0; i < pos.length; i += 3) {
       const wx = cx + base[i], wz = cz + base[i + 2];
       const q = waterInfo(e, wx, wz);
       const y = q ? Math.min(level - q.bed, top) : top - 0.05;
       pos[i + 1] = y - level;
+      wet[i / 3] = q && !BASIN_HOOKS.buried?.(wx, wz, level) ? 1 : 0;
     }
     g.attributes.position.needsUpdate = true;
     g.computeVertexNormals();
+    // V6 (item 3): o leito embaixo da ilha (terra) não é desenhado — só triângulos com algum vértice na água
+    const full = this._sbIndex, idx = g.index.array;
+    let m = 0;
+    for (let t = 0; t < full.length; t += 3) {
+      const a = full[t], b = full[t + 1], c = full[t + 2];
+      if (!wet[a] && !wet[b] && !wet[c]) continue;
+      idx[m++] = a; idx[m++] = b; idx[m++] = c;
+    }
+    g.setDrawRange(0, m);
+    g.index.needsUpdate = true;
   }
 
   /** Por quadro: oceano segue a câmera; decoração submersa só com a câmera dentro d'água/abaixo do chão. */
@@ -1000,12 +1019,12 @@ export class WaterBasin {
     if (this.fish) this._tickFish(cam);
     if (this.extras) this.extras.visible = true;
     if (this.seabed) {
-      this.seabed.visible = this.deep.visible;
       const step = 10;
       const cx = Math.round(cam.position.x / step) * step, cz = Math.round(cam.position.z / step) * step;
       const par = this.group.parent;
       const px = par ? par.matrixWorld.elements[12] : 0, pz = par ? par.matrixWorld.elements[14] : 0;
-      if (this.seabed.visible && (cx !== this._sbX || cz !== this._sbZ || this._sbCell === null)) { this._sbX = cx; this._sbZ = cz; this._sbCell = 1; this._updateSeabed(cx, cz); }
+      if (this.deep.visible && (cx !== this._sbX || cz !== this._sbZ || this._sbCell === null)) { this._sbX = cx; this._sbZ = cz; this._sbCell = 1; this._updateSeabed(cx, cz); }
+      this.seabed.visible = this.deep.visible && this.seabed.geometry.drawRange.count !== 0;
       this.seabed.position.set(cx - px, 0, cz - pz);
       // decoração do oceano: refeita por células de 16 m em volta da câmera (determinística)
       const cell = 16, ci = Math.floor(cam.position.x / cell), cj = Math.floor(cam.position.z / cell);

@@ -112,7 +112,7 @@ export function buildMonsterCamp(o = {}) {
   for (const s of [-1, 1]) {
     const tx = s * 2.3, tz = Rr + 0.2;
     B.item('skull-totem', tx, 0, tz, 0, { params: { seed: s > 0 ? 1 : 2 } });
-    if (lights) { B.item('torch-wall', tx + s * 0.55, 1.6, tz + 0.35, 0, {}); B.light(tx + s * 0.55, 2.0, tz + 0.8, { kelvin: 1800, intensity: 4, distance: 9, animation: 'flicker', name: 'Tocha do portão' }); }
+    if (lights) { B.item('torch-wall', tx + s * 0.55, 0, tz + 0.35, 0, {}); /* V6 (16): o modelo já sobe 1,55 m */ B.light(tx + s * 0.55, 2.0, tz + 0.8, { kelvin: 1800, intensity: 4, distance: 9, animation: 'flicker', name: 'Tocha do portão' }); }
   }
   if (o.outside !== false) for (const [x, z, r] of [[-4.4, Rr + 3.2, 0.35], [4.4, Rr + 3.2, -0.35], [0, Rr + 6.3, 0]]) B.item('spike-barricade', x, 0, z, r, { params: { length: 2.8 } });
 

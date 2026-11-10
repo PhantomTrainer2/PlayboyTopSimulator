@@ -1,6 +1,6 @@
 // Geometria Three.js dos dados + atlas de números (canvas). Uma célula do atlas por face.
 import * as THREE from 'three';
-import { getDieShape } from './diceGeometry.js';
+import { getDieShape, geoKindOf } from './diceGeometry.js';
 
 const CELL = 256;
 const FILL = 0.47; // fração da célula ocupada pelo raio da face
@@ -17,7 +17,7 @@ const layoutCache = new Map();
  * O centro da célula (0.5, 0.5) corresponde ao centroide de área da face.
  */
 export function getFaceLayout(kind) {
-  const geoKind = kind === 'd10t' ? 'd10' : kind;
+  const geoKind = geoKindOf(kind);
   if (layoutCache.has(geoKind)) return layoutCache.get(geoKind);
   const shape = getDieShape(geoKind);
   const nF = shape.faces.length;
@@ -45,7 +45,7 @@ const geoCache = new Map();
 
 /** BufferGeometry (não indexada, normais planas, UV no atlas). Compartilhada — não descartar. */
 export function getDieGeometry(kind) {
-  const geoKind = kind === 'd10t' ? 'd10' : kind;
+  const geoKind = geoKindOf(kind);
   if (geoCache.has(geoKind)) return geoCache.get(geoKind);
   const shape = getDieShape(geoKind);
   const layout = getFaceLayout(geoKind);
@@ -73,8 +73,8 @@ export function getDieGeometry(kind) {
 }
 
 // tamanho da fonte (fração da célula) por tipo de dado
-const FONT_SCALE = { d4: 0.25, d6: 0.46, d8: 0.3, d10: 0.29, d10t: 0.25, d12: 0.33, d20: 0.25 };
-const MAX_WIDTH = { d4: 0.26, d6: 0.6, d8: 0.38, d10: 0.36, d10t: 0.4, d12: 0.46, d20: 0.36 };
+const FONT_SCALE = { d4: 0.25, d6: 0.46, d8: 0.3, d10: 0.29, d10t: 0.25, d10u: 0.29, d12: 0.33, d20: 0.25 };
+const MAX_WIDTH = { d4: 0.26, d6: 0.6, d8: 0.38, d10: 0.36, d10t: 0.4, d10u: 0.36, d12: 0.46, d20: 0.36 };
 
 function drawLabel(ctx, text, x, y, size, maxW, angle, style, underline) {
   ctx.save();

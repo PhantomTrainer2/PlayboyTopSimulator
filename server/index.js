@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  ASSETS_DIR, listRooms, createRoom, getRoom, deleteRoom, importRoom, hashSecret, newId,
+  ASSETS_DIR, DATA_DIR, listRooms, createRoom, getRoom, deleteRoom, importRoom, hashSecret, newId,
   scheduleSave, flushAll, loadBuiltinSystems, BUILTIN_SYSTEMS,
 } from './rooms.js';
 import { handleConnection, announceAsset, announcePush, loadServerMods } from './handlers.js';
@@ -40,7 +40,14 @@ app.get('/api/info', (req, res) => {
   for (const list of Object.values(os.networkInterfaces())) {
     for (const i of list || []) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
   }
-  res.json({ port: PORT, lan: ips.map(ip => `http://${ip}:${PORT}`), systems: Object.values(BUILTIN_SYSTEMS).map(s => ({ id: s.id, name: s.name })) });
+  let tunnel = null; // V7: link de internet aberto pelo "npm run share" / lançador (tools/share.js grava o arquivo)
+  try {
+    const f = path.join(DATA_DIR, 'tunnel-url.txt');
+    const st = fs.statSync(f);
+    const [url, port] = fs.readFileSync(f, 'utf8').split(/\r?\n/);
+    if (Date.now() - st.mtimeMs < 24 * 3600e3 && Number(port) === PORT && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(url)) tunnel = url;
+  } catch { /* sem túnel */ }
+  res.json({ port: PORT, tunnel, lan: ips.map(ip => `http://${ip}:${PORT}`), systems: Object.values(BUILTIN_SYSTEMS).map(s => ({ id: s.id, name: s.name })) });
 });
 
 app.get('/api/rooms', (req, res) => res.json(listRooms()));
@@ -193,7 +200,7 @@ await loadServerMods();
 server.listen(PORT, () => {
   const ips = [];
   for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
-  console.log('\n  🎲  VTT Engine rodando!\n');
+  console.log('\n  🎲  PlayboyTop Simulator rodando!\n');
   console.log(`  Local:        http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  Rede local:   http://${ip}:${PORT}`);
   console.log(`\n  Para convidar amigos pela internet: rode "npm run share" em outro terminal.`);

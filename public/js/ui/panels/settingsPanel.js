@@ -13,6 +13,9 @@ const GFX_FIELDS = [
   { path: 'ssao', label: 'Oclusão ambiente (GTAO)', type: 'checkbox' },
   { path: 'ssaoIntensity', label: 'Intensidade da oclusão', type: 'range', min: 0, max: 2, show: g => g.ssao },
   { path: 'ssr', label: 'Reflexos em espaço de tela (SSR)', type: 'checkbox', hint: 'Afeta pisos polidos, metais e água' },
+  // V7 (P5): props idênticos (cercas, árvores, veículos parados...) viram um desenho por grupo (engine/instancing.js)
+  { path: 'instancing', label: 'Agrupar objetos repetidos', type: 'checkbox', hint: 'Junta objetos iguais (cercas, árvores, postes, caixotes...) num desenho só. Não muda a aparência; quem está selecionado ou sendo editado sai do grupo' },
+  { path: 'staticLots', label: 'Agrupar construções (experimental)', type: 'checkbox', hint:'Junta paredes de cada quadra num desenho só (~10% menos desenhos em cidade). Experimental: pode pesar ao acender a lanterna pela 1ª vez' },
   { path: 'bloom', label: 'Bloom cinematográfico', type: 'checkbox' },
   { path: 'bloomStrength', label: 'Força do bloom', type: 'range', min: 0, max: 2, show: g => g.bloom },
   { path: 'bloomThreshold', label: 'Limiar do bloom', type: 'range', min: 0.5, max: 4, show: g => g.bloom },

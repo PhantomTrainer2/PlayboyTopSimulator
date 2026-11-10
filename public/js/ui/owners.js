@@ -33,7 +33,7 @@ export async function ownersDialog(app, tokenIds) {
   if (withSheet.checked) {
     for (const actorId of new Set(tokens.map(t => t.actorId).filter(Boolean))) {
       const a = st.actor(actorId);
-      if (a && !a.stub) await st.updateActor(actorId, { ownerIds, visibility: ownerIds.length ? 'all' : a.visibility });
+      if (a && !a.stub) await st.updateActor(actorId, { ownerIds }); // V7 (8): dar a ficha não a deixa pública
     }
   }
   const who = ownerIds.map(id => st.userName(id)).join(', ') || 'somente o mestre';

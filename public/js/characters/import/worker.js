@@ -33,7 +33,7 @@ onmessage = async ev => {
       eng?.drop(m.key);
     } else if (m.t === 'cutout') {
       const r = cutoutAndDetect(m.img, m.opts || {});
-      postMessage({ t: 'cutout', id: m.id, img: r.img, det: r.det, hadAlpha: r.hadAlpha, tol: r.tol }, [r.img.data.buffer]);
+      postMessage({ t: 'cutout', id: m.id, img: r.img, det: r.det, hadAlpha: r.hadAlpha, tol: r.tol, smart: r.smart, vignette: r.vignette }, [r.img.data.buffer]);
     } else if (m.t === 'detect') {
       postMessage({ t: 'detect', id: m.id, det: detectSkeleton(m.img) });
     }

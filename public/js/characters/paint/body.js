@@ -2,7 +2,8 @@
 // mãos com dedos articulados, pés com calcanhar/planta/dedos) e pele pintada (sombreamento de forma,
 // oclusão nas juntas, luz de recorte, anatomia sutil).
 import { app, add3, sub3, sc3, sectionEdges, FINGERS } from '../rig.js';
-import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, tubePath, cylShade, rimLight, outline, castShadow, norm, innerShadow } from './util.js';
+import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, tubePath, cylShade, rimLight, outline, castShadow, norm, innerShadow, TOON } from './util.js';
+import { headPath } from './head.js'; // V7 (46): sombra da cabeça no pescoço (toon)
 
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -63,9 +64,10 @@ export function armSamples(S, A) {
   const at = f => (f <= fu ? lerp3(S0, A.E, f / fu) : lerp3(A.E, A.W, (f - fu) / (1 - fu)));
   const w = D.armW, fw = D.foreW;
   const g = (f, ww, b = 0, bb = 0, fr = front) => ({ f, p: at(f), w: ww, b, bb, fr });
+  const sh = D.toon ? 0.86 : 1; // V7 (46): ombro menos "bufante" no toon
   A._smp = [
-    g(0, w * (0.6 + 0.05 * mu)),
-    g(fu * 0.14, w * (0.6 + 0.07 * mu), w * 0.03),
+    g(0, w * (0.6 + 0.05 * mu) * sh),
+    g(fu * 0.14, w * (0.6 + 0.07 * mu) * sh, w * 0.03),
     g(fu * 0.36, w * (0.5 + 0.04 * mu), w * (0.04 + 0.06 * mu), w * 0.05),
     g(fu * 0.6, w * 0.47, w * (0.05 + 0.12 * mu), w * (0.06 + 0.04 * mu)),
     g(fu * 0.84, w * 0.42, w * 0.05 * mu, w * 0.03),
@@ -174,6 +176,15 @@ export function drawNeck(S) {
   // a garganta fica à frente; a nuca atrás: alarga levemente na base (trapézio)
   const pts = [{ x: a.x, y: a.y + 0.006, l: w * 1.18, r: w * 1.18 }, { x: m.x, y: m.y, l: w * 0.98, r: w * 0.98 }, { x: b.x, y: b.y, l: w * 0.94, r: w * 0.94 }];
   paintTube(S, pts, S.skin, { skin: true, occl: 0.7, after: c => {
+    // V7 (46): toon — sombra da cabeça no pescoço com borda dura (a própria silhueta da cabeça, deslocada para baixo)
+    if (S.toon && S.HC) {
+      c.save(); c.globalCompositeOperation = 'multiply';
+      c.translate(D.headW * 0.04, D.headH * 0.075);
+      headPath(S.HC)(c);
+      c.fillStyle = rgba(TOON.skinShade, 0.95); c.fill();
+      c.restore();
+      return;
+    }
     // sombra do queixo/cabeça no pescoço (oclusão forte e macia)
     const chin = pr(add3(J.head, app(J.Rh, [0, -D.headH * 0.42, D.headD * 0.18])));
     const g = c.createRadialGradient(chin.x, chin.y + D.headH * 0.05, 0, chin.x, chin.y + D.headH * 0.05, D.headW * 0.75);
@@ -412,10 +423,15 @@ export function handGeom(S, A) {
   const palmN = [-s, 0, 0];
   const curl = clamp(A.curl ?? 0.3, 0, 1), spread = clamp(A.spread ?? 0.1, 0, 1), thumb = clamp(A.thumb ?? 0.3, 0, 1);
   const fingers = [];
+  // V7 (46, C3b): no toon os dedos ficam mais finos e mais separados (antes se fundiam num bloco); sem arma na mão
+  // o punho abre um pouco. A âncora da mão (punho W, ponta T = W + D.hand) não muda.
+  const toon = !!S.toon, relaxed = toon && !A.hole && !A.point && !A.claw;
+  // mão com arma/ferramenta (aperto) mantém quase o espaçamento antigo, para não ficar com vãos na empunhadura
+  const spreadK = relaxed ? 1.32 : (toon ? 1.12 : 1.02), fwK = relaxed ? 0.8 : (toon ? 0.9 : 1);
   FINGERS.forEach((F, i) => {
-    let c = curl;
+    let c = relaxed ? curl * 0.8 : curl;
     if (A.point && i === 0) c = 0.02;
-    const knuck = [s * th * 0.08, -pl * (1 - 0.1 * Math.abs(F.at - 0.08) * 2), F.at * pw * 1.02];
+    const knuck = [s * th * 0.08, -pl * (1 - 0.1 * Math.abs(F.at - 0.08) * 2), F.at * pw * spreadK];
     const len = F.len * H * (1 - 0.02 * i);
     const segs = [0.46, 0.3, 0.24].map(k => k * len);
     const sa = (F.spread * 0.9 + 0.04) * spread * (A.claw ? 1.3 : 1) + F.spread * 0.15;
@@ -429,7 +445,7 @@ export function handGeom(S, A) {
       cur = add3(cur, sc3(d, segs[j]));
       pts.push(P(cur));
     }
-    fingers.push({ pts, w: D.fingerW * F.w, k: F.k, curl: c });
+    fingers.push({ pts, w: D.fingerW * F.w * fwK, k: F.k, curl: c });
   });
   // polegar: base perto do pulso, do lado +z; "thumb" aproxima-o da palma (oposição)
   const tb = [-s * th * 0.25, -pl * 0.22, pw * 0.42];
@@ -446,7 +462,7 @@ export function handGeom(S, A) {
     cur = add3(cur, sc3(td, tsegs[j]));
     tpts.push(P(cur));
   }
-  const thumbF = { pts: tpts, w: D.fingerW * 1.18, k: 'thumb' };
+  const thumbF = { pts: tpts, w: D.fingerW * (toon ? 1.02 : 1.18), k: 'thumb' };
   // palma (caixa com a base mais estreita no pulso)
   const corners = [];
   for (const y of [0, -pl]) for (const z of y === 0 ? [-pw * 0.38, pw * 0.4] : [-pw * 0.5, pw * 0.5]) for (const x of [-th / 2, th / 2]) corners.push(P([x * (y === 0 ? 0.9 : 1), y, z]));
@@ -458,6 +474,14 @@ export function handGeom(S, A) {
   return A._hand;
 }
 
+// V7 (46, C3b): cor da unha por cor da pele (cache pequeno; evita string nova por quadro)
+const nailCache = new Map();
+function nailColor(color) {
+  let c = nailCache.get(color);
+  if (!c) { c = rgba(mix(color, '#fff6ee', 0.55), 0.9); if (nailCache.size > 64) nailCache.clear(); nailCache.set(color, c); }
+  return c;
+}
+
 /** Desenha a mão (palma + dedos articulados). color = pele ou luva. */
 export function drawHand(S, A, color, { glove = false, fingerColor = null, metal = false } = {}) {
   const { ctx, D, pr } = S;
@@ -467,7 +491,7 @@ export function drawHand(S, A, color, { glove = false, fingerColor = null, metal
   const hullPts = hull(G.corners.map(p => pr(p)));
   const inf = glove ? S.px * 0.6 : 0;
   // nível de detalhe baixo: luva simples (palma + massa dos dedos + polegar)
-  if (S.detail === 0 || S.pxInv * D.hand < 14) {
+  if (S.detail === 0 || S.pxInv * D.hand < (S.toon ? 30 : 14)) { // V7 (46): no toon, mão "luva" limpa até ~30 px
     const mass = hull([...G.corners.map(p => pr(p)), ...G.fingers.flatMap(f => [pr(f.pts[1]), pr(f.pts[2]), pr(f.pts[3])])]);
     ctx.beginPath(); roundedPoly(ctx, mass, true); ctx.fillStyle = color; ctx.fill();
     ctx.strokeStyle = lineC; ctx.lineWidth = S.px * 0.9; ctx.stroke();
@@ -481,6 +505,16 @@ export function drawHand(S, A, color, { glove = false, fingerColor = null, metal
   { const P2 = G.thumb.pts.map(p => pr(p)); const d = (P2[1].d * 0.5 + P2[2].d + P2[3].d) / 2.5; items.push({ d, draw: () => strokeFinger(S, P2, G.thumb.w + inf, fc, lineC, metal) }); }
   items.sort((a, b) => a.d - b.d);
   for (const it of items) it.draw();
+  // V7 (46, C3b): unhas simples no dorso (só de perto, na pele; luva não tem)
+  if (S.toon && S.detail > 1 && !glove && G.palmFacing < -0.2) {
+    ctx.fillStyle = nailColor(color); // V7 (46, C3b): cache por cor (sem string nova a cada quadro)
+    for (const f of G.fingers) {
+      const a = pr(f.pts[2]), b = pr(f.pts[3]);
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const ux = dx / l, uy = dy / l, w = f.w;
+      ctx.beginPath(); ctx.ellipse(b.x - ux * w * 0.35, b.y - uy * w * 0.35, w * 0.55, w * 0.38, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill();
+    }
+  }
 }
 function palm(S, hp, color, lineC, G, glove, metal) {
   const ctx = S.ctx;

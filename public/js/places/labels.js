@@ -1,11 +1,12 @@
-// V5 (pacote P, item 91) — atlas de rótulos das marcas-paródia (canvas 2048×2048, 8×8 células de 256 px).
+// V5 (pacote P, item 91) — atlas de rótulos das marcas-paródia. V7 (W1e): 9×9 células de 224 px = 2016×2016 (80 células
+// usadas: 79 rótulos + branca; a versão 9×256 = 2304 px pesava ~+30% de memória sem ganho visível de legibilidade).
 // Uma textura e UM material para todos os produtos do mapa: latas, garrafas, caixas e pacotes viram geometria
 // fundida com UV apontando para a célula do rótulo (célula 0 = branca, para as peças só com cor de vértice).
 // Desenhado uma vez, no 1º uso (latas/garrafas: o nome repete em u = 0 e 0,5 — a frente (+Z) e as costas).
 import * as THREE from 'three';
 import { ART, ART_INDEX, PRODUCTS, SHAPES } from './products.js';
 
-export const GRID = 8, CELL = 256, SIZE = GRID * CELL;
+export const GRID = 9, CELL = 224, SIZE = GRID * CELL;
 const BOLD = '"Arial Black", "Segoe UI Black", Impact, "Helvetica Neue", sans-serif';
 const SCRIPT = '"Segoe Script", "Brush Script MT", "Comic Sans MS", cursive';
 const SERIF = 'Georgia, "Times New Roman", serif';

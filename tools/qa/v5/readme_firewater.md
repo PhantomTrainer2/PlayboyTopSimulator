@@ -56,5 +56,3 @@ engate da mangueira): o mestre troca por arquivo, muda volume/tom ou silencia.
 
 ## Para quem gera mapas
 O gerador de cidades já põe `pack:fire-hydrant` nas esquinas dos quarteirões (`engine/generators.js`, `tryPut('fire-hydrant', …)`).
-Sugestão para o pacote de cidades: um **quartel de bombeiros** com 1–2 `veh:firetruck` estacionados (como `vehicleEntity`,
-`primitive: 'veh:firetruck'`) e hidrantes também nas vilas modernas.
