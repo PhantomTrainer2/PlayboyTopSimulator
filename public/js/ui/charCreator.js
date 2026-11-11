@@ -6,6 +6,7 @@ import { createEntity } from '../shared/entities.js';
 import {
   OPTIONS, PALETTES, OUTFITS, OUTFIT_SLOTS, OUTFIT_SETS, HAIRSTYLES, ACCESSORIES, ACC_SLOTS, MARKS, WEAPONS, WEAPON_INFO,
   EXPRESSIONS, ANIM_LIST, BASE_PRESETS, BODY_TYPES, applyBodyType, ERAS, normalize, randomRecipe, applyOutfit, outfitById, isLegacyRecipe, CLOTH_PATTERNS,
+  FACE_PRESETS, facePresetList, faceWithPreset, faceAuto, faceThumbRef, upgradeFace,
 } from '../characters/catalog.js';
 import { paintFrame, paintPortrait, prepare, FRAME } from '../characters/painter.js';
 import { ANIMS, resolveAnim } from '../characters/anims.js';
@@ -64,6 +65,11 @@ const CSS = `
 .cc2-actions { display: flex; gap: 6px; }
 .cc2-actions button { flex: 1; }
 .cc2-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cc2-faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.cc2-face { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: none; color: inherit; font-size: 11px; cursor: pointer; min-width: 0; }
+.cc2-face canvas { width: 64px; height: 64px; border-radius: 6px; display: block; }
+.cc2-face span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc2-face.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .cc2-note { font-size: 12px; background: rgba(255,200,80,.12); border: 1px solid rgba(255,200,80,.35); border-radius: 8px; padding: 6px 8px; }
 `;
 function ensureCss() { if (!document.getElementById('cc2-style')) document.head.appendChild(h('style#cc2-style', CSS)); }
@@ -185,6 +191,76 @@ export function openCharacterCreator(app, opts = {}) {
   try { dnd = createDnd({ app, S, R, setRecipe: r => { S.recipe = r; }, changed, rerender: () => rerender(), field, chips, colors, actorId, token, opts }); }
   catch (err) { console.warn('[criador] D&D', err); }
 
+  // ------------------------------------------------ rosto (V7 face6): presets em miniatura, contorno, sortear, limpar, atualizar
+  const faceFilter = { sex: '', age: '', race: '' }; // filtros só do criador (não vão para a receita)
+  let faceGridEl = null;
+  const THUMB = 96;
+  const FACE_REF = {}; // receita de referência por sexo (sem chapéu/capuz): as miniaturas mostram só o rosto
+  function faceRef(sex) {
+    if (!FACE_REF[sex]) FACE_REF[sex] = faceThumbRef(sex);
+    return FACE_REF[sex];
+  }
+  const sexOfBase = () => (R().base === 'fem' ? 'fem' : 'masc');
+  function faceControls() {
+    const fv2 = R().face.fv === 2;
+    const out = [];
+    if (!fv2) {
+      out.push(h('div.cc2-note', h('b', 'Rosto clássico. '), 'Esta ficha usa o rosto de antes; ele não muda sozinho. Presets, contorno e "Limpar" ficam disponíveis depois de atualizar. A semente é a mesma e as marcas (cicatrizes, pintas, tatuagens) são mantidas.'),
+        h('div.cc2-row', { style: { margin: '6px 0 8px' } }, h('button.chip', { title: 'Converte para o rosto novo (fv 2) pela mesma semente. Só vale depois de Aplicar.', onclick: () => { S.recipe = upgradeFace(R()); changed(); rerender(); app.toast?.('🔄 Rosto atualizado (fv 2). Clique em Aplicar para salvar.', 'ok'); } }, '🔄 Atualizar rosto')));
+    }
+    out.push(h('div.cc2-row', { style: { marginBottom: '8px' } },
+      h('button.chip', { title: 'Novo rosto aleatório (preset e variação) — corpo, roupa, cabelo e cor ficam como estão', onclick: () => {
+        const pool = facePresetList(faceFilter);
+        const P = (pool.length ? pool : FACE_PRESETS)[Math.floor(Math.random() * (pool.length || FACE_PRESETS.length))];
+        S.recipe = faceWithPreset(R(), P.id, Math.floor(Math.random() * 1e9)); changed(); rerender();
+      } }, '🎲 Sortear rosto'),
+      h('button.chip', { title: 'Volta ao rosto automático desta semente (sem preset escolhido, contorno 100%)', disabled: !fv2 || undefined, onclick: () => { S.recipe = faceAuto(R()); changed(); rerender(); } }, '↺ Limpar')));
+    if (!fv2) return out;
+    const cur = FACE_PRESETS.find(p => p.id === R().face.preset);
+    out.push(
+      chips('Sexo', [['', 'Todos'], ['fem', 'Feminino'], ['masc', 'Masculino']], () => faceFilter.sex, v => { faceFilter.sex = v; }, { after: paintFaceGrid }),
+      chips('Idade', [['', 'Todas'], ['jovem', 'Sem idosos'], ['velho', 'Idosos']], () => faceFilter.age, v => { faceFilter.age = v; }, { after: paintFaceGrid }),
+      chips('Raça (rosto mais provável)', [['', 'Todas'], ['elfo', 'Elfo'], ['anao', 'Anão'], ['halfling', 'Halfling'], ['draconato', 'Draconato'], ['tiferino', 'Tiferino']], () => faceFilter.race, v => { faceFilter.race = v; }, { after: paintFaceGrid }),
+      h('div.cc2-label', 'Preset: ', cur ? cur.label : 'automático (da semente)'));
+    faceGridEl = h('div.cc2-faces');
+    out.push(faceGridEl, h('div.cc2-two', slider('Largura da cabeça', 'face.hw', 0.8, 1.25, 0.01), slider('Altura do rosto', 'face.fh', 0.8, 1.25, 0.01)));
+    paintFaceGrid();
+    return out;
+  }
+  const THUMBS = (globalThis.__ccFaceThumbs ||= new Map()); // miniaturas por preset/sexo: sobrevivem a reaberturas do criador
+  function faceThumb(id, sex) {
+    const key = id + '|' + sex;
+    if (!THUMBS.has(key)) {
+      const c = makeCanvas(THUMB, THUMB);
+      try { paintPortrait(c, faceWithPreset(faceRef(sex), id, 4242), THUMB, { theta: -0.15 }); } catch (err) { console.warn('[criador] miniatura', err); }
+      THUMBS.set(key, c);
+    }
+    return THUMBS.get(key);
+  }
+  let faceRun = 0;
+  function paintFaceGrid() {
+    const grid = faceGridEl;
+    if (!grid) return;
+    clear(grid);
+    const run = ++faceRun, sex = sexOfBase(), cur = R().face.preset;
+    const cells = facePresetList(faceFilter).map(P => {
+      const cv = h('canvas', { width: THUMB, height: THUMB });
+      grid.append(h('button.cc2-face' + (cur === P.id ? '.active' : ''), { title: P.label, onclick: () => { S.recipe = faceWithPreset(R(), P.id); changed(); rerender(); } }, cv, h('span', P.label)));
+      return { cv, id: P.id };
+    });
+    // desenha em fatias: a primeira vez gera a miniatura (cache), as seguintes são cópias rápidas
+    // adiado: a aba ainda não está no documento quando a grade é montada (isConnected seria falso)
+    setTimeout(async () => {
+      let gen = 0;
+      for (const c of cells) {
+        if (run !== faceRun || !c.cv.isConnected) return;
+        const had = THUMBS.has(c.id + '|' + sex);
+        c.cv.getContext('2d').drawImage(faceThumb(c.id, sex), 0, 0, THUMB, THUMB);
+        if (!had && ++gen % 3 === 0) await new Promise(r => setTimeout(r, 0));
+      }
+    }, 0);
+  }
+
   // ------------------------------------------------ abas
   let tabsEl = null;
   const rerender = () => { const i = S.tab; renderControls(); tabsEl.select(i); };
@@ -209,6 +285,8 @@ export function openCharacterCreator(app, opts = {}) {
         slider('Pescoço', 'body.neck', 0, 1, 0.01),
         slider('Idade (jovem ↔ idoso)', 'body.age', 0, 1, 0.01))) },
     { icon: '🙂', label: 'Rosto', render: p => p.append(
+      // V7 face6: presets, contorno (largura/altura), sortear e limpar; fichas antigas (fv 1) pedem "Atualizar rosto"
+      ...faceControls(),
       chips('Formato do rosto', OPTIONS.faceShape, () => R().face.shape, v => { R().face.shape = v; }),
       h('div.cc2-two', slider('Mandíbula', 'face.jaw', 0, 1, 0.01), slider('Queixo', 'face.chin', 0, 1, 0.01), slider('Maçãs do rosto', 'face.cheekbones', 0, 1, 0.01), slider('Sardas', 'face.freckles', 0, 1, 0.01)),
       h('div.cc2-h', 'Olhos'),

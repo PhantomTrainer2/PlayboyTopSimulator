@@ -3,7 +3,9 @@
 // Só no navegador (usa three via kit3d). Carregado junto com build/assetsCyber.js (ui/generatorDialog.js).
 // Desempenho: geometria por cor de vértice (kit3d.CM, uma malha por peça) e materiais compartilhados.
 import { registerPrimitive } from '../engine/primitives.js';
-import { PI, glow, M, grp, CM, box, cyl, sph } from './kit3d.js';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PI, glow, M, grp, CM, box, cyl, sph, geo, mat, rng } from './kit3d.js';
 
 const def = (id, d) => registerPrimitive('pack:' + id, { category: 'Cyberpunk', collider: 'box', ...d, label: d.label, icon: d.icon });
 const GLOW = (c, i = 2) => glow(c, i, '#111111');
@@ -176,11 +178,39 @@ def('cy-fire-escape', {
 
 // V7 (U-bairros, rodada 3): piso de quadra composto. r = [x, z, largura, profundidade] (x/z a partir do centro da
 // entidade), uma cor (c) e a espessura (t). Topo em y = 0. Uma malha só, cor por vértice (CM), sem colisão.
+// V7 (Z, desempenho): formato com cor e altura por retângulo. params.cs = paleta; r = [x, z, largura, profundidade, y(topo), ci]
+// (x/z a partir da origem da entidade, y absoluto do topo, ci = índice em cs). Usado pelo pós-passo de pisos soltos
+// (build/themeCity.js, mergeLooseFloors): uma malha por célula de 60 m e superfície. Sem cs, vale o formato antigo acima.
 def('cy-floors', {
   label: 'Piso de quadra (faixas)', icon: '⬛', collider: 'none', defaults: { r: [], c: '#33353a', t: 0.06 },
   build: p => {
-    const g = grp(); const r = Array.isArray(p.r) ? p.r : []; const c = p.c || '#33353a'; const t = Math.max(0.02, +p.t || 0.06);
+    const g = grp(); const t = Math.max(0.02, +p.t || 0.06);
+    if (Array.isArray(p.cs)) {
+      const r = Array.isArray(p.r) ? p.r : [], cs = p.cs;
+      CM(g, 'cyflm' + t + '|' + cs.join(',') + '|' + r.join(','), (add, k) => { for (let i = 0; i + 5 < r.length; i += 6) k.box(+r[i + 2], t, +r[i + 3], cs[r[i + 5]] || '#33353a', +r[i], +r[i + 4] - t, +r[i + 1]); }, 0.9, 0);
+      return g;
+    }
+    const r = Array.isArray(p.r) ? p.r : []; const c = p.c || '#33353a';
     CM(g, 'cyfl' + c + '|' + t + '|' + r.join(','), (add, k) => { for (let i = 0; i + 3 < r.length; i += 4) k.box(+r[i + 2], t, +r[i + 3], c, +r[i], -t, +r[i + 1]); }, 0.9, 0);
+    return g;
+  },
+});
+
+// V7 (Z, desempenho): poças de uma célula de 60 m numa malha só (mesmo material e forma de 'puddle' em assetsCyber.js).
+// r = [x, z, s, rot] a partir da origem da entidade (y = 0.084 fixo: 0,07 da rua + 0,014 da poça). Sem colisão.
+def('cy-puddles', {
+  label: 'Poças (célula)', icon: '💧', collider: 'none', surface: 'water', defaults: { r: [] },
+  build: p => {
+    const g = grp(); const r = Array.isArray(p.r) ? p.r : [];
+    const pg = geo('cpuddleg', () => { const sh = new THREE.Shape(); const rr0 = rng(3); for (let i = 0; i <= 14; i++) { const a = (i / 14) * PI * 2, rr = 0.5 * (0.7 + rr0() * 0.35); i ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } const sg = new THREE.ShapeGeometry(sh); sg.rotateX(-PI / 2); return sg; });
+    const m = mat('cpuddle', () => new THREE.MeshStandardMaterial({ color: '#0a0d14', roughness: 0.04, metalness: 0.85, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const parts = [], q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), mtx = new THREE.Matrix4(), E = new THREE.Euler();
+    for (let i = 0; i + 3 < r.length; i += 4) {
+      const s = +r[i + 2] || 2;
+      E.set(0, +r[i + 3] || 0, 0); q.setFromEuler(E); v.set(+r[i], 0.084, +r[i + 1]); s3.set(s, 1, s * 0.7);
+      parts.push(pg.clone().applyMatrix4(mtx.compose(v, q, s3)));
+    }
+    if (parts.length) { const mesh = new THREE.Mesh(mergeGeometries(parts, false), m); mesh.castShadow = false; mesh.receiveShadow = false; g.add(mesh); parts.forEach(x => x.dispose()); }
     return g;
   },
 });

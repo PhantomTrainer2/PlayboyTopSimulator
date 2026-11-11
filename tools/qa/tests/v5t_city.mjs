@@ -59,7 +59,7 @@ export default async ({ page, base, outDir, msgs }) => {
       const E = m.entities, has = re => E.filter(e => re.test(e.primitive || '')).length;
       rows.push({ type, size, n: E.length, layout: m.city.layout, placed: m.city.placed, wanted: m.city.wanted,
         tombs: has(/tombstone|cross-wood/), sarcophagus: has(/sarcophagus/), church: has(/church-altar/), catacombs: E.some(e => e.kind === 'note' && /Catacumbas|Túneis/.test(e.title || e.name)),
-        dungeonWalls: E.filter(e => e.kind === 'wall' && !e.groupId).length, ritual: has(/ritual-circle/), hanged: has(/hanging-body|cage-hanging/), grave: has(/grave-dirt/),
+        dungeonWalls: E.filter(e => e.kind === 'wall' && !e.groupId).length, ritual: has(/ritual-circle/), hanged: has(/hanging-body|cage-hanging/) + E.filter(e => e.kind === 'token' && /enforcad/i.test(e.name || '')).length /* V7: enforcado é token com física desde T3 */, grave: has(/grave-dirt/),
         decor: E.filter(e => e.horrorDecor).length, monsters: E.filter(e => e.monster).length, mood: m.scene.mood, fog: !!m.scene.environment?.fog?.enabled, npcs: E.filter(e => e.kind === 'token').length });
     }
     return rows;`, 300000)).r;

@@ -113,7 +113,10 @@ function haunt(res, o, R, { style, finalRoom = null }) {
   deco('candles-ritual', fin, cx + 0.9, cz + 0.4);
   // V7 (T, 3): o boneco enforcado virou um corpo de verdade (token com física, pendurado no teto); no centro, a
   // criatura invocada devora a vítima (cena em loop com um monstro aleatório do criador de terror)
-  if (fin.x1 - fin.x0 > 3.5) { const [hx, hy, hz] = B.V(fin.x0 + 0.9, by(fin), fin.z0 + 0.9); B.push(hangedToken(hx, hy, hz, hy + 2.95, R, { level: fin.L, groupId: B.groupId, name: st.victim + ' (enforcado)' })); }
+  // V7 (fechamento): o cômodo final pode ser estreito (layout em cruz) e a vila ficava sem enforcado; então o
+  // enforcado vai para o próprio final se couber, senão para o primeiro cômodo com 2,6 m de lado (sempre há um)
+  const hangRoom = fin.x1 - fin.x0 > 3.5 ? fin : [fin, ...rooms].find(r => r !== fin && Math.min(r.x1 - r.x0, r.z1 - r.z0) >= 2.6);
+  if (hangRoom) { const [hx, hy, hz] = B.V(hangRoom.x0 + 0.9, by(hangRoom), hangRoom.z0 + 0.9); B.push(hangedToken(hx, hy, hz, hy + 2.95, R, { level: hangRoom.L, groupId: B.groupId, name: st.victim + ' (enforcado)' })); }
   if (Math.min(fin.x1 - fin.x0, fin.z1 - fin.z0) > 3.2) {
     const [sx, sy, sz] = B.V(cx - 0.9, by(fin), cz + 0.6);
     for (const e of sceneTokens(R.chance(0.6) ? 'feed' : 'stab', sx, sy, sz, R.range(-Math.PI, Math.PI), R, { level: fin.L, groupId: B.groupId })) { if (e.corpse) e.name = st.victim; B.push(e); }

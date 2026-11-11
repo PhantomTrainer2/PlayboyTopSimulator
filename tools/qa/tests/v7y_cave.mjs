@@ -77,7 +77,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     return (async () => { ${code} })();`);
   await pEval(`await new Promise(r => setTimeout(r, 1200)); return 1;`);
   // entra na ATP da cidade (andando até o centro dela)
-  out.toCaveReq = await pEval(`return await s.request('token.move', { sceneId: '${sid}', id: '${tokId}', position: [${cAtp[0]}, 0, ${cAtp[2]}] });`);
+  // o cliente real grava a altura do chão (displayPos.y); a ATP do morro está a ~4 m, então y=0 cairia fora da faixa da área
+  out.toCaveReq = await pEval(`return await s.request('token.move', { sceneId: '${sid}', id: '${tokId}', position: [${cAtp[0]}, ${cAtp[1]}, ${cAtp[2]}] });`);
   await sleep(3500);
   out.inCave = await pEval(`const st = window.vtt.store; const t = st.state.scenes['${out.build.caveSid}']?.entities?.['${tokId}'];
     return { active: st.state.activeSceneId, inCave: !!t, pos: t?.position?.map(n => +n.toFixed(2)) || null, cityHas: !!st.state.scenes['${sid}']?.entities?.['${tokId}'] };`);

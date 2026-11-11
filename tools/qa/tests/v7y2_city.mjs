@@ -66,7 +66,7 @@ export default async ({ page, base, outDir, msgs }) => {
     for (const [id, h] of Object.entries(houses)) {
       if (!h.pts.length) continue;
       nHouse++;
-      const phi = ((h.ang % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2), c = Math.cos(phi), s = Math.sin(phi);
+      const phi = ((-h.ang % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2), c = Math.cos(phi), s = Math.sin(phi); // V7-Y8: sinal -ângulo (como em fitMedievalRelief)
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (const [x, z] of h.pts) { const lx = x * c - z * s, lz = x * s + z * c; x0 = Math.min(x0, lx); x1 = Math.max(x1, lx); z0 = Math.min(z0, lz); z1 = Math.max(z1, lz); }
       let dev = 0;

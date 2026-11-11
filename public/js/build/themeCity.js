@@ -19,10 +19,11 @@ import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import './themeFeudal.js'; // Japão feudal (vila)
 import './cyberTowers.js'; // V7 (U, 2): arranha-céu barato (uma malha por prédio)
+import { buildCyberGraph } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
-import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
-import { cyberFillBlock } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
+import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
+import { cyberFillBlock, cyberRegion } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
 
 // ------------------------------------------------------------------ nomes
@@ -226,7 +227,8 @@ function tokyoStreet(ctx) {
     const [vx, vz] = facadeAt(p, u, 0.55);
     if (R.chance(0.6)) put(ctx, 'vending-jp', vx, p.baseY, vz, face, { name: 'Máquina de bebidas', extra: { interact: { type: 'shop', state: 'closed', shop: VEND_SHOP(R) } }, params: { color: R.pick(['#e8edf2', '#d62828', '#1d3557', '#e8edf2']) } }, 0.05);
     if (p.it.kind === 'jp-izakaya' || p.it.kind === 'jp-ramen') for (const du of [0.38, 0.62]) { const [lx, lz] = facadeAt(p, du, 0.25); item(ents, 'chochin', lx, p.baseY, lz, face, { params: { text: p.it.kind === 'jp-ramen' ? '麺' : '酒', y: 2.5 } }); }
-    if (bikes < 3 && R.chance(0.3)) { bikes++; const [bx, bz] = facadeAt(p, u < 0.5 ? 0.3 : 0.7, 1.2); const b = itemBox('veh:bicycle', bx, bz, face + Math.PI / 2, 0.1); if (!ctx.occ.some(q => overlap(b, q))) { ctx.occ.push(b); ents.push(vehicleEntity('bicycle', [r3(bx), r3(p.baseY + 0.02), r3(bz)], r3(face + Math.PI / 2), { color: R.pick(['#1f7a46', '#c8202a', '#2a4f8a', '#e8e8e4', '#202020']) })); } }
+    // V8: bicicletas estacionadas numa peça só (bike-rack, 3 a 5 bicicletas por suporte); antes eram veículos soltos
+    if (bikes < 6 && R.chance(0.3)) { const [bx, bz] = facadeAt(p, u < 0.5 ? 0.3 : 0.7, 1.2); if (put(ctx, 'bike-rack', bx, p.baseY, bz, face, { params: { n: R.int(3, 5) } }, 0.05)) bikes++; }
     if (R.chance(0.3)) { const [tx, tz] = facadeAt(p, R.chance(0.5) ? 0.02 : 0.98, 0.7); put(ctx, R.pick(['trash-bags', 'mailbox-jp', 'potted-plant']), tx, p.baseY, tz, face, {}, 0.05); }
     // V7 (bloco 3): tanuki/kitsune de pedra e gatos nas fachadas (pouca chance: decoração de rua)
     // V7 (V2): mais chance (portas de izakaya, lámen e lojas da rua: estátua ou gato sentado ao lado da porta)
@@ -237,6 +239,8 @@ function tokyoStreet(ctx) {
   tokyoAlleys(ctx, put);
   tokyoRoadExtras(ctx, put);
   tokyoTrafficLights(ctx, put);
+  // V8 (Tóquio vivo, passo 3): corvos nos postes, tampas de bueiro com vapor, hokora, pachinko e trem parado
+  tokyoLife(ctx, put, facadeAt, FACE);
   // carrinhos de lámen (yatai) com vendedor e clientes sentados conversando
   const nY = [1, 2, 3][ctx.si];
   for (let k = 0, t = 0; k < nY && t < 40; t++) {
@@ -248,10 +252,10 @@ function tokyoStreet(ctx) {
     ctx.occ.push(box(x, z, 2.4));
     const shop = { kind: 'restaurant', name: 'Yatai de lámen', style: 'modern', items: [it('ramen', 'Lámen shoyu', '🍜', 8, 'Comida', { spawn: 'food-ramen' }), it('gyoza', 'Gyoza', '🥟', 5, 'Comida'), it('cerveja', 'Cerveja', '🍺', 5, 'Bebidas', { spawn: 'food-beer' })] };
     item(ents, 'ramen-yatai', x, 0.06, z, Math.PI, { name: 'Carrinho de lámen', extra: { interact: { type: 'shop', state: 'closed', shop } } });
-    const v = F.add(x, 0.06, z + 1.0, { role: 'vendor', name: `${F.first(false)} (yatai)`, show: true, facing: -Math.PI / 2, extra: { shop } });
-    const talkers = [v];
-    for (const dx of [-0.6, 0, 0.6]) { const st = item(ents, 'stool', x + dx, 0.06, z - 1.15, 0, {}); /* virado para o yatai */ if (R.chance(0.55)) { const t2 = F.sit(st, { role: 'diner', name: `${F.first(R.chance(0.5))} (cliente)` }); if (t2) talkers.push(t2); } }
-    F.talk(talkers);
+    // V8: cozinheiro na chapa (svc_grill) e clientes sentados comendo, bebendo ou lendo (svc_eat etc.). Sem F.talk:
+    // a conversa tira a animação de serviço (ela só age com o NPC parado e sem atividade social).
+    F.add(x, 0.06, z + 1.0, { role: 'cook', name: `${F.first(false)} (yatai)`, show: true, facing: -Math.PI / 2, extra: { shop } });
+    for (const dx of [-0.6, 0, 0.6]) { const st = item(ents, 'stool', x + dx, 0.06, z - 1.15, 0, {}); /* virado para o yatai */ if (R.chance(0.7)) F.sit(st, { role: 'customer', name: `${F.first(R.chance(0.5))} (cliente)` }); }
     k++;
   }
   // casas com telha japonesa (kawara)
@@ -289,18 +293,23 @@ function cyberStreet(ctx) {
   for (const e of ents) if (e.kind === 'window') e.lit = true;
   const cross = crossings(segs);
   // neon nas fachadas (acima da porta e na quina), ar-condicionado
+  const maxD = cyMaxDist(ctx);
   for (const p of built) {
     const K = CITY_KINDS[p.it.kind];
     const face = FACE[p.side];
     const sg = CY_SIGNS[p.it.kind] || (K.house ? CY_SIGNS.apartment : CY_SIGNS.shop);
+    // V7 (Z, item 2 bairros): cor das fachadas e do neon vêm da região da quadra (texto e modo do letreiro seguem o tipo)
+    const pal = CY_DISTRICT[p.blk?.region || cyberRegion(p.blk, maxD)];
+    const sc = R.pick(pal.neon);
+    if (p.res?.entities) { const wc = R.pick(pal.wall); for (const e of p.res.entities) if (e.kind === 'wall' && /externa/.test(e.name || '')) e.color = wc; }
     const [sx, sz] = facadeAt(p, 0.5, 0.3);
     // V7 (U3, 4): letreiro animado só na loja (térreo); prédio de moradia já tem o letreiro estático da fachada (menos objetos animados)
-    if (p.it.kind !== 'nightclub' && !K.house) item(ents, 'neon-anim', sx, p.baseY, sz, face, { params: { text: sg[0], color: sg[1], mode: sg[2], w: 3.2, y: 3.5 } }); // a boate já tem o dela
+    if (p.it.kind !== 'nightclub' && !K.house) item(ents, 'neon-anim', sx, p.baseY, sz, face, { params: { text: sg[0], color: sc, mode: sg[2], w: 3.2, y: 3.5 } }); // a boate já tem o dela
     // V7 (U): fachada cyberpunk (pele de janelas acesas, letreiro vertical, LED, neon no topo e brilho de cor no chão):
     // uma árvore por prédio, sem luz real. Altura = andares do prédio; a pele cobre só os andares de cima.
     const r0 = p.rect, fw = (p.side === 'S' || p.side === 'N') ? r0.x1 - r0.x0 : r0.z1 - r0.z0;
     const [fx, fz] = facadeAt(p, 0.5, 0);
-    item(ents, 'cyber-facade', fx, p.baseY, fz, face, { params: { w: r3(Math.min(fw, 60) - 0.6), h: r3(Math.max(1, p.it.floors || 1) * 3), base: p.baseY, neon: sg[1], glow: 4 } });
+    item(ents, 'cyber-facade', fx, p.baseY, fz, face, { params: { w: r3(Math.min(fw, 60) - 0.6), h: r3(Math.max(1, p.it.floors || 1) * 3), base: p.baseY, neon: sc, glow: 4 } });
     if (R.chance(0.6)) { const ex = R.pick(CY_EXTRA); const [ex2, ez2] = facadeAt(p, R.chance(0.5) ? 0.12 : 0.88, 0.3); item(ents, 'neon-anim', ex2, p.baseY, ez2, face, { params: { text: ex[0], color: ex[1], mode: ex[2], w: 2.2, y: 4.6 + (p.it.kind === 'apartment' ? 6 : 0) } }); }
     if (R.chance(0.5)) { const [ax, az] = facadeAt(p, R.range(0.2, 0.8), 0.2); item(ents, 'ac-unit', ax, p.baseY + 3.1, az, face, { collider: 'none' }); }
     if (!K.house && R.chance(0.5)) { const [vx, vz] = facadeAt(p, R.chance(0.5) ? 0.1 : 0.9, 0.55); put(ctx, 'vending-jp', vx, p.baseY, vz, face, { name: 'Máquina de bebidas', extra: { interact: { type: 'shop', state: 'closed', shop: VEND_SHOP(R) } }, params: { color: R.pick(['#15161c', '#2b1d3a']) } }, 0.05); }
@@ -384,15 +393,92 @@ function cyberTower(b, ctx) {
   const w = clamp((I.x1 - I.x0) * 0.5, 10, 16), d = clamp((I.z1 - I.z0) * 0.5, 10, 16);
   b.used.push({ x0: cx - w / 2 - 1, x1: cx + w / 2 + 1, z0: cz - d / 2 - 1, z1: cz + d / 2 + 1 });
   // V7 (U, 2): zonas — centro = corporativo (torres altas, espiras, helipad); meio = misto; borda = industrial/destruído
-  const z = b.dist < 110 ? 'corp' : b.dist < 200 ? 'mid' : 'edge';
-  const P = z === 'corp' ? { h: [120, 180], sil: ['setback', 'spire', 'twin'], pad: 0.5, dmg: 0.02 } : z === 'mid' ? { h: [60, 120], sil: ['slab', 'twin', 'setback'], pad: 0.2, dmg: 0.1 } : { h: [20, 55], sil: ['slab', 'slab', 'setback'], pad: 0, dmg: 0.4 };
+  // V7 (Z, item 2 bairros): a mesma região da quadra (cyberRegion) manda na altura e no perfil; antes era outra conta de distância
+  const P = CY_TOWER[cyberRegion(b, cyMaxDist(ctx))];
   item(ents, 'cyber-tower', cx, 0.06, cz, 0, { name: 'Arranha-céu', params: { w: r3(w), d: r3(d), h: r3(R.range(P.h[0], P.h[1])), sil: R.pick(P.sil), pad: R.chance(P.pad), dmg: R.chance(P.dmg), neon: R.pick(NEONS) } });
   return true;
 }
+// V7 (Z, item 2 bairros): cada região tem altura/perfil das torres, cor das fachadas e paleta de neon próprias.
+// Corporativo (centro): azul e branco, torres altas e esbeltas. Entretenimento (anel do meio): magenta/ciano/amarelo.
+// Docas: laranja e ferrugem, contêineres. Industrial: cinza com âmbar. Favela: verde-oliva e ocre, barracos. Ruínas: escuro, destruído.
+const CY_TOWER = {
+  corp: { h: [120, 180], sil: ['setback', 'spire', 'twin'], pad: 0.5, dmg: 0.02 },
+  neon: { h: [70, 120], sil: ['slab', 'twin', 'setback'], pad: 0.25, dmg: 0.05 },
+  docks: { h: [30, 70], sil: ['slab', 'slab', 'setback'], pad: 0, dmg: 0.25 },
+  industrial: { h: [30, 70], sil: ['slab', 'setback'], pad: 0, dmg: 0.3 },
+  favela: { h: [14, 36], sil: ['slab', 'setback'], pad: 0, dmg: 0.3 },
+  ruins: { h: [12, 40], sil: ['slab'], pad: 0, dmg: 0.6 },
+};
+export const CY_DISTRICT = {
+  corp: { wall: ['#d9e3ef', '#2d5fa6', '#9fb6cf', '#e9eef5'], neon: ['#00d4ff', '#4da6ff', '#e8f4ff', '#2bffb8'] },
+  neon: { wall: ['#2b1a3d', '#3b2450', '#4a2a4f', '#24203a'], neon: ['#ff2fb0', '#00e5ff', '#ffd23f', '#9b5cff', '#ff4d9d'] },
+  docks: { wall: ['#8a4a22', '#a85a2a', '#6e3b1e', '#7a5a3a'], neon: ['#ff8a1f', '#ffd23f', '#ff5a1f', '#ffb000'] },
+  industrial: { wall: ['#4a4d52', '#5a5b5e', '#3c3f44', '#55504a'], neon: ['#ffb000', '#ff7a00', '#ffd23f'] },
+  favela: { wall: ['#5f6b3a', '#8a6a2a', '#6a5a3a', '#7a7a4a'], neon: ['#7dff3a', '#ffb000', '#b6ff00', '#ff9a3a'] },
+  ruins: { wall: ['#3a3530', '#4a4238', '#2e2b28', '#544a40'], neon: ['#ff2a2a', '#c21f1f', '#ff7a4a'] },
+};
+const cyMaxDist = ctx => Math.max(1, ...ctx.blocks.map(q => q.dist));
+
 /** V7 (U, 1-2): preenche a área livre de uma quadra (lotes por região e faixas de piso) — build/cyberBlocks.js. */
 function cyberFill(b, ctx) {
   const maxDist = Math.max(1, ...ctx.blocks.map(q => q.dist));
   return cyberFillBlock(b, ctx, { floor: (...a) => floor(ctx.ents, ...a), item: (id, x, y, z, rot, o) => item(ctx.ents, id, x, y, z, rot, o) }, maxDist);
+}
+
+/** V7 (Z, item 2 desempenho): poças soltas (pack:puddle) de cada célula de 60 m viram uma malha só (pack:cy-puddles). */
+export function mergePuddles(ents, cell = 60) {
+  if (globalThis.__cyNoMerge || globalThis.__cyNoPud) return ents; // __cyNoPud: só para o A/B separado das poças
+  const out = [], cells = new Map();
+  for (const e of ents) {
+    if (!(e.kind === 'prop' && e.primitive === 'pack:puddle' && !e.groupId && e.position && Math.abs(e.position[1] - 0.07) < 1e-6 && (e.scale ? e.scale.every(v => v === 1) : true))) { out.push(e); continue; }
+    const kx = Math.floor(e.position[0] / cell), kz = Math.floor(e.position[2] / cell), k = kx + ',' + kz;
+    if (!cells.has(k)) cells.set(k, { kx, kz, r: [], surf: e.surface || 'water', y: e.position[1] });
+    cells.get(k).r.push(r3(e.position[0] - (kx + 0.5) * cell), r3(e.position[2] - (kz + 0.5) * cell), r3(+e.params?.s || 2), r3(e.rotation?.[1] || 0));
+  }
+  for (const c of cells.values()) {
+    const ox = (c.kx + 0.5) * cell, oz = (c.kz + 0.5) * cell;
+    out.push(createEntity('prop', { name: 'Poças', primitive: 'pack:cy-puddles', params: { r: c.r }, position: [r3(ox), 0, r3(oz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: c.surf }));
+  }
+  return out;
+}
+
+/**
+ * V7 (Z, item 2 desempenho): pisos soltos (ruas, calçadas, pátios de lote; sem groupId, sem rotação) viram uma malha
+ * por célula de 60 m e por superfície (cy-floors com cor e altura por retângulo). Retângulos são recortados nas bordas
+ * das células: nenhuma malha passa de 60 m (faixa inteira piora o culling). A entidade de piso some; o chão continua
+ * sendo malha de superfície (surfaceHeightAt lê o conteúdo da entidade cy-floors). Desligável: window.__cyNoMerge (teste A/B).
+ */
+const CY_FLOOR_COL = { stone: '#5d6068', concrete: '#4a4d56', asphalt: '#2e3035', planks: '#6b4f33', tiles: '#8a8f98' };
+export function mergeLooseFloors(ents, cell = 60) {
+  if (globalThis.__cyNoMerge) return ents;
+  const out = [], cells = new Map();
+  let nIn = 0;
+  for (const e of ents) {
+    const ok = e.kind === 'prop' && e.primitive === 'floor' && !e.groupId && !e.roof && !(e.rotation?.[1]) && !((e.level ?? 0) > 0) && e.collider === 'none' && e.position && !(e.interact?.type && e.interact.type !== 'none') && (e.scale ? e.scale.every(v => v === 1) : true);
+    if (!ok) { out.push(e); continue; }
+    nIn++;
+    const p = e.params || {}, hw = (+p.w || 1) / 2, hd = (+p.d || 1) / 2, cx = e.position[0], cz = e.position[2], y = e.position[1];
+    const surf = e.surface || 'stone', col = p.color || CY_FLOOR_COL[p.material] || CY_FLOOR_COL.concrete;
+    const kx0 = Math.floor((cx - hw) / cell), kx1 = Math.floor((cx + hw - 1e-6) / cell), kz0 = Math.floor((cz - hd) / cell), kz1 = Math.floor((cz + hd - 1e-6) / cell);
+    for (let kx = kx0; kx <= kx1; kx++) for (let kz = kz0; kz <= kz1; kz++) {
+      const x0 = Math.max(cx - hw, kx * cell), x1 = Math.min(cx + hw, (kx + 1) * cell), z0 = Math.max(cz - hd, kz * cell), z1 = Math.min(cz + hd, (kz + 1) * cell);
+      if (x1 - x0 < 0.05 || z1 - z0 < 0.05) continue;
+      const key = kx + ',' + kz + '|' + surf;
+      if (!cells.has(key)) cells.set(key, { kx, kz, surf, rects: [], cols: [] });
+      const c = cells.get(key);
+      let ci = c.cols.indexOf(col); if (ci < 0) { ci = c.cols.length; c.cols.push(col); }
+      c.rects.push([x0, z0, x1, z1, y, ci]);
+      if (/Rua|Avenida/.test(e.name || '')) c.street = true; // nome da célula: os testes acham a rua como antes
+      if (!c.name) c.name = e.name || 'Pátio';
+    }
+  }
+  if (!nIn) return ents;
+  for (const c of cells.values()) {
+    const ox = (c.kx + 0.5) * cell, oz = (c.kz + 0.5) * cell;
+    const r = []; for (const [x0, z0, x1, z1, y, ci] of c.rects) r.push(r3((x0 + x1) / 2 - ox), r3((z0 + z1) / 2 - oz), r3(x1 - x0), r3(z1 - z0), r3(y), ci);
+    out.push(createEntity('prop', { name: c.street ? 'Rua' : c.name || 'Pátio', primitive: 'pack:cy-floors', params: { r, cs: c.cols, t: 0.06 }, position: [r3(ox), 0, r3(oz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: c.surf }));
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ geradores
@@ -413,6 +499,8 @@ function genCyberV6(o, R) {
   const res = genCityV5({ ...o, theme: 'cyber', night: true, road: 10, auto: AUTO_CYBER, names: THEME_NAMES.cyber, extraBlocks, hooks: { street: cyberStreet, park: cyberMarket, vacant: cyberTower, fill: cyberFill } }, R);
   const s = res.scene;
   s.name = 'Cyberpunk';
+  // V7 (item 26): grafo de ruas para o tráfego de carros (scene.traffic; sem aleatoriedade, o mapa não muda)
+  s.traffic = buildCyberGraph(res.roadSegs); delete res.roadSegs;
   // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom com limiar baixo (néon sem luz branca)
   s.environment = { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
     // V7 (U-atmosfera2): cor da névoa por quadrante (ciano/magenta/verde/laranja, sem custo extra) e cor da chuva ácida (só tinge a gota)
@@ -421,6 +509,8 @@ function genCyberV6(o, R) {
   s.vision = { fogOfWar: true, globalLight: false };
   s.background = { color: '#14121a' };
   res.entities.push(createEntity('note', { name: 'Entrada', title: R.pick(['Distrito 9', 'Kabukichō 2088', 'Setor Néon', 'Baixa Night City']), text: 'Chuva ácida, neon refletindo nas poças, hologramas nas esquinas e drones vigiando de cima.', icon: '🌃', position: [0, 0, r3(s.bounds.minZ + s.bounds.size - 30)], hidden: false, level: 0 }));
+  // V7 (Z, item 2): pisos soltos viram malhas por célula de 60 m (depois de tudo que mexe nas entidades)
+  res.entities = mergePuddles(mergeLooseFloors(res.entities));
   return res;
 }
 

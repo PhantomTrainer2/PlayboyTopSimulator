@@ -394,3 +394,52 @@ Relatório por item: `docs/RELATORIO_V6.md`. Notas e relatórios dos pacotes: `t
 | Mestre e interação (C) | `shared/{reach,gmAreas}.js`, `mods/{reach,stow,gmAreas}.js`, `server/mods/{reach,stow,gmAreas}.js`, `engine/interaction.js`, `engine/thirdPerson.js` | `reach`: linha da mão ao objeto contra paredes/portas/janelas (cliente + messageGuard até 4,2 m). `stow`: tecla B, `inv.pickStow`/`inv.stow`. `gmAreas`: área travada (colisão + servidor) e ATPn (numeração da mesa, destino entre cenas, sem ping-pong). Busca de hover limitada (~16/s, só com o mouse solto). |
 | Geradores e assets (D) | `engine/{generators,assetPack,assetPack2}.js`, `build/{kit3d,foodAssets,establishments,city,fromDrawing,church,medieval,monsterCamp,dungeonPuzzles,horror}.js`, `places/assets.js` | `roomOpenings`: passagem aberta reserva o vão inteiro; `torch-wall` com a origem no chão (suporte a 1,55 m); `pack:lantern-post` em praças; `params.set:false` em mesas com comida servida; ~20 assets com menos triângulos. Varredores: `tests/v6d_{dups,school,torches,assets}.mjs`. |
 | Mapas temáticos e NPCs especiais (E) | `build/{themeCity,themeFeudal}.js`, `build/city.js` (ganchos de tema), `npc/{eggCatalog,easterEggs}.js`, `mods/easterEggs.js`, `server/mods/easterEggs.js`, `engine/proceduralTextures.js` (`roof-kawara`) | Tóquio/Cyberpunk sobre a cidade da V5; Japão feudal como vila nova. `applyEasterEggs(entities, ctx)` antes de criar todo mapa gerado: 1/100 por NPC, 1/100 por grupo (elenco), 1 de cada por cena; `settings.easterEggs` (só o mestre). |
+
+## Expansão V7 ("Caludio V4")
+
+Relatório por item: `docs/RELATORIO_V7.md`. Notas e relatórios dos pacotes (com testes e medições): `tools/qa/v7/agents.md`.
+Os arquivos abaixo são os que a V7 criou ou mudou de forma relevante; o caminho é relativo a `public/js/` quando não
+começa com `server/` ou `tools/`.
+
+| Área | Arquivos | Notas |
+|---|---|---|
+| Lançador e acesso (item 0) | `tools/launcher/Launcher.cs`, `tools/launcher/build.ps1`, `PlayboyTop Simulator.exe` (raiz), `Guia de uso.txt`, `tools/share.js` | Lançador em C# compilado com o csc do .NET Framework. Acha o Node (runtime portátil, PATH ou Program Files), faz `npm install` na 1ª vez, liga o servidor e abre o navegador. `share.js` grava o link em `data/tunnel-url.txt`; `/api/info` devolve `tunnel`. `--teste` liga, confere e desliga. |
+| Câmera de mira e lanterna (item 1) | `mods/aim.js` (`install`), `characters/aimPose.js` (`aimCode`, `parseAim`, `armTowards`, `applyAimPose`, `flashlightHand`, `aimArm`) | Mira enviada como código compacto (`aimCode`) para os outros jogadores verem o mesmo ângulo. Lanterna presa na mão (`flashlightHand`). Tecla Y em `engine/keys.js`. |
+| Combate e finalizações (item 44) | `characters/combatAnims.js`, `gore/glory.js`, `engine/actionMode.js` (`applyHit`) | Combate com peso por tipo de arma. A checagem da finalização (`app.glory.check`) sai antes do dano; o servidor decide quem escolhe. Sangue sai na direção do golpe (`destruction/blood.js`, `installBlood`). |
+| Desempenho da mesa (itens 4 e 5; pacote P) | `engine/vision.js` (névoa: só recalcula o que mudou), `engine/instancing.js` (`class Instancing`), `engine/staticLots.js` (`class StaticLots`), `mods/cityLod.js` (`install`), `engine/sceneManager.js` (getters `staticLots` e `instancing`), `engine/entities/propView.js` (`markDirty`) | `Instancing` só liga com `settings.instancing === true` (padrão: desligado). `StaticLots` roda com `settings.staticLots !== false`, mas as predefinições de qualidade (`engine/renderer.js`, `QUALITY_PRESETS`) trazem `false`: fica desligado. `cityLod`: prop de interior ou pequeno a mais de 110 m sai da cena; sombra de carro some a mais de 30 m (`VEH_SHADOW`). |
+| Inventário, dinheiro, fichas e movimento (itens 8 a 13, 27) | `mods/invlink.js` ("Abrir como mochila", "Dar dinheiro"), `mods/itemlib.js`, `mods/dragLimit.js` (velocidade de arrasto), `mods/shelves.js` ("Pegar produtos") | Mochila e ficha usam a mesma lista de itens e a mesma carteira. `dragLimit` tem a regra de velocidade; o servidor confere a posição. Fichas privadas ficam no servidor (`requireGM`/`isGM`). |
+| Mapas de terror (itens 3, 20 a 23) | `build/horror.js`, `build/horrorCity.js`, `build/horrorDecor.js`, `build/assetsHorror.js`, `mods/horrorScenes.js` ("Cena macabra", "Prender o corpo"), `gore/death.js`, `gore/config.js` (ragdoll), `horror/acts.js` | Cenas em loop entre dois tokens; corpos ragdoll e enforcados (tokens com corda) no menu do mestre. Balanço físico só no cliente (não é salvo). |
+| Cidade cyberpunk (itens 2 e 26) | `build/cyberBlocks.js` (`cyberRegion`, `lotCover`, `cyberFillBlock`), `build/cyberBlockAssets.js` (primitiva `pack:cy-floors`), `build/cyberTowers.js`, `build/cyberShops.js`, `build/cyberAtmos.js` (`cyberAtmosStreet`), `mods/cyberAtmos.js` (`buildBed`, `playSiren`, `scheduleBar`), `server/mods/cyberAtmos.js` (`register`), `npc/cyberFolk.js` (`CYBER_FOLK`, `cyberFolkRecipe`) | Atmosfera (horizonte, relâmpagos, monotrilho, chuva ácida, névoa por zona) e sons gerados no navegador, com ajustes por categoria. Piso de cada quadra em uma peça só (`pack:cy-floors`). Carros em movimento: não feitos. |
+| Japão e Tóquio (itens 7, 18, 19) | `build/assetsAsia.js` (`def('sakura')`, `kind`: jovem, velha, chorao), `build/tokyoAlleys.js` (becos e lanternas), `build/themeFeudal.js`, `build/themeCity.js` | Cerejeira com copa de tufos em 5 tons e cor por vértice (3 malhas por árvore). Campos de flores ampliados no feudal. |
+| Estabelecimentos (itens 25 a 39) | `build/establishments.js`, `places/superFloor.js` (`SUPER_SECTIONS`), `places/assets.js` (gôndola sem sombra de produto), `engine/assetStalls.js` (`buildStall`, `stallParamsFor`), `places/stallGoods.js` (`stallGoodsOf`), `mods/stalls.js`, `server/mods/stalls.js` (`register`), `characters/serviceAnims.js` (`serviceAnims`), `mods/serviceAnims.js`, `mods/clinicPeople.js`, `places/clubMusic.js` (`installClubMusic`), `characters/clubAnims.js`, `mods/clubAnims.js`, `build/school.js` (`schoolPlan`), `places/assetsSchool.js`, `build/hospital.js` (`hospitalPlan`), `places/assetsHospital.js` | Barracas de feira: 17 tipos, cada uma montada em três partes. Animações de serviço (`svc_restock`, `svc_basket`), de boate (`club_dj`, `club_guard`) e de clínica. Escola e hospital com plano por andar (`schoolPlan`, `hospitalPlan`). |
+| Torres e estátuas (itens 17 e 24) | `build/towers.js` (`TOWER_KINDS`, `buildTower`), `engine/assetStatues.js` (`statueParams`; colocada pelo gerador de cidade em `build/city.js`) | Torres entráveis com porta, escada e conteúdo por andar; só as torres dos portões têm conteúdo completo. |
+| Relevo, fosso e caverna (itens 16 e 40) | `build/relief.js`, `build/medievalRelief.js`, `build/medieval.js`, `build/caveLink.js` (`linkCave`) | Relevo com colinas em platôs. Fosso é um anel de água (`Fosso`) com `moatDist` nas regras de posicionamento. `linkCave` cria a cena da caverna depois da cidade e liga por área de teleporte (ATP). |
+| Veículos (itens 41 e 42) | `vehicles/cargo.js` (carga do porta-malas, `mergeStatic`), `shared/vehicleParts.js` (`engineOf`, `partsOf`, `partsEffects`, `wearParts`), `vehicles/engineView.js` (`installEngineView`: `openEngine`, `inspectEngine`, `partAction`), `vehicles/controls.js` ("Inspecionar motor") | Motores: i4, v6, v8, diesel, moto, ev, piston, marine, turbine. Servidor: `veh.part.action` — o mestre troca e repara; jogador só inspeciona perto do seu token. |
+| Personagens (item 46 e easter eggs) | `characters/paint/hair.js` (grisalho, cortes), `characters/paint/clothes.js` (`PATTERNS`, `patternFill`), `characters/catalog.js` (peças, `OUTFIT_SETS`, calçados), `npc/cityFolk.js` (`randomRecipe`), `npc/eggCatalog.js`, `ui/charCreator.js` (aba Corpo: tipo de corpo) | Estilo "Anime / Toon" é o padrão; "Clássico (pintado)" continua disponível. `randomRecipe` escolhe o tipo por hash da semente, sem consumir `rnd()`, então personagens salvos não mudam. |
+| Mapa e personagem por imagem (Bug.jpeg) | `build/imageMap.worker.js`, `build/imageMap.js`, `ui/generatorDialog.js` | Tipo automático (planta de traços ou battlemap colorida), grade da imagem e "fora do desenho" (rocha ou chão). |
+
+### Regras de desempenho da V7
+
+- Efeitos ligam por `uniform` ou por flag; nunca se troca a variante de shader de um material que já está na tela.
+- Recursos de agrupamento (`StaticLots` para construções, `Instancing` para objetos repetidos) ficam desligados por
+  padrão enquanto o ganho medido for pequeno. Quando ligados, se o WebGL der erro, o recurso se desliga sozinho na
+  sessão (`logLimited` avisa uma vez).
+- Objetos que saem do lote ou do grupo chamam `markDirty` antes de serem descartados. Props selecionados ou em edição
+  saem do grupo na hora.
+- Objetos novos passam por `app.scenes.warmObject` antes de aparecer; a névoa só recalcula o que mudou.
+- Medição: `draw calls` com o contador `callsFull` (pré-passe incluído, `tests/v7ub_attr.mjs`). Compare A/B na mesma
+  rodada, porque a máquina de testes tem ruído de ±3 a 5 ms.
+
+### Ganchos novos
+
+- `app.vehicles.openEngine(vid)` e `inspectEngine(vid, tokenId?)`: visão do motor (`vehicles/engineView.js`).
+- `app.glory.check`: checagem de finalização antes do dano (`engine/actionMode.js`).
+- `ctx.staticLots?.()` e `ctx.instancing?.()` em `propView.js` e `structureViews.js`: avisam quando uma malha entra ou sai do lote.
+- `settings.staticLots` e `settings.instancing` (Ajustes → Gráficos, ver `ui/panels/settingsPanel.js`). A atmosfera cyberpunk tem painel próprio do mestre ("🌃 Atmosfera cyberpunk (mestre)") em `mods/cyberAtmos.js`.
+
+### Pendências técnicas da V7
+
+- `tools/qa/v6/assemble_readme.py` corta o README a partir de "Versão 6": rodá-lo de novo apaga a Versão 7. Use
+  `tools/qa/v7/assemble_readme.py`, que troca só a seção da V7 e preserva V5 e V6.
+- Carros em movimento (item 26) exigem grafo de ruas e simulação no servidor; ainda não existe.
+- Warhammer (item 45): não iniciado.

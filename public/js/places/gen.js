@@ -9,6 +9,8 @@ import {
 } from '../engine/generators.js';
 import { assemble, MALL_STORES, registerEstablishment } from '../build/establishments.js';
 import '../build/themes.js'; // konbini/cyberpunk registrados antes (prateleiras de produtos e boate no cyberpunk)
+import '../build/garage.js'; // V7 (X3, 42): oficina mecânica (🏠 'garage')
+import '../build/cyberGarage.js'; // V7 (X3, 42): garagem cyberpunk (🏠 'cybergarage')
 import { SHOPS } from '../build/catalog.js';
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
@@ -517,7 +519,11 @@ T('club-hall', { label: 'Salão da boate (grande)', hub: true, windows: false, f
 T('club-camarote', { label: 'Camarote (mezanino)', hub: false, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, lights: () => {}, furnish(ctx) {
   const { F, R } = ctx;
   const i = F.inner, cx = (i.x0 + i.x1) / 2, zf = i.z1; // a grade fica em zf; o sofá de costas para a grade, virado para o salão (rot 0 = +Z)
-  const sofa = F.place('sofa', cx, zf - 1.0, 0, { pad: 0.02 });
+  // V7 (fechamento): o sofá às vezes não cabe na posição ideal (o camarote saía com 1 convidado, não 2): tenta outras
+  // distâncias da grade e, por último, põe à força (o sofá entra no cômodo, que é do mezanino)
+  let sofa = null;
+  for (const dz of [1.0, 0.8, 1.2, 0.6]) if ((sofa = F.place('sofa', cx, zf - dz, 0, { pad: 0.02 }))) break;
+  if (!sofa) sofa = F.place('sofa', cx, zf - 1.0, 0, { pad: 0.02, force: true });
   const t = F.place('coffee-table', cx, zf - 2.3, 0, { pad: 0.02 });
   if (t) for (const k of [-0.25, 0.25]) F.deco('food-wine', t.x + k, t.z, 0, { y: 0.45 });
   if (sofa) npc(ctx, cx - 1.1, zf - 0.6, 0, `Convidado ${R.pick(NAMES)}`, 'vip');

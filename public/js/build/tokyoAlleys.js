@@ -5,6 +5,7 @@
 // Tudo com primitivas que já existem (sem geometria nova por quadro) e com um teto por mapa (desempenho).
 import { r3 } from '../engine/generators.js';
 import { cityItem as item } from './city.js';
+import { createEntity } from '../shared/entities.js';
 
 // palavras curtas (2–3 caracteres) e cores vivas, parecidas com as de Shinjuku/Shibuya
 const ALLEY_WORDS = ['酒場', '食堂', '喫茶', '寿司', '電器', '薬局', '書店', '古着', '焼鳥', '雀荘'];
@@ -73,6 +74,8 @@ export function tokyoAlleys(ctx, put) {
     for (let q = 0; q < nL; q++) {
       const off = nL === 1 ? 0 : (q ? 1.4 : -1.4);
       const lx = alongZ ? cx : cx, lz = alongZ ? cz + off : cz;
+      // V7 (V4, 3): sem chōchin em cima de outro (a lanterna da fachada do izakaya/lámen já pode estar ali)
+      if (ents.some(e => e.primitive === 'pack:chochin' && Math.abs(e.position[0] - lx) < 0.6 && Math.abs(e.position[2] - lz) < 0.6)) continue;
       item(ents, 'chochin', lx, baseY, lz, 0, { params: { text: rr.pick(['酒', '灯', '祭', '麺']), y: 2.7 } });
     }
     if (alongZ) item(ents, 'power-wires', P.L.x1, 0.06, cz, Math.PI / 2, { params: { l: r3(P.gap), sag: 0.25, n: 2, y: 6.6 } });
@@ -126,4 +129,77 @@ export function tokyoTrafficLights(ctx, put) {
     if (put(ctx, 'traffic-light', x, 0.06, z, Math.PI / 4 * 3, {}, 0.1)) n++;
   }
   return n;
+}
+
+/** Algum trecho de rua (faixa de carros, com calçada não) cobre a caixa x0..x1, z0..z1? */
+function onRoad(segs, x0, x1, z0, z1) {
+  for (const s of segs) {
+    const [ax0, ax1, az0, az1] = s.axis === 'x' ? [s.a, s.b, s.c - s.w / 2, s.c + s.w / 2] : [s.c - s.w / 2, s.c + s.w / 2, s.a, s.b];
+    if (x1 > ax0 && x0 < ax1 && z1 > az0 && z0 < az1) return true;
+  }
+  return false;
+}
+
+/**
+ * V8 (Tóquio vivo, passo 3): corvos nos fios dos postes, tampas de bueiro com vapor, santuário de beira de rua,
+ * fileira de pachinko na frente de um arcade (com jogadores sentados) e um trem parado ao lado da estação.
+ * Tudo com peças fundidas já existentes ou novas de assetsAsia.js; teto por tamanho de mapa (ctx.si).
+ * facadeAt(p, u, off) e FACE vêm de themeCity.js. Devolve a contagem de cada coisa (para o teste).
+ */
+export function tokyoLife(ctx, put, facadeAt, FACE) {
+  const { ents, R, segs, built, F } = ctx;
+  const si = ctx.si ?? 1;
+  const st = { crows: 0, manholes: 0, shrines: 0, pachinko: 0, players: 0, trains: 0 };
+  // corvos: em cima da travessa dos postes (cada grupo de 3 a 5 pássaros é uma malha)
+  const crowCap = [2, 4, 5][si] ?? 4;
+  for (const e of R.shuffle(ents.filter(q => q.primitive === 'pack:utility-pole' && q.position))) {
+    if (st.crows >= crowCap) break;
+    if (!R.chance(0.35)) continue;
+    item(ents, 'crows', e.position[0] + 0.2, 8.5, e.position[2], 0, { params: { n: R.int(3, 5) } });
+    st.crows++;
+  }
+  // tampas de bueiro com vapor (emissor de fumaça leve; o teto é baixo porque o emissor pesa)
+  const manCap = [1, 2, 2][si] ?? 2;
+  for (let t = 0; st.manholes < manCap && t < 40; t++) {
+    const s = R.pick(segs.filter(q => !q.river)); if (!s) break;
+    const along = s.a + (s.b - s.a) * R.range(0.3, 0.7), off = R.range(-s.w * 0.2, s.w * 0.2);
+    const x = s.axis === 'x' ? along : s.c + off, z = s.axis === 'x' ? s.c + off : along;
+    if (!put(ctx, 'manhole', x, 0.02, z, 0, {}, 0.05)) continue;
+    ents.push(createEntity('emitter', { name: 'Vapor do bueiro', effect: 'smoke', position: [r3(x), 0.1, r3(z)], size: [0.7, 2.2, 0.7], intensity: 0.3, color: '#c8c8d2', level: 0 }));
+    st.manholes++;
+  }
+  // santuário de beira de rua (hokora) no passeio, entre os prédios
+  const shrCap = [1, 2, 2][si] ?? 2;
+  for (let t = 0; st.shrines < shrCap && t < 60; t++) {
+    const s = R.pick(segs.filter(q => q.axis === 'x' && !q.river)); if (!s) break;
+    const sd = R.chance(0.5) ? 1 : -1, x = R.range(s.a + 8, s.b - 8), z = s.c + sd * (s.w / 2 + 2.6);
+    if (put(ctx, 'hokora', x, 0.06, z, sd > 0 ? Math.PI : 0, {}, 0.1)) st.shrines++;
+  }
+  // pachinko: fileira de 6 máquinas no passeio, na frente de um arcade; jogadores sentados em banquetas do lado de fora
+  const pachCap = [1, 1, 2][si] ?? 1;
+  for (const p of built) {
+    if (st.pachinko >= pachCap) break;
+    if (p.it.kind !== 'jp-arcade' || !p.rect) continue;
+    const face = FACE[p.side], alongX = p.side === 'S' || p.side === 'N';
+    const [px, pz] = facadeAt(p, 0.5, 1.6);
+    if (!put(ctx, 'pachinko-row', px, p.baseY, pz, face, { params: { n: 6, c: '#e8e4dc', glow: '#ff4fd8' } }, 0.1)) continue;
+    st.pachinko++;
+    const [ox, oz] = facadeAt(p, 0.5, 2.7); // banquetas do lado de fora, viradas para as telas
+    for (const t of [-1.8, 0, 1.8]) {
+      const sx = alongX ? ox + t : ox, sz = alongX ? oz : oz + t;
+      const stool = put(ctx, 'stool', sx, p.baseY, sz, face + Math.PI, {}, 0.1);
+      if (stool && R.chance(0.7)) { const tk = F.sit(stool, { role: 'customer', name: `${F.first(R.chance(0.5))} (jogador)` }); if (tk) st.players++; }
+    }
+  }
+  // trem parado ao lado da estação (paralelo à fachada, 2 m de passeio entre o prédio e o trem)
+  for (const p of built) {
+    if (st.trains >= 1) break;
+    if (p.it.kind !== 'jp-station' || !p.rect) continue;
+    const alongX = p.side === 'S' || p.side === 'N';
+    const [tx, tz] = facadeAt(p, 0.5, 4.6);
+    const hx = alongX ? 6.2 : 1.5, hz = alongX ? 1.5 : 6.2;
+    if (onRoad(segs, tx - hx, tx + hx, tz - hz, tz + hz)) continue;
+    if (put(ctx, 'train-jp', tx, p.baseY, tz, alongX ? 0 : Math.PI / 2, { params: { l: 12 } }, 0.2)) st.trains++;
+  }
+  return st;
 }

@@ -55,3 +55,36 @@
 - Caminhões, motos, aviões e barcos ainda não têm capô: o motor deles não tem visão própria.
 - Minigames de manutenção e mecânicos tradicionais e cyberpunk: próximo pacote.
 - Não há ainda uma tela de ajustes globais do mestre para as peças: os ajustes são por veículo, no painel do motor.
+
+## Faróis e desempenho do primeiro carro (ajuste)
+- Os faróis dos carros agora usam 2 luzes fixas compartilhadas, dadas aos dois carros ligados mais perto da câmera. Os outros carros ligados mostram a lâmpada acesa e revelam a névoa, mas não iluminam o cenário.
+- Modelos de carro são preparados logo que a cena carrega, então o primeiro carro que você coloca na mesa tem muito menos travada. Ainda pode haver uma pequena pausa de 2 a 4 tipos de pintura do corpo.
+- O motorista cabe na cabine: a folga sob o teto é de cerca de 2 cm com a cabeça.
+
+---
+
+## Manutenção, mecânicos e garagens (nova rodada)
+
+**Você mexe no motor com minigames.** Abra o motor do carro (menu do veículo → "Inspecionar motor") e, com um dos seus tokens a até 2,5 m do carro, clique em uma peça:
+- 🎮 abre um minigame curto (5 a 12 s) na tela: arraste a chave até os parafusos e segure (reparar ou trocar peça); acerte a faixa verde do medidor (trocar óleo, ajustar freio); repita a sequência de setas (recarregar bateria); clique nas sujeiras (limpar filtro).
+- 🎲 faz um teste de perícia da ficha no lugar do minigame (d20 contra uma dificuldade).
+- Quem ganha ou perde é o servidor: o jogo não aceita resultado que chegue rápido demais ou fora do prazo. Se o serviço der certo, o item usado (peça de reposição ou óleo) sai do inventário do token; se der errado, nada é gasto.
+- A peça volta com um estado que depende da qualidade do serviço. O chat conta o que foi feito.
+- Precisa de capô aberto e de nenhuma parede entre o token e o carro.
+
+**O mestre controla.** No painel "Ajustes do mestre" do motor: desligar os minigames (a manutenção passa a ser só perícia), dificuldade (0,5 fácil a 2 difícil) e a duração da oficina (100% = tempo cheio; menos = mais rápido). O mestre também pode aplicar qualquer conserto direto, como antes.
+
+**Diagnóstico.** O painel do motor mostra a quilometragem do carro, os códigos de falha em linguagem simples (ex.: "P0300 Falha de ignição: velas gastas") e a previsão de troca da peça que mais desgasta (km até 35%).
+
+**Mecânicos.** Um mecânico (NPC de camisa azul, calça cargo e boné) fica nas oficinas. Com o carro a até 6 m dele e o seu token a até 3 m, o painel do motor lista os serviços e o preço. O preço sai da ficha do personagem (se a ficha tiver dinheiro) e o carro fica na oficina por um tempo; depois o serviço fica pronto sozinho.
+
+**Oficinas.** Em 🏠 aparecem duas novidades:
+- **Oficina mecânica**: porta de garagem, elevador de carro, armários de ferramenta, caixas empilhadas e dois mecânicos.
+- **Garagem cyberpunk**: mecânicos de visual cyberpunk, holograma de diagnóstico, neon e céu noturno.
+
+**Ainda não está pronto.**
+- A oficina ainda não mostra um carro em reparo dentro do galpão (o elevador fica vazio).
+- As oficinas ainda não aparecem como lotes nas cidades geradas (só em 🏠).
+- Peças de reposição ainda não são vendidas em lojas: entram pelo mestre (inventário) ou vêm no conserto pago.
+- A perícia usa o primeiro valor da ficha com nome de mecânica, consertos, tecnologia ou ofício (o nome muda de sistema para sistema; não há tabela por sistema ainda).
+- Os cenários com minigame não têm sons próprios.

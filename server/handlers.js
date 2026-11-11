@@ -1,6 +1,7 @@
 // Protocolo WebSocket: autenticação, permissões, filtragem (camada do mestre) e difusão.
 import { createEntity, createScene, ENTITY_KINDS, sceneDistance } from '../public/js/shared/entities.js';
 import { getRoom, hashSecret, newId, scheduleSave, saveRoomNow, saveListeners, BUILTIN_SYSTEMS } from './rooms.js';
+import { isRoomModelUrl } from './models3d.js'; // V7 (Z): jogador só usa modelo 3D da própria sala
 
 // avisa os mestres conectados que a mesa foi gravada em disco
 saveListeners.add(room => broadcast(room, null, c => (isGM(c) ? { t: 'room.saved', at: room.savedAt } : null)));
@@ -225,6 +226,8 @@ function playerMayChange(client, room, e, changes) {
     if (isDeadToken(room, e) && keys.some(k => ['position', 'rotation', 'facing'].includes(top(k)))) return false;
     // aparência travada pelo mestre (padrão da mesa ou do token)
     if (keys.some(k => CUSTOM_KEYS.includes(top(k))) && !canCustomize(room, e)) return false;
+    // V7 (Z): modelo 3D (GLB) só se for um dos modelos importados da mesa (nada de URL externa)
+    if ('media' in changes && changes.media?.type === 'model' && !isGM(client) && !isRoomModelUrl(room, changes.media.url)) return false;
     // colisor do próprio token (criador de personagem): só tamanhos de corpo humano
     if (keys.some(k => k.startsWith('collider.'))) return false;
     if ('collider' in changes) {

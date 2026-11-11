@@ -48,8 +48,10 @@ export default async ({ page, base }) => {
     while (performance.now() - t0 < 60000) { await new Promise(res => setTimeout(res, 500)); if (r.ids.every(id => app.vehicles.manager.rt.get(id)?.handle)) break; }
     await new Promise(res => setTimeout(res, 4000));
     const info = app.engine.renderer.info;
+    info.autoReset = false; info.reset();
     const ts = []; let last = performance.now(), stop = false, calls = 0, tris = 0, frames = 0;
-    const loop = () => { const n = performance.now(); ts.push(n - last); last = n; calls = info.render.calls; tris = info.render.triangles; frames++; if (!stop) requestAnimationFrame(loop); };
+    // soma todos os renders de cada quadro (passes de sombra/pós incluídos): zera no início do quadro, lê no seguinte
+    const loop = () => { const n = performance.now(); ts.push(n - last); last = n; if (frames > 0) { calls = info.render.calls; tris = info.render.triangles; } info.reset(); frames++; if (!stop) requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
     await new Promise(res => setTimeout(res, 4000));
     stop = true;

@@ -35,6 +35,8 @@ async function snapRoute(page, dir, map) {
 export default async (ctx) => {
   if (process.env.ANTES === '1') await routeSwap(ctx.page, SWAPS);
   if (process.env.SNAP) await snapRoute(ctx.page, process.env.SNAP, { 'build/establishments.js': 'establishments.js', 'mods/cityLod.js': 'cityLod.js' });
+  // A/B da escada: OLDESC=<arquivo> serve a versão anterior de mods/mallEscalator.js (13 malhas) em vez do disco.
+  if (process.env.OLDESC) await snapRoute(ctx.page, path.dirname(process.env.OLDESC), { 'mods/mallEscalator.js': path.basename(process.env.OLDESC) });
   const out = await perf(ctx);
   const chk = await mainEval(ctx.page, 'return { cityLod: typeof window.vtt?.cityLod, stats: window.vtt?.cityLod?.stats ?? null };');
   out.cityLodOk = !!(chk.ok && chk.r.cityLod === 'object');

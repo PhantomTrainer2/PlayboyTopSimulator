@@ -903,6 +903,8 @@ function genCityV5(o, R) {
     },
     city: { layout, counts, blocks: blocks.length, types: blocks.reduce((a, b) => { a[b.type || 'livre'] = (a[b.type || 'livre'] || 0) + 1; return a; }, {}), placed: placed.length, wanted: items.length, npcs: F.n, buildings: built.map(b => ({ kind: b.it.kind, title: b.res.title || null, groupId: b.res.groupId, x: r3(b.cx), z: r3(b.cz) })), ...(hstat ? { horror: hstat } : {}), ...(hctx.report ? { lots: hctx.report } : {}) },
   };
+  // V7 (item 26): trechos de rua para o grafo do tráfego (o cyberpunk o converte; não vai para a cena)
+  out.roadSegs = segs;
   if (horror) silentScene(out.scene, o); // V7 (T, 21): névoa clara de dia com cinzas (ou noite), pela semente
   return out;
 }

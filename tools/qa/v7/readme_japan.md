@@ -55,3 +55,31 @@
 - O cavaleiro do Japão feudal ainda aparece como um disco sobre o cavalo, não sentado.
 - Tóquio ainda tem mais objetos que uma cidade moderna do mesmo tamanho (cerca de duas vezes mais desenhos), por isso
   pode ficar mais pesada em computadores fracos.
+
+**Tóquio: mais leve (segunda passagem da V4)**
+- **Construções agrupadas por quarteirão**: as paredes dos prédios são juntas por quarteirão, o que reduz bastante os desenhos. Vem ligado nos níveis média, alta e ultra (no baixa continua desligado). Quem já tinha ajustes salvos recebe o valor do nível dele uma única vez. Pode ser desligado em Ajustes → Gráficos → "Agrupar construções".
+- **Faixas de pedestres**: uma peça por quarteirão, em vez de uma por faixa.
+- **Gatos e estátuas de pedra** não projetam sombra.
+- **Portas**: cada porta tem menos peças. Abrir, fechar e editar continuam iguais.
+- **Carros parados**: as partes que não se mexem são juntadas. Carros a mais de 30 m não projetam sombra. Continuam dirigíveis.
+- **Ruas, calçadas e pátios** no térreo não projetam sombra.
+- **Validação**: as lanternas chōchin dos becos não se sobrepõem mais.
+
+**Ainda não tem**
+- Tóquio ainda tem bem mais desenhos que uma cidade moderna no topo da tela (cerca de duas vezes). Na vista de meia altura já está perto da cidade moderna. Por isso ramen-ya com clientes, pachinko, estação com catraca, vapor, bicicletas extras, corvos e gente nova ficaram para depois.
+- Em alguns computadores, o agrupamento de construções pode se desligar sozinho durante a sessão (com aviso na tela). Quando isso acontece, o mapa segue normal, só que com mais desenhos.
+
+**Passagem Z (cavaleiro e pegadas)**
+- **Cavaleiro sentado**: o viajante a cavalo agora aparece sentado na sela, com boneco pintado e pose de montaria (pernas
+  dobradas, mãos à frente). Antes aparecia como disco com inicial sobre o dorso. O viajante de pé na estrada também tem boneco.
+- **Montarias**: a montaria do viajante pode ser cavalo, mula ou camelo (cavalo mais comum).
+- **Desmontar e remontar**: o jogador desmonta e remonta pelo jeito normal de veículos.
+- **Pegadas**: quem anda sobre neve, lama, areia, terra molhada ou poça de sangue deixa pegadas. Somem sozinhas depois de
+  60 s (20 a 120 s em Ajustes → 👣 Pegadas). Liga e desliga também fica em Ajustes. Até 120 pegadas por cena.
+
+- **Japão feudal (inverno)**: novo tipo de mapa, a mesma vila com neve acumulada no chão e nos telhados e luz fria. Aí as pegadas
+  na neve aparecem ao andar.
+
+**Ainda não tem**
+- Mapa de deserto: não existe no gerador. As pegadas de areia funcionam em qualquer mapa com piso de areia.
+- Pegadas em chão seco de terra e de grama: não aparecem (só em chão molhado, lama, neve, areia e sangue).

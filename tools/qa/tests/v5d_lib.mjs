@@ -26,7 +26,15 @@ export async function setupHouse(page, { floors = 2, seed = 3, tokenAt = [0, 0, 
     const extra = ${doll} ? { media: C.media(recipe), size: C.tokenSize(recipe), collider: { radius: 0.25, height: 1.7 } } : {};
     const tok = createEntity('token', { name: ${JSON.stringify(name)}, position: ${JSON.stringify(tokenAt)}, actorId: a.id, ...extra });
     const r = await st.createEntities([tok]);
-    await new Promise(r => setTimeout(r, 2500));
+    // V7 (fechamento): espera os PISOS da casa assentarem (a malha entra depois do pré-aquecimento, ~6 s numa casa de
+    // 2 andares). Com 2,5 s fixos o token subia a escada e caía pelo patamar ainda sem piso.
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25000) {
+      const fl = [...app.scenes.views.values()].filter(v => v.e?.kind === 'prop' && v.e?.primitive === 'floor');
+      if (fl.length && fl.every(v => v.content)) break;
+      await new Promise(r => setTimeout(r, 300));
+    }
+    await new Promise(r => setTimeout(r, 500));
     const tokId = Object.values(st.scene.entities).find(e => e.kind === 'token' && e.name === ${JSON.stringify(name)}).id;
     const walls = Object.values(st.scene.entities).filter(e => e.kind === 'wall' && e.groupId === house.groupId).map(w => ({ id: w.id, a: w.a, b: w.b, bottom: w.bottom || 0, height: w.height ?? 3, th: w.thickness ?? 0.2 }));
     const roof = Object.values(st.scene.entities).find(e => e.roof);

@@ -1,8 +1,9 @@
 // V7 (U-atmosfera2, blocos 3 e 4): ajustes do mestre da atmosfera cyberpunk, gravados em room.state.settings.cyberAtmos.
 // O 'room.settings' já exige mestre (requireGM); aqui só se aceitam as chaves conhecidas: booleanos (<cat>) e
 // intensidades 0..1 (<cat>_int, número; fora disso a chave é descartada).
-const KEYS = ['on', 'holo', 'air', 'rail', 'steam', 'rain', 'fog', 'sound'];
-const LEVEL_KEYS = ['holo', 'air', 'steam', 'fog', 'sound'];
+// V7 (item 26): 'traffic' = tráfego de carros (liga/desliga; densidade em traffic_int, 0..1; mestre)
+const KEYS = ['on', 'holo', 'air', 'rail', 'steam', 'rain', 'fog', 'sound', 'traffic'];
+const LEVEL_KEYS = ['holo', 'air', 'steam', 'fog', 'sound', 'traffic'];
 
 export function register(api) {
   const { handlers } = api;

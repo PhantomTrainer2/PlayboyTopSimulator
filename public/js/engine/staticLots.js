@@ -63,7 +63,9 @@ export class StaticLots {
   /** A view pode ter malhas no lote agora? (estado e visibilidade; a malha em si é checada em _meshesOf) */
   _viewOk(v) {
     const e = v.e;
-    if (!this.enabled || !e || e.render === false || v._lotOff || v._shake || v._shadowOnly || !v.root.visible) return false;
+    // V7 (Z): parede escondida pelo cityLod sai do grafo (root.parent nulo) ou tem _lodHidden: não entra no lote
+    // (antes o lote a desenhava mesmo com o interior escondido, e o cityLod não mexe nas malhas do lote)
+    if (!this.enabled || !e || e.render === false || v._lotOff || v._lodHidden || v._shake || v._shadowOnly || !v.root.visible || !v.root.parent) return false;
     // V7 (V4, 3): props que não são piso/telhado (ou não entram por LOT_PROPS) nunca vão ao lote. Antes, markDirty()
     // de qualquer prop juntava todas as malhas dele no lote (milhares de unidades com o agrupamento ligado de início).
     if (e.kind !== 'wall' && !this._candidate(v)) return false;
@@ -141,7 +143,7 @@ export class StaticLots {
     // a lista de views candidatas é refeita a cada 30 quadros (sem alocar por quadro); views novas já avisam markDirty
     if (!this._vlist || ++this._vf >= 30) { this._vf = 0; this._vlist = this._views(); }
     for (const v of this._vlist) {
-      const vis = !!(v.root.visible && !v._shadowOnly && !v._lotOff);
+      const vis = !!(v.root.visible && v.root.parent && !v._lodHidden && !v._shadowOnly && !v._lotOff);
       if (vis !== v._lotVis) { v._lotVis = vis; this.markDirty(v); }
     }
     this.flush();

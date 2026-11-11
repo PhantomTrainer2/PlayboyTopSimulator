@@ -1,0 +1,49 @@
+// V8-Y (item 3): A/B do hitch da 1ª luz numa vila, com e sem os módulos medievais carregados no boot.
+// BLOCK=1: o mod /js/mods/medievalCity.js responde 404 (ele importa build/medieval.js, que puxa towers, medievalRelief e
+// relief). BLOCK=0 (padrão): carregamento normal. Mesmo roteiro do hitch.mjs: noite, vila pequena (seed 7), token com
+// lanterna desligada; mede pior quadro e programas novos na 1ª acendida, desligada e 2ª acendida.
+// Rodar com o servidor reiniciado em cada rodada (server.ps1), uma por vez. Saída: JSON em stdout.
+import { mainEval, joinAsGM } from '../lib.mjs';
+
+export default async ({ page, base }) => {
+  const BLOCK = process.env.BLOCK === '1';
+  const out = { block: BLOCK, mods: null, blockedRequests: 0 };
+  if (BLOCK) {
+    await page.route('**/js/mods/medievalCity.js', r => { out.blockedRequests++; return r.fulfill({ status: 404, body: 'blocked by QA' }); });
+  }
+  await joinAsGM(page, base);
+  out.mods = (await mainEval(page, `return Object.keys(window.vtt?.mods || {}).sort();`)).r || null;
+  out.setup = (await mainEval(page, `
+    const app = window.vtt, st = app.store;
+    const { generateMap } = await import('/js/engine/generators.js');
+    const { createEntity } = await import('/js/shared/entities.js');
+    const m = generateMap('village', { size: 'small', seed: 7 });
+    for (let i = 0; i < m.entities.length; i += 400) await st.createEntities(m.entities.slice(i, i + 400));
+    app.engine.settings.staticLots = false;
+    await st.updateScene(st.viewSceneId, { 'environment.timeOfDay': 22 });
+    const r = await st.createEntities([createEntity('token', { name: 'Lanterna', position: [0, 0, 0], facing: 0,
+      gear: { flashlight: { on: false, battery: 1, life: 600, range: 14, angle: 0.45, mount: 'hand_r', durability: 10, color: '#fff2d6' } } })]);
+    window.__tok = r.ids[0];
+    await new Promise(r => setTimeout(r, 8000));
+    return { programs: app.engine.renderer.info.programs.length };
+  `, 120000)).r;
+  const measure = (label, action) => mainEval(page, `
+    const app = window.vtt, st = app.store;
+    const p0 = app.engine.renderer.info.programs.length;
+    const ts = []; let last = performance.now(), stop = false;
+    const loop = () => { const n = performance.now(); ts.push(n - last); last = n; if (!stop) requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    await new Promise(r => setTimeout(r, 1000));
+    const before = ts.length;
+    ${action}
+    await new Promise(r => setTimeout(r, 2500));
+    stop = true;
+    const pre = ts.slice(2, before), post = ts.slice(before);
+    const mx = a => Math.round(Math.max(...a)), avg = a => +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1);
+    return { label: ${JSON.stringify(label)}, preMax: mx(pre), preAvg: avg(pre), postMax: mx(post), postAvg: avg(post), newPrograms: app.engine.renderer.info.programs.length - p0 };`, 60000).then(r => r.r);
+  out.on1 = await measure('liga 1ª vez', `await st.updateEntity(window.__tok, { 'gear.flashlight.on': true, 'gear.flashlight.onAt': Date.now() });`);
+  out.off = await measure('desliga', `await st.updateEntity(window.__tok, { 'gear.flashlight.on': false });`);
+  out.on2 = await measure('liga 2ª vez', `await st.updateEntity(window.__tok, { 'gear.flashlight.on': true, 'gear.flashlight.onAt': Date.now() });`);
+  out.pass = [out.on1, out.on2].every(r => r && r.newPrograms <= 3 && r.postMax < 100);
+  return out;
+};

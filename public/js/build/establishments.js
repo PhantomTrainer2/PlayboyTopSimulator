@@ -636,9 +636,11 @@ T('cinema-lobby', { label: 'Saguão do cinema', hub: true, floor: { modern: 'mar
   counterWithClerk(ctx, 'shop-counter', 'snacks', { name: 'Bilheteria e Bomboniere', role: 'cashier' });
 } });
 T('gym-hall', { label: 'Academia', floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
-  const { F, rect } = ctx, cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
+  const { F, rect, R } = ctx, cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
   // duas fileiras de aparelhos (footprint 2,4 × 4,2 m): sem sobreposição entre si
   for (const dz of [-2.2, 2.2]) F.deco('gym-cluster', cx, cz + dz, 0, { collider: 'box' });
+  // V7 (W2k, item 33): treino na esteira — uma pessoa correndo em cada esteira (pose 'run', no lugar, de frente para os aparelhos)
+  if (ctx.modern) for (const dz of [-2.2, 2.2]) npc(ctx, cx - 0.8, cz + dz, Math.PI, 'Atleta ' + R.pick(['Gabi', 'Lucas', 'Mari', 'Rafa']), 'customer', null, { pose: 'run' });
   wallMany(F, ['potted-plant', 'potted-plant'], 2);
   const s = F.wallSpot(0.8, 0.2, false, [rect.x0 > 0 ? 'left' : 'right']);
   if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: 'ACADEMIA', color: '#ffffff', bg: '#111111' } });
@@ -695,6 +697,48 @@ T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { mode
   if (ctx.modern) npc(ctx, i.x0 + 1.0, i.z1 - 1.0, 0, 'Faxineiro ' + R.pick(['Edna', 'Gilson', 'Rosa']), 'restocker');
   return made;
 } });
+
+/** V7 (W2l, estacionamento) — cobertura do shopping médio/grande (NF >= 3), por cima do último andar.
+ *  Laje em y = T (0,78 m acima do último andar; o telhado tem 0,75 m, como o heliponto do hospital) em 4 faixas que
+ *  cobrem o telhado menos o átrio aberto; mureta de 1 m (colisão de prop) na beirada externa e na do átrio; a cabine do
+ *  elevador tem parada na cobertura (extra.elevator.roof: o cliente mostra "Cobertura"; o servidor só olha group/level);
+ *  fileira de vagas numeradas na ala direita (uma primitiva por fileira); carros parados como veículos da cidade (dirigíveis:
+ *  mesmo tipo de entidade de `B.vehicle`); guarita com segurança; escada da cobertura no corredor do lado oposto ao vão
+ *  da escada rolante do último andar. Sem luz real. */
+function mallRoofPark(B, R, G) {
+  const { NF, x0, x1, z0, z1, vx0, vx1, vz0, vz1, lw0, rw1, zh0, zh1, ex, ez, holeSide } = G;
+  const T = NF * FLOOR_H + 0.78, lvl = NF;
+  const slab = (xa, xb, za, zb) => B.prop('floor', (xa + xb) / 2, T, (za + zb) / 2, 0, { name: 'Piso da cobertura', collider: 'none', level: lvl, surface: 'stone', params: { w: r3(xb - xa), d: r3(zb - za), thickness: 0.06, material: 'asphalt' } });
+  slab(vx1, x1, z0, z1); slab(x0, vx0, z0, z1); slab(vx0, vx1, z0, vz0); slab(vx0, vx1, vz1, z1);
+  // mureta: beirada externa (4 lados) e beirada do átrio (4 lados do vão)
+  const rail = (x, z, rot, len) => B.prop('fence', x, T, z, rot, { name: 'Mureta da cobertura', level: lvl, surface: 'wood', params: { length: r3(len), height: 1.0, style: 'iron' } });
+  rail(x0 + 0.25, (z0 + z1) / 2, Math.PI / 2, z1 - z0); rail(x1 - 0.25, (z0 + z1) / 2, Math.PI / 2, z1 - z0);
+  rail((x0 + x1) / 2, z0 + 0.25, 0, x1 - x0); rail((x0 + x1) / 2, z1 - 0.25, 0, x1 - x0);
+  rail(vx0 - 0.08, (vz0 + vz1) / 2, Math.PI / 2, vz1 - vz0); rail(vx1 + 0.08, (vz0 + vz1) / 2, Math.PI / 2, vz1 - vz0);
+  rail((vx0 + vx1) / 2, vz0 - 0.08, 0, vx1 - vx0); rail((vx0 + vx1) / 2, vz1 + 0.08, 0, vx1 - vx0);
+  // elevador: a cabine da cobertura fica na mesma x/z das outras (o servidor leva o token pelo group/level)
+  B.prop('pack:elevator-cabin', ex, T, ez, 0, { name: 'Elevador (cobertura)', collider: 'none', level: lvl, extra: { elevator: { group: 'mall', level: NF, roof: true }, interact: { state: 'closed' } } });
+  // escada da cobertura: no corredor do lado oposto ao vão do último andar (lá o piso do andar de cima é contínuo)
+  const onRight = holeSide(NF - 1) === 'L', cx = onRight ? (vx1 + rw1) / 2 : (lw0 + vx0) / 2;
+  const y0 = (NF - 1) * FLOOR_H, len = 6, zS = zh1;
+  B.prop('stairs', cx, y0, zS, Math.PI, { name: 'Escada da cobertura', collider: 'box', level: NF - 1, surface: 'stone', params: { w: 1.2, length: len, height: r3(T - y0), steps: 14, material: 'concrete', rail: true }, extra: { stairs: { fromLevel: NF - 1, toLevel: NF, bottom: B.V(cx, y0, zS + 0.55), top: B.V(cx, T, zS - len - 0.55) } } });
+  // guarita na frente da escada, com um segurança (atrás do balcão, de frente para a entrada)
+  const zb = zh0 - 3.5;
+  B.prop('pack:mall-booth', cx, T, zb, 0, { name: 'Guarita do estacionamento', level: lvl, collider: 'box' });
+  npc({ B, L: lvl, by: T, R, modern: true }, cx, zb + 0.35, 0, 'Segurança ' + R.pick(['Ari', 'Bento', 'Cida', 'Diego']), 'security');
+  B.item('store-sign', cx, T, zb + 1.25, 0, { collider: 'none', level: lvl, params: { text: 'ESTACIONAMENTO', color: '#ffffff', bg: '#1d3557' } });
+  // vagas: uma fileira na ala direita (x entre 16,9 e 22,1; o corredor de carros fica do lado do átrio)
+  const XC = x1 - 3.0, pitch = 2.5, n = Math.floor((z1 - z0 - 3) / pitch);
+  B.prop('pack:mall-park-row', XC, T, 0, 0, { name: 'Vagas numeradas', collider: 'none', level: lvl, params: { n, pitch, depth: 5.2 } });
+  // carros parados: 6 (médio) ou 10 (grande) vagas ocupadas, escolhidas pelo sorteio da semente
+  const count = Math.min(n, NF >= 4 ? 10 : 6);
+  for (const i of R.shuffle(Array.from({ length: n }, (_, k) => k)).slice(0, count)) {
+    let v = pickCar(R); if (v.kind === 'motorcycle') v = { kind: 'sedan', color: v.color };
+    // groupId: o carro sai do desenho junto com a cobertura (cityLod); quando sai do prédio, a reconstrução do índice o tira do grupo
+    const car = B.vehicle(v.kind, XC, T + 0.02, (i - (n - 1) / 2) * pitch, Math.PI / 2, { name: 'Carro estacionado', level: lvl, ...(v.color ? { color: v.color } : {}) });
+    if (B.groupId) car.groupId = B.groupId;
+  }
+}
 
 function genMall(o, R) {
   if (o.place) return genMallLot(o, R);
@@ -763,6 +807,13 @@ function genMall(o, R) {
   const title = pickTitle(R, ['Shopping Center Aurora', 'Shopping Vila Nova', 'Mega Mall', 'Shopping Parque Central']);
   // escadas rolantes (uma por andar, lados alternados) e guarda-corpos do átrio
   const decorate = (B, { o: oo }) => {
+    // V7 (W2k, item 33): elevador — uma cabine por andar, na mesma posição x/z (corredor da ala direita, ao lado do
+    // átrio). extra.elevator {group, level} e interact.state (porta). O servidor leva o token entre as cabines
+    // (server/mods/mallElevator.js) e a porta anima pelo estado (público/js/places/assetsMall.js, elevator-cabin).
+    const ex = (vx1 + rw1) / 2, ez = (zh1 + z1) / 2;
+    for (let L = 0; L < NF; L++) {
+      B.prop('pack:elevator-cabin', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, 0, { name: 'Elevador', collider: 'none', level: L, extra: { elevator: { group: 'mall', level: L }, interact: { state: 'closed' } } });
+    }
     for (let L = 0; L < NF - 1; L++) {
       const cx = holeSide(L + 1) === 'L' ? (lw0 + 2.4 + vx0) / 2 : (vx1 + rw1 - 2.4) / 2; // no meio do vão
       const y0 = L * FLOOR_H + (L === 0 ? 0.02 : 0), rise = FLOOR_H - (L === 0 ? 0.02 : 0), len = 6;
@@ -783,8 +834,10 @@ function genMall(o, R) {
       fence((vx0 + vx1) / 2, vz0 - 0.08, 0, vx1 - vx0);
       fence((vx0 + vx1) / 2, vz1 + 0.08, 0, vx1 - vx0);
     }
+    // V7 (W2l, item 33): cobertura com estacionamento (médio e grande)
+    if (NF >= 3) mallRoofPark(B, R, { NF, x0, x1, z0, z1, vx0, vx1, vz0, vz1, lw0, rw1, zh0, zh1, ex, ez, holeSide });
   };
-  const plan = { W, D, floors, entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 }, facade: 'mall', decorate };
+  const plan ={ W, D, floors, entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 }, facade: 'mall', decorate };
   return assemble({ ...o, style: 'modern' }, R, plan, { title });
 }
 

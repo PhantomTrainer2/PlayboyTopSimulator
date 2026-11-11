@@ -2,7 +2,7 @@
 // (material emissivo, sem luz real) e um conjunto de academia (duas esteiras, banco e rack de anilhas). Cada objeto é
 // uma malha fundida com cor por vértice (CM) = 1 desenho; registrado em mods/places.js → registerPlaces.
 import * as THREE from 'three';
-import { PI, geo, glass, grp, CM, M, mat, std, glow } from '../build/kit3d.js';
+import { PI, geo, glass, grp, CM, M, mat, std, glow, openAnimator, part, ctex, plane } from '../build/kit3d.js';
 
 export const MALL_DEFS = {};
 const def = (id, d) => { MALL_DEFS[id] = d; };
@@ -86,6 +86,73 @@ def('menu-board', {
       for (let i = 0; i < 4; i++) k.box(w * 0.7, 0.1, 0.02, ['#ffd23f', '#ff6b35', '#7bd389', '#ffffff'][i], -w * 0.08, h * 0.32 - i * h * 0.22, 0.04);
       k.box(w * 0.18, h * 0.6, 0.02, '#e63946', w * 0.38, 0, 0.04);
     }, 0.5);
+    return g;
+  },
+});
+
+/** V7 (W2k, item 33) — cabine de elevador: fundo, laterais, teto e piso numa malha de cor; as duas folhas da porta são
+ *  peças à parte (part: não são fundidas) e deslizam com interact.state ('open' abre, 'closed' fecha — o servidor
+ *  muda esse estado ao levar um token). Sem luz real: a placa de andar é um material emissivo. */
+def('elevator-cabin', {
+  label: 'Cabine de elevador', category: 'Shopping', icon: '🛗', collider: 'none',
+  defaults: {},
+  build: (p, ctx) => {
+    const g = grp();
+    CM(g, 'pp-elevcabin', (a, k) => {
+      k.box(2.0, 2.5, 0.08, '#aeb7c2', 0, 1.25, -1.1);     // fundo
+      k.box(0.08, 2.5, 2.2, '#aeb7c2', -1.0, 1.25, 0);     // lateral esquerda
+      k.box(0.08, 2.5, 2.2, '#aeb7c2', 1.0, 1.25, 0);      // lateral direita
+      k.box(2.2, 0.1, 2.5, '#5d6570', 0, 2.55, 0);         // teto
+      k.box(2.0, 0.08, 2.2, '#3a3f47', 0, 0.04, 0);       // piso da cabine
+      k.box(0.06, 1.0, 0.3, '#262b33', 0.93, 1.3, -0.45);  // painel de botões (parede direita, por dentro)
+      for (let i = 0; i < 4; i++) k.box(0.03, 0.09, 0.09, '#e9ecef', 0.96, 1.7 - i * 0.16, -0.45);
+    }, 0.6, 0.2);
+    const leaf = x => part(M(g, geo('pp-elevleaf', () => new THREE.BoxGeometry(0.55, 2.3, 0.06)), std('#c9d1da', 0.35, 0.6), x, 1.15, 1.1));
+    const L = leaf(-0.3), R = leaf(0.3);
+    M(g, geo('pp-elevlamp', () => new THREE.BoxGeometry(0.4, 0.14, 0.02)), glow('#ffd23f', 1.2, '#222429'), 0, 2.42, 1.12).castShadow = false;
+    const tick = openAnimator(ctx, k => { L.position.x = -0.3 - k * 0.5; R.position.x = 0.3 + k * 0.5; }, 3.5);
+    return { object: g, tick };
+  },
+});
+
+/** V7 (W2l, estacionamento) — fileira de vagas da cobertura: UMA malha de cor (linhas de separação) e UMA placa com os
+ *  números (textura de canvas, 1 desenho). Vagas ao longo de +Z, com `pitch` de passo e `depth` de profundidade em X;
+ *  origem = centro da fileira, no nível do piso (o piso da cobertura fica na altura da origem). Placa do lado do corredor. */
+def('mall-park-row', {
+  label: 'Fileira de vagas numeradas', category: 'Estacionamento', icon: '🅿️', collider: 'none',
+  defaults: { n: 12, pitch: 2.5, depth: 5.2 },
+  build: p => {
+    const n = Math.max(1, Math.min(20, Math.round(Number(p.n) || 12))), pitch = Number(p.pitch) || 2.5, dep = Number(p.depth) || 5.2;
+    const g = grp();
+    CM(g, 'pp-parkrow' + n + 'x' + pitch + 'x' + dep, (a, k) => {
+      for (let i = 0; i <= n; i++) k.box(dep, 0.012, 0.1, '#f4f4f0', 0, 0.006, (i - n / 2) * pitch); // linhas de vaga
+      k.box(0.1, 0.012, n * pitch, '#f4f4f0', -dep / 2 + 0.05, 0.006, 0);                              // linha do corredor
+    }, 0.9);
+    // placa: uma faixa com os números das vagas (uma malha; a linha i fica no centro da vaga i, de cima para baixo = −Z → +Z)
+    const CELL = 128, tex = ctex('parknum' + n + 'x' + pitch, 128, CELL * n, (c, w, h) => {
+      c.fillStyle = '#2b2f36'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#f4f4f0'; c.font = 'bold 84px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (let i = 0; i < n; i++) c.fillText(String(i + 1).padStart(2, '0'), w / 2, i * CELL + CELL / 2 + 4);
+    });
+    M(g, plane(0.5, pitch * n), std('#ffffff', 0.8, 0, { map: tex }), -dep / 2 + 0.35, 0.02, 0, -PI / 2);
+    return g;
+  },
+});
+
+/** V7 (W2l, estacionamento) — guarita da cobertura: caixa de alvenaria com janela escura e telhado; a porta fica de
+ *  frente para +Z. Origem no piso. Sem luz real (a janela é cor escura). */
+def('mall-booth', {
+  label: 'Guarita do estacionamento', category: 'Estacionamento', icon: '🛂', collider: 'box',
+  defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'pp-mallbooth', (a, k) => {
+      k.box(2.2, 2.3, 2.2, '#dfe6ec', 0, 1.15, 0);        // corpo
+      k.box(2.4, 0.12, 2.4, '#3a3f47', 0, 2.36, 0);       // telhado (beiral)
+      k.box(1.5, 0.9, 0.04, '#27313a', 0, 1.35, 1.11);    // janela da frente (escura)
+      k.box(1.9, 0.12, 0.6, '#9aa4ae', 0, 0.9, 1.25);     // balcão
+      k.box(0.9, 0.7, 0.04, '#27313a', -0.5, 1.35, -1.11); // janela de trás
+    }, 0.7);
     return g;
   },
 });

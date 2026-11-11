@@ -155,7 +155,7 @@ export function armedKind(r) {
   const w = (r.weapons || []).find(x => x.mount === 'hand');
   if (!w) return null;
   const k = WEAPON_INFO[w.type]?.kind;
-  if (k === 'gun') return ['rifle', 'shotgun', 'smg', 'crossbow', 'heavycrossbow'].includes(w.type) ? 'gun2' : 'gun';
+  if (k === 'gun') return ['rifle', 'shotgun', 'smg', 'crossbow', 'heavycrossbow', 'plasma_rifle', 'grenade_launcher'].includes(w.type) ? 'gun2' : 'gun'; // V7 (45): armas de guerra usam pose de dois braços
   if (k === 'bow') return 'bow';
   if (k === 'pole') return 'pole';
   return 'blade';

@@ -16,9 +16,19 @@ const T = (type, def) => registerRoomType(type, def);
 /** Cômodo de hospital: uma luz real por padrão (salas com lights próprio sobrepõem). */
 /** Gente por tipo de cômodo (V7 W2j): preenchido no fim deste arquivo; roda depois da mobília do cômodo. */
 const PEOPLE = {};
-const H = (type, def) => T(type, { lights: oneLight, ...def, furnish: ctx => { def.furnish(ctx); PEOPLE[type]?.(ctx); } });
+const H = (type, def) => T(type, { lights: fixture, ...def, furnish: ctx => { def.furnish(ctx); PEOPLE[type]?.(ctx); } });
 
-/** Uma luz real por cômodo (o resto é luz de desenho): teto moderno; candelabro medieval. */
+/**
+ * V7 (Z, desempenho): luz de teto SEM luz real (só a lâmpada/lustre, que é desenho e brilha com o circuito). Cada luz
+ * real custa no shader de todo pixel da cena; o hospital tinha uma por cômodo. Luz real só nas salas críticas (oneLight).
+ */
+const fixture = c => {
+  const { B, rect: r, L, by, modern, circuit } = c;
+  const x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2;
+  if (modern) B.item('ceiling-lamp', x, by + 0.05, z, 0, { level: L, collider: 'none', circuit });
+  else B.item('chandelier', x, by, z, 0, { level: L, collider: 'none', name: 'Lustre do hospital' });
+};
+/** Uma luz real por sala crítica (pronto-socorro, UTI): teto moderno; candelabro medieval. */
 const oneLight = c => {
   const { B, rect: r, L, by, modern, circuit } = c;
   const x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2;
@@ -32,6 +42,18 @@ const oneLight = c => {
     B.light(x, by + 2.6, z, { kelvin: 1900, intensity: 4, distance: 8, level: L, name: 'Candelabro', animation: 'flicker' });
   }
 };
+/** V7 (Z): corredor sem luz real: painéis (moderno) ou lustres (medieval) a cada 4,5 m, sem luz própria. */
+const corridorLights = c => {
+  const { F, rect: r, modern, circuit } = c;
+  const long = r.x1 - r.x0 >= r.z1 - r.z0;
+  const len = long ? r.x1 - r.x0 : r.z1 - r.z0;
+  const z = (r.z0 + r.z1) / 2, x = (r.x0 + r.x1) / 2;
+  for (let k = 0; 2 + 4.5 * k < len - 1; k++) {
+    const t = r.x0 + 2 + 4.5 * k, s = r.z0 + 2 + 4.5 * k;
+    if (long) F.deco(modern ? 'ceiling-panel' : 'chandelier', t, z, 0, { circuit });
+    else F.deco(modern ? 'ceiling-panel' : 'chandelier', x, s, Math.PI / 2, { circuit });
+  }
+};
 /** Placa de letreiro na parede (o mesmo letreiro das lojas), à altura de 2,3 m. */
 const sign = (F, x, z, rot, text, color, bg) => F.deco('store-sign', x, z, rot, { y: 2.3, params: { text, color, bg } });
 /** Camas em fila na parede do fundo (cabeceira junto à parede): devolve as posições. */
@@ -41,7 +63,7 @@ const bays = (F, id, n, z0Off = 0.2) => {
 };
 
 // ------------------------------------------------------------------ cômodos
-H('hosp-lobby', { label: 'Recepção e sala de espera', hub: true, floor: { modern: 'marble', medieval: 'stone' }, lights: c => hallLights(c, 2), furnish(ctx) {
+H('hosp-lobby', { label: 'Recepção e sala de espera', hub: true, floor: { modern: 'marble', medieval: 'stone' }, lights: c => hallLights(c, 1), furnish(ctx) {
   const { F, modern } = ctx;
   const i = F.inner;
   if (modern) {
@@ -60,14 +82,14 @@ H('hosp-lobby', { label: 'Recepção e sala de espera', hub: true, floor: { mode
   }
 } });
 
-H('hosp-corridor', { label: 'Corredor do hospital', hub: true, windows: false, floor: { modern: 'tiles', medieval: 'stone' }, lights: c => hallLights(c, 3), furnish(ctx) {
+H('hosp-corridor', { label: 'Corredor do hospital', hub: true, windows: false, floor: { modern: 'tiles', medieval: 'stone' }, lights: corridorLights, furnish(ctx) {
   const { F, modern } = ctx;
   // cadeiras de rodas e macas estacionadas junto às paredes (ninguém andando sozinho: itens parados)
   if (modern) wallMany(F, ['wheelchair', 'potted-plant', 'stretcher', 'hosp-crash-cart', 'wheelchair', 'potted-plant'], 5);
   else wallMany(F, ['bench-wood', 'candelabra', 'banner'], 3);
 } });
 
-H('hosp-er', { label: 'Pronto-socorro', leaf: true, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
+H('hosp-er', { label: 'Pronto-socorro', leaf: true, floor: { modern: 'tiles', medieval: 'stone' }, lights: oneLight, furnish(ctx) {
   const { F, modern } = ctx;
   const i = F.inner;
   // boxes: maca, soro e monitor por leito; cortina separando um box do outro
@@ -250,6 +272,22 @@ function clinicNpc(ctx, x, z, rot, role, { anim = null, pose = null, furniture =
 }
 /** Em pé (ou com clip, se anim). */
 const standing = (ctx, x, z, rot, role, anim = null) => clinicNpc(ctx, x, z, rot, role, { anim });
+/**
+ * V7 (Z): gente FORA do prédio (paramédicos da ambulância, guarda do heliponto), montada no decorate da planta. Sem
+ * ctx de sala: a semente vem do R da planta (ou da posição) e a altura é a do solo (ou `y`, no telhado, no andar `level`).
+ */
+function outdoorNpc(B, R, x, z, rot, role, anim = null, y = null, level = 0) {
+  const [X, Z] = B.P(x, z);
+  const dx = Math.sin(rot), dz = Math.cos(rot);
+  const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+  const seed = R ? Math.floor(R.next() * 1e9) : Math.floor(Math.abs(x * 977 + z * 131)) + 1;
+  const name = `${TITLE[role] || ''} ${NAMES[seed % NAMES.length]}`.trim();
+  const media = healthMedia(role, seed, name);
+  return B.push(createEntity('token', {
+    name, position: [r3(X), r3(y ?? (B.baseY + 0.02)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level, groupId: B.groupId,
+    npc: { role, seed }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, clinic: { anim }, ...(media ? { media } : {}),
+  }));
+}
 /** Deitado no leito/maca/mesa `rec` (h = altura da superfície), de cabeça para a cabeceira. */
 function lyingOn(ctx, rec, role, h = 0.55) {
   const dir = [r3(-Math.sin(rec.rot)), r3(-Math.cos(rec.rot))];
@@ -283,6 +321,10 @@ PEOPLE['hosp-lobby'] = ctx => {
       standing(ctx, desk.x + 0.4, desk.z + 1.9, Math.PI, 'visitor');
     }
     standing(ctx, cx - 1.4, i.z1 - 0.9, 0, 'security'); // segurança na porta, virado para a entrada
+    // V7 (Z): família em pé perto da porta, duas pessoas conversando (uma de frente para a outra)
+    const fx = i.x0 + 7.2, fz = i.z1 - 2.6;
+    standing(ctx, fx - 0.45, fz, Math.PI / 2, 'visitor');
+    standing(ctx, fx + 0.45, fz, -Math.PI / 2, 'visitor');
   } else standing(ctx, cx + 1.2, i.z1 - 1.0, Math.PI, 'visitor');
 };
 
@@ -464,13 +506,21 @@ export function hospitalPlan(o) {
   const entrance = { x: (lobby.x0 + lobby.x1) / 2 - x0, width: 1.8, name: 'Entrada do hospital' };
   const zE = (floors[0].rooms.find(r => r.type === 'hosp-er')?.z0 + z1) / 2;
   const ex = x0 + 1.25, ez = z1 - 0.94; // elevador: encostado na parede da frente, ao lado da escada
-  const decorate = (B) => {
+  const decorate = (B, { R = null } = {}) => {
     if (!modern) return;
+    // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
+    // 1,7–3,8 s de compilação (pior quadro); com o corte ±1 do cityLod (padrão) a troca não trava.
     for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L });
     B.prop('floor', x1 + 1.3, 0.005, zE, 0, { name: 'Pátio da ambulância', collider: 'none', surface: 'stone', params: { w: 2.8, d: 6, thickness: 0.05, material: 'asphalt' } });
     B.item('hosp-canopy', x1, 0, zE, 0, { level: 0 });
     B.vehicle('van', x1 + 1.3, 0.03, zE, 0, { name: 'Ambulância', color: '#f5f5f5' });
+    // V7 (Z): paramédicos ao lado da van, de frente para a entrada da ambulância (pessoas fora do prédio: sem corte de LOD)
+    // (van: 5,2 m no eixo de z e 1,98 m de largura, centro em x1 + 1,3 → ocupa x1 + 0,31 a x1 + 2,29: a gente fica do lado de fora)
+    outdoorNpc(B, R, x1 + 3.4, zE - 1.2, -Math.PI / 2, 'paramedic', 'clin_exam');
+    outdoorNpc(B, R, x1 + 3.4, zE + 1.2, -Math.PI / 2, 'paramedic', null);
+    // heliponto: um paramédico de guarda no telhado (nível do telhado, sem corte: está no último andar)
     B.item('hosp-helipad', (hx + x1) / 2, nf * FLOOR_H + 0.77, z0 + D * 0.25, 0, { level: nf, collider: 'none' });
+    outdoorNpc(B, R, (hx + x1) / 2 + 1.6, z0 + D * 0.25, Math.PI / 2, 'paramedic', null, nf * FLOOR_H + 0.79, nf);
   };
   return { W, D, floors, core, entrance, decorate };
 }

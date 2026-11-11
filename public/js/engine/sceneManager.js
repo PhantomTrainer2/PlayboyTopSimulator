@@ -13,6 +13,10 @@ import { TerrainView } from './terrain.js';
 import { InstanceBatcher } from './batcher.js';
 import { StaticLots } from './staticLots.js';
 import { Instancing } from './instancing.js'; // V7 (P5)
+import { ProgressiveWarm } from './progressiveWarm.js'; // Pacote K: aquecimento progressivo
+/** Pacote K: o que muda o nº/variante de programas (troca de preset, sombras, pós-processamento, luzes). */
+const gfxProgramSig = s => ['preset', 'shadows', 'shadowType', 'ssao', 'ssr', 'bloom', 'msaa', 'maxLights', 'maxShadowLights', 'dof', 'volumetric', 'lightBeams']
+  .map(k => String(s?.[k])).join('|');
 import { getPrimitive } from './primitives.js';
 import { computeDerived, getBars as sheetBars } from '../ui/sheet.js';
 
@@ -205,7 +209,16 @@ export class SceneManager extends Emitter {
       onModelLoaded: v => this.emit('model.loaded', v),
     };
     // gráficos mudaram (sombras, qualidade): os programas do token-modelo são outros — pré-compila de novo
-    this.engine.on?.('graphics', () => { if (this._tokTemplate) this._warmTokenTemplate(); });
+    this._gfxSig = gfxProgramSig(this.engine.settings); // a assinatura inicial já existe (o 'graphics' inicial é anterior a este ouvinte)
+    this.engine.on?.('graphics', (s) => {
+      if (this._tokTemplate) this._warmTokenTemplate();
+      this._warmStatic();
+      // Pacote K: só troca de preset/qualidade que muda programas pede o overlay (controles como exposição não)
+      const sig = gfxProgramSig(s);
+      if (this._gfxSig !== undefined && sig !== this._gfxSig) this.progressive.request('graphics');
+      this._gfxSig = sig;
+    });
+    this.progressive = new ProgressiveWarm(this); // Pacote K (engine/progressiveWarm.js)
   }
 
   // ---------------------------------------------------------------- sincronização com o store
@@ -234,6 +247,8 @@ export class SceneManager extends Emitter {
     this._reverbDirty = true;
     this.emit('loaded', sc);
     this._warmTokenTemplate();
+    this._warmStatic();
+    this.progressive.request('scene'); // Pacote K: overlay "Preparando gráficos…" (só se demorar >300 ms)
   }
 
   /**
@@ -245,16 +260,38 @@ export class SceneManager extends Emitter {
    */
   _warmTokenTemplate() {
     clearTimeout(this._tokWarmT);
-    this._tokWarmT = setTimeout(async () => {
-      let v = this._tokTemplate;
-      if (!v) {
-        try { v = this._tokTemplate = new TokenView(this.ctx, createEntity('token', { id: '__warm_token__', name: 'Token', position: [0, -500, 0] })); }
-        catch (err) { logLimited('warn', '[cena] token-modelo', err); return; }
-        await new Promise(r => setTimeout(r, 600)); // a mídia do token é montada de forma assíncrona
-      }
-      v.root.updateMatrixWorld(true);
-      try { await this.warmObject(v.root); } catch (err) { logLimited('warn', '[cena] token-modelo', err); }
-    }, 1200);
+    this._tokWarmT = setTimeout(() => this.warmTokenNow(), 1200);
+  }
+
+  /** Pacote K: versão sem o atraso de 1,2 s (usada pelo aquecimento progressivo). */
+  async warmTokenNow() {
+    let v = this._tokTemplate;
+    if (!v) {
+      try { v = this._tokTemplate = new TokenView(this.ctx, createEntity('token', { id: '__warm_token__', name: 'Token', position: [0, -500, 0] })); }
+      catch (err) { logLimited('warn', '[cena] token-modelo', err); return; }
+      await new Promise(r => setTimeout(r, 600)); // a mídia do token é montada de forma assíncrona
+    }
+    v.root.updateMatrixWorld(true);
+    try { await this.warmObject(v.root); } catch (err) { logLimited('warn', '[cena] token-modelo', err); }
+  }
+
+  /**
+   * V7 (H): os auxiliares da cena (gizmo de transformação, pré-visualização de ferramentas: userData.helper) começam
+   * escondidos e só aparecem ao selecionar. Sem isto, o 1º token criado (que o mestre seleciona na hora) compilava
+   * os materiais do gizmo no 1º quadro em que ele aparece. Aquecidos em segundo plano, sem depender de estarem
+   * visíveis (warmObject não olha a visibilidade dos materiais principais).
+   */
+  _warmStatic() {
+    clearTimeout(this._statWarmT);
+    this._statWarmT = setTimeout(() => this.warmStaticNow(), 1500);
+  }
+
+  /** Pacote K: auxiliares (gizmo, pré-visualização) sem o atraso de 1,5 s. */
+  async warmStaticNow() {
+    const list = this.engine.scene.children.filter(o => o !== this.root && o.userData?.helper);
+    for (const o of list) {
+      try { await this.warmObject(o); } catch (err) { logLimited('warn', '[cena] estáticos', err); }
+    }
   }
 
   clear() {
@@ -289,7 +326,8 @@ export class SceneManager extends Emitter {
     if (OPENING_KINDS.has(e.kind)) { this._wallsDirty = true; this._opIdx = null; this._hostMap = null; }
     if (e.kind === 'probe') this._reflectDirty = true;
     // objetos se pré-compilam sozinhos (warmObject antes de aparecer); o resto passa pela compilação geral
-    if (e.kind !== 'prop') this._warmAt = performance.now() + 900;
+    // V7 (H): token não dispara a varredura da cena (o token-modelo já cobre os materiais dele)
+    if (e.kind !== 'prop' && e.kind !== 'token') this._warmAt = performance.now() + 900;
     this.emit('entity.added', e, v);
   }
 
@@ -981,7 +1019,7 @@ export class SceneManager extends Emitter {
       try { p = fn(); } catch { p = null; }
       return Promise.resolve(p).finally(() => { q.busy--; const n = q.wait.shift(); if (n) n(); });
     };
-    if (q.busy < 2) return run();
+    if (q.busy < (this._gateMax || 2)) return run(); // Pacote K: 4 lotes durante o overlay de aquecimento
     return new Promise(res => { const go = () => res(run()); if (priority) q.wait.unshift(go); else q.wait.push(go); });
   }
 

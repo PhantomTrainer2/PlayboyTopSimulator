@@ -556,7 +556,7 @@ export function register(api) {
       if (!isGM(client) && !near) throw new Error('Chegue perto do veículo e use um token seu');
       return { partId: p.id, kind: p.kind, state: p.state, level: p.level ?? null, brand: p.brand ?? null };
     }
-    if (!isGM(client)) throw new Error('A manutenção depende do minigame de mecânica (próximo pacote); por enquanto só o mestre aplica');
+    if (!isGM(client)) throw new Error('A manutenção é feita pelo minigame (🎮) ou pela perícia (🎲) na visão do motor; só o mestre aplica direto');
     const clampS = v => clamp(v, 0, 100);
     if (msg.action === 'replace') { p.state = 100; p.since = Date.now(); if (typeof msg.brand === 'string') p.brand = msg.brand.slice(0, 40); }
     else if (msg.action === 'tighten') p.state = clampS(p.state + 5);

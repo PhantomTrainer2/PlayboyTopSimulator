@@ -70,3 +70,28 @@
 - O piso das ruas e pátios de cada quadra agora é uma peça só (uma por quadra, em vez de uma por retângulo). Visual: as faixas ficam com cor lisa por região, sem a textura de asfalto/pedra. Os lotes com objetos (praça, fliperama, contêineres) continuam como antes.
 - Na vista de cima, o mapa cyberpunk grande agora desenha cerca de 2.200 peças por quadro (antes ~3.100). A cidade moderna grande desenha cerca de 1.900 na mesma conta, então o cyberpunk ainda pesa mais de cima. Na rua, ele já desenha menos que a cidade.
 - Ainda não mudou: criação do mapa (demora mais que a cidade), bairros mais distintos, becos e poças agrupadas.
+
+## Carros andando pelas ruas (item 26)
+- **Carros de verdade na cidade**: no mapa Cyberpunk, carros andam pelas ruas nas faixas, respeitam mão única em algumas
+  ruas estreitas e usam duas faixas por sentido nas avenidas.
+- **Semáforo e prioridade**: cruzamentos grandes têm semáforo (troca a cada 12 s); nos menores, quem chega primeiro passa
+  primeiro. Um carro não entra no cruzamento se a rua de saída estiver cheia.
+- **Batem em tudo que está na frente**: param atrás de outro carro, de carro estacionado, de um carro de jogador e antes de
+  paredes. Uma parede que atravessa a rua faz os carros pararem antes dela.
+- **Pessoas bloqueiam a rua**: um token parado na faixa faz o carro parar antes, sem dano.
+- **Atropelamento** (ainda não verificado nos testes): a intenção é que uma pessoa que surja logo à frente de um carro rápido
+  leve dano (o mesmo dano de batida da mesa) e o carro pare por alguns segundos.
+- **Carros voando**: poucos carros passam em altura, acima dos prédios. São só visuais: param se houver alguém voando
+  na mesma altura à frente deles.
+
+### Como usar (mestre)
+- ⚙️ Ajustes > **🌃 Atmosfera cyberpunk (mestre)** > **Tráfego de carros nas ruas**: liga e desliga. Vem ligado.
+- **Densidade** (logo abaixo): padrão 25%, com até 40 carros no chão e 6 voadores. Em 100% a cidade fica bem movimentada.
+- O tráfego só aparece no mapa Cyberpunk gerado depois desta versão (ele guarda o desenho das ruas no mapa). Mapas
+  Cyberpunk antigos e outros temas não têm carros.
+
+### Limitações
+- Carros de tráfego não podem ser assumidos pelos jogadores (não dá para entrar num carro do tráfego).
+- Os carros andam só nas ruas: prédios e paredes bloqueiam, mas o tráfego não sabe desviar de objetos pequenos de rua (lixeiras, bancos, postes).
+- Carros do tráfego não reagem a pessoas que correm para a rua de propósito: só param ou batem.
+- A quantidade de carros é o que a densidade pede; em mapas enormes eles ficam concentrados perto das ruas principais.

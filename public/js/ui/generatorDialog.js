@@ -14,6 +14,7 @@ import '../build/church.js'; // V5 (60): igreja (sozinha e nas vilas/cidades)
 import { autoCounts } from '../build/city.js'; // V5 (T1): cidades/vilas inteiras, formatos, contadores, vila e cidade de terror
 import '../build/themes.js'; // registra Japão feudal, Tóquio e cyberpunk
 import '../build/themeCity.js'; // V6 (25): Tóquio, cyberpunk e Japão feudal no padrão das cidades/vilas (por cima dos de themes.js)
+import '../build/themeWar.js'; // V7 (45): campo de guerra futurista genérico (tipo de mapa "Campo de guerra")
 import '../build/assetsAsia.js';
 import '../build/assetsCyber.js';
 import '../build/cyberBlockAssets.js'; // V7 (U, 1-2): contêiner, horta, caixa d'água, chaminé, casa empilhada, telhados
@@ -259,7 +260,7 @@ export function install(app) {
   const st = app.store;
   const S = {
     type: 'dungeon', cat: 'mapa', style: 'modern', culture: '', shopKind: '', layout: '', size: 'medium', theme: {}, seed: randSeed(), building: 'house', furnish: true, lights: true, traps: true, sky: true, dest: 'new', water: 'none',
-    moat: 'auto', cave: true, // V7-Y (2, 3): fosso com água ('auto' = só cidade grande) e entrada de caverna (cidade medieval)
+    moat: 'off', cave: true, // V8-Y (2): fosso com água, Desligado por padrão ('auto' = só cidade grande em qualidade alta); caverna (cidade medieval)
     decor: { dirt: true, destruction: true, blood: true, monsters: true, darker: true, intensity: 0.7 }, lastDecor: [],
     img: { file: null, an: null, ppm: 20, ppmAuto: true, threshold: 0, doors: true, colors: true, furnish: true, asFloor: false, style: 'modern', dest: 'new', res: null, mode: 'auto', outside: 'auto', asFloorSet: false, furnishSet: false },
     house: { style: 'medieval', material: 'wood', width: 9, depth: 7.5, floors: 1, roof: 'gable', rotation: 0, seed: randSeed(), furnish: true, interiorWalls: true },
@@ -281,7 +282,11 @@ export function install(app) {
     if (meta?.shop && S.shopKind) o.shopKind = S.shopKind;
     if (meta?.layouts && S.layout) o.layout = S.layout;
     if (meta?.counts) { const c = S.counts[S.type]; if (c && Object.keys(c).length) o.counts = { ...c }; }
-    if (S.type === 'medieval-city') { o.moat = S.moat; o.cave = S.cave; }
+    if (S.type === 'medieval-city') {
+      // V8-Y (2): 'auto' liga o fosso só em cidade grande e com qualidade alta/ultra (o custo do fosso pesa em qualidade média)
+      const hiQ = ['alta', 'ultra'].includes(app.engine?.settings?.preset);
+      o.moat = S.moat === 'auto' && !hiQ ? 'off' : S.moat; o.cave = S.cave;
+    }
     const th = THEMES[S.type];
     if (th) {
       const v = S.theme[S.type] ?? th.options[0][0];
@@ -692,7 +697,7 @@ export function install(app) {
         const meta = MAP_TYPES.find(t => t.id === S.type) || {};
         if (th) themeRow.append(h('span', th.label), selectEl(th.options, S.theme[S.type] ?? th.options[0][0], v => { S.theme[S.type] = v; refreshMap(); }));
         // V7-Y (2, 3): fosso com água em volta da muralha (cidades médias e grandes) e entrada de caverna no morro
-        if (S.type === 'medieval-city') themeRow.append(h('span', 'Fosso'), selectEl([['auto', 'Automático (cidade grande)'], ['on', 'Ligado'], ['off', 'Desligado']], S.moat, v => { S.moat = v; refreshMap(); }), check('Caverna ligada (ATP)', S.cave, v => { S.cave = v; refreshMap(); }));
+        if (S.type === 'medieval-city') themeRow.append(h('span', 'Fosso'), selectEl([['off', 'Desligado (padrão)'], ['auto', 'Automático (cidade grande, qualidade alta)'], ['on', 'Ligado']], S.moat, v => { S.moat = v; refreshMap(); }), check('Caverna ligada (ATP)', S.cave, v => { S.cave = v; refreshMap(); }));
         if (meta.styles) themeRow.append(h('span', 'Época'), selectEl(meta.styles, S.style, v => { S.style = v; refreshMap(); }));
         if (meta.culture) themeRow.append(h('span', 'Cozinha'), selectEl([['', 'Aleatória'], ...CULTURES.map(c => [c.id, c.label])], S.culture, v => { S.culture = v; refreshMap(); }));
         if (meta.shop) themeRow.append(h('span', 'Loja'), selectEl(SHOP_KINDS, S.shopKind, v => { S.shopKind = v; refreshMap(); }));

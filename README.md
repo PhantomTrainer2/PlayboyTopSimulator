@@ -2439,3 +2439,1044 @@ da vila: bairros inteiros, construções mobiliadas com portas e janelas que abr
 - Séries modernas aparecem em mapas modernos e cyberpunk; Assassin's Creed em mapas medievais, feudais e de fantasia.
 - O mestre liga/desliga, muda as chances ("1 em N") e escolhe as séries em **⚙️ Ajustes → 🎭 NPCs especiais**. A seção
   também mostra quem está na cena atual.
+
+## 🆕 Versão 7 — o que mudou
+
+Os pedidos da V7 (arquivo "Caludio V4.txt"): mapas, personagens, desempenho, lojas, Japão, cidade cyberpunk, terror, veículos e mais. Em cada seção, o que já está pronto e o que ainda não está. Situação de cada pedido, números medidos e limitações em [`docs/RELATORIO_V7.md`](docs/RELATORIO_V7.md).
+
+### 🖥️ Abrir pelo executável
+
+#### Dois cliques e a mesa abre
+
+Dê dois cliques em **PlayboyTop Simulator.exe** (na pasta do jogo). Ele prepara o servidor, abre o navegador e, se o programa de túnel (cloudflared) estiver instalado, cria o link para convidar jogadores de fora da sua rede. Para desligar, feche a janela: tudo é encerrado junto. O passo a passo para o mestre e para os jogadores está no **Guia de uso.txt**.
+
+### 🎯 Câmera de mira, lanterna e combate
+
+#### Câmera de mira, lanterna e combate (novidades)
+
+##### Lanterna na mão de verdade
+- A lanterna agora aparece **na mão** do personagem (um objeto 3D) e o facho **sai dela** — antes a luz saía da altura
+  da cabeça. Vale para personagens pintados, personagens feitos de PNG e imagens comuns (a mão é a borda da figura).
+- Com uma arma na mão direita, a lanterna passa para a mão esquerda. Com fuzil, escopeta ou arco ela fica presa
+  embaixo do cano. Lanterna de cabeça e de peito continuam no lugar delas.
+- A lente acende com a cor da luz; ligar/desligar (tecla L) não "repinta" o personagem.
+
+##### Câmera de mira (tecla Y)
+- Em 3ª pessoa com o seu personagem, aperte **Y**: a câmera vai para trás do ombro, aparece uma mira no centro da tela
+  e o **mouse decide para onde o personagem olha e aponta** — para os lados e para cima/baixo, como num jogo de tiro
+  em 3ª pessoa ou de terror (Resident Evil, Alan Wake).
+- **WASD anda sem girar o corpo**: dá para andar de lado e para trás mirando; as pernas seguem o movimento e o tronco
+  fica virado para a mira (andando para trás, os passos vão para trás).
+- A lanterna e a arma apontam exatamente para o que está sob a mira.
+- **Botão direito**: aproxima (mira fina) e anda mais devagar. **Botão esquerdo**: ataca com a arma equipada (mesma
+  munição, ritmo e recarga do modo ação; R recarrega). **Botão do meio**: troca o ombro da câmera. **Esc** solta.
+- Sentado, deitado, nadando, escalando, dirigindo ou montado, o Y continua só girando a câmera pelo mouse.
+- O modo ação (F) também usa a câmera sobre o ombro e o personagem acompanha a mira.
+
+###### Jogo de cintura
+- Mirando, tronco, ombros, braço e cabeça viram e inclinam para a direção da mira (pistola com as duas mãos, fuzil no
+  ombro, lanterna esticada).
+- Fora da mira, a cabeça e o tronco acompanham levemente para onde a câmera olha (até uns 70°); com a lanterna ligada
+  na mão, ela acompanha também.
+- **Os outros jogadores veem** para onde você mira: o corpo, o facho e a arma apontam certo nas telas deles.
+- Personagem de imagem comum (PNG sem esqueleto): a lanterna/arma ficam na borda da figura e apontam para a mira; o
+  desenho em si não se curva. Modelo 3D com esqueleto: tronco e cabeça giram/inclinam pelos ossos.
+
+###### Ajustes (⚙️ Ajustes → 🎯 Câmera de mira)
+- Tecla Y: "aperta e solta: liga/desliga" ou "segurar para mirar".
+- Ombro da câmera: direito ou esquerdo.
+- Cabeça e tronco acompanham o olhar fora da mira (liga/desliga).
+- Modo clássico: Y só gira a câmera pelo mouse, como antes.
+
+##### Combate com peso
+- Cada tipo de arma tem o seu golpe: adaga dá duas estocadas rápidas; espada corta na diagonal com passo; machado e
+  montante erguem a arma, param no alto e descem dobrando o corpo; martelo e maça balançam pesado; lança recua e avança
+  fundo; desarmado dá jab e direto; pistola é segurada com as duas mãos e sobe no coice; fuzil recua no ombro.
+- Quem apanha reage pelo lado atingido (pela esquerda, pela direita, pelas costas; golpe pesado de frente faz cambalear).
+- No impacto, os dois "congelam" um instante (hit stop) — o golpe pesa.
+
+##### Finalizações por arma
+Com as finalizações ligadas (aba 💥), a execução agora depende da **arma de quem executa**:
+- **Adaga/faca**: facadas na barriga segurando o ombro; garganta cortada por trás; degola.
+- **Espada/katana**: empala e chuta para fora da lâmina; corte em X e estocada; giro e degola.
+- **Machado/montante**: chute que derruba de joelhos e machadada; golpe que racha.
+- **Martelo/maça**: esmagar o crânio (golpes seguidos com a vítima de joelhos); golpe de baixo para cima que arremessa.
+- **Lança**: empala e ergue a vítima no alto; derruba e prega no chão.
+- **Pistola**: coronhada e tiro na cabeça com a vítima de joelhos; joelho, peito e cabeça.
+- **Fuzil/escopeta**: coronhada e rajada; disparo à queima-roupa que arremessa o corpo.
+- **Mãos nuas**: socos, gancho e pisão; quebrar o pescoço por trás; arrancar a cabeça.
+- A câmera cinematográfica muda conforme a execução (colada, de baixo, em volta).
+
+##### Sangue de verdade
+- Acabou a "explosão" de quadradinhos: o sangue sai do ferimento **na direção do golpe ou do tiro** (sai pelas costas
+  num tiro), em gotas que voam com gravidade e resistência do ar, esticadas no voo, e que se quebram ao bater no chão.
+  Um pouco volta pela entrada do ferimento e pinga logo depois.
+- As manchas no chão são alongadas **no sentido em que o sangue voava** (com gotas-satélite e respingos em forma de
+  lágrima); na parede, o respingo **escorre devagar** para baixo; as poças crescem por vários segundos.
+- A "Quantidade de sangue" da aba 💥 continua valendo (0 = sem sangue) e "esconder sangue" também.
+
+### 🎒 Inventário, dinheiro, fichas e movimento
+
+#### 🎒 Inventário único, dinheiro, fichas privadas, movimento e menus
+
+**Um inventário só por personagem.** A mochila do token (tecla **I**), a tabela de inventário da ficha e o dinheiro
+agora são a MESMA coisa:
+- O que o personagem pega do chão, compra numa loja, tira de um baú/armário, ganha do mestre ou de outro jogador
+  aparece na mochila **e** na ficha ao mesmo tempo. Na ficha, a tabela de itens ganhou o botão **🎒 Abrir como
+  mochila** e mostra o dinheiro total.
+- Os itens ficam guardados na ficha: se o mestre colocar o personagem em outra cena (ou criar um token novo da mesma
+  ficha), a mochila vai junto.
+- Arma empunhada e lanterna/óculos ligados são só um "estado" do item (✔️ na grade), não outro inventário. Vender,
+  largar ou dar a arma empunhada guarda a arma.
+- Mesas antigas são convertidas sozinhas na primeira vez que abrem: os itens da mochila do token são somados aos da
+  ficha e as moedas vão para os campos de dinheiro da ficha.
+
+**Dinheiro que funciona.** Há uma carteira só: em D&D são as moedas da ficha (pc, pp, pe, po, pl), em Tormenta20 os
+tibares; nos sistemas sem campo de dinheiro, as notas/moedas da mochila. Lojas, vendas para NPCs e trocas usam essa
+carteira.
+- Mestre: botão direito no token → **💰 Dar dinheiro…** / **💸 Tirar dinheiro…** (digite "15 po", "R$ 30" ou só o
+  número). Arrastar moedas da aba 🧺 Itens para o token também funciona.
+- Jogador: botão direito no personagem de outra pessoa (perto, até ~3 m) → **💸 Dar dinheiro a …**. Itens se passam
+  arrastando da sua mochila para o outro token.
+
+**Fichas privadas.** Cada jogador só vê e abre as fichas que são dele. As fichas dos outros jogadores e dos NPCs ficam
+só com o mestre (nem pelo console chegam). O mestre libera por ficha em **🔑 Permissões**: "Visível para todos os
+jogadores" ou só "Barras do token (PV, PM…) visíveis para todos". Fichas antigas que estavam como "todos podem ver"
+voltam a ser privadas — libere de novo as que quiser.
+
+**Arrastar o token = correr.** O jogador que arrasta o próprio token vê o personagem **correr** atrás do mouse (na
+velocidade de corrida da 3ª pessoa, desviando das paredes) em vez de teletransportar; ao soltar, ele termina o caminho.
+O mestre continua movendo na hora.
+- ⚙️ Ajustes → **🏃 Movimento dos jogadores**: velocidade máxima, "sem limite" e se jogadores podem carregar/agarrar
+  personagens vivos que não são deles.
+- Por token: botão direito → **🏃 Velocidade de arrasto…** (vazio = da mesa, 0 = sem limite).
+- O servidor confere: posição mais rápida que o permitido (por exemplo, pelo console) é limitada.
+- Jogador não move token que não é dele (arrastar, 3ª pessoa, teclas, console). Carregar alguém que não é seu só se a
+  pessoa estiver caída (morta, desmaiada, dormindo) ou se o mestre liberar.
+
+**Produtos das prateleiras.** Nos mercados, botão direito (ou duplo clique / E) numa gôndola, prateleira, estante de
+bebidas ou expositor → **🛒 Pegar produtos…**: cada produto vai para a mochila com nome, ícone, peso, preço e o
+formato 3D (dá para segurar na mão). O que sai sem pagar fica com **🧾** e o mestre vê no chat. No caixa (ou num
+vendedor): **🧾 Pagar a cesta**. **↩️ Devolver** põe de volta na prateleira. O mestre pode **Cobrar**, **Considerar
+furto**, **🔄 Repor** a prateleira ou deixá-la **🎁 grátis** (mercado abandonado).
+
+**Menu do botão direito organizado.** O menu dos tokens, objetos e do chão agora vem em grupos que abrem com um clique
+(Ações, Personagem, Itens, Combate, Social, Câmera, Ambiente, Mestre, Edição, Outros). Os itens que você mais usa
+aparecem no topo (⭐), e menus grandes têm uma **busca** (é só começar a digitar). Menus pequenos continuam como antes.
+
+**Estandartes das fachadas.** O estandarte e as tochas da entrada das construções medievais ficam ao lado da porta (não
+mais pendurados na frente dela, parados no ar quando a porta abre).
+
+### 🚀 Desempenho
+
+#### Desempenho: andar com o token não derruba mais o FPS
+
+**O que mudou**
+
+- **Mover o próprio token** (arrastando no tabuleiro ou andando em 3ª pessoa) não faz mais o jogo cair para 10–20 FPS.
+  A causa era a névoa de guerra: a cada passo, o jogo recalculava do zero o que o personagem enxerga **e** a área
+  iluminada por todas as luzes do mapa (numa cidade, centenas de postes e lâmpadas). Agora só é recalculado o que mudou:
+  a visão de quem andou; as luzes paradas ficam guardadas e só são refeitas quando uma porta abre perto delas, um objeto
+  muda ou a própria luz se mexe.
+- **Visão do Grupo e Visão do Selecionado** (mestre) não travam mais enquanto os jogadores andam — pelo mesmo motivo.
+- **Arrastar e andar** ficaram mais leves também por dentro: a colisão com paredes, a altura do chão (escadas, pisos de
+  cima, pontes), os passos e o abafamento do som atrás das paredes agora olham só o que está perto do personagem, em vez
+  de percorrer o mapa inteiro.
+- **Mapas grandes no geral** (mesmo parado) ficaram mais leves: menos trabalho repetido a cada quadro com objetos
+  parados, com as sombras e com a "bolha" que mostra o personagem atrás das paredes. NPCs **longe e fora da tela**
+  animam com menos frequência (quem está na tela anima igual a antes).
+- **Água na tela** (chafariz, lago, rio, fosso): o cálculo da espuma e da cor da água agora considera só o que está em
+  volta da água e, com a câmera parada, reaproveita o quadro anterior — o resultado na tela é o mesmo.
+- A área já explorada da névoa continua sendo lembrada, mas é gravada sem dar "engasgos" a cada poucos segundos.
+
+**Quanto melhorou** (qualidade "Média", medido no computador de testes — no seu PC os números serão outros, mas a
+proporção é parecida):
+
+| Situação | Antes | Depois |
+|---|---|---|
+| Cidade média — jogadora arrastando o token | ~28 FPS (quedas a 10) | ~80 FPS |
+| Cidade média — jogadora andando em 3ª pessoa | ~10 FPS | ~44 FPS |
+| Cidade média — mestre na Visão do Grupo com a jogadora andando | ~13 FPS | ~56 FPS |
+| Cidade média — mestre na Visão do Selecionado | ~13 FPS | ~61 FPS |
+| Cidade média — jogadora parada | ~56 FPS | ~77 FPS |
+| Cidade de terror — jogadora andando em 3ª pessoa | ~5 FPS | ~40 FPS |
+| Cyberpunk — jogadora arrastando / andando | ~14 / ~6 FPS | ~42 / ~30 FPS |
+| Vila — jogadora andando em 3ª pessoa | ~3 FPS | ~37 FPS |
+
+**Como usar:** nada a fazer — vale para todos automaticamente, e o visual é o mesmo (nenhum ajuste gráfico mudou).
+Se ainda faltar FPS num PC mais fraco, em ⚙️ Ajustes → Gráficos: "Sombras dinâmicas" é o que mais pesa nos mapas
+grandes; "Escala de resolução" abaixo de 1 também ajuda. A cidade medieval grande continua sendo o mapa mais pesado.
+
+#### Desempenho: mais melhorias
+
+- **Viajantes não nascem mais dentro do rio.** Na cidade medieval, dois viajantes paravam no leito do rio, sob a ponte.
+  Agora nascem na estrada seca. O gerador também confere todos os mapas: nenhum NPC ou monstro nasce dentro d'água
+  sem estar nadando (se achar algum, leva para a margem).
+- **Ligar profundidade de campo e luz volumétrica** (Ajustes, Gráficos) agora prepara os efeitos em segundo plano antes
+  de aparecerem. Na nossa medição não houve travamento antes nem depois, então ainda não dá para prometer um ganho.
+- **Primeiro carro da sessão**: o pico ficou perto de 75 ms na nossa máquina.
+  O primeiro token comum ainda pesa (cerca de 400 ms na nossa medição) e segue em aberto.
+- **Mapas grandes** (cidade, cidade medieval, vila, terror): a otimização de desenho (menos chamadas de desenho) não
+  foi feita.
+
+#### Chamadas de desenho: antes e depois (qualidade média)
+
+Mesma sessão, lote de construções desligado e depois ligado.
+Chamadas = mediana por quadro (principal + sombra). Os tempos de quadro são ruído da máquina e não foram usados.
+
+| Mapa | Chamadas (sem agrupar) | Chamadas (agrupado) | Redução |
+|---|---|---|---|
+| Cidade média | 526 | 519 | 1% |
+| Vila média | 344 | 317 | 8% |
+| Cidade medieval média | 1.022 | 991 | 3% |
+
+Meta (30% menos na cidade, vila e medieval): NÃO atingida. O que ficou para depois: instanciamento de repetidos
+(cercas, árvores, postes, tochas, cadeiras, veículos iguais), que é a alavanca grande que falta.
+
+O agrupamento de construções segue DESLIGADO por padrão, com o interruptor em Ajustes → Gráficos. Motivo: a 1ª
+acendida da lanterna não passou no critério com ele ligado (e também não passou com ele desligado, então o problema
+não é só dele), e uma sequência de 5 medições disparou a proteção por erro de WebGL. Quando ligado, se algo der errado o próprio
+agrupamento se desliga nesta sessão e o jogo segue normal (com um aviso discreto).
+
+#### Agrupamento de objetos repetidos (desligado por padrão)
+
+Existe um interruptor novo em Ajustes → Gráficos: "Agrupar objetos repetidos" (desligado em todas as qualidades).
+Ele junta props estáticos iguais (mesma geometria e mesmo material) num desenho só por quadra de 48 m. Medido,
+o ganho é pequeno (abaixo), por isso não foi ligado por padrão. Quando ligado, quem está selecionado ou sendo editado
+sai do grupo na hora; se a montagem der problema, o agrupamento se desliga sozinho nesta sessão.
+
+Chamadas de desenho (principal + sombra), mesma sessão, lote de paredes desligado, qualidade "média", semente 3, câmera de visão geral:
+
+| Mapa | Sem agrupar | Com agrupar | Redução |
+|---|---|---|---|
+| Cidade média (3.895 objetos) | 804 | 800 | 0,5% |
+| Cidade medieval média | 1.808 | 1.732 | 4,2% |
+
+Não chega perto dos 30% pedidos. Os grupos atingem sobretudo pisos, tetos, lâmpadas, vasos e mobília; veículos,
+árvores de movimento e tochas com luz ficam de fora.
+Observação: uma primeira medição mostrou 1.125 → 780 na cidade média, mas essa queda NÃO foi reproduzida e não veio do
+agrupamento; a causa ficou em aberto.
+
+#### Desempenho: objetos fora da vista
+
+- **Objetos fora da vista deixam de ser atualizados a cada quadro.** Numa cidade grande, os milhares de
+  objetos que estão dentro de prédios longe da câmera (ou pequenos e muito distantes) não são mais "animados" a cada
+  quadro: são atualizados a cada meio segundo, e recebem o tempo acumulado quando voltam à vista. O visual é o mesmo.
+- **Agrupamento de objetos repetidos (Ajustes → Gráficos):** continua desligado por padrão. Medido de novo: ganho de
+  0,4% a 1% na cidade média e de 4% na cidade medieval, bem abaixo do que justificaria ligá-lo por padrão. Quando ligado,
+  um objeto selecionado agora sai do grupo corretamente (antes isso não acontecia com objetos soltos).
+- **Veículos estacionados** não mudaram: são cerca de 14% a 16% do desenho numa visão de rua ou geral, e
+  não há como reduzi-los sem mexer na aparência ou no dano dos carros. Fica para depois, em separado.
+
+### 🐛 Correções: mapa por imagem, telhado, ponte, água e tokens que sumiam
+
+#### Mapas, personagens, telhado, ponte, água e terror
+
+##### 🖼️ Mapa a partir de uma imagem (aba 🏗️ Construir → "Planta de imagem")
+Antes a escala automática se perdia (o mapa saía com 3 a 6 metros e uma parede só) e uma battlemap colorida virava
+paredes espalhadas pelo mapa. Agora:
+- **Dois tipos de imagem**, escolhidos sozinhos (ou no campo **Tipo**):
+  - **Planta (traços no papel)** — paredes cheias, hachuradas ou contornadas viram paredes; texto, cotas, pontinhos da
+    grade e arcos de porta são ignorados; janelas no meio da parede não abrem buraco; vãos viram portas e os cômodos
+    fechados ganham piso e mobília.
+  - **Battlemap (mapa colorido visto de cima)** — o fundo preto/pergaminho de fora vira rocha (inclusive pilares e
+    pedras da mesma cor no meio do mapa), a grama em volta continua chão, as paredes desenhadas escuras viram paredes,
+    o azul vira água (dá para nadar). A própria imagem vira o chão e os móveis desenhados ficam (não entra mobília
+    gerada por cima).
+- **Escala automática de verdade**: se a imagem tem grade, 1 quadrado = 1,5 m e o mapa é **alinhado com a grade da
+  mesa**; sem grade, a escala sai do tamanho do desenho e da espessura das paredes. O número aparece em
+  "Escala (px/m)" — mude se quiser; ✨ volta ao automático.
+- **Fora do desenho**: "Automático", "Rocha / vazio (parede)" ou "Chão (terreno)" — para quando a imagem tem terra ou
+  areia em volta e você quer andar por ela (ou o contrário).
+- As paredes de caverna/rocha seguem a borda do chão (laço fechado, sem buracos) e não aparecem muros na borda da
+  imagem.
+
+##### 🧍 Personagem a partir de uma imagem (assistente "Personagem a partir de PNG")
+- **Fundos difíceis agora funcionam**: foto com cenário, degradê com manchas, desenho com outra arte atrás, imagem com
+  moldura branca e foto antiga em moldura oval. Quando o recorte simples falha (comia o personagem inteiro ou deixava
+  o fundo todo), o assistente usa sozinho o **recorte inteligente** (separa as cores do personagem das do fundo e
+  segue os contornos). Também há o botão **✂️ Recorte inteligente (fundo difícil)** na aba Imagem.
+- Fundos lisos e PNG já recortado continuam como antes.
+- Se sobrar um pedaço do fundo, a borracha e o "restaurar" da aba Imagem corrigem; depois confira o esqueleto.
+
+##### 🏠 Telhado
+- Em cima do telhado o personagem **não cai mais dentro da casa**: o telhado continua aparecendo e é chão. Ao entrar
+  na casa (no modo 🏠 "esconder telhado") ele some como antes.
+
+##### 🌉 Pontes, rampas e degraus (animação)
+- Andar ou correr em ponte, rampa ou pisar num degrau **não toca mais a animação de pulo/queda** — nem para quem anda,
+  nem para quem está vendo outro jogador passar. Pular de verdade e cair continuam animando.
+
+##### 🌊 Água embaixo da ponte
+- Dentro do rio, embaixo da ponte, o personagem **nada** (a ponte em cima não conta mais como chão). Antes ele ficava
+  de pé no fundo com o tronco embaixo d'água, piscando entre nadar e andar — ou "subia" no tabuleiro por baixo.
+
+##### 👻 Mapas de terror — tokens que sumiam
+- Um NPC/monstro que estava dentro de uma casa e saía correndo (ou era levado para longe) **sumia** quando a câmera se
+  afastava da casa (ele continuava "fazendo parte" do interior escondido). Agora quem sai da casa deixa de ser
+  interior, e o token seguido/selecionado ou de jogador nunca é escondido.
+
+##### 🐘 Câmera de veículos e montarias
+- Ao montar/entrar num veículo e voltar para a 3ª pessoa, a câmera às vezes ficava virada de lado (~90°) e não voltava
+  com o veículo parado. Agora ela fica atrás do veículo; arrastar o mouse continua girando a câmera.
+
+### 🧍 Personagens: desenho, rosto, cabelo, roupas e corpo
+
+#### Personagens mais bonitos (estilo Anime / Toon)
+
+Os personagens desenhados pelo criador (e todos os NPCs gerados nas cidades, vilas e lugares) ganharam um visual novo,
+no estilo de desenho animado / anime — pensado para ficarem bonitos e "vistosos" na mesa, em vez de engraçados:
+
+- **Rosto novo**: olhos grandes e expressivos (íris em degradê, pupila, dois brilhos, cílios marcados — mais delicados
+  nas personagens femininas), sobrancelhas finas, nariz pequeno e simples, boca pequena, bochechas coradas. As
+  expressões (feliz, triste, raiva, surpresa, dormindo…) continuam funcionando.
+- **Proporção estilizada**: cabeça um pouco maior, pescoço mais fino, mãos e pés menores e postura de pé reta (antes os
+  joelhos ficavam sempre meio dobrados, com o quadril para trás). O personagem lê melhor de longe, na câmera de cima.
+- **Sombra em dois tons e contorno limpo**: as cores ficam limpas no lado da luz e uma sombra suave e colorida acompanha
+  a forma de cada peça (rosto, cabelo, roupa) — sem a "granulação" de pincel e sem o brilho de plástico de antes.
+- **Cabelo de desenho**: mechas com pontas, franja em mechas, faixa de brilho no alto, sombra do cabelo na testa,
+  mechas nas têmporas nos cortes curtos.
+- Desenhar o personagem ficou mais rápido (cerca de 2 a 3 vezes nos tamanhos de perto).
+
+##### Como usar
+
+- Não precisa fazer nada: personagens já salvos nas mesas abrem com o visual novo, sem perder nenhuma escolha.
+- Para voltar ao visual antigo de um personagem: **Criador de personagem → aba 🧍 Corpo → Estilo do desenho →
+  Clássico (pintado)** (também em 🎭 Expressões → Estilo da pintura). "Anime / Toon" é o padrão.
+- Os monstros de terror continuam no estilo pintado de sempre.
+
+##### Novidades para montar personagens
+
+- **Cabelos novos** (aba 💇 Cabelo): curto texturizado, médio liso com franja de lado, médio ondulado, cacheado médio,
+  topete penteado, curto com entradas, calvície (coroa careca), afro curto, preso baixo (rabinho), longo meio preso,
+  longo repicado, chanel ondulado, repicado (wolf cut), coque bagunçado, curto repartido no meio. Cores novas de
+  grisalho (sal e pimenta) e branco para cabelo e barba.
+- **Barbas novas**: por fazer (leve), bigode guidão, cavanhaque fechado, mosca, barba rente.
+- **Marcas novas** (aba 🙂 Rosto): rugas, queixo furado, covinhas (aparecem no sorriso).
+- **Roupas novas** (aba 👕 Roupas): colete social para terno de três peças (vai por baixo do paletó), sobretudo longo de
+  gola levantada, sobrecasaca de assassino, jaqueta de camurça, camiseta henley, vestido leve e vestido social; e
+  conjuntos prontos "Terno de três peças", "Sobretudo e cachecol", "Henley e jaqueta de camurça", "Vestido leve",
+  "Vestido social" e "Assassino (capuz com bico)".
+- **Acessórios novos**: capuz com bico (assassino) e bengala (na mão esquerda, sempre em pé até o chão).
+
+##### NPCs especiais (easter eggs) mais fiéis
+
+Os 22 personagens especiais foram refeitos com as peças novas — por exemplo: Dr. House com cabelo curto grisalho
+bagunçado, barba por fazer grisalha, olheiras, blazer sobre camiseta e bengala; Dr. Chase loiro, cabelo médio liso com
+franja de lado, barba por fazer leve, jaleco sobre camisa social; Patrick Jane com cabelo loiro ondulado e terno de
+três peças; Sherlock com cabelo escuro cacheado, sobretudo de gola levantada e cachecol azul; Lucifer de terno de três
+peças preto; e os assassinos com capuz de bico, sobrecasaca com acabamento, faixa e braçadeiras.
+
+#### Rostos dos personagens
+
+O que mudou:
+- Os olhos agora têm formas mais diferentes entre si: grandes (estilo anime), estreitos, encapuzados e cansados (a pálpebra cobre parte da íris), puxados com cílio longo, caídos.
+- As sobrancelhas têm formas mais distintas: grossa, fina, arqueada, reta e anguladas.
+- Lábios cheios e de coração aparecem com cor mais forte.
+
+Ainda não tem nesta versão: mais formas de boca, sobrancelha escolhida pelo tipo de rosto, expressões mais exageradas, detalhes de pele (sardas, covinhas, rugas) e ajuste dos narizes de perfil.
+
+#### Cabelos mais bonitos e mais opções
+
+O cabelo dos personagens (criador e NPCs) foi refeito no estilo desenho animado / anime, com menos cara de "capacete":
+
+- **Mechas mais naturais**: a borda do cabelo não tem mais dentes nem emendas retas. As mechas são curvas e seguem a forma da cabeça.
+- **Volume e brilho**: uma faixa de luz suave no alto da cabeça (tingida pela cor do cabelo, não cinza de plástico) e alguns fios claros finos.
+- **Cabelo curto**: a linha do cabelo sobe nas têmporas e a orelha aparece. As costeletas continuam nas laterais.
+- **Afro redondo**: o volume ficou redondo e cheio, atrás da cabeça, em vez de chapéu de aba.
+- **Trança lateral**: nova; cai sobre o ombro, na frente ou nas costas conforme o lado que aparece.
+
+##### Novidades para montar personagens
+
+- **Coque baixo na nuca** (aba 💇 Cabelo → Médio): coque preso na altura da nuca.
+- **Infantil (tigela)** (aba 💇 Cabelo → Curto): corte de criança, em tigela, com franja reta.
+- **Trança lateral** (aba 💇 Cabelo → Médio).
+- **Grisalho (fios brancos misturados)**: controle novo em 💇 Cabelo, logo abaixo da cor. Zero deixa a cor como está; quanto mais alto, mais fios brancos aparecem misturados à cor escolhida. Funciona com qualquer cor de cabelo.
+- As pontas e mechas coloridas (já existentes) continuam funcionando junto com o grisalho.
+
+##### Como usar
+
+- Não precisa fazer nada: personagens salvos nas mesas mantêm o mesmo corte e a mesma cor. A mudança é só no desenho.
+- Para ver o grisalho, abra o criador, escolha o cabelo e mexa no controle "Grisalho".
+
+##### Limitações conhecidas
+
+- O afro e os cabelos muito volumosos ainda são uma aproximação do desenho: a forma está boa de frente e de perfil, mas os cachos da borda são discretos de longe.
+- O personagem "Dr. House" usa um cinza frio no cadastro; o tom castanho que aparecia era do sombreado, e esta versão reduz isso, mas não foi reajustado personagem por personagem.
+
+#### Roupas, detalhes e acessórios dos personagens (novidades)
+
+Os personagens ganharam roupas mais vivas, detalhes de costura e novos acessórios, sem mudar o jeito de criar ou usar o boneco.
+
+##### O que mudou
+
+- **Estampas de tecido**: xadrez, listras, bolinhas, florido, tweed, risca de giz, camuflagem e tie-dye.
+  As estampas seguem a roupa inteira (manga, tronco e perna continuam alinhadas).
+- **Escolha de estampa no criador**: em cada peça de tecido (parte de cima, por cima, armadura e parte de baixo)
+  aparece a opção **Estampa**. Você escolhe o desenho e, em **Cor secundária (cor do desenho)**, a cor dele.
+  A prévia já mostra a escolha.
+- **Roupas organizadas por categoria** no criador: Casuais e esportivas, Estampadas, Sociais e ternos,
+  e as épocas (Medieval, Fantasia, Japão feudal, Cyberpunk). Não é mais uma lista única.
+- **Detalhes de costura**:
+  - bolsos aplicados (retalho com aba e pesponto) na camisa xadrez, na jaqueta e na calça chino e na bermuda;
+  - paletó e terno com acabamento de cetim na lapela e entalhe onde ela começa;
+  - lenço de bolso branco no bolso do paletó e do terno;
+  - punhos de camisa com uma faixa mais escura.
+- **Peças novas com a mesma forma das antigas**: camisa xadrez, camisa listrada, camiseta de bolinhas,
+  camiseta camuflada, camiseta tie-dye, blusa florida, suéter de tweed, jaqueta universitária,
+  jaqueta xadrez, calça xadrez, calça de risca de giz, jeans claro e branco, saia xadrez e saia florida,
+  bermuda camuflada.
+- **Calçados novos**: tênis de cano alto, tênis azul, mocassim, sapato social marrom, botina Chelsea e chinelo.
+- **Acessórios novos**:
+  - chapéu panamá (aba larga e macia, com fita escura) e touca de lã (cobre a cabeça até a testa);
+  - **Bolsa** (nova categoria "Bolsa"): bolsa transversal com alça no ombro, bolsa carteiro e pochete no quadril.
+- **Conjuntos prontos novos** (no criador, em "Conjuntos prontos", e no guarda-roupa): Xadrez social, Listrado e jeans claro,
+  Bolinhas e tênis, Florido de verão, Tweed de outono, Camuflado, Tie-dye, Terno xadrez, Terno de risca de giz,
+  Terno cinza, Terno marrom, Terno bordô, Terno de linho creme, Universitário e Escocesa.
+
+##### Como usar
+
+- No criador, aba **Roupas**, escolha a peça dentro da categoria. Depois, se a peça for de tecido, escolha a **Estampa**.
+- Em **Acessórios**, a categoria **Bolsa** tem as bolsas novas; as bolsas também podem aparecer em personagens sorteados.
+- Chapéu panamá e touca ficam em **Chapéu / capacete**.
+- O conjunto "Florido de verão" não aparece para personagens masculinos nos sorteios.
+- Mesas salvas não mudam: a receita de cada personagem é guardada como estava.
+
+##### Limitações
+
+- A estampa escolhida vale para a peça inteira; não há estampa diferente para cada parte.
+- A lapela de terno continua com a forma simples; o detalhe fino é de desenho.
+- Os bolsos aplicados aparecem com nitidez de perto; de longe são só um traço.
+- Não há cache por peça: pintar o personagem custa o mesmo que antes (medido: não ficou mais lento).
+
+#### Mãos mais legíveis nos personagens (desenho Anime / Toon)
+
+No estilo Anime / Toon, as mãos dos personagens agora mostram os dedos separados, com polegar e unhas simples,
+em vez de um bloco único. A mudança aparece de perto (zoom na câmera ou no criador de personagem):
+
+- **Mão relaxada**: dedos mais finos e afastados uns dos outros, com a mão levemente aberta.
+- **Polegar** um pouco mais fino, com a mesma cor da pele.
+- **Unhas simples** no dorso da mão, visíveis quando a mão está de frente ou de lado.
+- **Mão segurando algo** (arma, ferramenta, copo, lanterna): continua fechada em volta do objeto, como antes.
+  Só ficou com dedos um pouco mais finos.
+
+Não mudou nada que dependa da mão: armas, lanternas e itens continuam na mesma posição da mão.
+
+##### Como usar
+
+- Não precisa fazer nada: personagens já salvos mostram as mãos novas automaticamente.
+- Para voltar ao visual antigo de um personagem: Criador de personagem → aba 🧍 Corpo → Estilo do desenho → Clássico (pintado).
+
+##### Tipos de corpo
+
+No criador de personagem, aba 🧍 Corpo, há a linha **Tipo de corpo**: Médio, Magro, Atlético, Robusto,
+Curvilíneo, Baixo e Alto. Cada um ajusta de uma vez músculos, peso, ombros, cintura, quadril, pescoço e
+pernas (e a altura, pela base escolhida). Depois dá para mexer nos controles para ajuste fino.
+
+- Ombros e cintura têm mais variação no estilo Anime / Toon: atlético e robusto ficam mais largos, magro
+  mais estreito; o pescoço acompanha a musculatura.
+- Os NPCs gerados da cidade já saem com tipos de corpo variados (por base e idade). Personagens salvos
+  não mudam de forma.
+- Estilo Clássico (pintado): a forma não muda, só os tipos de corpo novos ficam disponíveis.
+
+### 🌆 Cidade Cyberpunk
+
+#### Cidade Cyberpunk: o que mudou
+
+##### O que você vê agora
+- **Prédios com fachada de janelas acesas**: os prédios de vários andares têm janelas em grade, a maioria acesa, em cores neon (rosa, ciano, laranja, verde, roxo, amarelo).
+- **Letreiros verticais e painéis de LED** nas fachadas, com kanji, inglês e palavras como HOTEL, ARMAS e 24H.
+- **Faixa de neon no topo** dos prédios e nas quinas, com brilho de cor no chão em frente.
+- **Brilho colorido no chão** mais forte, visível nas calçadas e ruas à noite.
+- **Torres e arranha-céus** com recuos, torres gêmeas, agulha, helipad ou antena com farol vermelho, e versões destruídas com fumaça e fogo.
+- **Névoa noturna** mais escura e com menos excesso de roxo, para as janelas e o neon aparecerem.
+
+##### Como usar
+- Escolha o tipo **Cyberpunk** no diálogo de gerar mapa. Tamanho "grande" tem mais quadras com prédios.
+- Para ver o efeito completo, use a qualidade **alta** ou **ultra** à noite. Em "média" o brilho do chão e o reflexo nas poças são menores.
+
+##### Limitações conhecidas
+- O mapa grande ainda pesa mais que a cidade moderna grande (cerca de 10% a 40% a mais de chamadas de desenho na vista de cima). A redução de custo ainda não foi concluída.
+- Carros andando pela cidade (tráfego) **ainda não foram feitos**. Hologramas e blimps de propaganda existem em versão simples.
+- Algumas quadras continuam vazias (blocos escuros na vista de cima).
+
+##### Desempenho (atualização)
+- Carros estacionados longe da câmera (mais de 150 m) deixam de ser desenhados, o que deixa a cidade cyberpunk grande
+  mais leve. Carros perto continuam aparecendo, inclusive na vista de cima.
+- Ainda não mudou: quadras vazias escuras no topo, bairros diferentes entre si e becos. Isso fica para depois.
+
+##### Atmosfera
+- **Horizonte poluído**: faixa verde-ácida e laranja-magenta no limite da cidade, atrás dos prédios de fundo.
+- **Relâmpagos de neon ao longe**: clarões magenta e ciano que piscam a cada 5 a 14 segundos.
+- **Monotrilho elevado**: trilho com faixa de luz ciano sobre a avenida mais longa, com dois trens que passam.
+- **Chuva ácida**: o traço da chuva fica verde-ácido no mapa cyberpunk.
+- **Vapor de bueiro**: pequenas nuvens de vapor em alguns cruzamentos.
+- **Névoa por zona**: a cor da névoa muda conforme a parte do mapa (magenta, ciano, verde, laranja).
+- **⚙️ Ajustes (mestre)**: seção "Atmosfera cyberpunk" para ligar ou desligar cada parte na sala.
+
+##### Sons e intensidade
+- **Sons ambientes da cidade cyberpunk**, feitos na hora pelo navegador (sem arquivos de áudio):
+  - **Trânsito ao longe**: um ronco baixo que sobe e desce devagar.
+  - **Vozes ao longe**: um murmúrio de multidão, com pulsação lenta.
+  - **Sirene ocasional**: uma sirene a cada 25 a 70 segundos, para um lado ou para o outro.
+  - **Música de bar**: perto de um letreiro BAR (até dois bares ao mesmo tempo, dentro de 45 m), um acorde em loop com baixo e chiado de chimbal, que fica mais baixo quanto mais longe você está.
+  - **Zumbido de neon**: continua como antes.
+- Os sons saem pelo mixer de **Ambiente**: o volume mestre e o de Ambiente já valem.
+- **Intensidade por categoria** (mestre, em Ajustes): além de ligar ou desligar, cada categoria tem um controle de 0 a 100%.
+  - **Hologramas, drones/blimps e vapor de bueiro**: a porcentagem é a quantidade de objetos mostrados (sempre os mesmos).
+  - **Névoa por zona**: quanto a cor da zona aparece na névoa.
+  - **Sons**: o volume de todos os sons da atmosfera.
+  - **Monotrilho e chuva ácida**: só ligar ou desligar (não têm controle de quantidade).
+
+##### Limitações da atmosfera
+- A música de bar não é bloqueada por paredes: some só pela distância.
+- Os sons não mudam por bairro; são os mesmos em toda a cidade.
+- A névoa por zona usa quadrantes do mapa, não bairros reais, e a diferença de cor é discreta no horizonte.
+- Os respingos das poças continuam com a cor padrão da chuva.
+- O botão **Atmosfera toda** não desliga o relâmpago de neon nem o horizonte poluído (são leves); para tirar, use os outros controles.
+
+##### Bairros (em andamento)
+- **Bairros**: a paleta e os lotes por região (corporativo no centro, neon no anel do meio, docas, industrial, favela e
+  ruínas na borda) continuam os mesmos. Não houve mudança visual: os prints de cima, de meia
+  altura e de rua mostram quadras cheias e neon colorido, mas os bairros ainda se distinguem pouco.
+- **Desempenho (ainda acima da meta)**: na vista de cima, o cyberpunk grande desenha cerca de 3.100 chamadas por
+  quadro contra cerca de 1.050 da cidade moderna grande (mesma máquina, mesma semente). A meta é até 70% da cidade.
+  Na vista de meia altura a diferença é parecida (cerca de 2.700 contra 710). Na rua as duas ficam perto (cerca de 490 contra 440).
+  Causa principal: cerca de 445 peças de piso na vista de cima (a cidade tem cerca de 100), além de mais prédios e postes.
+- **Agrupar construções e agrupar objetos repetidos** (Ajustes → Gráficos): ligá-los no cyberpunk fez o número de
+  chamadas SUBIR (cerca de 3.700 na vista de cima). Por isso não foram ligados para o cyberpunk.
+- **Criar um mapa grande demora**: nesta máquina de teste, o cyberpunk grande levou cerca de 2 minutos e meio para
+  criar (a cidade moderna, cerca de 1 minuto). Parte disso é a máquina de teste sem placa de vídeo de verdade.
+- **Becos estreitos e passarelas andáveis**: não feitos.
+
+##### Desempenho: quadras e pisos
+- O piso das ruas e pátios de cada quadra agora é uma peça só (uma por quadra, em vez de uma por retângulo). Visual: as faixas ficam com cor lisa por região, sem a textura de asfalto/pedra. Os lotes com objetos (praça, fliperama, contêineres) continuam como antes.
+- Na vista de cima, o mapa cyberpunk grande agora desenha cerca de 2.200 peças por quadro (antes ~3.100). A cidade moderna grande desenha cerca de 1.900 na mesma conta, então o cyberpunk ainda pesa mais de cima. Na rua, ele já desenha menos que a cidade.
+- Ainda não mudou: criação do mapa (demora mais que a cidade), bairros mais distintos, becos e poças agrupadas.
+
+#### Gente com implantes no cyberpunk
+
+##### O que mudou
+- **Moradores do cyberpunk**: todo mapa cyberpunk agora é povoado por gente com implantes. São 17 tipos de morador, cada um com roupa, implantes e cabelo próprios: executivo corporativo, ripperdoc, vendedor de noodle, hacker com visor, membro de gangue, mendigo com implantes, guarda da corporação, androide de serviço, DJ, barista androide, criança de rua, médico de clínica, mecânico, dançarina neon, camelô de implantes, morador de torre e segurança de loja.
+- **Sem gente comum**: os NPCs das lojas, da clínica, da farmácia, do noodle e do arcade passam a ser do cyberpunk. Nenhum recebe uniforme comum de cidade nesse mapa.
+- **Peças novas para os personagens** (criador de personagem):
+  - **Perna cibernética** (esquerda, direita ou as duas).
+  - **Olho-câmera**, com anel de metal, lente e luz vermelha de gravação.
+  - **Olhos de LED** que brilham em cores diferentes.
+  - **Androide**, com juntas de metal no rosto.
+  - **Orelha-antena**, com ponta luminosa.
+  - **Circuitos brilhantes** no pescoço, nas têmporas e na pele do rosto.
+  - **Tatuagem neon** no peito.
+  - **Conectores na nuca** (maiores).
+
+##### Como usar
+- Num mapa cyberpunk, a gente aparece sozinha nos prédios e nas lojas, sem andar pela rua.
+- No criador de personagem, escolha o implante, a perna, o olho ou a marca na lista correspondente. As cores são as que você escolher.
+
+##### Ainda não está pronto
+- Gente nos andares dos prédios baixos, com mobília e atividades: não foi feito.
+- Tatuagem neon só no peito (não há versão no braço).
+- Capa luminosa e macacão corporativo como peças de roupa próprias: não foram feitos.
+- Os olhos e os circuitos pequenos ficam discretos na escala do token; em close aparecem bem.
+
+### 🩸 Mapas de terror
+
+#### Mapas de terror: gente perturbada, cenas de morte e cidade fantasma
+
+**O que mudou**
+
+- **Monstros de verdade no mapa.** Os monstros de pedra/carne que pulsavam foram trocados por monstros aleatórios de verdade (tokens com ficha, feitos no criador 🧟 Terror). Eles aparecem em lugares escolhidos: celas da delegacia, hospital, igreja, cemitério, cômodos grandes.
+- **Enforcados são corpos de verdade.** Os bonecos de enforcado viraram tokens que ficam pendurados pelo pescoço ou pelos pés, com corda e balanço físico. Você pode empurrá-los (botão direito, "Empurrar o corpo pendurado").
+- **Corpos com ragdoll.** Corpos caídos no chão, deitados em macas e mesas, ou decapitados. Quem está perto pode empurrar ou chutar um corpo solto.
+- **Prender corpos (mestre).** Botão direito num corpo morto → 🪢 Prender o corpo: pendurar (pescoço ou pés), deitar em cima de mesa/maca, ou prender no chão. Também dá para cortar a corda ou soltar.
+- **Cenas em loop (esfaquear, estrangular, devorar, decapitar, monstro contra monstro).** Dois personagens fazem a mesma animação ao mesmo tempo, em loop, com sangue e som. A cena começa no botão direito do mestre (🎬 Cena macabra aqui…) ou com uma seleção de dois tokens.
+- **Decapitação por gatilho.** Em algumas cenas o golpe só acontece quando alguém chega perto da vítima.
+- **Gente perturbada (sem NPC alegre).** Em mapas de terror, as conversas viram sombrias e as pessoas fazem coisas como chorar sentadas, balançar no canto, falar sozinhas, encarar a parede, bater a cabeça na parede, arranhar a porta, rezar de joelhos, fazer ritual, cavar cova com pá, tentar reanimar um corpo, ninar um corpo, tremer encolhidas.
+- **Cidade fantasma (estilo Silent Hill).** Névoa densa, cinzas caindo, cartazes de desaparecido nos postes, fita de isolamento, barricadas, carros batidos, viatura abandonada, abismo onde a rua acaba. Construções novas: delegacia (com celas), motel, lanchonete, funerária e sanatório. As casas e os lotes vazios têm interior deteriorado, bilhetes e portas trancadas. Não há lote vazio.
+- **Menu do mestre (🩸 Terror).** Comportamento perturbado de um token (ou de vários selecionados), cenas, corpos, enforcados, e o "Disparar o golpe agora" das cenas com gatilho.
+
+**Como usar**
+
+1. Gere um mapa 🩸 Terror (vila assombrada ou cidade fantasma). Os monstros, cenas e corpos já vêm no mapa.
+2. Para pôr uma cena nova: botão direito no chão → 🎬 Cena macabra aqui.
+3. Para prender um corpo: botão direito no corpo morto → 🪢 Prender o corpo.
+4. Para mudar o comportamento de alguém: botão direito → 🎭 Comportamento perturbado.
+
+**Ajustes depois de olhar o jogo**
+
+- A névoa da cidade fantasma estava tão densa que escondia a cidade; agora dá para ver as ruas e as fachadas.
+- Corpos e cenas funcionam também para jogadoras: a decapitação é disparada pelo cliente da jogadora quando o token dela
+  chega perto da vítima.
+
+**Limitações**
+
+- O balanço dos corpos pendurados é simulado em cada computador e não fica salvo: ao recarregar, eles voltam à posição de repouso.
+- A decapitação com gatilho só dispara quando um token de jogador chega perto (ou pelo menu do mestre).
+- Mapas gerados antes desta versão continuam com os objetos antigos.
+- O interior das casas da cidade fantasma é mais "suja e vazia" do que "super detalhada" — dá para aprofundar depois.
+- O sanatório aparece só em cidades grandes.
+- O papel de parede de algumas salas tem um padrão escuro que de perto parece pontilhado.
+
+### 🏯 Japão e Tóquio
+
+#### Mapas japoneses: o que mudou
+
+**Japão feudal**
+- **Cerejeiras (sakura)**: as árvores rosas agora têm tronco torcido, galhos em arco e copa de flores em tons de rosa e branco, em três formas (jovem, velha e chorão). Antes eram bolas rosas.
+- **Castelo no morro**: um castelo de muralha e torre fica no alto de um morro de terra, com um fosso de água em volta. Ele aparece nas beiras da vila, ao fundo.
+- **Acampamentos de bandidos**: duas fogueiras com tendas de ronins, uma perto da estrada e outra mais afastada.
+- **Escadaria de torii**: uma subida de portões vermelhos que leva a um ponto alto da vila.
+- **Colinas de fundo**: duas colinas verdes ao redor da vila.
+- **Campos de flores**: mais campos com flores de várias cores (quantidade maior nos mapas grandes).
+- **Roupas**: aparecem yukatas de verão, gueixas na casa de chá e comerciantes de kosode e haori.
+- **Atividades**: monges e fiéis rezam, samurais treinam espada no dojo, aldeões varrem o pátio. Quem está parado faz a atividade; ninguém sai andando sozinho.
+- **Viajantes**: pessoas paradas na estrada ao lado de uma carroça.
+
+**Tóquio**
+- **Estátuas e gatos**: tanukis e kitsunes de pedra e gatos sentados aparecem em muito mais portas de lojas e nas esquinas dos cruzamentos.
+- **Uniformes**: os estudantes vestem uniforme de escola (marinheiro para meninas, gakuran para meninos).
+
+**Japão feudal: mais novidades**
+- **Cavaleiro**: um viajante a cavalo, sentado na montaria, parado ao lado da estrada (médio e grande).
+- **Moinho d'água** na margem do lago, com roda que gira no desenho (parada), barcos de pesca na água e um varal de redes.
+- **Cemitério** na encosta de trás da vila, com fileiras de lápides e lanternas de pedra.
+- **Santuário de beira de estrada**: um torii pequeno com lanterna de pedra.
+- **Gente trabalhando**: pescador lançando a vara na margem, lavadeira no tanque, ferreiro batendo na bigorna na forja, cozinheiro na casa de chá, crianças brincando na praça e feirante atrás da barraca.
+
+**Como usar**
+- Basta gerar o mapa de Japão feudal ou Tóquio como antes. Não há opções novas.
+- Com o castelo, as colinas e os campos ocupando espaço, a vila de Japão feudal fica um pouco menos cheia de casas do que antes.
+
+**Ainda não tem**
+- Vilarejo de pescadores completo (só há dois barcos no lago e um varal de redes).
+- Trilhas extras no Japão feudal.
+- Ramen-ya com clientes novos e bicicletas extras em Tóquio.
+- Kanzashi (enfeite de cabelo) das gueixas.
+
+**Mais novidades (Tóquio e Japão feudal)**
+
+**Tóquio**
+- **Becos estreitos**: entre alguns prédios de uma mesma quadra há becos com letreiros verticais coloridos nas paredes,
+  lanternas vermelhas (chōchin) penduradas e fios elétricos cruzando de um prédio ao outro. Em alguns becos há um gato ou
+  uma estátua de pedra na entrada, e às vezes um santuário pequeno escondido, com torii e duas lanternas de pedra.
+- **Ruas**: poças de chuva com reflexo em algumas faixas de rua e semáforos em algumas esquinas.
+
+**Japão feudal**
+- **Cerca do cemitério**: o cemitério agora tem uma cerca de madeira baixa, com um portão do lado da trilha.
+- **Trilha de terra** da porta do cemitério até a estrada mais próxima.
+- **Um só ferreiro** na forja (antes apareciam dois).
+- **Manhã com neblina**: novo tipo de mapa "Japão feudal (manhã com neblina)". É a mesma vila, com luz baixa e neblina
+  branca sobre o lago e os telhados. O Japão feudal normal continua como estava.
+
+**Como usar**
+- Tóquio e Japão feudal se geram como antes. Para a manhã com neblina, escolha "Japão feudal (manhã com neblina)" na lista de mapas.
+
+**Ainda não tem**
+- Ramen-ya com balcão e clientes comendo, pachinko, estação com catraca e trem, gente nova em Tóquio (salaryman, turista, moda).
+- Pegadas no chão.
+- Tóquio ainda tem mais objetos que uma cidade moderna do mesmo tamanho (cerca de duas vezes mais desenhos), por isso
+  pode ficar mais pesada em computadores fracos.
+
+**Tóquio: mais leve**
+- **Construções agrupadas por quarteirão**: as paredes dos prédios são juntas por quarteirão, o que reduz bastante os desenhos. Fica desligado por padrão (é experimental). Para ligar: Ajustes → Gráficos → "Agrupar construções (experimental)".
+- **Faixas de pedestres**: uma peça por quarteirão, em vez de uma por faixa.
+- **Gatos e estátuas de pedra** não projetam sombra.
+- **Portas**: cada porta tem menos peças. Abrir, fechar e editar continuam iguais.
+- **Carros parados**: as partes que não se mexem são juntadas. Carros a mais de 30 m não projetam sombra. Continuam dirigíveis.
+- **Ruas, calçadas e pátios** no térreo não projetam sombra.
+- **Validação**: as lanternas chōchin dos becos não se sobrepõem mais.
+
+**Ainda não tem**
+- Tóquio ainda tem bem mais desenhos que uma cidade moderna no topo da tela (cerca de duas vezes). Na vista de meia altura já está perto da cidade moderna. Por isso ramen-ya com clientes, pachinko, estação com catraca, vapor, bicicletas extras, corvos e gente nova ficaram para depois.
+- Em alguns computadores, o agrupamento de construções pode se desligar sozinho durante a sessão (com aviso na tela). Quando isso acontece, o mapa segue normal, só que com mais desenhos.
+
+### 🏰 Vilas e cidades medievais
+
+#### Vilas e cidades medievais com morros e colinas
+
+##### O que mudou
+- Ao gerar uma **Vila** ou uma **Cidade medieval**, o diálogo do gerador tem a opção **Relevo**:
+  - **Colinas e morros** (padrão): o terreno ondula, com colinas, morros suaves e vales rasos.
+  - **Suave**: o mesmo, com menos altura.
+  - **Plano**: como era antes.
+- **Casas, lojas e a igreja** ficam em platôs: o chão é nivelado sob o prédio (as paredes de um mesmo prédio ficam na
+  mesma altura) e o terreno cai suavemente ao redor. Os prédios são girados como estão no mapa, e o platô acompanha essa
+  rotação, então um prédio não invade o chão do vizinho.
+- **Cidade medieval**: o **castelo** fica num morro baixo, com a fortaleza em cima. A **muralha** acompanha o relevo: ela
+  afunda no morro quando precisa, mas não fica flutuando. As **ameias** ficam no topo da muralha.
+- **Torres da muralha e do castelo**: agora podem ser **entradas**, com porta de madeira e escada por dentro. Nas torres dos portões há três tipos de conteúdo: guarita de vigia (com guarda no alto), torre de mago (laboratório e biblioteca) e
+  torre-prisão (com um prisioneiro numa cela trancada). Os baús têm itens.
+- As **ruas** acompanham o relevo, sem degraus. O **rio** corre num vale plano, e a **praça** (com poço e barracas)
+  fica nivelada.
+- **Árvores, carroças, barracas, cercas, o poço e as pessoas da rua** assentam no chão do lugar onde estão. Tochas
+  presas na parede acompanham a altura do prédio (não ficam penduradas no ar).
+- Um personagem anda normalmente sobre os morros: sobe e desce, com os pés no chão.
+
+##### Como usar
+1. Abra o gerador de mapas e escolha **Vila** ou **Cidade medieval**.
+2. Em **Relevo**, escolha Colinas e morros (padrão), Suave ou Plano.
+3. Gere o mapa. Para um mapa sem morros, use **Plano**.
+4. Para entrar numa torre, ande até a porta de madeira (algumas torres-prisão têm porta trancada).
+
+##### Limitações conhecidas
+- Mapas gerados antes desta versão continuam planos: é preciso gerar de novo.
+- Algumas casas da cidade ficam encostadas umas nas outras e, em alguns pontos, uma delas pode ficar com um degrau
+  de até cerca de 0,7 m no canto em que as duas se tocam.
+- A **cidade medieval** ainda não tem **ponte levadiça** sobre o fosso.
+- A **vila assombrada** continua plana.
+
+##### Atualização: casa de cura e torres
+- **Casa de cura** da cidade medieval agora ocupa o espaço que realmente usa (30 × 24 m): deixou de ficar sobreposta a casas vizinhas
+  nos mapas grandes.
+- **Torres da muralha**: só as torres ao lado dos portões têm mobília, guardas e baús. As outras torres da muralha são guaritas
+  pequenas (2 andares) e as de canto são cascas: continuam entráveis, com porta e escada, mas sem móveis. O mapa carrega mais rápido.
+- Ainda não tem ponte levadiça.
+
+##### Fosso, caverna e luz da vila
+- **Fosso com água**: a cidade medieval pode ter um fosso em volta da muralha, com pontes de pedra nos portões e onde as
+  estradas de fora cruzam. No gerador, em **Fosso**: Automático (padrão, só cidade grande), Ligado ou Desligado. Nada
+  nasce dentro da água; o terreno sob o fosso fica nivelado.
+- **Caverna**: no morro fora da muralha há uma **boca de caverna** de pedra. Quando a cidade é gerada (opção **Caverna
+  ligada (ATP)**, ligada por padrão), a caverna é criada numa cena nova. Quem entra na área da boca cai na caverna; a
+  saída da caverna leva de volta à cidade (são duas áreas de teleporte, ATP).
+- **Vila**: as luzes dos cômodos com candelabro agora têm lustre de velas no teto (antes eram luzes no ar).
+
+Limitações: a caverna é uma cena separada (não é escavada no morro); o fosso ainda não tem ponte levadiça; mapas
+gerados antes desta versão não têm fosso nem caverna.
+
+#### Torres entráveis com conteúdo
+
+##### O que mudou
+- As torres brancas e vermelhas das **muralhas**, dos **portões** e dos **cantos do castelo** agora são **torres de verdade**: dá para entrar, subir pela escada interna e andar em cada andar.
+- Cada torre tem **porta de madeira** (a porta da prisão fica trancada), escada entre os andares, janelas, paredes brancas e **telhado vermelho** (quando você sobe ao topo, o telhado não some sobre você).
+- As torres dos **portões** e as torres avulsas têm uma **função** e um **conteúdo** por andar:
+  - **Torre de vigia**: guarita no térreo (armas, armaduras, mesa, baú com cordas e tochas), armaria no 1º andar (baú com espada, escudo e flechas), sala do mapa no 2º (mesa grande, tapeçaria, lareira) e **posto de vigia** no topo (bacia de fogo, banco e um guarda).
+  - **Torre de mago**: laboratório no térreo (caldeirão com vapor verde, estantes, globo, baú com poções), biblioteca, quarto do mago e topo.
+  - **Torre de prisão**: cela com grades e correntes no térreo (um prisioneiro, porta trancada), depósito de mantimentos, dormitório com baú e o posto de vigia no topo.
+- Os **baús** têm itens (cordas, armas, poções, pergaminhos, comida, moedas).
+- Os **NPCs** (guarda, prisioneiro, mago) ficam parados nos seus lugares, como os outros moradores.
+
+##### Como usar
+1. **Cidade medieval**: as torres dos portões já saem prontas, com conteúdo. As demais torres da muralha e do castelo são guaritas de dois andares ou cascas entráveis, sem móveis. Os portões ganham duas torres de cada lado.
+2. **Estrutura avulsa**: no 🏠 (ferramenta de construções), escolha **Torre medieval** e a variante (vigia, mago ou prisão).
+3. **Mapa isolado**: no gerador de mapas, escolha **Torre medieval** e o tamanho (pequeno, médio ou grande): a torre fica no meio de um gramado, com um caminho até a porta.
+
+##### O que ainda não tem
+- O **topo** é um posto de vigia dentro da torre: a parte de cima ainda não é um terraço para andar nas ameias.
+- As **torres pequenas da muralha** têm só dois andares (guarita e posto de vigia).
+- As **torrinhas e as torres das laterais do portão do castelo** continuam como antes (redondas e vazias).
+- A **torre de sino** da igreja, o **farol** da costa e a **torre de arqueiros** não foram feitos.
+- Mapas que já foram gerados antes não mudam: é preciso gerar de novo.
+
+### 🛒 Feirinhas e estátuas
+
+#### Estátuas e feirinhas
+
+##### Estátuas
+- As estátuas agora são figuras modeladas, não empilhamento de caixas e cilindros. Cada uma tem cabeça com rosto
+  (nariz, olhos, boca, orelhas), pescoço, ombros, tronco, braços em pose, mãos, pernas e pés, sobre um pedestal com
+  placa com o nome.
+- 16 tipos: guerreiro (espada e escudo), rei (cetro e coroa), rainha (cálice), anjo (asas e auréola), mago (cajado),
+  monge sentado (Buda, em lótus), samurai (armadura e katana), guardião (leão-cão), gárgula, deusa (jarra no ombro),
+  busto sobre coluna, herói moderno (apontando), chafariz com figuras, esfinge, santo orando e cavaleiro a cavalo.
+- Materiais: mármore, pedra (com musgo e sujeira nos pés), bronze, ouro e gelo. Cada estátua sai com um tipo e um
+  material sorteados ao ser colocada numa praça de cidade ou de vila.
+- Tamanho: entre 590 e 2.100 triângulos por estátua (o rei fica um pouco acima).
+- Limitações: o cavalo do cavaleiro ainda parece pouco detalhado de perto; as estátuas só aparecem nas praças das
+  cidades (não foram colocadas em igrejas, castelos, cemitérios nem no Japão ainda).
+
+##### Feirinhas (feitas em parte)
+- 17 tipos de barraca: frutas e verduras, pães e queijos, peixe fresco, açougue, flores, ferreiro, especiarias,
+  brinquedos, vinho e barris, cerâmica, joalheiro, livros e pergaminhos, ervas e poções, tecidos, curiosidades,
+  curandeiro e mercador exótico. Cada uma tem 4 mercadorias com preço e peso.
+- Mercadoria no balcão em 3D (potes, cestos, peixes, pães, flores, ferramentas, garrafas). Cada barraca é montada em
+  três partes, para a cidade ter muita variedade sem pesar.
+- 4 estilos: medieval, japonesa (yatai com cortinas e lanternas), moderna (fita de luz e placa) e fantasia (cristais).
+  A japonesa aparece na vila japonesa feudal; a fantasia ainda só por parâmetro.
+- Como usar: botão direito numa barraca, "Pegar mercadoria da barraca…". O item vai para a mochila marcado 🧾
+  (não pago). Pague no balcão (a própria barraca conta como caixa) ou pelo botão "Pagar a cesta". "↩️ Devolver"
+  põe a mercadoria de volta no estoque (12 por produto; o mestre repõe).
+- Não pega: barraca de cenário de terror (sem loja) e quem está a mais de 2,8 m.
+- Ainda não feito: fusão/LOD das barracas; tendas medievais
+  continuam como estavam (sem venda); a loja da barraca ainda mostra a lista antiga da cidade; vendedor não conferido
+  na tela; barracas da grade do mercado saem todas como frutas.
+
+### 🏪 Lojas, comida e supermercado
+
+#### Estabelecimentos de comércio e comida
+
+##### O que mudou
+
+- **Cada tipo de loja tem cara própria e dá para reconhecer de longe.** O mercadinho de esquina tem parede de tijolo,
+  toldo verde e branco e caixotes de frutas na calçada. O supermercado tem toldo azul, prédio de concreto e carrinhos na
+  entrada. O açougue tem toldo vermelho, placa de açougue sobre a porta e parede de reboco. A cafeteria tem tijolo, toldo
+  marrom e dourado e mesinhas na calçada. A sorveteria tem toldo rosa e branco e um cone de sorvete gigante na esquina.
+  O restaurante tem toldo preto e dourado e vasos na entrada.
+- **Mercadinho de esquina de verdade.** Não é mais um supermercado pequeno: tem balcão com o dono atrás, prateleiras altas
+  nas paredes, geladeira de bebidas e freezer.
+- **Supermercado por seções.** Corredores de gôndolas numerados (placa "CORREDOR 1", "CORREDOR 2"…), cada um com a seção
+  na ponta: Bebidas, Mercearia, Snacks e doces, Adega, Higiene, Farmácia, Congelados, Hortifrúti, Padaria, Pet shop,
+  Eletrônicos, Brinquedos, Cama e banho e Utilidades. Os produtos das gôndolas continuam pegáveis, como antes.
+- **Supermercado com movimento.** Caixas na frente com fila de clientes (com boneco) à espera; a pose da fila é de quem segura a cesta.
+  Cestas empilhadas e carrinhos na entrada. Padaria com forno de tijolo e padeiro. Açougue e frios no fundo; farmácia com
+  farmacêutico. Repositor empurrando o carrinho de caixas, empilhadeira manual, segurança na entrada e câmeras no teto.
+  O repositor dobra o corpo e ergue os braços para repor a prateleira (sem caixa na mão: a caixa é só sugerida).
+- **Açougue com cortes.** O balcão mostra bifes, costela, linguiça, frango inteiro e carne moída, com etiquetas de preço.
+  Na câmara fria há um varal com meias-carcaças e presuntos. Há moedor de carne. No salão moderno, um cepo de corte fica
+  junto ao balcão e ganchos de carne na parede.
+- **Cafeteria maior.** Mais mesas, duas ou três baristas de uniforme (quando o espaço deixa, o balcão ganha um módulo a
+  mais e uma terceira barista), vitrine de doces com croissants, máquina de espresso, moedor e quadro de cafés. Clientes
+  sentados nas mesas.
+- **Sorveteria maior.** Piso xadrez preto e branco, letreiro de neon "ICE CREAM" na parede, freezers com potes de sorvete
+  de vários sabores, sofás vermelhos, jukebox, mais mesinhas e clientes sentados.
+- **Restaurante com gente.** Garçom de terno com gravata-borboleta, maître, e clientes sentados jantando nas mesas
+  (até seis pessoas por salão). O salão caro tem lambril de madeira mais claro na parte de baixo das paredes, quadros
+  com moldura dourada e mesa posta (vela acesa, taças e guardanapo).
+- **Pessoas com movimento.** Clientes sentados comem, bebem, leem o cardápio ou conversam. Garçons servem e limpam mesas,
+  baristas trabalham no balcão, o cozinheiro mexe a chapa, o açougueiro corta, o caixa digita. Cada cliente tem um jeito
+  próprio, que não muda a cada instante.
+- **Cliente sentado com a altura certa.** O boneco senta na cadeira (e não no chão), com a cabeça acima do encosto.
+- **Croissant corrigido.** Antes aparecia como um cubo magenta; agora é um croissant de verdade.
+
+##### Como usar
+
+- Gere os estabelecimentos pelo gerador de mapas, como antes (Mercadinho, Supermercado, Açougue, Restaurante, Cafeteria,
+  Sorveteria). Os tamanhos pequeno, médio e grande continuam valendo.
+- Cafeteria e sorveteria de rua também aparecem como lojas das cidades, já com a fachada nova.
+- As gôndolas do supermercado e do mercadinho: clique em **Pegar produtos** para pegar itens, como na parte de prateleiras.
+- Os clientes e funcionários são bonecos comuns: você pode mover, arrastar e interagir com eles normalmente.
+
+- **Tipos novos de comida.** Padaria (vitrine de pães e bolos, forno de tijolo, padeiro de gorro), pizzaria
+  (forno de lenha com pizzaiolo de gorro de cozinheiro, caixa, cardápio e mesas vermelhas) e lanchonete (balcão com fila
+  de clientes, chapa de grelhados com cozinheiro e mesas fixas vermelhas e brancas). Cada um tem fachada própria, cardápio
+  com nomes próprios e aparece como estabelecimento de mapa (pequeno, médio e grande) e como lote nas cidades.
+- **Uniformes novos.** Cozinheiro com avental preto e gorro de cozinheiro (toque); padeiro com avental bege e gorro de
+  padeiro; açougueiro com colete de aço e lenço vermelho no pescoço; barista com avental marrom.
+- **Sorveteria com mais cubas.** Até seis freezers de potes de sorvete, em cores alternadas.
+
+##### O que ainda não tem
+
+- **Garçom levando a bandeja até a mesa.** Os NPCs não andam sozinhos no jogo. O garçom serve e limpa no lugar.
+- **Objetos na mão do repositor e do freguês.** O repositor não segura a caixa e o freguês da fila não segura a cesta:
+  as poses mostram o gesto, não o objeto.
+- **Cafeteria com balcão maior.** Só cabe o módulo extra quando o espaço deixa (em alguns mapas não cabe).
+- **Mesas e cadeiras repetidas mais leves.** Cada mesa, cadeira e xícara ainda é um objeto separado. Por isso a cafeteria,
+  a sorveteria e as novas lojas de comida ainda têm mais desenhos na tela do que antes.
+
+### 🏬 Shopping e boate
+
+#### Shoppings — o que mudou
+
+- **Shopping de verdade, em três tamanhos.** Pequeno (36×27 m, 2 andares), médio (45×36 m, 3 andares) e grande
+  (60×45 m, 4 andares). Todos têm átrio vazado com guarda-corpos, corredores de lojas dos dois lados e uma praça de
+  alimentação grande, com balcões de fast food paródia, atendentes de uniforme e clientes sentados comendo.
+- **Lojas variadas.** Roupas, calçados, eletrônicos, livraria, brinquedos, joalheria, perfumaria, celulares, esportes e
+  farmácia, com letreiro e vitrine.
+- **Cinema com 3 a 4 salas.** Fica no último andar: o grande tem 4 salas, com tela e poltronas em fileiras.
+- **Banheiro em cada andar.** Antes só havia um, no térreo.
+- **Mapa e informações.** Um quiosque com letreiro "MAPA E INFORMAÇÕES" no saguão de entrada.
+- **Academia no segundo andar.**
+- **Escadas rolantes.** Sobem entre os andares pelo vão do átrio (ainda sem animação de movimento).
+- **Mais leve dentro do prédio.** Quando você está dentro de um shopping (ou de outro prédio de vários andares), só o
+  andar em que você está e os vizinhos de cima e de baixo são desenhados. Além disso, no mesmo andar, o que está a
+  mais de 24 m de você também some. Os demais andares somem até você sair do prédio.
+
+**Ainda não tem:** estacionamento, elevadores, escadas rolantes animadas, vestiário na academia, shopping de 90×70 m,
+shopping dentro das cidades grandes, loja âncora (supermercado ou loja de departamento), praça infantil, bancos e
+fontes em mais lugares, e pessoas fazendo atividades específicas além de comprar, atender, cozinhar e comer.
+O shopping grande ainda pesa um pouco mais que uma cidade média quando você está dentro dele (cerca de 10% a mais).
+
+#### Boate maior, com mais gente e equipamento de DJ
+
+##### O que mudou
+- **Boate em três tamanhos**: pequena (30×24 m), média (45×34 m) e grande (60×45 m). Use a ferramenta 🏠 ou o tipo de mapa "Boate" e escolha o tamanho.
+- **Pista de dança central**, maior, com até 22×16 m. Dezenas de pessoas dançando (16 na pequena, 26 na média, 36 na grande), cada uma com sua dança.
+- **Palco do DJ no fundo**, com mesa comprida, dois toca-discos que giram quando as luzes do show estão ligadas, mixer, laptop, monitores e telão de LED.
+- **Caixas de som grandes**: pilhas empilhadas nas laterais do palco e nos cantos da pista.
+- **Dois bares**, um em cada parede lateral, com prateleira de garrafas de formas e cores diferentes (agora com luz quente atrás e sob as prateleiras, para aparecer de noite), baristas e banquetas.
+- **Área VIP** na frente, com sofás, mesinhas com espumante, corda e garçom.
+- **Atrás**: banheiro masculino, banheiro feminino e depósito.
+- **Fachada**: toldo preto e rosa, letreiro neon e vasos na porta. Fora, uma fila de clientes na calçada e um banco para fumantes.
+- **Gente com função**: DJ mixando atrás da mesa, seguranças na porta do salão e na entrada, baristas nos bares e garçons no VIP.
+
+- **Mezanino (camarotes)**: nas laterais do fundo do salão, dois camarotes com grade e sofá, cada um com dois
+  convidados e mesa com espumante. Sobe-se por uma escada em cada lado, andando (3ª pessoa) ou pelo botão direito.
+- **Roupas e cabelos de balada**: dançarinos, DJ, seguranças e convidados usam conjuntos de balada (top de paetê,
+  regata neon, camiseta de rede, calça de couro, plataforma), cabelos "espetado", "cortina" e "wolf cut" e, em alguns,
+  uma faixa de LED na testa.
+- **Música da boate**: batida sintetizada que toca só com o show de luzes ligado. No menu do show: ligar/desligar
+  e volume (25%, 50%, 75%, 100%). Cada um escolhe no próprio menu; o controle geral "Música" do Áudio também vale.
+
+##### Como usar
+- Gere uma boate pela ferramenta 🏠 (escolha "Boate") ou pelo gerador de mapas. Os NPCs recebem bonecos pelo diálogo do gerador, como nos outros estabelecimentos.
+- O show de luzes continua o mesmo: botão direito na pista, no DJ ou numa luz, e "🪩 Show de luzes…".
+
+##### O que ainda não tem
+- Os camarotes são só nas laterais do fundo do salão: o centro (palco, telão) não tem 2º andar em cima.
+- Na pista, quem dança embaixo não vê o mezanino acima (como em casas de dois andares).
+- A boate da cidade (lote fixo) continua sem mezanino; só a boate dos mapas e da ferramenta 🏠 tem.
+- Não há spots novos varrendo a pista (as cabeças móveis e lasers já varrem; o show é o mesmo de antes).
+- O fumódromo é só um banco e vasos, sem área coberta.
+- A boate cyberpunk usa o gerador de NPCs normal (sem roupas de balada), como antes.
+- Os bonecos da fila e os clientes do bar continuam no gerador normal.
+- A música só toca com o show de luzes ligado, e é sintetizada (sem arquivos de som): é uma batida simples em loop.
+
+### 🏫 Escola, igreja e hospital
+
+#### Escola americana
+
+Como gerar: na ferramenta 🏠 (estabelecimentos), escolha **Escola**. O estilo moderno agora monta uma escola de
+colégio americano; o estilo medieval continua com o layout antigo.
+
+##### O que tem dentro
+- **Entrada**: saguão com vitrine de troféus e mural, bebedouro e a bandeira na calçada, perto da porta.
+- **Corredor central largo** (4,5 m): os armários ficam só encostados nas paredes compridas; as portas e a passagem
+  da entrada ficam livres.
+- **Térreo**: secretaria, diretoria, orientação, enfermaria, sala dos professores, laboratório de ciências (bancadas,
+  pias, microscópios e esqueleto), sala de música (piano e bateria), salas de aula com carteiras, cantina (balcão de
+  bandejas, mesas longas e cozinha), vestiários, ginásio (quadra de basquete marcada, tabelas, arquibancada e placar),
+  auditório (palco e poltronas), biblioteca e banheiros.
+- **Andar de cima**: salas de aula, laboratório de informática (estações com computador), sala de artes (cavaletes),
+  sala de estudo e banheiros.
+- **Escada** à esquerda, ligando os dois andares.
+- **Área externa**: ponto de ônibus e bicicletário na calçada, ônibus escolar amarelo parado na rua, estacionamento,
+  campo com arquibancada e traves, e quadra de basquete ao ar livre.
+
+##### Tamanhos
+- Pequena (cerca de 36 × 28 m), média (55 × 40 m) e grande (80 × 55 m). Todas têm dois andares.
+- Salas estreitas (como a sala dos professores de escolas pequenas) agora sempre têm algum objeto e nenhuma porta fica bloqueada.
+
+##### Pessoas
+- **Alunos sentados** nas carteiras (até 4 por sala de aula), escrevendo; 4 alunos sentados comendo na primeira mesa
+  da cantina; 2 alunos em pé conversando no corredor do térreo; 2 alunos brincando na lateral da quadra.
+- **Professores**: um por sala de aula, em pé na frente da lousa, em dois visuais diferentes (com colete ou com blazer).
+- **Equipe**: secretária atrás do balcão, enfermeira junto da maca, treinador na lateral da quadra.
+- Uniformes usam as roupas que já existem no catálogo (polo azul-marinho para alunos, polo vermelho para o treinador,
+  camisa e colete para professores).
+- Nenhuma pessoa anda sozinha: cada uma fica na atividade dela.
+
+##### Ônibus
+- Ônibus escolar amarelo com janelas, rodas, faixa preta, espelhos, braço de parada vermelho e luz de emergência.
+
+##### Desempenho
+- Cada carteira e armário ainda é um objeto separado. Com o Ajustes → Gráficos → "Agrupar objetos repetidos" ligado,
+  a cena da escola média desenha cerca de 20% menos peças dentro dos prédios. O ajuste vem desligado por padrão.
+- Ao ligar esse ajuste, a primeira vez trava a tela por 2 a 3 segundos (o jogo prepara os grupos).
+- Os andares de cima somem quando você olha de dentro do térreo (e o contrário), como nas outras construções.
+
+##### Ainda não tem
+- Aulas com movimento: alunos e professores não se levantam nem andam.
+- Pessoas nas salas de informática, artes e música e nos corredores do andar de cima.
+- As escolas pequena e grande ainda não foram revisadas depois dos últimos ajustes (só a média foi conferida).
+
+#### Igreja e hospital
+
+##### O que mudou
+
+- **Igreja: o teto não fica mais vazio.** A nave ganhou um forro de madeira (medieval) ou de reboco
+  (moderna) preso à face de baixo do telhado. Vale para igrejas geradas sozinhas e para as que aparecem em vilas e cidades.
+- **Hospital de vários andares.** Pequeno com 2 andares, médio com 3 e grande com 4. Cada andar tem escada e
+  elevador. Térreo com recepção, sala de espera com TV, pronto-socorro com leitos, soro e monitor, raio-X, farmácia,
+  laboratório e necrotério. Andares de cima com UTI, enfermarias, quartos, posto de enfermagem, centro cirúrgico escuro
+  (só o foco sobre a mesa), consultórios e administração. Telhado moderno com heliponto.
+- **Gente no hospital:** recepcionista atendendo, fila e pessoas sentadas na sala de espera (vendo TV, lendo, com a mão
+  na cabeça), médicos examinando e anotando, enfermeiras no posto e nas enfermarias, cirurgiões e anestesista em volta da
+  mesa, técnico de raio-X, legista, faxineiro empurrando o carrinho, segurança na entrada e pacientes em cadeira de rodas.
+- **Uniformes de saúde (modernos):** jaleco de médico, scrub de cirurgia e de enfermagem, touca cirúrgica, máscara,
+  estetoscópio, avental de paciente, curativo na cabeça e jaqueta de paramédico. Aparecem nos bonecos com cada função.
+
+##### Ainda não feito
+
+- **Pacientes deitados em leitos e macas não aparecem deitados**: o nome aparece, mas o corpo não é desenhado sobre a cama.
+  É o próximo passo.
+- **Tipoia, gesso e luvas** não foram pintados.
+- **Desempenho:** dentro do hospital grande, o custo em desenhos ainda é maior que o da cidade média. Não foram feitos
+  instanciamento de leitos e bancos nem LOD por andar.
+- **Ambulância:** é uma van que pode ser dirigida, não uma ambulância estática travada.
+
+### 🚗 Veículos e montarias
+
+#### Veículos: carga visível (e o que ainda falta)
+
+##### O que mudou
+
+**Porta-malas e caçamba mostram o que está dentro.**
+- Sedã, esportivo, hatch, SUV, van e picape: quando a tampa do porta-malas (ou a caçamba) está aberta, os itens do
+  inventário do veículo aparecem em 3D, no lugar certo. Itens que vieram de objetos do tabuleiro aparecem com o
+  próprio modelo; os demais aparecem como caixas, garrafas, sacos ou armas longas, com o ícone por cima.
+- A carga se atualiza sozinha quando alguém guarda ou retira um item. Todos os jogadores veem a mesma coisa.
+- Porta-malas vazio mostra o fundo vazio.
+- Quando há muitos itens, o excedente vira uma caixa com a contagem ("pilha de N"), para o jogo não pesar.
+  Na prática, o espaço de um sedã cabe poucas peças antes de virar pilha.
+- Para ver a carga: abra o inventário do veículo (a tampa sobe sozinha) ou use "Abrir porta-malas" no menu do carro.
+  A tampa desce quando a janela do inventário fecha.
+
+##### Como usar
+1. Clique no veículo com o botão direito e escolha "Abrir porta-malas", ou abra o inventário dele.
+2. Guarde itens arrastando-os para a janela do porta-malas. Eles aparecem em cima do assoalho.
+3. Para esvaziar, retire os itens pela janela. Com o porta-malas vazio, o fundo fica vazio.
+
+##### Ainda não está pronto
+- Os modelos de porta-malas são aproximados: o sedã tem pouco espaço, por causa da forma da carroceria.
+
+---
+
+##### Motor visível e manutenção
+
+**O motor aparece quando o capô abre.**
+- Sedã, hatch, táxi e viatura: motor de quatro cilindros em linha (viatura: V6).
+- Esportivo e picape: V8. SUV e van: V6.
+- Cada motor tem peças identificáveis: bloco, cabeçotes, coletor de admissão, velas, correia dentada com polias, alternador, bateria, filtro de ar, filtro de óleo, tampa e vareta de óleo, radiador, ventoinha, reservatório de arrefecimento e mangueiras.
+- A cor mostra o estado: peça nova tem a cor de fábrica; peça gasta fica embaçada e enferrujada; peça quebrada fica escura e queimada. Pouco óleo ou pouco líquido de arrefecimento deixa uma mancha embaixo do motor.
+- O motor só é desenhado com o capô aberto e a câmera perto, então não pesa no resto da cena.
+
+**Inspecionar o motor.**
+- No menu do veículo (botão direito), escolha "Inspecionar motor". O capô sobe e a câmera vai para uma visão orbital presa ao vão do motor.
+- Um painel lista as peças por grupo (Motor, Arrefecimento, Elétrica, Rodas), com o estado em porcentagem e uma barra colorida.
+- Passe o mouse sobre uma peça no motor, ou sobre a linha dela no painel: a peça é destacada.
+- Esc ou o botão X sai da visão.
+
+**As peças têm estado e afetam o carro.**
+- Peças gastas ou quebradas reduzem potência, velocidade máxima e frenagem; pneus e amortecedores ruins tiram aderência.
+- Radiador ruim, pouco líquido de arrefecimento ou pouco óleo fazem o motor esquentar; com o motor quente a potência cai até esfriar.
+- Bateria fraca: o motor não pega.
+- Cada viagem gasta um pouco as peças (óleo, pneus, freios, filtros). O consumo de combustível também depende do estado do motor.
+
+**Para o mestre.**
+- No painel do motor, o mestre pode trocar, apertar, limpar, completar o óleo ou reparar cada peça, e ajustar quanto as peças afetam o carro (efeito das peças, superaquecimento, falha de partida, consumo).
+- Jogadoras podem inspecionar o motor de um veículo que está perto de um dos seus tokens, mas só o mestre mexe nas peças por enquanto. A manutenção com minigame (rolagem de dados por perícia) ainda não está pronta.
+
+**Ainda não está pronto.**
+- Caminhões, motos, aviões e barcos ainda não têm capô: o motor deles não tem visão própria.
+- Minigames de manutenção e mecânicos tradicionais e cyberpunk: ainda não feitos.
+- Não há ainda uma tela de ajustes globais do mestre para as peças: os ajustes são por veículo, no painel do motor.
+
+##### Faróis e desempenho do primeiro carro (ajuste)
+- Os faróis dos carros agora usam 2 luzes fixas compartilhadas, dadas aos dois carros ligados mais perto da câmera. Os outros carros ligados mostram a lâmpada acesa e revelam a névoa, mas não iluminam o cenário.
+- Modelos de carro são preparados logo que a cena carrega, então o primeiro carro que você coloca na mesa tem muito menos travada. Ainda pode haver uma pequena pausa de 2 a 4 tipos de pintura do corpo.
+- O motorista cabe na cabine: a folga sob o teto é de cerca de 2 cm com a cabeça.
+
+#### 🐎 Montarias com corpo de verdade
+Todas as montarias (cavalo, mula, camelo, lobo gigante, urso de guerra, elefante e o elefante psíquico de guerra) foram
+remodeladas sem pesar mais no jogo:
+- **Corpo inteiro numa peça só**: garupa, dorso, cernelha e pescoço formam uma silhueta contínua, com barriga, peito,
+  ombros e ancas marcados (antes o corpo era um tubo redondo e o pescoço uma peça grudada). O alto das pernas não sai mais
+  do corpo como uma "placa" — a pele do ombro e da coxa acompanha a perna ao andar e galopar.
+- **Pernas** com joelho, jarrete e boleto no lugar e mais juntas, **cascos** inclinados, **cauda** de crina com volume e
+  **crina** que encosta no pescoço.
+- **Andar, trotar e galopar** mais naturais: a perna dobra ao sair do chão e estica antes de pousar (antes a perna de trás
+  "abria" ao levantar).
+- **Arreios assentados**: manta, sela, abas, barrigueira e a capa do cavalo e do urso de guerra seguem o corpo (antes eram
+  cilindros e a manta parecia um tambor). Carruagens e carroças ganharam a coalheira ajustada ao pescoço novo.
+- **Elefante**: o corpo agora tem volume (antes as pernas eram placas largas e a orelha um disco chato — de lado parecia
+  "só um círculo"); orelhas com espessura e formato, tromba lisa, presas curvas e lisas, manta e liteira assentadas. O condutor vai **no
+  pescoço** e os outros lugares ficam dentro da liteira.
+- **Camelo** com a corcova de verdade e a sela em cima dela; **lobo** com peito fundo e cabeça maior; **urso** com a
+  corcova do ombro — e quem monta o urso não flutua mais acima das costas.
+- **Elefante psíquico de guerra**: pernas de coluna, manto de pelo comprido com franja, corcova e presas em espiral; laser pelos olhos,
+  levitação e plataforma de guerra continuam iguais.
+- **Cavaleiro**: de lado e na diagonal, as pernas de quem está montado aparecem sobre o flanco do animal (antes sumiam
+  dentro do cavalo).
+
+Desempenho: o mesmo número de desenhos e materiais por montaria; de perto, entre −4% e +28% de triângulos (a maioria até
++11%), e a versão vista de longe ficou mais leve.

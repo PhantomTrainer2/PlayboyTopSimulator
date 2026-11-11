@@ -55,14 +55,30 @@ export function installGlory(app) {
   // ------------------------------------------------------------ golpe que zeraria o PV
   async function check(attacker, target, dmg) {
     const cfg = goreSettings(st.state?.settings);
-    if (!cfg.glory || target?.kind !== 'token' || attacker?.kind !== 'token' || target.glory || target.ko || app.scenes.isDead(target)) return null;
+    if (!cfg.glory || cfg.master === false || target?.kind !== 'token' || attacker?.kind !== 'token' || target.glory || target.ko || app.scenes.isDead(target)) return null;
     if (st.isGM ? cfg.gloryWho !== 'all' : !st.ownsEntity(attacker)) return null;
     // V7 (8): o jogador pode não ver as barras de quem não é dele — aí o servidor confere o PV (tem o valor real)
     const bar = app.scenes.getBars?.(target)?.[0];
     if (bar && (!(bar.max > 0) || bar.value - dmg > 0)) return null;
-    const r = await app.socket.request('gore.glory.start', { sceneId: sid(), targetId: target.id, attackerId: attacker.id, dmg }).catch(() => null);
+    const r = await app.socket.request('gore.glory.start', { sceneId: sid(), targetId: target.id, attackerId: attacker.id, dmg, range: rangeOf(attacker) }).catch(() => null);
     if (!r?.ok) return null;
     return { targetId: target.id, attackerId: attacker.id, exp: r.exp, size: r.size, gm: !!r.gm };
+  }
+
+  /** V7 (44): alcance da arma de quem executa (o servidor confere; corpo a corpo = 2,8 m). */
+  function rangeOf(A) {
+    const eq = A?.e?.equipped ?? A?.equipped; // view (e) ou entidade da loja
+    let def = null;
+    try { def = eq?.weaponId ? app.arms?.resolve?.(eq.weaponId) : null; } catch { def = null; }
+    return Number.isFinite(def?.range) ? def.range : 2.8;
+  }
+  /** V7 (44): execução MANUAL (comando do mestre, ou do jogador com PV ≤ 25%). Servidor: alcance, parede, cooldown e PV. */
+  async function manual(attacker, target) {
+    const r = await app.socket.request('gore.glory.start', { sceneId: sid(), targetId: target.id, attackerId: attacker.id, manual: true, range: rangeOf(attacker) }).catch(e => { app.toast?.(e.message, 'error'); return null; });
+    if (!r?.ok) { if (r && !r.ok) app.toast?.(r.far ? 'Longe demais para executar.' : r.wall ? (r.why || 'Há uma parede no caminho.') : r.cool ? `Espere ${r.cool} s para executar de novo.` : r.notLow ? 'Só dá para executar com o PV baixo (ou com o mestre).' : 'Não dá para executar agora.', 'error'); return null; }
+    const g = { targetId: target.id, attackerId: attacker.id, exp: r.exp, size: r.size, gm: !!r.gm };
+    prompt(g);
+    return g;
   }
 
   let box = null, boxT = null, keyH = null, boxFor = null;
@@ -422,6 +438,17 @@ export function installGlory(app) {
     soc.animFor = (v, e) => (yieldedNow(v, e || v.e) ? yieldAnim : (prevFor ? prevFor(v, e) : null));
   }, 0);
 
-  app.glory = { check, prompt, choose: (targetId, choice) => { const t = st.entity(targetId); return t?.glory ? choose({ targetId, attackerId: t.glory.by, size: t.glory.size }, choice) : null; }, runs, geometry, CHOICES: FINISH_CHOICES };
+  // V7 (44): "Executar" no menu de botão direito do alvo (usa app.glory.manual: o servidor confere alcance, parede,
+  // cooldown e PV; jogador só com PV ≤ 25%; o mestre quando quiser). Atacante = token selecionado que o usuário controla.
+  app.contextMenuProviders.push(({ entity: e }) => {
+    const cfgNow = goreSettings(st.state?.settings);
+    if (!e || e.kind !== 'token' || !cfgNow.glory || cfgNow.master === false || e.glory || e.ko || app.scenes.isDead(e)) return [];
+    const sel = (app.interaction?.selectedEntities?.() || []).filter(x => x.kind === 'token' && x.id !== e.id);
+    const A = sel.find(x => st.isGM || st.ownsEntity(x));
+    if (!A) return [];
+    return [{ icon: '💀', label: `Executar (com ${A.name || 'o token selecionado'})`, action: () => { manual(A, e); } }];
+  });
+
+  app.glory = { check, manual, prompt, choose: (targetId, choice) => { const t = st.entity(targetId); return t?.glory ? choose({ targetId, attackerId: t.glory.by, size: t.glory.size }, choice) : null; }, runs, geometry, CHOICES: FINISH_CHOICES };
   return app.glory;
 }

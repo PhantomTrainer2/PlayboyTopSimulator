@@ -87,7 +87,7 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
   const st = app.store;
   const drops = new Droplets(app.engine.scene);
   // V5 (84): "Quantidade de sangue" do mestre (aba 💥) — 0 = sem sangue, 3 = muito
-  const gore = () => { const v = Number(Object.values(st.scene?.entities || {}).find(x => x.kind === 'decals')?.cfg?.gore?.level ?? 1); return Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1; };
+  const gore = () => { if (st.state?.settings?.gore?.master === false) return 0; const v = Number(Object.values(st.scene?.entities || {}).find(x => x.kind === 'decals')?.cfg?.gore?.level ?? 1); return Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1; };
   const lastHit = new Map(); // tokenId → ms (dedupe com o vigia de PV)
   const now = () => app.socket?.serverNow?.() ?? Date.now();
   const hidden = () => !!app.settings?.destrHideBlood;

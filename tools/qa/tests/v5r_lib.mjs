@@ -64,7 +64,7 @@ export async function arena(page, { tokens = [], chair = null, chair2 = null, ca
     const by = n => Object.values(st.scene.entities).find(e => e.name === n)?.id || null;
     const ids = {};
     for (const s of specs) ids[s.name] = by(s.name);
-    return { ids, chair: by('Cadeira R'), chair2: by('Cadeira R2'), car: by('Carro R'), ramp: by('Rampa R'), table: by('Mesa R') };
+    return { ids, sceneId: st.viewSceneId, chair: by('Cadeira R'), chair2: by('Cadeira R2'), car: by('Carro R'), ramp: by('Rampa R'), table: by('Mesa R') };
   `, 180000);
 }
 

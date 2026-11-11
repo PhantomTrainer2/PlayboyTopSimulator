@@ -362,6 +362,9 @@ export class TokenView {
       try {
         const { scene, animations } = await this.ctx.assets.loadModel(media.url, media.name);
         if (token !== this._buildToken) return;
+        // V7 (Z): pré-compila os materiais do modelo antes de mostrá-lo (sem travada no 1º quadro)
+        try { await this.ctx.warmObject?.(scene); } catch { /* segue sem aquecer */ }
+        if (token !== this._buildToken) return;
         this.body.remove(placeholder);
         placeholder.geometry.dispose(); placeholder.material.dispose();
         this.mesh = null;
@@ -373,6 +376,7 @@ export class TokenView {
         scene.position.y = -box.min.y * s;
         scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.entityId = e.id; } });
         this.model = scene;
+        this._modelY0 = scene.position.y; this._modelBob = h * 0.03; // V7 (Z): balanço procedural sem clipes
         this.body.add(scene);
         if (animations.length) {
           this.mixer = new THREE.AnimationMixer(scene);
@@ -684,6 +688,12 @@ export class TokenView {
     if (this.custom) {
       if (want !== this.animState) { this.animState = want; this.animTime = 0; }
       this.animTime += dt;
+      return;
+    }
+    // V7 (Z): modelo sem clipes: balanço leve ao andar (o modelo parado fica no chão)
+    if (this.model) {
+      const moving2 = want === 'walk' || want === 'run';
+      this.model.position.y = (this._modelY0 || 0) + (moving2 ? Math.abs(Math.sin(t * (want === 'run' ? 14 : 9))) * (this._modelBob || 0) : 0);
       return;
     }
     const m = this.e.media || {};

@@ -42,14 +42,16 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const floors = new Set(keepEnts.filter(e => e.primitive === 'floor').map(e => e.level ?? 0)).size;
     const king = toks.find(t => t.npc?.role === 'king');
     const knights = toks.filter(t => t.monster?.id === 'cavaleiro');
-    const river = E.find(e => e.kind === 'water' && e.waterKind === 'river');
+    // V7 (fechamento): o 1º "river" da lista é o FOSSO (fish 0); o rio de verdade se chama "Rio"
+    const river = E.find(e => e.kind === 'water' && e.waterKind === 'river' && e.name === 'Rio') || E.find(e => e.kind === 'water' && e.waterKind === 'river');
     const fauna = {}; for (const id of ['cow', 'sheep', 'deer', 'boar', 'rabbit', 'chicken']) fauna[id] = P('pack:' + id);
     const mounts = E.filter(e => /^mount:/.test(e.primitive || '')).length;
     const monsters = {}; for (const t of toks) if (t.monster && t.monster.id !== 'cavaleiro') monsters[t.monster.id] = (monsters[t.monster.id] || 0) + 1;
     const lod = window.vtt.cityLod?.stats || null;
     return {
       walls: E.filter(e => e.kind === 'wall' && e.name === 'Muralha da cidade').length, castleWalls: E.filter(e => e.kind === 'wall' && e.name === 'Muralha do castelo').length,
-      towers: P('pack:castle-tower'), battlements: P('pack:battlement'), gates: E.filter(e => e.kind === 'door' && e.name === 'Portão da cidade').length, castleGate: E.filter(e => e.kind === 'door' && e.name === 'Portão do castelo').length,
+      // V7 (Y3, item 17): as torres da muralha são prédios entráveis ('Porta da torre') + as redondas vazias do castelo
+      towers: P('pack:castle-tower') + E.filter(e => e.kind === 'door' && e.name === 'Porta da torre').length, battlements: P('pack:battlement'), gates: E.filter(e => e.kind === 'door' && e.name === 'Portão da cidade').length, castleGate: E.filter(e => e.kind === 'door' && e.name === 'Portão do castelo').length,
       houses: new Set(E.filter(e => /^casa-/.test(e.groupId || '')).map(e => e.groupId)).size, shops: new Set(E.filter(e => /^estab-/.test(e.groupId || '')).map(e => e.groupId)).size,
       tents: P('pack:market-tent'), keepFloors: floors, keepRooms: C.castle.rooms, throne: P('pack:royal-throne'), stairs: keepEnts.filter(e => e.stairs).length,
       npcs: npcs.length, inCastle: grp(/^castelo-/), inHouses: grp(/^casa-/), inShops: grp(/^estab-/), inChurch: toks.filter(t => (t.groupId || '').startsWith('casa-') === false && t.npc?.role === 'faithful').length,
@@ -115,11 +117,20 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const s = Object.values(st.scene.entities).find(e => e.groupId === th.groupId && e.stairs && (e.stairs.fromLevel ?? 0) === 0);
     const ends = stairEnds(s);
     const f = Math.atan2(ends.top[2] - ends.bottom[2], ends.top[0] - ends.bottom[0]);
-    const start = [ends.bottom[0] - Math.cos(f) * 0.6, 0.02, ends.bottom[2] - Math.sin(f) * 0.6];
+    // V7-Y (relevo): o torreão fica num platô (pé da escada a ~4,19 m); começar em y=0,02 punha o token sob o chão
+    const start = [ends.bottom[0] - Math.cos(f) * 0.6, ends.bottom[1] + 0.02, ends.bottom[2] - Math.sin(f) * 0.6];
     const C = app.characters, recipe = C.DEFAULT_RECIPE;
     const tok = createEntity('token', { name: 'Visitante do castelo', position: start, facing: f, media: C.media(recipe), size: C.tokenSize(recipe), collider: { radius: 0.25, height: 1.7 } });
     const r = await st.createEntities([tok]);
-    await new Promise(r => setTimeout(r, 2500));
+    // V7 (fechamento): espera os PISOS do torreão ganharem malha (entram depois do pré-aquecimento); com 2,5 s fixos o
+    // token caía pelo chão do 1º degrau (o mesmo problema do v5d_stairs)
+    const gid = s.groupId, t0 = Date.now();
+    while (Date.now() - t0 < 25000) {
+      const fl = [...app.scenes.views.values()].filter(v => v.e?.groupId === gid && v.e?.primitive === 'floor');
+      if (fl.length && fl.every(v => v.content)) break;
+      await new Promise(r => setTimeout(r, 300));
+    }
+    await new Promise(r => setTimeout(r, 500));
     const id = r.ids[0];
     const v = app.scenes.view(id);
     app.cameras.setMode('follow', { view: v });

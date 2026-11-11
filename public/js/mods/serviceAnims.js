@@ -17,6 +17,7 @@ const STAFF = {
   vendor: ['svc_cashier', 'svc_serve'], // V7 (W2c, 16): feirante atrás da barraca (balcão e entrega)
   pharmacist: ['svc_cashier'],
   restocker: ['svc_restock'], // V7 (W1e, 3): repositor com caixas (ciclo de pegar e prateleira)
+  mechanic: ['svc_repair', 'svc_repair', 'svc_inspect'], // V7 (X3, 42): mecânico apertando peças e olhando o motor
 };
 
 /** Hash estável do id do token (sorteio do hábito). */

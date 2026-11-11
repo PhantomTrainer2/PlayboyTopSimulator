@@ -324,8 +324,8 @@ export function install(app) {
   app.settingsSections?.push({
     title: '🌃 Atmosfera cyberpunk (mestre)', gm: true,
     render(el) {
-      const ITEMS = [['on', 'Atmosfera toda'], ['holo', 'Hologramas e telões'], ['air', 'Drones, blimps e carros voando'], ['rail', 'Monotrilho elevado'], ['steam', 'Vapor de bueiros e chaminés'], ['rain', 'Chuva ácida colorida'], ['fog', 'Névoa por zona'], ['sound', 'Sons: trânsito, sirenes, vozes, bares e zumbido']];
-      const LEVEL = { holo: 'Quantidade', air: 'Quantidade', steam: 'Quantidade', fog: 'Força da cor', sound: 'Volume' };
+      const ITEMS = [['on', 'Atmosfera toda'], ['holo', 'Hologramas e telões'], ['air', 'Drones, blimps e carros voando'], ['rail', 'Monotrilho elevado'], ['steam', 'Vapor de bueiros e chaminés'], ['rain', 'Chuva ácida colorida'], ['fog', 'Névoa por zona'], ['traffic', 'Tráfego de carros nas ruas'], ['sound', 'Sons: trânsito, sirenes, vozes, bares e zumbido']];
+      const LEVEL = { holo: 'Quantidade', air: 'Quantidade', steam: 'Quantidade', fog: 'Força da cor', sound: 'Volume', traffic: 'Densidade' };
       for (const [k, label] of ITEMS) {
         const cb = document.createElement('input');
         cb.type = 'checkbox'; cb.checked = room()[k] !== false;
@@ -334,13 +334,15 @@ export function install(app) {
         el.append(lab, document.createElement('br'));
         if (LEVEL[k]) {
           const sl = document.createElement('input');
-          sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5; sl.value = Math.round(lvlOf(k) * 100);
+          sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5;
+          // V7 (item 26): densidade do tráfego começa baixa (25%); as outras categorias seguem lvlOf (100% se não gravado)
+          sl.value = Math.round((k === 'traffic' ? (typeof room().traffic_int === 'number' ? room().traffic_int : 0.25) : lvlOf(k)) * 100);
           sl.onchange = () => app.socket.request('room.settings', { changes: { ['cyberAtmos.' + k + '_int']: sl.value / 100 } }).catch(err => app.toast?.(err.message, 'error'));
           const sLab = document.createElement('label'); sLab.append('   ' + LEVEL[k] + ' ', sl);
           el.append(sLab, document.createElement('br'));
         }
       }
-      el.append(Object.assign(document.createElement('small'), { textContent: 'Monotrilho e chuva ácida: só ligar ou desligar.' }));
+      el.append(Object.assign(document.createElement('small'), { textContent: 'Monotrilho e chuva ácida: só ligar ou desligar. Tráfego: carros andam pelas ruas e param em semáforos, outros carros e pessoas.' }));
     },
   });
   app.cyberAtmos = {

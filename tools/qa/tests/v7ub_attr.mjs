@@ -4,6 +4,7 @@
 import { mainEval, joinAsGM } from '../lib.mjs';
 import { T_HELPERS } from './v5t_lib.mjs';
 export default async ({ page, base, outDir, msgs }) => {
+  let out0Info = {};
   await joinAsGM(page, base);
   await mainEval(page, T_HELPERS);
   const SIZE = process.env.SIZE || 'large', SEED = +(process.env.SEED || 4), Q = process.env.Q || 'alta', TAG = process.env.TAG || 'x';
@@ -17,7 +18,10 @@ export default async ({ page, base, outDir, msgs }) => {
     const sc = await app.socket.request('scene.create', { scene: createScene({ name: '' }) });
     st.viewScene(sc.id); await t.sleep(1500);
     await st.updateScene(st.viewSceneId, { 'vision.fogOfWar': false, 'environment.timeSpeed': 0 });
+    // V7 (Z): tempo de criação e nº de entidades gravados na saída (só medição)
+    const T0 = performance.now();
     const g = await t.gen('${TYPE}', { size: '${SIZE}', seed: ${SEED} });
+    const createMs = Math.round(performance.now() - T0);
     const m = g.map, E = m.entities;
     const flat = {}; for (const k of ['environment', 'weather']) for (const [s, v] of Object.entries(m.scene[k] || {})) flat[k + '.' + s] = v;
     flat['vision.fogOfWar'] = false;
@@ -25,17 +29,20 @@ export default async ({ page, base, outDir, msgs }) => {
     const props = E.filter(e => e.kind === 'prop');
     const street = props.filter(p => p.primitive === 'floor' && /Rua|Avenida/.test(p.name || '') && Math.max(p.params.w, p.params.d) > 30)[0];
     window.__t.bounds = m.scene.bounds; window.__t.street = street ? { x: street.position[0], z: street.position[2], w: street.params.w, d: street.params.d } : null;
-    return { n: E.length, bounds: m.scene.bounds.size };
+    return { n: E.length, createMs, bounds: m.scene.bounds.size };
   `, 600000);
   if (!g.r) return { pass: false, e: String(g.e).slice(0, 400) };
+  out0Info = g.r;
   await page.waitForTimeout(+(process.env.WAIT || 25000));
   const b = await mainEval(page, `return { b: window.__t.bounds, s: window.__t.street };`, 240000);
   const B = b.r.b, S = B.size, cx = B.minX + S / 2, cz = B.minZ + S / 2;
   const st = b.r.s || { x: cx, z: cz, w: 8, d: 8 };
   const along = st.w >= st.d ? [1, 0] : [0, 1];
   const L = Math.min(Math.max(st.w, st.d) / 2 - 3, 25);
+  // V7 (Z, diagnóstico): NEAR=n reduz a distância de interior do cityLod (limite superior do ganho; não é padrão)
+  if (process.env.NEAR) await mainEval(page, `window.__t.app.cityLod?.set({ near: ${+process.env.NEAR} }); await window.__t.sleep(2500); return 1;`, 60000);
   const VIEWS = { top: [cx, S * 0.8, cz + S * 0.6, cx, 0, cz], mid: [cx - S * 0.18, 26, cz + S * 0.22, cx, 0, cz - 6], street: [st.x - along[0] * L, 1.7, st.z - along[1] * L, st.x + along[0] * 10, 1.6, st.z + along[1] * 10] };
-  const out = { SIZE, SEED, Q, TYPE, TAG, views: {}, pass: false };
+  const out = { SIZE, SEED, Q, TYPE, TAG, n: out0Info.n, createMs: out0Info.createMs, views: {}, pass: false };
   for (const [k, c] of Object.entries(VIEWS)) {
     await mainEval(page, `window.__t.cam(${c.map(v => +v.toFixed(2)).join(',')}); await window.__t.sleep(2500); return 1;`, 300000);
     const r = await mainEval(page, `

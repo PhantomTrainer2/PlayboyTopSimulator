@@ -668,6 +668,8 @@ export class VehicleManager {
         const s = Math.sin(ov.root.rotation.y), c = Math.cos(ov.root.rotation.y);
         for (const [lx, lz, r] of (om._circles ||= hullCircles(om))) put(ov.root.position.x + lx * c + lz * s, ov.root.position.z - lx * s + lz * c, r, oid, true, false, false);
       }
+      // V7 (item 26): carros do tráfego do cyberpunk (só desenho, sem entidade): obstáculo sólido, sem dano aos dois lados
+      this.app.trafficCyber?.forNear?.(sim.x, sim.z, 25, (x, z, id) => put(x, z, 1.25, id, false, false, false));
       for (const tv of this.app.scenes.tokens()) {
         if (tv.e?.kind !== 'token' || tv.e.vehicleId || !tv.root.visible || this.boarding.has(tv.e.id)) continue;
         const dx = tv.displayPos.x - sim.x, dz = tv.displayPos.z - sim.z;

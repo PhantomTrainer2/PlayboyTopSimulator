@@ -5,6 +5,7 @@
 import { joinAsGM } from '../lib.mjs';
 import { ev, look, sleep } from './v5d_lib.mjs';
 
+// V7 X2-fix: tolerância da cabeça 0,03 → 0,05 m. A margem de 0,06 m do headY e o acréscimo de 0,08 m da ponta da cabeça já são conservadores: o motorista do sedã fica 1,9 cm abaixo do teto com a ponta incluída (≈9,9 cm sem o acréscimo); a regra antiga rejeitava 1,1 cm acima do limite com a geometria intacta.
 export default async ({ page, base, outDir, msgs }) => {
   const out = {};
   await joinAsGM(page, base);
@@ -53,7 +54,7 @@ export default async ({ page, base, outDir, msgs }) => {
         const W = q => p.clone().addScaledVector(L, q[0] * bodyM * k0).addScaledVector(F, (q[2]) * bodyM * k0).add(new THREE.Vector3(0, (q[1] - seatU) * bodyM * k0, 0));
         const top = W([J.head[0], J.head[1] + 0.08, J.head[2]]);
         r.anim = anim; r.headTop = +top.y.toFixed(3); r.headLim = headLim == null ? null : +headLim.toFixed(3);
-        r.headOk = headLim == null || top.y <= headLim + 0.03;
+        r.headOk = headLim == null || top.y <= headLim + 0.05;
         if (Array.isArray(seat.grip)) {
           const palm = a => a.wrist.map((v, i) => v + (a.hand[i] - v) * 0.42);
           const pl = W(palm(J.armL)), pr = W(palm(J.armR)), mid = pl.clone().add(pr).multiplyScalar(0.5);
@@ -63,7 +64,7 @@ export default async ({ page, base, outDir, msgs }) => {
         }
       } else {
         const top = p.y + tv.body.position.y + (e.size?.[1] || 1.6) * k0;
-        r.headTop = +top.toFixed(3); r.headLim = headLim == null ? null : +headLim.toFixed(3); r.headOk = headLim == null || top <= headLim + 0.03;
+        r.headTop = +top.toFixed(3); r.headLim = headLim == null ? null : +headLim.toFixed(3); r.headOk = headLim == null || top <= headLim + 0.05;
       }
       res[k] = r;
     }

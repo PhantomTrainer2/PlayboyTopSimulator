@@ -34,6 +34,9 @@ export const STAFF_LOOK = {
   school_coach: L({ id: 'polo', color: '#c0352d' }, { id: 'none' }, { id: 'pants', color: '#2b2f36' }, { id: 'combat_boots', color: '#f1f1ee' }, { acc: { hat: { id: 'cap', color: '#c0352d' } } }),
   school_nurse: L({ id: 'shirt', color: '#f8f8f6' }, { id: 'none' }, { id: 'pants', color: '#2b2f36' }, { id: 'sneakers', color: '#f1efe9' }),
   school_secretary: L({ id: 'shirt', color: '#f4e7d6' }, { id: 'waistcoat', color: '#5a4a3e' }, { id: 'pants', color: '#3a4a5a' }, { id: 'dress_shoes', color: '#3a2418' }),
+  // V7 (X3, 42): mecânico — macacão aproximado por camisa de manga e calça cargo azul-oficina, boné da oficina e coturno
+  // (o catálogo não tem macacão: a silhueta fica próxima, sem peça nova)
+  mechanic: L({ id: 'longsleeve', color: '#3a5a8a' }, { id: 'none' }, { id: 'cargo', color: '#3a5a8a' }, { id: 'combat_boots', color: '#2b2a28' }, { acc: { hat: { id: 'cap', color: '#3a5a8a' } } }),
 };
 const ROLE_SET = new Set(Object.keys(STAFF_LOOK));
 

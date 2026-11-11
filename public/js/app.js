@@ -89,9 +89,6 @@ export class App {
     this._buildShell();
     const saved = this.settings.graphics || {};
     const g = { ...DEFAULT_GRAPHICS, ...saved };
-    // V7 (V4, 3): o agrupamento de paredes (staticLots) passa a vir ligado nos níveis média/alta/ultra. Quem já tinha
-    // ajustes salvos (com staticLots desligado pelo preset antigo) ganha o valor do preset dele, uma única vez (lotsV7)
-    if (!saved.lotsV7) { g.lotsV7 = true; g.staticLots = QUALITY_PRESETS[saved.preset]?.staticLots ?? DEFAULT_GRAPHICS.staticLots; }
     this.engine = new Engine(this.viewport, g);
     this.assets = new AssetLoader(this.engine.renderer);
     this.audio = new AudioEngine();

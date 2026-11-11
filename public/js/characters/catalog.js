@@ -31,11 +31,11 @@ export const PALETTES = {
 // ---------------------------------------------------------------- opções simples [id, rótulo]
 export const OPTIONS = {
   base: [['masc', 'Masculino'], ['fem', 'Feminino'], ['andro', 'Andrógino']],
-  faceShape: [['oval', 'Oval'], ['round', 'Redondo'], ['square', 'Quadrado'], ['heart', 'Coração'], ['long', 'Alongado'], ['diamond', 'Diamante'], ['triangle', 'Mandíbula larga']],
+  faceShape: [['oval', 'Oval'], ['round', 'Redondo'], ['square', 'Quadrado'], ['heart', 'Coração'], ['long', 'Alongado'], ['diamond', 'Diamante'], ['triangle', 'Mandíbula larga'], ['pear', 'Pera (maxilar largo)'], ['vshape', 'Em V (queixo fino)']], // V7 Z: 2 formatos novos
   eyes: [['almond', 'Amendoados'], ['round', 'Redondos'], ['hooded', 'Encapuzados'], ['monolid', 'Monopálpebra'], ['upturned', 'Puxados p/ cima'], ['downturned', 'Caídos'], ['narrow', 'Estreitos'], ['big', 'Grandes'], ['deep', 'Fundos'], ['tired', 'Cansados']],
-  brows: [['natural', 'Naturais'], ['thick', 'Grossas'], ['thin', 'Finas'], ['arched', 'Arqueadas'], ['straight', 'Retas'], ['angled', 'Anguladas'], ['bushy', 'Cerradas'], ['scarred', 'Com falha'], ['none', 'Nenhuma']],
+  brows: [['natural', 'Naturais'], ['thick', 'Grossas'], ['thin', 'Finas'], ['arched', 'Arqueadas'], ['straight', 'Retas'], ['angled', 'Anguladas'], ['bushy', 'Cerradas'], ['scarred', 'Com falha'], ['none', 'Nenhuma'], ['worried', 'Preocupadas'], ['sharp', 'Afiadas (raiva)'], ['bold', 'Marcantes']], // V7 Z: 3 estilos novos (12 no total)
   nose: [['straight', 'Reto'], ['button', 'Arrebitado'], ['wide', 'Largo'], ['aquiline', 'Aquilino'], ['snub', 'Pequeno'], ['broad', 'Achatado'], ['pointed', 'Fino'], ['crooked', 'Torto (quebrado)']],
-  mouth: [['medium', 'Médios'], ['full', 'Carnudos'], ['thin', 'Finos'], ['wide', 'Largos'], ['small', 'Pequenos'], ['heart', 'Coração']],
+  mouth: [['medium', 'Médios'], ['full', 'Carnudos'], ['thin', 'Finos'], ['wide', 'Largos'], ['small', 'Pequenos'], ['heart', 'Coração'], ['pout', 'Beicinho'], ['grin', 'Sorriso largo (dentes)']], // V7 Z: 2 bocas novas
   ears: [['normal', 'Normais'], ['small', 'Pequenas'], ['big', 'Grandes'], ['pointed', 'Pontudas (elfo)'], ['long', 'Longas (élficas)'], ['goblin', 'Enormes (goblin)'], ['fin', 'Barbatanas (tritão)'], ['cow', 'Caídas (firbolg/touro)'], ['elephant', 'De elefante'], ['none', 'Sem orelhas']],
   facialHair: [['none', 'Nenhuma'], ['stubble_light', 'Por fazer (leve)'], ['stubble', 'Por fazer'], ['mustache', 'Bigode'], ['handlebar', 'Bigode guidão'], ['goatee', 'Cavanhaque'], ['circle', 'Cavanhaque fechado (bigode + queixo)'], ['soulpatch', 'Mosca (abaixo do lábio)'], ['chinstrap', 'Barba de contorno'], ['beard_trim', 'Barba rente'], ['short', 'Barba curta'], ['full', 'Barba cheia'], ['long', 'Barba longa'], ['muttonchops', 'Costeletas'], ['vandyke', 'Van Dyke']],
   light: [['neutral', 'Neutra'], ['paranormal', 'Paranormal (vermelha)'], ['warm', 'Quente'], ['cold', 'Fria'], ['soft', 'Suave']],
@@ -60,7 +60,7 @@ const FEAT_DEFAULT = { horns: 'none', hornColor: '', tail: 'none', tailColor: ''
 export const EXPRESSIONS = [
   ['neutral', 'Neutra', '😐'], ['happy', 'Feliz', '😄'], ['sad', 'Triste', '😢'], ['angry', 'Com raiva', '😠'], ['scared', 'Assustada', '😱'],
   ['disgusted', 'Nojo', '🤢'], ['serene', 'Serena', '😌'], ['surprised', 'Surpresa', '😮'], ['pain', 'Dor', '😣'], ['sleep', 'Dormindo', '😴'],
-  ['dead', 'Morta', '💀'], ['flirty', 'Sedutora', '😏'], ['rage', 'Fúria', '🤬'], ['dizzy', 'Tonta', '😵‍💫'], ['drunk', 'Bêbada', '🥴'],
+  ['dead', 'Morta', '💀'], ['flirty', 'Sedutora', '😘'], ['smirk', 'Deboche (sorriso torto)', '😏'], ['rage', 'Fúria', '🤬'], ['dizzy', 'Tonta', '😵‍💫'], ['drunk', 'Bêbada', '🥴'], // V7 Z: 'smirk' é nova
 ];
 export const ANIM_LIST = [
   ['idle', 'Parado'], ['walk', 'Andar'], ['run', 'Correr'], ['sneak', 'Andar com cuidado (ponta dos pés)'], ['crouch', 'Agachado'], ['crouch_walk', 'Andar agachado'], ['jump', 'Pular'], ['fall', 'Caindo'], ['land', 'Aterrissar'],
@@ -73,7 +73,7 @@ export const ANIM_LIST = [
   ['skate', 'Andar de skate'], ['fish_cast', 'Lançar a linha (pesca)'], ['fish_reel', 'Recolher a linha (pesca)'],
 ];
 /** Épocas (criador, aleatório, lojas). */
-export const ERAS = [['', 'Todas'], ['moderno', 'Moderno'], ['medieval', 'Medieval'], ['fantasia', 'Fantasia'], ['feudal', 'Japão feudal'], ['cyberpunk', 'Cyberpunk']];
+export const ERAS = [['', 'Todas'], ['moderno', 'Moderno'], ['medieval', 'Medieval'], ['fantasia', 'Fantasia'], ['feudal', 'Japão feudal'], ['cyberpunk', 'Cyberpunk'], ['guerra', 'Guerra futurista']]; // V7 (45): conjuntos de guerra genérica (paint/war.js)
 
 // ---------------------------------------------------------------- roupas
 // g: parâmetros de desenho (ver paint/clothes.js). era: moderno | medieval | fantasia | todos
@@ -182,6 +182,10 @@ export const OUTFITS = [
   SP('pauldrons', 'Ombreiras de aço', { mat: 'metal', size: 1 }),
   SP('pauldrons_big', 'Ombreiras grandes', { mat: 'metal', size: 1.45 }),
   SP('leather_pads', 'Ombreiras de couro', { mat: 'leather_hard', size: 0.9 }, { color: '#6e4a2a' }),
+  // V7 (45): peças de guerra futurista genérica (armadura volumosa, ombreiras grandes, colete de campo)
+  AR('war_plate', 'Armadura de placas (guerra)', { neck: 'plate', sleeve: 0, len: 'hip', loose: 0.5, mat: 'metal', det: ['plates', 'rivets'] }, { era: 'guerra', color: '#4b5563', color2: '#e0a32e' }),
+  AR('war_vest', 'Colete de campo (guerra)', { neck: 'tactical', sleeve: 0, len: 'waist', loose: 0.5, mat: 'canvas', det: ['pouches', 'straps'] }, { era: 'guerra', color: '#3b4534' }),
+  SP('war_pauldrons', 'Ombreiras de placas (guerra)', { mat: 'metal', size: 1.6 }, { era: 'guerra', color: '#4b5563' }),
   SP('fur_mantle', 'Manto de pele', { mat: 'fur', size: 1.25, mantle: true }, { color: '#7a5233', era: 'medieval' }),
   // parte de baixo
   B('none', 'Nenhuma (roupa de baixo)', null, { era: 'todos' }),
@@ -296,6 +300,15 @@ export const OUTFIT_SETS = [
   { id: 'gala', label: 'Vestido de gala', era: 'todos', clothes: { top: ['dress_gown', '#5c1418'], outer: ['none'], bottom: ['none'], shoes: ['heels', '#14161c'] }, acc: { neck: ['pearls', '#f1efe9'], ears: ['dangles', '#d9b04a'] } },
   { id: 'cavaleiro', label: 'Cavaleiro', era: 'medieval', clothes: { top: ['tunic', '#2d5f8e'], armor: ['breastplate', '#a7adb6'], shoulders: ['pauldrons', '#a7adb6'], bottom: ['greaves_plate', '#a7adb6'], shoes: ['sabatons', '#a7adb6'], gloves: ['gauntlets', '#a7adb6'] } },
   { id: 'guarda', label: 'Guarda da cidade', era: 'medieval', clothes: { top: ['tunic', '#8e1d22'], armor: ['chainmail', '#8e959e'], bottom: ['trousers_med', '#3a3d44'], shoes: ['med_boots', '#3a2418'] }, acc: { hat: ['helmet_knight', '#a7adb6'] } },
+  // V7 (45): guarnições de guerra genérica (papéis; receitas em build/themeWar.js). Era 'guerra' entra no sorteio;
+  // 'inimigo' é só para o inimigo bestial (fora do sorteio comum).
+  { id: 'soldado_guerra', label: 'Soldado da Guarda Estelar', era: 'guerra', clothes: { top: ['longsleeve', '#4f5a48'], armor: ['war_vest', '#3b4534'], bottom: ['cargo', '#3b4534'], shoes: ['combat_boots', '#1e1f24'], gloves: ['fingerless', '#1e1f24'] }, acc: { hat: ['war_helmet', '#5b6470'], back: ['power_pack', '#2e3440'] }, weapons: [['plasma_rifle', 'back']] },
+  { id: 'sargento_guerra', label: 'Sargento da Legião de Ferro', era: 'guerra', clothes: { top: ['longsleeve', '#2f3a2c'], armor: ['war_plate', '#4b5563'], shoulders: ['war_pauldrons', '#4b5563'], bottom: ['cargo', '#2f3a2c'], shoes: ['combat_boots', '#14161c'], gloves: ['gauntlets', '#a7adb6'] }, acc: { hat: ['war_helmet', '#4b5563'], back: ['cape', '#5c1418'] }, weapons: [['plasma_rifle', 'back']] },
+  { id: 'atirador_guerra', label: 'Atirador de elite', era: 'guerra', clothes: { top: ['longsleeve', '#3b4534'], armor: ['war_vest', '#2e3626'], bottom: ['cargo', '#2e3626'], shoes: ['combat_boots', '#14161c'], gloves: ['fingerless', '#14161c'] }, acc: { hat: ['war_helmet', '#2e3626'], back: ['cape', '#2e3626'] }, weapons: [['rifle', 'back']] },
+  { id: 'pesado_guerra', label: 'Pesado (suporte)', era: 'guerra', clothes: { top: ['tshirt', '#4f5a48'], armor: ['war_plate', '#5b6470'], shoulders: ['war_pauldrons', '#5b6470'], bottom: ['cargo', '#3b4534'], shoes: ['combat_boots', '#14161c'], gloves: ['gauntlets', '#a7adb6'] }, acc: { hat: ['war_helmet', '#5b6470'], back: ['power_pack', '#3a2418'] }, weapons: [['grenade_launcher', 'back']] },
+  { id: 'medico_guerra', label: 'Médico de campo', era: 'guerra', clothes: { top: ['shirt', '#e8ecef'], armor: ['paramedic_jacket', '#dfe6e0'], bottom: ['pants', '#5a6470'], shoes: ['sneakers', '#f1efe9'], gloves: ['gloves', '#f1efe9'] }, acc: { hat: ['war_helmet', '#f1efe9'], back: ['power_pack', '#dfe6e0'] } },
+  { id: 'oficial_guerra', label: 'Oficial de campo', era: 'guerra', clothes: { top: ['shirt', '#3b4534'], armor: ['war_plate', '#2e3626'], shoulders: ['war_pauldrons', '#2e3626'], bottom: ['pants', '#14161c'], shoes: ['dress_shoes', '#14161c'], gloves: ['gauntlets', '#a7adb6'] }, acc: { hat: ['war_helmet_officer', '#2e3626'], back: ['cape', '#14161c'] }, weapons: [['power_sword', 'hip']] },
+  { id: 'inimigo_bestial', label: 'Inimigo bestial', era: 'inimigo', clothes: { top: ['none'], armor: ['leather_armor', '#3a2418'], shoulders: ['leather_pads', '#3a2418'], bottom: ['cargo', '#2a2420'], shoes: ['barefoot'], gloves: ['none'] }, acc: { hat: ['none'] }, weapons: [['axe', 'back']] },
   { id: 'mago', label: 'Mago', era: 'fantasia', clothes: { top: ['robe_mage', '#3a2a5a', '#e0a32e'], outer: ['none'], bottom: ['none'], shoes: ['med_boots', '#3a2418'] }, acc: { hat: ['wizard', '#3a2a5a'], back: ['cape', '#1f2c4a'] } },
   { id: 'cultista', label: 'Cultista', era: 'todos', clothes: { top: ['robe_cult', '#14161c', '#8e1d22'], bottom: ['none'], shoes: ['barefoot'] }, acc: { neck: ['amulet', '#d9b04a'] } },
   { id: 'ladino', label: 'Ladino', era: 'medieval', clothes: { top: ['peasant', '#3a3d44'], armor: ['leather_armor', '#3a2418'], bottom: ['trousers_med', '#1e1f24'], shoes: ['tall_boots', '#1e1f24'], gloves: ['bracers', '#3a2418'] }, acc: { back: ['cloak_hood', '#1e1f24'], mask: ['bandana', '#1e1f24'] } },
@@ -443,6 +456,7 @@ export const ACCESSORIES = [
   A('hat', 'helmet_tactical', 'Capacete tático', { color: '#3c4a3a', era: 'moderno' }), A('hat', 'crown', 'Coroa', { color: '#d9b04a' }),
   A('hat', 'tiara', 'Tiara', { color: '#d4d8de' }), A('hat', 'hijab', 'Hijab', { color: '#1f2c4a' }), A('hat', 'turban', 'Turbante', { color: '#e0a32e' }),
   A('hat', 'hood_beak', 'Capuz com bico (assassino)', { color: '#ece8de' }), // V7 (46)
+  A('hat', 'war_helmet', 'Capacete de viseira (guerra)', { color: '#5b6470', era: 'guerra' }), A('hat', 'war_helmet_officer', 'Capacete de oficial (guerra)', { color: '#2e3626', era: 'guerra' }), // V7 (45): paint/war.js
   A('hat', 'panama', 'Chapéu panamá', { color: '#e8dcc0', era: 'todos' }), A('hat', 'touca', 'Touca de lã', { color: '#8e1d22', era: 'moderno' }), // V7 (C2b)
   A('hat', 'led_headband', 'Faixa de LED (balada)', { color: '#ff2fb0', era: 'moderno' }), // V7 (W2i, 38): pintada em paint/club.js
   A('hat', 'chef_hat','Gorro de cozinheiro (toque)', { color: '#f8f8f6', era: 'moderno' }), A('hat', 'baker_hat', 'Gorro de padeiro', { color: '#f4f1ea', era: 'moderno' }), // V7 (W1d)
@@ -467,6 +481,7 @@ export const ACCESSORIES = [
   A('back', 'backpack', 'Mochila', { color: '#3c4a3a' }), A('back', 'quiver', 'Aljava', { color: '#5a3a22', era: 'medieval' }),
   A('back', 'wings', 'Asas', { color: '#f1efe9', era: 'fantasia' }), A('back', 'wings_demon', 'Asas demoníacas', { color: '#2a1416', era: 'fantasia' }),
   A('back', 'wings_fairy', 'Asas de fada', { color: '#bfe8ff', era: 'fantasia' }),
+  A('back', 'power_pack', 'Mochila de energia (guerra)', { color: '#2e3440', era: 'guerra' }), // V7 (45): paint/war.js
   A('belt', 'none', 'Nenhum'), A('belt', 'belt', 'Cinto', { color: '#3a2418' }), A('belt', 'utility', 'Cinto de utilidades', { color: '#14161c' }),
   A('belt', 'pouches', 'Bolsas no cinto', { color: '#5a3a22', era: 'medieval' }), A('belt', 'sash', 'Faixa', { color: '#8e1d22' }),
   A('bag', 'none', 'Nenhuma'), A('bag', 'shoulder', 'Bolsa transversal', { color: '#5a3a22', era: 'moderno' }), A('bag', 'messenger', 'Bolsa carteiro', { color: '#14161c', era: 'moderno' }), A('bag', 'fanny', 'Pochete', { color: '#3c4a3a', era: 'moderno' }), // V7 (C2b)
@@ -508,6 +523,8 @@ export const WEAPONS = [
   ['quarterstaff', 'Bordão'], ['javelin', 'Azagaia'], ['trident', 'Tridente'], ['halberd', 'Alabarda'], ['glaive', 'Glaive'], ['pike', 'Lança longa (pique)'], ['lance', 'Lança de montaria'],
   ['whip', 'Chicote'], ['sling', 'Funda'], ['dart', 'Dardo'], ['blowgun', 'Zarabatana'], ['net', 'Rede'], ['shortbow', 'Arco curto'], ['longbow', 'Arco longo'],
   ['handcrossbow', 'Besta de mão'], ['heavycrossbow', 'Besta pesada'], ['shield_round', 'Escudo redondo'], ['shield_heater', 'Escudo heráldico'], ['shield_tower', 'Escudo torre'],
+  // V7 (45): armas de guerra futurista genérica (gear.js/weaponShape desenha; kinds gun/blade para as poses existentes)
+  ['plasma_rifle', 'Fuzil de plasma'], ['power_sword', 'Espada de energia'], ['grenade_launcher', 'Lança-granadas'],
 ];
 export const WEAPON_INFO = {
   sword: { len: 0.55, kind: 'blade', mount: 'hip' }, katana: { len: 0.57, kind: 'blade', mount: 'hip' }, greatsword: { len: 0.78, kind: 'blade', mount: 'back' },
@@ -528,6 +545,7 @@ export const WEAPON_INFO = {
   whip: { len: 0.6, kind: 'whip', mount: 'hip' }, sling: { len: 0.3, kind: 'whip', mount: 'hip' }, dart: { len: 0.14, kind: 'wand', mount: 'hip' }, blowgun: { len: 0.5, kind: 'wand', mount: 'back' }, net: { len: 0.3, kind: 'whip', mount: 'hip' },
   shortbow: { len: 0.55, kind: 'bow', mount: 'back' }, longbow: { len: 0.95, kind: 'bow', mount: 'back' }, handcrossbow: { len: 0.2, kind: 'gun', mount: 'hip' }, heavycrossbow: { len: 0.55, kind: 'gun', mount: 'back' },
   shield_round: { len: 0.3, kind: 'shield', mount: 'back', shape: 'round' }, shield_heater: { len: 0.34, kind: 'shield', mount: 'back', shape: 'heater' }, shield_tower: { len: 0.5, kind: 'shield', mount: 'back', shape: 'tower' },
+  plasma_rifle: { len: 0.55, kind: 'gun', mount: 'back' }, power_sword: { len: 0.66, kind: 'blade', mount: 'hip' }, grenade_launcher: { len: 0.6, kind: 'gun', mount: 'back' }, // V7 (45)
 };
 
 // ---------------------------------------------------------------- receita padrão
@@ -538,7 +556,7 @@ export const DEFAULT_RECIPE = {
   face: {
     shape: 'oval', jaw: 0.55, chin: 0.5, cheekbones: 0.5, eyes: 'almond', eyeSize: 0.5, eyeColor: '#4a2c18', eyeSpacing: 0.5,
     brows: 'natural', browThick: 0.55, nose: 'straight', noseSize: 0.5, noseWidth: 0.5, mouth: 'medium', lips: 0.45, mouthWidth: 0.5, lipColor: '',
-    ears: 'normal', freckles: 0, makeup: { eyeliner: 0, lipstick: '', blush: 0, shadow: '' }, expression: 'neutral',
+    ears: 'normal', freckles: 0, makeup: { eyeliner: 0, lipstick: '', blush: 0, shadow: '' }, expression: 'neutral', fv: 1, // V7 Z: fv 1 = receita antiga (rosto como era); 2 = traços novos
   },
   hair: { style: 'messy', color: '#2e2018', highlight: '', facial: 'stubble', facialColor: '', browColor: '', neon: false, salt: 0 }, // V7 (C1): grisalho 0..1 (fios brancos misturados)
   marks: [], markColor: '#1e2a3c',
@@ -687,6 +705,12 @@ export function normalize(input) {
   r.face.mouth = pick(f.mouth, SETS.mouth, r.face.mouth);
   r.face.ears = pick(f.ears, SETS.ears, r.face.ears);
   r.face.expression = pick(f.expression, SETS.expr, 'neutral');
+  r.face.fv = f.fv === 2 ? 2 : 1; // V7 Z: receita sem fv continua igual (migração)
+  if (r.face.fv === 2) { // V7 face4: preset de rosto + contorno (largura da cabeça, altura do rosto)
+    if (PRESET_BY_ID[f.preset]) r.face.preset = f.preset;
+    const sc = v => (typeof v === 'number' && v > 0.5 && v < 1.5 ? v : 1); // escala do contorno (1 = normal)
+    r.face.hw = sc(f.hw); r.face.fh = sc(f.fh);
+  }
   for (const k of ['jaw', 'chin', 'cheekbones', 'eyeSize', 'eyeSpacing', 'browThick', 'noseSize', 'noseWidth', 'lips', 'mouthWidth', 'freckles']) {
     const v = clamp01(f[k]);
     if (v !== null) r.face[k] = v;
@@ -761,7 +785,7 @@ export function applyOutfit(recipe, outfit, opts = {}) {
     for (const [slot, v] of Object.entries(set.clothes || {})) patch.clothes[slot] = { id: v[0], color: v[1], color2: v[2] };
     for (const [slot, v] of Object.entries(set.acc || {})) patch.acc[slot] = { id: v[0], color: v[1] };
     if (opts.extras) {
-      if (set.weapons) patch.weapons = set.weapons.map(([type, mount]) => ({ type, mount, color: type === 'mono_katana' ? '#7fd0ff' : '#c9ced6' }));
+      if (set.weapons) patch.weapons = set.weapons.map(([type, mount]) => ({ type, mount, color: type === 'mono_katana' || type === 'power_sword' ? '#7fd0ff' : '#c9ced6' })); // V7 (45): espada de energia em azul
       if (set.hair) patch.hair = { ...set.hair };
     }
   }
@@ -773,7 +797,165 @@ export function applyOutfit(recipe, outfit, opts = {}) {
 }
 
 /** Personagem aleatório coerente (seed opcional). opts: { base, era } */
+// ---------------------------------------------------------------- rosto V7 Z (fv 2)
+// Receitas antigas não têm face.fv (ou têm 1): o rosto continua o mesmo. Receitas novas e "Sortear rosto" sorteiam
+// os traços com um hash próprio da semente, SEM consumir rnd() (roupas, cores e cabelo das NPCs não mudam).
+const FACE_HASH = s => { let a = s >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+/** Preferências por raça (dnd/races.js): usadas com 70% de chance; o resto vem do pool do sexo. */
+const RACE_FACE = {
+  elfo: { shape: ['vshape', 'heart', 'long'], eyes: ['upturned', 'almond', 'narrow'], nose: ['pointed', 'straight'], brows: ['thin', 'arched'], mouth: ['thin', 'medium'], ears: 'pointed' },
+  anao: { shape: ['square', 'triangle'], eyes: ['deep', 'narrow', 'hooded'], nose: ['broad', 'wide'], brows: ['bushy', 'thick', 'bold'], mouth: ['medium', 'thin'] },
+  halfling: { shape: ['round', 'oval'], eyes: ['big', 'round'], nose: ['button', 'snub'], brows: ['natural', 'thin'], mouth: ['full', 'small', 'grin'] },
+  draconato: { shape: ['long', 'square'], eyes: ['narrow', 'downturned'], nose: ['aquiline', 'straight'], brows: ['sharp', 'angled'], mouth: ['wide', 'medium'] },
+  tiferino: { shape: ['heart', 'vshape'], eyes: ['downturned', 'narrow', 'tired'], nose: ['pointed', 'aquiline'], brows: ['sharp', 'angled'], mouth: ['thin', 'pout'] },
+};
+RACE_FACE.tiefling = RACE_FACE.tiferino;
+const FACE_POOL = {
+  fem: { shape: ['oval', 'heart', 'diamond', 'round', 'pear', 'vshape'], eyes: ['almond', 'big', 'upturned', 'round', 'deep', 'downturned'], brows: ['thin', 'arched', 'natural', 'angled', 'worried'], mouth: ['full', 'heart', 'pout', 'medium', 'small'] },
+  masc: { shape: ['square', 'oval', 'triangle', 'long', 'round'], eyes: ['almond', 'narrow', 'hooded', 'tired', 'monolid', 'downturned', 'deep'], brows: ['thick', 'natural', 'straight', 'bushy', 'sharp', 'bold', 'angled', 'worried'], mouth: ['thin', 'medium', 'wide', 'grin'] },
+};
+const FACE_NOSES = ['straight', 'button', 'wide', 'aquiline', 'snub', 'broad', 'pointed'];
+const FACE_MARKS = ['dimples', 'cleft', 'mole', 'scar_cheek', 'scar_lip', 'scar_eye_r', 'scar_forehead', 'tat_face'];
+/**
+ * V7 (face4): presets de rosto (fv 2). Cada um define JUNTOS contorno (jaw, chin, cheekbones, hw = largura da
+ * cabeça, fh = altura do rosto), olhos, sobrancelhas, nariz, boca e marcas. Amplitudes bem diferentes entre
+ * presets; dentro do preset a semente só mexe pouco (PRESET_JIT). sex: fem | masc | any; old: idade alta.
+ */
+export const FACE_PRESETS = [
+  { id: 'doce', label: 'Doce', sex: 'fem', shape: 'heart', jaw: 0.15, chin: 0.25, cheekbones: 0.6, hw: 0.9, fh: 0.94, eyes: 'big', eyeSize: 0.92, eyeSpacing: 0.62, brows: 'arched', browThick: 0.25, nose: 'button', noseSize: 0.25, noseWidth: 0.3, mouth: 'heart', mouthWidth: 0.4, lips: 0.85, marks: ['dimples'] },
+  { id: 'cansado', label: 'Cansado', sex: 'any', old: true, shape: 'long', jaw: 0.6, chin: 0.7, cheekbones: 0.15, hw: 1.0, fh: 1.14, eyes: 'tired', eyeSize: 0.28, eyeSpacing: 0.5, brows: 'worried', browThick: 0.35, nose: 'aquiline', noseSize: 0.85, noseWidth: 0.6, mouth: 'thin', mouthWidth: 0.3, lips: 0.15, marks: ['wrinkles'] },
+  { id: 'durao', label: 'Durão', sex: 'masc', shape: 'square', jaw: 0.97, chin: 0.85, cheekbones: 0.6, hw: 1.1, fh: 0.94, eyes: 'narrow', eyeSize: 0.28, eyeSpacing: 0.38, brows: 'thick', browThick: 0.97, nose: 'broad', noseSize: 0.6, noseWidth: 0.92, mouth: 'thin', mouthWidth: 0.5, lips: 0.18, marks: ['scar_cheek'] },
+  { id: 'delicado', label: 'Delicado', sex: 'fem', shape: 'vshape', jaw: 0.08, chin: 0.12, cheekbones: 0.4, hw: 0.86, fh: 1.0, eyes: 'almond', eyeSize: 0.6, eyeSpacing: 0.5, brows: 'thin', browThick: 0.08, nose: 'pointed', noseSize: 0.4, noseWidth: 0.08, mouth: 'small', mouthWidth: 0.18, lips: 0.7 },
+  { id: 'redondo', label: 'Redondo', sex: 'any', shape: 'round', jaw: 0.6, chin: 0.2, cheekbones: 0.98, hw: 1.14, fh: 0.88, eyes: 'round', eyeSize: 0.88, eyeSpacing: 0.72, brows: 'natural', browThick: 0.5, nose: 'snub', noseSize: 0.2, noseWidth: 0.62, mouth: 'full', mouthWidth: 0.82, lips: 0.8, freckles: 0.8 },
+  { id: 'anguloso', label: 'Anguloso', sex: 'masc', shape: 'diamond', jaw: 0.85, chin: 0.92, cheekbones: 0.92, hw: 0.95, fh: 1.06, eyes: 'downturned', eyeSize: 0.5, eyeSpacing: 0.25, brows: 'sharp', browThick: 0.8, nose: 'straight', noseSize: 0.8, noseWidth: 0.25, mouth: 'wide', mouthWidth: 0.9, lips: 0.3 },
+  { id: 'queixo_duplo', label: 'Queixo duplo', sex: 'any', old: true, shape: 'pear', jaw: 0.92, chin: 0.05, cheekbones: 0.7, hw: 1.14, fh: 0.9, eyes: 'hooded', eyeSize: 0.4, eyeSpacing: 0.6, brows: 'straight', browThick: 0.6, nose: 'button', noseSize: 0.4, noseWidth: 0.72, mouth: 'medium', mouthWidth: 0.6, lips: 0.5 },
+  { id: 'queixo_pontudo', label: 'Queixo pontudo', sex: 'any', shape: 'vshape', jaw: 0.0, chin: 0.98, cheekbones: 0.3, hw: 0.9, fh: 1.14, eyes: 'upturned', eyeSize: 0.5, eyeSpacing: 0.4, brows: 'arched', browThick: 0.2, nose: 'pointed', noseSize: 0.7, noseWidth: 0.18, mouth: 'pout', mouthWidth: 0.4, lips: 0.6 },
+  { id: 'olhar_vivo', label: 'Olhar vivo', sex: 'any', shape: 'oval', jaw: 0.5, chin: 0.5, cheekbones: 0.7, hw: 1.0, fh: 1.0, eyes: 'big', eyeSize: 1.0, eyeSpacing: 0.55, brows: 'natural', browThick: 0.45, nose: 'straight', noseSize: 0.5, noseWidth: 0.4, mouth: 'grin', mouthWidth: 0.7, lips: 0.5 },
+  { id: 'cinico', label: 'Cínico', sex: 'any', shape: 'oval', jaw: 0.7, chin: 0.6, cheekbones: 0.5, hw: 1.0, fh: 1.0, eyes: 'monolid', eyeSize: 0.3, eyeSpacing: 0.4, brows: 'angled', browThick: 0.55, nose: 'straight', noseSize: 0.6, noseWidth: 0.5, mouth: 'pout', mouthWidth: 0.35, lips: 0.4, marks: ['scar_lip'] },
+  { id: 'severo', label: 'Severo', sex: 'any', shape: 'long', jaw: 0.8, chin: 0.7, cheekbones: 0.7, hw: 1.02, fh: 1.04, eyes: 'deep', eyeSize: 0.35, eyeSpacing: 0.42, brows: 'bold', browThick: 0.9, nose: 'aquiline', noseSize: 0.7, noseWidth: 0.45, mouth: 'thin', mouthWidth: 0.4, lips: 0.2 },
+  { id: 'bobo', label: 'Bobo', sex: 'any', shape: 'round', jaw: 0.4, chin: 0.35, cheekbones: 0.8, hw: 1.08, fh: 0.96, eyes: 'round', eyeSize: 0.95, eyeSpacing: 0.78, brows: 'worried', browThick: 0.3, nose: 'snub', noseSize: 0.3, noseWidth: 0.7, mouth: 'grin', mouthWidth: 0.85, lips: 0.6 },
+  { id: 'nobre', label: 'Nobre', sex: 'any', shape: 'oval', jaw: 0.5, chin: 0.6, cheekbones: 0.85, hw: 0.96, fh: 1.05, eyes: 'almond', eyeSize: 0.65, eyeSpacing: 0.5, brows: 'arched', browThick: 0.3, nose: 'aquiline', noseSize: 0.75, noseWidth: 0.3, mouth: 'thin', mouthWidth: 0.35, lips: 0.4 },
+  { id: 'rude', label: 'Rude', sex: 'masc', shape: 'triangle', jaw: 0.9, chin: 0.6, cheekbones: 0.4, hw: 1.12, fh: 0.92, eyes: 'hooded', eyeSize: 0.3, eyeSpacing: 0.45, brows: 'bushy', browThick: 1.0, nose: 'wide', noseSize: 0.55, noseWidth: 0.95, mouth: 'wide', mouthWidth: 0.75, lips: 0.4, marks: ['scar_eye_r'] },
+  { id: 'doce_velha', label: 'Doce (idosa)', sex: 'fem', old: true, shape: 'oval', jaw: 0.3, chin: 0.45, cheekbones: 0.55, hw: 0.98, fh: 1.02, eyes: 'downturned', eyeSize: 0.55, eyeSpacing: 0.55, brows: 'natural', browThick: 0.3, nose: 'straight', noseSize: 0.5, noseWidth: 0.4, mouth: 'medium', mouthWidth: 0.5, lips: 0.4, marks: ['wrinkles'] },
+  { id: 'magro', label: 'Magro', sex: 'any', shape: 'long', jaw: 0.15, chin: 0.8, cheekbones: 0.05, hw: 0.84, fh: 1.2, eyes: 'deep', eyeSize: 0.4, eyeSpacing: 0.4, brows: 'straight', browThick: 0.25, nose: 'aquiline', noseSize: 0.9, noseWidth: 0.15, mouth: 'thin', mouthWidth: 0.3, lips: 0.2 },
+  { id: 'gordinho', label: 'Gordinho', sex: 'any', shape: 'round', jaw: 1.0, chin: 0.1, cheekbones: 1.0, hw: 1.2, fh: 0.84, eyes: 'round', eyeSize: 0.8, eyeSpacing: 0.75, brows: 'natural', browThick: 0.6, nose: 'snub', noseSize: 0.1, noseWidth: 0.9, mouth: 'full', mouthWidth: 0.95, lips: 0.9 },
+  { id: 'quadrado_velho', label: 'Quadrado (velho)', sex: 'masc', old: true, shape: 'square', jaw: 1.0, chin: 0.9, cheekbones: 0.3, hw: 1.14, fh: 1.1, eyes: 'hooded', eyeSize: 0.35, eyeSpacing: 0.5, brows: 'bushy', browThick: 0.85, nose: 'broad', noseSize: 0.85, noseWidth: 1.0, mouth: 'thin', mouthWidth: 0.4, lips: 0.1, marks: ['wrinkles'] },
+  { id: 'pera', label: 'Pera', sex: 'fem', shape: 'pear', jaw: 0.95, chin: 0.3, cheekbones: 0.2, hw: 1.15, fh: 0.95, eyes: 'almond', eyeSize: 0.55, eyeSpacing: 0.35, brows: 'angled', browThick: 0.15, nose: 'button', noseSize: 0.3, noseWidth: 0.6, mouth: 'full', mouthWidth: 0.6, lips: 0.9 },
+  { id: 'coracao_fem', label: 'Coração', sex: 'fem', shape: 'heart', jaw: 0.05, chin: 0.6, cheekbones: 0.9, hw: 0.9, fh: 1.05, eyes: 'upturned', eyeSize: 0.7, eyeSpacing: 0.65, brows: 'arched', browThick: 0.1, nose: 'pointed', noseSize: 0.45, noseWidth: 0.1, mouth: 'heart', mouthWidth: 0.3, lips: 0.95 },
+  { id: 'diamante', label: 'Diamante', sex: 'any', shape: 'diamond', jaw: 0.0, chin: 0.3, cheekbones: 1.0, hw: 1.0, fh: 1.0, eyes: 'narrow', eyeSize: 0.45, eyeSpacing: 0.3, brows: 'sharp', browThick: 0.6, nose: 'straight', noseSize: 0.35, noseWidth: 0.5, mouth: 'small', mouthWidth: 0.2, lips: 0.3 },
+  { id: 'triangulo_largo', label: 'Maxila larga', sex: 'masc', shape: 'triangle', jaw: 1.0, chin: 0.4, cheekbones: 0.1, hw: 1.18, fh: 1.0, eyes: 'narrow', eyeSize: 0.6, eyeSpacing: 0.6, brows: 'straight', browThick: 0.7, nose: 'wide', noseSize: 0.5, noseWidth: 0.85, mouth: 'wide', mouthWidth: 1.0, lips: 0.45 },
+  { id: 'alongado_jovem', label: 'Alongado (jovem)', sex: 'any', shape: 'long', jaw: 0.4, chin: 0.5, cheekbones: 0.6, hw: 0.88, fh: 1.18, eyes: 'almond', eyeSize: 0.8, eyeSpacing: 0.6, brows: 'thin', browThick: 0.2, nose: 'straight', noseSize: 0.6, noseWidth: 0.2, mouth: 'small', mouthWidth: 0.3, lips: 0.6 },
+  { id: 'oval_comum', label: 'Oval', sex: 'any', shape: 'oval', jaw: 0.5, chin: 0.5, cheekbones: 0.5, hw: 1.0, fh: 1.0, eyes: 'almond', eyeSize: 0.5, eyeSpacing: 0.5, brows: 'natural', browThick: 0.5, nose: 'straight', noseSize: 0.5, noseWidth: 0.5, mouth: 'medium', mouthWidth: 0.5, lips: 0.5 },
+  { id: 'sorriso_largo', label: 'Sorriso largo', sex: 'fem', shape: 'oval', jaw: 0.5, chin: 0.4, cheekbones: 0.8, hw: 1.04, fh: 0.98, eyes: 'big', eyeSize: 0.85, eyeSpacing: 0.7, brows: 'thin', browThick: 0.3, nose: 'button', noseSize: 0.4, noseWidth: 0.5, mouth: 'grin', mouthWidth: 1.0, lips: 0.9, freckles: 0.9 },
+  { id: 'pesada_velha', label: 'Rosto caído (idosa)', sex: 'fem', old: true, shape: 'round', jaw: 0.4, chin: 0.7, cheekbones: 0.4, hw: 1.1, fh: 1.12, eyes: 'downturned', eyeSize: 0.4, eyeSpacing: 0.6, brows: 'worried', browThick: 0.4, nose: 'broad', noseSize: 0.7, noseWidth: 0.8, mouth: 'pout', mouthWidth: 0.5, lips: 0.4, marks: ['wrinkles'] },
+  { id: 'jovem_masc', label: 'Jovem', sex: 'masc', shape: 'oval', jaw: 0.3, chin: 0.3, cheekbones: 0.5, hw: 0.92, fh: 0.96, eyes: 'big', eyeSize: 0.8, eyeSpacing: 0.55, brows: 'thin', browThick: 0.2, nose: 'button', noseSize: 0.2, noseWidth: 0.3, mouth: 'medium', mouthWidth: 0.4, lips: 0.5 },
+  { id: 'malandro', label: 'Malandro', sex: 'masc', shape: 'diamond', jaw: 0.4, chin: 0.85, cheekbones: 0.7, hw: 0.96, fh: 1.02, eyes: 'monolid', eyeSize: 0.3, eyeSpacing: 0.35, brows: 'angled', browThick: 0.7, nose: 'pointed', noseSize: 0.6, noseWidth: 0.3, mouth: 'pout', mouthWidth: 0.5, lips: 0.3, marks: ['scar_eye_r'] },
+  { id: 'batata', label: 'Batata', sex: 'any', shape: 'pear', jaw: 0.7, chin: 0.05, cheekbones: 0.9, hw: 1.2, fh: 0.86, eyes: 'round', eyeSize: 0.9, eyeSpacing: 0.85, brows: 'natural', browThick: 0.4, nose: 'snub', noseSize: 0.15, noseWidth: 0.75, mouth: 'small', mouthWidth: 0.15, lips: 0.4 },
+  { id: 'fina_fem', label: 'Fina', sex: 'fem', shape: 'vshape', jaw: 0.0, chin: 0.2, cheekbones: 0.3, hw: 0.84, fh: 1.12, eyes: 'tired', eyeSize: 0.4, eyeSpacing: 0.45, brows: 'thin', browThick: 0.05, nose: 'pointed', noseSize: 0.55, noseWidth: 0.05, mouth: 'small', mouthWidth: 0.1, lips: 0.6 },
+  { id: 'bruto', label: 'Bruto', sex: 'masc', shape: 'square', jaw: 1.0, chin: 1.0, cheekbones: 1.0, hw: 1.2, fh: 0.9, eyes: 'narrow', eyeSize: 0.2, eyeSpacing: 0.3, brows: 'bold', browThick: 1.0, nose: 'broad', noseSize: 0.9, noseWidth: 1.0, mouth: 'wide', mouthWidth: 0.95, lips: 0.1, marks: ['scar_forehead'] },
+  { id: 'sereno', label: 'Sereno', sex: 'any', shape: 'oval', jaw: 0.45, chin: 0.5, cheekbones: 0.55, hw: 0.98, fh: 1.0, eyes: 'almond', eyeSize: 0.6, eyeSpacing: 0.5, brows: 'arched', browThick: 0.25, nose: 'straight', noseSize: 0.45, noseWidth: 0.35, mouth: 'medium', mouthWidth: 0.45, lips: 0.6 },
+];
+const PRESET_BY_ID = Object.fromEntries(FACE_PRESETS.map(p => [p.id, p]));
+/** Escolhe um preset (sem consumir rnd() da receita): sexo, idade e raça dão peso. */
+function pickPreset(rnd, rec, raceId) {
+  const fem = rec.base === 'fem';
+  const sex = fem ? 'fem' : 'masc';
+  const old = rec.body.age > 0.6;
+  const weighted = FACE_PRESETS.filter(p => p.sex === 'any' || p.sex === sex).map(p => {
+    let w = 1;
+    if (p.old) w *= old ? 3 : 0.4;
+    if (raceId && RACE_PRESET[raceId]?.includes(p.id)) w *= 4;
+    return [p, w];
+  });
+  const total = weighted.reduce((a, [, w]) => a + w, 0);
+  let x = rnd() * total;
+  for (const [p, w] of weighted) { x -= w; if (x <= 0) return p; }
+  return weighted[weighted.length - 1][0];
+}
+/** Presets que a raça favorece (peso 4 ao sortear). */
+export const RACE_PRESET = { elfo: ['nobre', 'delicado', 'queixo_pontudo'], anao: ['durao', 'rude', 'severo'], halfling: ['redondo', 'doce', 'bobo'], draconato: ['anguloso', 'severo'], tiferino: ['cinico', 'queixo_pontudo', 'cansado'] };
+RACE_PRESET.tiefling = RACE_PRESET.tiferino;
+/** Sorteia os traços do rosto (fv 2) em rec (muta). Não mexe em corpo, roupa, cabelo nem cor de olho. */
+export function faceV2(rec, seed, raceId = null, opts = {}) {
+  const rnd = FACE_HASH(Math.imul((seed >>> 0) || 1, 2654435761) >>> 0);
+  const f = rec.face, rf = RACE_FACE[raceId] || null;
+  const one = l => l[Math.floor(rnd() * l.length)];
+  const jit = (v, s) => Math.max(0, Math.min(1, v + (rnd() - 0.5) * 2 * s));
+  f.fv = 2;
+  // opts.presetId: escolhe o preset (criador); opts.keepMarks: atualização de ficha antiga mantém as marcas do usuário
+  const P = PRESET_BY_ID[opts.presetId] || pickPreset(rnd, rec, raceId);
+  f.preset = P.id;
+  // variação pequena por semente dentro do preset (traços enumerados ficam como no preset)
+  f.shape = P.shape;
+  f.eyes = P.eyes; f.brows = P.brows; f.mouth = P.mouth; f.nose = P.nose;
+  f.jaw = jit(P.jaw, 0.06); f.chin = jit(P.chin, 0.06); f.cheekbones = jit(P.cheekbones, 0.06);
+  f.hw = +(P.hw + (rnd() - 0.5) * 0.04).toFixed(3); f.fh = +(P.fh + (rnd() - 0.5) * 0.04).toFixed(3);
+  f.eyeSize = jit(P.eyeSize, 0.06); f.eyeSpacing = jit(P.eyeSpacing, 0.05); f.browThick = jit(P.browThick, 0.06);
+  f.noseSize = jit(P.noseSize, 0.06); f.noseWidth = jit(P.noseWidth, 0.06); f.mouthWidth = jit(P.mouthWidth, 0.06);
+  f.lips = jit(P.lips, 0.06);
+  f.freckles = P.freckles != null ? jit(P.freckles, 0.1) : rnd() < 0.25 ? jit(0.5, 0.4) : 0;
+  if (rf?.ears) f.ears = rf.ears;
+  const marks = opts.keepMarks ? [...(rec.marks || [])] : (rec.marks || []).filter(m => !FACE_MARKS.includes(m) && m !== 'wrinkles');
+  if (!opts.keepMarks && rec.body.age > 0.6 && rnd() < 0.6) marks.push('wrinkles');
+  if (P.marks) for (const m of P.marks) marks.push(m);
+  if (!opts.keepMarks && rnd() < 0.3) marks.push(one(FACE_MARKS));
+  rec.marks = [...new Set(marks)].slice(0, 12);
+  return rec;
+}
+/**
+ * Criador (aba Rosto): aplica um preset escolhido (fv 2). Mesma semente = mesma variação dentro do preset; corpo,
+ * roupa, cabelo e cor não mudam. Devolve uma cópia normalizada.
+ */
+export function faceWithPreset(recipe, presetId, seed = null) {
+  const r = clone(normalize(recipe));
+  faceV2(r, seed ?? r.seed, r.race?.id || null, { presetId: PRESET_BY_ID[presetId] ? presetId : null });
+  return normalize(r);
+}
+/** Criador "Limpar": volta ao rosto automático da semente (preset sorteado pelo sexo, idade e raça), com contorno 100%. */
+/**
+ * V7 face9: referência das miniaturas do criador (aba Rosto), por sexo. Corpo, pele, roupa e cabelo fixos e neutros
+ * (sem chapéu, máscara, óculos, colar, bolsa nem arma; camiseta cinza e cabelo curto), para que só o rosto varie.
+ */
+export function faceThumbRef(sex) {
+  const r = clone(normalize(randomRecipe(4242, { base: sex === 'fem' ? 'fem' : 'masc', era: 'moderno' })));
+  r.body.skin = '#c58660';
+  r.hair = { ...r.hair, style: sex === 'fem' ? 'slick' : 'bald', color: '#2e2018', highlight: '', facial: 'none', facialColor: '', browColor: '', neon: false, salt: 0 };
+  for (const k of Object.keys(r.acc)) r.acc[k] = { id: 'none' };
+  r.clothes = { ...r.clothes, top: { id: 'tshirt', color: '#8a909c' }, outer: { id: 'none' }, armor: { id: 'none' }, shoulders: { id: 'none' }, gloves: { id: 'none' } };
+  r.weapons = [];
+  return normalize(r);
+}
+export function faceAuto(recipe) {
+  const r = clone(normalize(recipe));
+  faceV2(r, r.seed, r.race?.id || null);
+  return normalize(r);
+}
+/**
+ * Ficha antiga (fv 1) -> fv 2 pela mesma semente. Mantém as marcas do usuário (cicatrizes, pintas, tatuagens, rugas);
+ * o resto do rosto (formato, olhos, boca, nariz) vem do sorteio da semente, como no rosto novo.
+ */
+export function upgradeFace(recipe) {
+  const r = clone(normalize(recipe));
+  if (r.face.fv === 2) return normalize(r);
+  faceV2(r, r.seed, r.race?.id || null, { keepMarks: true });
+  return normalize(r);
+}
+/** Lista de presets para os chips do criador. filter: { sex: 'fem'|'masc'|'', age: 'jovem'|'velho'|'', race: id|'' }. */
+export function facePresetList({ sex = '', age = '', race = '' } = {}) {
+  return FACE_PRESETS.filter(p => (!sex || p.sex === 'any' || p.sex === sex) && (!age || (age === 'velho' ? !!p.old : !p.old)) && (!race || !!RACE_PRESET[race]?.includes(p.id)));
+}
+/** "Sortear rosto" (criador): novo rosto (fv 2) da mesma receita, sem mexer em corpo, roupa, cabelo ou cor. */
+export function randomFace(recipe, seed = Math.floor(Math.random() * 1e9)) {
+  const r = clone(normalize(recipe));
+  faceV2(r, seed, r.race?.id || null);
+  return normalize(r);
+}
 export function randomRecipe(seed = Math.floor(Math.random() * 1e9), opts = {}) {
+  const rec = clone(randomRecipeBase(seed, opts));
+  faceV2(rec, seed, opts.race || null); // V7 Z: rosto novo (fv 2), sem consumir rnd()
+  return normalize(rec);
+}
+function randomRecipeBase(seed = Math.floor(Math.random() * 1e9), opts = {}) {
   let a = (seed >>> 0) || 1;
   const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const one = l => l[Math.floor(rnd() * l.length)];

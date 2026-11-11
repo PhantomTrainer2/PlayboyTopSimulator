@@ -118,4 +118,18 @@ export function serviceAnims(A, K) {
       armL: { pitch: 0.9, roll: 0.2, elbow: 1.7, twist: -0.4, hand: 'grip', curl: 0.5 },
       armR: { pitch: 0.2, roll: 0.1, elbow: 0.4, twist: -0.2, hand: 'relax', curl: 0.3 + 0.05 * s } });
   }, face: t => ({ blink: blinkAt(t, [0.3, 0.8], 0.06) }) };
+  // V7 (X3, 42): mecânico — aperta a porca com a chave (braço direito gira o pulso, corpo inclina sobre o motor)
+  A.svc_repair = { frames: 24, fps: 9, loop: true, ik: true, pose: t => {
+    const ph = t * TAU, turn = sin(ph), push = 0.5 + 0.5 * sin(ph);
+    return stand({ root: { y: -0.01 }, spine: { pitch: 0.55 + 0.08 * push }, head: { pitch: 0.35, yaw: 0.1 * turn },
+      armR: { pitch: 1.05 + 0.1 * push, roll: 0.25, elbow: 1.2 + 0.3 * push, twist: 0.8 * turn, hand: 'grip', curl: 0.7 },
+      armL: { pitch: 0.9, roll: 0.3, elbow: 1.5, twist: -0.3, hand: 'grip', curl: 0.4 } });
+  }, face: t => ({ expr: 'focus', blink: blinkAt(t, [0.7], 0.05) }) };
+  // V7 (X3, 42): mecânico olhando o motor — mãos na cintura, cabeça inclinada, um passo de um pé para o outro
+  A.svc_inspect = { frames: 40, fps: 6, loop: true, ik: true, pose: t => {
+    const ph = t * TAU, s = sin(ph);
+    return stand({ root: { y: 0.004 * sin(ph * 2) }, spine: { pitch: 0.25 }, head: { pitch: 0.3, yaw: 0.3 * sin(ph * 0.5), roll: 0.1 },
+      armL: { pitch: 0.4, roll: 0.5, elbow: 1.6, twist: -0.3, hand: 'relax', curl: 0.4 },
+      armR: { pitch: 0.7, roll: 0.2, elbow: 1.3, twist: -0.2, hand: 'grip', curl: 0.6 + 0.05 * s } });
+  }, face: t => ({ expr: 'focus', blink: blinkAt(t, [0.4, 1.1], 0.06) }) };
 }

@@ -20,7 +20,8 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
   const cb = { x0: -castleHalf - 4, x1: castleHalf + 4, z0: -castleHalf - 4, z1: castleHalf + 4 };
   let ringSum = 0;
   for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, r = castleHalf + 12; ringSum += rel.at(Math.cos(a) * r, Math.sin(a) * r); }
-  rel.addPad(cb, r3(ringSum / 24 + 3), 14, true);
+  const castleY = r3(ringSum / 24 + 3);
+  rel.addPad(cb, castleY, 14, true);
 
   // ---- prédios: grupos com paredes (casas, lojas, taverna, igreja…). Muralha e castelo ficam de fora.
   // V7-Y (2): o platô de cada prédio é uma caixa ORIENTADA pelo ângulo da parede mais longa (casa girada 45°
@@ -40,20 +41,49 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
       }
     } else if (Array.isArray(e.position)) g.pts.push([e.position[0], e.position[2]]);
   }
+  // caixas (aabb) de todos os prédios com paredes: a margem da torre só cresce onde não há vizinho
+  const groupBox = new Map();
+  for (const [id, g] of groups) {
+    if (g.walls < 2) continue;
+    groupBox.set(id, { x0: Math.min(...g.pts.map(p => p[0])), x1: Math.max(...g.pts.map(p => p[0])), z0: Math.min(...g.pts.map(p => p[1])), z1: Math.max(...g.pts.map(p => p[1])) });
+  }
   const buildings = new Set();
   const padY = new Map(); // V7-Y (2): altura do platô de cada prédio (todas as paredes dele usam esta)
   const HALF_PI = Math.PI / 2;
   for (const [id, g] of groups) {
     if (g.walls < 2) continue; // paredes soltas (cercas) não são prédio
-    const phi = ((g.ang % HALF_PI) + HALF_PI) % HALF_PI, c = Math.cos(phi), s = Math.sin(phi);
+    // V7-Y8: o referencial do prédio gira por -ângulo da parede (com +ângulo as paredes ficavam inclinadas no referencial e a caixa do platô sobrava)
+    const phi = ((-g.ang % HALF_PI) + HALF_PI) % HALF_PI, c = Math.cos(phi), s = Math.sin(phi);
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const [x, z] of g.pts) { const lx = x * c - z * s, lz = x * s + z * c; if (lx < x0) x0 = lx; if (lx > x1) x1 = lx; if (lz < z0) z0 = lz; if (lz > z1) z1 = lz; }
     if (x1 - x0 > 60 || z1 - z0 > 60) continue;
     buildings.add(id);
-    const box = { x0: x0 - 0.8, x1: x1 + 0.8, z0: z0 - 0.8, z1: z1 + 0.8 };
+    // V7-Y7: a torre entrável (torre-…) tem margem plana de 2,5 m (com 0,8 m a borda caía dentro da pegada: o terreno
+    // é amostrado em grade de ~1,4 m e interpolado; 0,27 m de desvio no piso). Só onde nenhum outro prédio chega perto
+    // (um platô vizinho sobreposto venceria dentro da pegada); senão, 0,8 m como antes.
+    // (margem do vizinho: 2,5 m se for torre, 0,8 m se for prédio comum; a escolha é conservadora)
+    // Torre encostada no platô do castelo (torre de canto do castelo): ela sobe ao nível do platô (sem degrau entre
+    // os dois, que caía dentro da pegada na grade do terreno); o platô do castelo não entra como vizinho.
+    let mg = 0.8, towerY = null;
+    if (/^torre-/.test(id)) {
+      const ax0 = Math.min(...g.pts.map(p => p[0])), ax1 = Math.max(...g.pts.map(p => p[0]));
+      const az0 = Math.min(...g.pts.map(p => p[1])), az1 = Math.max(...g.pts.map(p => p[1]));
+      const onCastle = ax1 >= cb.x0 - 0.5 && ax0 <= cb.x1 + 0.5 && az1 >= cb.z0 - 0.5 && az0 <= cb.z1 + 0.5;
+      if (onCastle) towerY = castleY;
+      for (const cand of [2.5, 2.0, 1.5, 1.2, 1.0]) {
+        const clash = [...groupBox].some(([o, b]) => {
+          if (o === id) return false;
+          const mo = /^torre-/.test(o) ? 2.5 : 0.8;
+          return b.x1 + mo > ax0 - cand && b.x0 - mo < ax1 + cand && b.z1 + mo > az0 - cand && b.z0 - mo < az1 + cand;
+        }) || (!onCastle && cb.x1 > ax0 - cand && cb.x0 < ax1 + cand && cb.z1 > az0 - cand && cb.z0 < az1 + cand);
+        if (!clash) { mg = cand; break; }
+      }
+    }
+    const box = { x0: x0 - mg, x1: x1 + mg, z0: z0 - mg, z1: z1 + mg };
     const pr = rel.probe(box, phi);
-    padY.set(id, r3(pr.mean));
-    rel.addPad(box, r3(pr.mean), Math.max(2.5, (pr.hi - pr.lo) * 1.2), true, phi, { x0: x0, x1: x1, z0: z0, z1: z1 });
+    const py = towerY !== null ? towerY : r3(pr.mean);
+    padY.set(id, py);
+    rel.addPad(box, py, Math.max(2.5, (pr.hi - pr.lo) * 1.2), true, phi, { x0: x0, x1: x1, z0: z0, z1: z1 });
   }
 
   // ---- muralha, portões, paredes e cercas: base = menor altura ao longo do lanço (ou do prédio, no platô)

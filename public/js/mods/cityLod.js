@@ -18,6 +18,8 @@ const FLOOR_KEEP = /átrio|Escada rolante/;
 const HIDE_LAYER = 30;
 const VEH_FAR = 150; // V7 (U-perf): m; carro parado além disso não é desenhado nem projeta sombra
 const VEH_SHADOW = 30; // V7 (V4, 3): m; carro parado além disso é desenhado sem projetar sombra (castShadow desligado)
+const DOOR_FAR = 60; // V7 (Z): m no chão; porta de fachada além disso sai do desenho
+const DOOR_AERIAL_Y = 40; // V7 (Z): m de altura da câmera; acima disso as portas de fachada saem do desenho
 const HIDE = 1 << HIDE_LAYER;
 const SMALL_SKIP = /^(tree|floor|fence|roof|stairs|water:|veh:|mount:|terrain)/;
 // estes saem do grafo da cena (nem percorridos por matriz/sombra/AO); luzes, partículas e tokens só mudam de camada
@@ -26,7 +28,7 @@ const DETACH = new Set(['prop', 'wall', 'door', 'note']);
 
 export function install(app) {
   const st = app.store, sm = app.scenes;
-  const S = { on: app.settings?.cityLod !== false, near: 26, far: 110, t: 0, dirty: true, groups: new Map(), small: [], veh: [], stats: { groups: 0, hiddenGroups: 0, hiddenViews: 0, small: 0, hiddenSmall: 0 } };
+  const S = { on: app.settings?.cityLod !== false, near: 26, far: 110, t: 0, dirty: true, groups: new Map(), small: [], veh: [], doors: [], stats: { groups: 0, hiddenGroups: 0, hiddenViews: 0, small: 0, hiddenSmall: 0, hiddenDoors: 0 } };
   const mark = () => { S.dirty = true; S.changedAt = performance.now(); };
   for (const ev of ['entity.created', 'entity.deleted', 'view.scene', 'load']) st.on(ev, mark);
   st.on('entity.updated', (sid, e, ch) => { if (ch && ('groupId' in ch || 'footprint' in ch || 'primitive' in ch || ('position' in ch && e?.kind !== 'token'))) mark(); });
@@ -37,12 +39,12 @@ export function install(app) {
     S.dirty = false;
     // refaz o índice mantendo escondido o que continua escondido (sem tirar/pôr milhares de objetos na cena à toa)
     const oldG = S.groups, oldS = S.small;
-    S.groups = new Map(); S.small = []; const oldV = S.veh; S.veh = [];
+    S.groups = new Map(); S.small = []; const oldV = S.veh; S.veh = []; const oldD = S.doors; S.doors = [];
     const ents = Object.values(st.scene?.entities || {});
     for (const e of ents) {
       if (!e.groupId || !e.roof || !e.footprint) continue;
       const f = e.footprint;
-      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, ids: [], toks: [], hidden: false });
+      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, ids: [], toks: [], hidden: false, span: 1 });
     }
     // retângulo justo pelas paredes externas (o contorno do telhado tem beiral)
     for (const e of ents) {
@@ -59,7 +61,7 @@ export function install(app) {
         if (e.roof) continue;
         if (e.kind === 'prop' || e.kind === 'light' || e.kind === 'emitter' || e.kind === 'note') { if (e.position && inside(g, e.position[0], e.position[2], 0.05)) g.ids.push(e.id); continue; }
         if (e.kind === 'wall') { if (e.name !== 'Parede externa') g.ids.push(e.id); continue; }
-        if (e.kind === 'door') { const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2; if (inside(g, mx, mz, 0.4)) g.ids.push(e.id); continue; }
+        if (e.kind === 'door') { const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2; if (inside(g, mx, mz, 0.4)) g.ids.push(e.id); else S.doors.push({ id: e.id, x: mx, z: mz, hidden: false }); continue; }
         if (e.kind === 'token' && e.npc && inside(g, e.position[0], e.position[2], 0.05)) { g.toks.push(e.id); continue; }
         continue;
       }
@@ -79,6 +81,8 @@ export function install(app) {
       for (const id of g.ids.concat(g.toks)) { const e = st.scene?.entities?.[id]; if (!e) continue; const L = levelOf(e); if (L < lo) lo = L; if (L > hi) hi = L; }
       g.multi = hi > lo;
     }
+    // V7 (Z): prédio que pede corte mais curto (hospital: lodSpan 0 no elevador) mostra só o andar de referência
+    for (const e of ents) if (e.lodSpan != null && e.groupId && S.groups.has(e.groupId)) S.groups.get(e.groupId).span = e.lodSpan;
     S.stats.groups = S.groups.size; S.stats.small = S.small.length;
     for (const [gid, og] of oldG) {
       if (!og.hidden) continue;
@@ -91,6 +95,8 @@ export function install(app) {
     for (const ov of oldV) if (ov.hidden) { const nv = nowVeh.get(ov.id); if (nv) nv.hidden = true; else setView(sm.view(ov.id), false); }
     const nowSmall = new Map(S.small.map(x => [x.id, x]));
     for (const os of oldS) if (os.hidden) { const ns = nowSmall.get(os.id); if (ns) ns.hidden = true; else setView(sm.view(os.id), false); }
+    const nowDoor = new Map(S.doors.map(x => [x.id, x]));
+    for (const od of oldD) if (od.hidden) { const nd = nowDoor.get(od.id); if (nd) nd.hidden = true; else setView(sm.view(od.id), false); }
   }
 
   /** V7 (V4, 3): liga/desliga a sombra das malhas de um veículo (guarda o valor original em userData). */
@@ -149,7 +155,7 @@ export function install(app) {
       const v = sm.view(id);
       if (!v) return;
       const e = ents[id];
-      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(levelOf(e, tok ? v.displayPos?.y : null) - ref) > 1 || farFrom(e, v, tok, cx, cz));
+      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(levelOf(e, tok ? v.displayPos?.y : null) - ref) > g.span || farFrom(e, v, tok, cx, cz));
       if (byFloor) cut++;
       const want = !show || byFloor;
       const stale = !want ? false : DETACH.has(e?.kind) ? !!v.root.parent : v._lodContent !== (v.content || v.mesh || null);
@@ -236,7 +242,19 @@ export function install(app) {
       else if (hide) { const v = sm.view(s.id); if (v?.root.parent) setView(v, true); }
       if (s.hidden) hs++;
     }
-    S.stats.hiddenGroups = hg; S.stats.hiddenViews = hv; S.stats.hiddenSmall = hs; S.stats.hiddenFloor = hf;
+    // V7 (Z): portas de fachada (entrada, fora do contorno interno) somem na vista aérea (câmera > DOOR_AERIAL_Y) e
+    // longe (> DOOR_FAR m no chão). Interiores e fachada seguem as regras acima; a porta volta ao descer/aproximar.
+    let hd = 0;
+    const aerialDoor = cp.y > DOOR_AERIAL_Y, farDoor = DOOR_FAR * DOOR_FAR;
+    const doorsOn = app.settings?.cityLodDoors !== false; // medição A/B na mesma sessão (teste); padrão ligado
+    for (const d of S.doors) {
+      const dx = d.x - cp.x, dz = d.z - cp.z;
+      const hide = S.on && doorsOn && (aerialDoor || dx * dx + dz * dz > farDoor);
+      if (hide !== d.hidden) { d.hidden = hide; setView(sm.view(d.id), hide); }
+      else if (hide) { const v = sm.view(d.id); if (v?.root.parent) setView(v, true); }
+      if (d.hidden) hd++;
+    }
+    S.stats.hiddenGroups = hg; S.stats.hiddenViews = hv; S.stats.hiddenSmall = hs; S.stats.hiddenFloor = hf; S.stats.hiddenDoors = hd;
   }
 
   app.frameHooks.push(dt => {

@@ -9,17 +9,30 @@
   laboratório e necrotério. Andares de cima com UTI, enfermarias, quartos, posto de enfermagem, centro cirúrgico escuro
   (só o foco sobre a mesa), consultórios e administração. Telhado moderno com heliponto.
 - **Gente no hospital:** recepcionista atendendo, fila e pessoas sentadas na sala de espera (vendo TV, lendo, com a mão
-  na cabeça), médicos examinando e anotando, enfermeiras no posto e nas enfermarias, cirurgiões e anestesista em volta da
-  mesa, técnico de raio-X, legista, faxineiro empurrando o carrinho, segurança na entrada e pacientes em cadeira de rodas.
-- **Uniformes de saúde (modernos):** jaleco de médico, scrub de cirurgia e de enfermagem, touca cirúrgica, máscara,
-  estetoscópio, avental de paciente, curativo na cabeça e jaqueta de paramédico. Aparecem nos bonecos com cada função.
+  na cabeça), família em pé conversando perto da porta, médicos examinando e anotando, enfermeiras no posto e nas
+  enfermarias, cirurgiões e anestesista em volta da mesa, técnico de raio-X, legista, faxineiro empurrando o carrinho,
+  segurança na entrada e pacientes em cadeira de rodas.
+- **Pacientes deitados:** aparecem deitados nos leitos do pronto-socorro, da UTI, das enfermarias e na mesa de cirurgia,
+  com o soro ao lado. Também na maca do corredor e na mesa do tomógrafo.
+- **Ambulância:** a van branca fica na lateral do pronto-socorro, na entrada da ambulância (coberta). Dois paramédicos de
+  uniforme laranja ficam ao lado dela, de frente para a entrada. Dá para dirigir a van.
+- **Heliponto:** no telhado, com um paramédico de guarda.
+- **Uniformes de saúde (modernos):** jaleco de médico (com estetoscópio no pescoço), scrub de cirurgia e de
+  enfermagem, touca cirúrgica, máscara, avental de paciente, curativo na cabeça de alguns pacientes, jaqueta de
+  paramédico, avental de chumbo no raio-X e óculos no laboratório.
+- **Desempenho:** o hospital grande por dentro ficou mais leve que uma cidade média. A maioria das luzes de teto agora
+  brilha sem ser luz de verdade: só o pronto-socorro, a UTI e a recepção têm luz de verdade. Isso deixa o jogo mais
+  rápido em hospitais grandes. Os andares ainda aparecem pelo corte padrão do jogo (andar de cima e de baixo).
+
+## Como usar
+
+- As pessoas do hospital são personagens (NPCs) normais e podem ser selecionadas e movidas.
 
 ## Ainda não feito
 
-- **Pacientes deitados em leitos e macas não aparecem deitados**: o nome aparece, mas o corpo não é desenhado sobre a cama.
-  É o próximo passo.
-- **Tipoia, gesso e luvas** não foram pintados.
-- **Desempenho:** dentro do hospital grande, o custo em desenhos ainda é maior que o da cidade média. Não foram feitos
-  instanciamento de leitos e bancos nem LOD por andar.
-- **Ambulância:** é uma van que pode ser dirigida, não uma ambulância estática travada.
+- **Tipoia e gesso** não foram pintados.
+- **Curativo e travesseiro:** no paciente deitado, o travesseiro da cabeceira do leito cobre parte da cabeça (o curativo
+  pode não aparecer de todos os ângulos).
+- **Ambulância e pronto-socorro:** não há regra no sistema que deite um personagem por pouca vida (PV baixo). Hoje só o
+  PV zerado vira morto. Por isso os pacientes da ambulância são de cena, sem regra de PV.
 - Escola com ginásio, laboratórios, quadra e refeitório (itens 25 e 39) continuam como antes.

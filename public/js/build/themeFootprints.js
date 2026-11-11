@@ -20,3 +20,8 @@ registerFootprints({
   'ripper-chair': [0.8, 1.9, 0, 'Cadeira de ripperdoc'], 'cyber-limbs': [1.6, 0.45, 1, 'Prateleira de próteses'], 'holo-jukebox': [0.9, 0.6, 1, 'Jukebox holográfica'], 'street-stall': [2.4, 1.3, 0, 'Barraca de rua'],
 });
 FURNITURE['capsule-pod'] = { kind: 'locker', hide: true };
+// V8 (Tóquio vivo): corvos (sem colisão), bicicletas fundidas, tampa de bueiro, pachinko (6 máquinas), santuário, trem (2 vagões)
+registerFootprints({
+  crows: [0.9, 0.3, 0, 'Corvos no fio', 'none'], 'bike-rack': [2.2, 1.2, 0, 'Bicicletas estacionadas'], manhole: [0.85, 0.85, 0, 'Tampa de bueiro', 'none'],
+  'pachinko-row': [5.4, 1.1, 0, 'Fileira de pachinko'], hokora: [1.3, 1.2, 0, 'Santuário de beira de rua'], 'train-jp': [12, 2.9, 0, 'Trem parado'],
+});

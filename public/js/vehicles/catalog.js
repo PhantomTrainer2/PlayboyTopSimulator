@@ -6,6 +6,7 @@ import { bicycle, helicopter, airplane, speedboat, ship, carriage, cart, fuelPum
 import { motorcycle } from './moto.js';
 import { buildTruck } from './trucks.js';
 import { buildFireTruck } from '../firewater/firetruck.js';
+import { buildWarTank } from './warVehicles.js'; // V7 (Z, 45): tanque de guerra genérico
 import { skateboard } from './skate.js';
 import { psychicElephant } from './psychic.js';
 import { buildMount } from './mounts.js';
@@ -68,6 +69,7 @@ export function registerAll() {
   def('veh:truck', 'Caminhão baú', '🚚', p => buildTruck('box', p), { defaults: { color: '#f2f2ee' }, hp: 320 });
   def('veh:dump-truck', 'Caminhão caçamba (basculante)', '🚛', p => buildTruck('dump', p), { defaults: { color: '#e9a21a' }, hp: 340 });
   def('veh:flatbed', 'Caminhão carroceria', '🚛', p => buildTruck('flatbed', p), { defaults: { color: '#2a5d8f' }, hp: 300 });
+  def('veh:war-tank', 'Tanque de guerra', '🪖', buildWarTank, { defaults: { color: '#4f5a3c' }, hp: 420 }); // V7 (Z, 45)
   def('veh:firetruck', 'Caminhão de bombeiros', '🚒', p => buildFireTruck(p), { defaults: { color: '#c3171b' }, hp: 360 }); // V5 (Q2)
   def('veh:skate', 'Skate', '🛹', skateboard, { defaults: { color: '#d8432b' }, hp: 15, surface: 'wood', collider: 'none' });
   def('veh:bicycle', 'Bicicleta', '🚲', bicycle, { defaults: { color: '#1f7a46' }, hp: 25 });

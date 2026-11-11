@@ -12,6 +12,7 @@ import {
   scheduleSave, flushAll, loadBuiltinSystems, BUILTIN_SYSTEMS,
 } from './rooms.js';
 import { handleConnection, announceAsset, announcePush, loadServerMods } from './handlers.js';
+import { MODEL_FOLDER, MODEL_MAX_BYTES, MODEL_MAX_PER_ROOM, MODEL_MIME, safeModelName, modelUrlFor, parseGlb, roomModels, cleanMeta } from './models3d.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -101,7 +102,7 @@ app.get('/api/rooms/:id/export', (req, res) => {
 });
 
 /** Grava um arquivo enviado como asset da sala (dedup por hash). */
-function storeAsset(room, buf, { name, folder = '', ownerId = null }) {
+function storeAsset(room, buf, { name, folder = '', ownerId = null, extra = null }) {
   name = String(name || 'arquivo').slice(0, 160);
   const ext = (path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, '') || '.bin').slice(0, 10);
   const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 24);
@@ -120,6 +121,7 @@ function storeAsset(room, buf, { name, folder = '', ownerId = null }) {
       folder: String(folder || '').slice(0, 80),
       ownerId,
       createdAt: Date.now(),
+      ...(extra || {}),
     };
     room.state.assets.push(asset);
     scheduleSave(room);
@@ -139,6 +141,32 @@ app.post('/api/rooms/:id/assets', express.raw({ type: () => true, limit: MAX_UPL
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'Arquivo vazio' });
   res.json(storeAsset(room, buf, { name: req.query.name, folder: req.query.folder, ownerId: s.userId }));
+});
+
+// V7 (Z): modelo 3D pronto (GLB/VRM). Só o mestre; validado aqui (cabeçalho, JSON, sem recursos externos, triângulos),
+// no máximo MODEL_MAX_PER_ROOM por mesa e MODEL_MAX_BYTES por arquivo. Nada do arquivo é executado.
+app.post('/api/rooms/:id/models', express.raw({ type: () => true, limit: MODEL_MAX_BYTES }), (req, res) => {
+  const s = sessionFrom(req);
+  const room = getRoom(req.params.id);
+  if (!room || !s || s.roomId !== room.state.id) return res.status(403).json({ error: 'Sessão inválida' });
+  if (s.client.user.role !== 'gm') return res.status(403).json({ error: 'Só o mestre pode importar modelos 3D' });
+  const ct = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!MODEL_MIME.has(ct)) return res.status(415).json({ error: 'Tipo de arquivo não aceito (envie um .glb ou .vrm)' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'Arquivo vazio' });
+  if (buf.length > MODEL_MAX_BYTES) return res.status(413).json({ error: 'Arquivo maior que 25 MB' });
+  const url = modelUrlFor(buf);
+  const already = room.state.assets.find(a => a.url === url);
+  if (already) return res.json(already); // mesmo arquivo: não conta de novo
+  if (roomModels(room).length >= MODEL_MAX_PER_ROOM) return res.status(409).json({ error: `Limite de ${MODEL_MAX_PER_ROOM} modelos por mesa: remova um da biblioteca antes` });
+  let info;
+  try { info = parseGlb(buf); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const meta = cleanMeta(req.query.meta);
+  const asset = storeAsset(room, buf, {
+    name: safeModelName(req.query.name), folder: MODEL_FOLDER, ownerId: s.userId,
+    extra: { model: { tris: info.tris, meshes: info.meshes, textures: info.textures, anims: info.anims, clips: info.clips, height: meta.height, width: meta.width, states: meta.states, bytes: buf.length } },
+  });
+  res.json(asset);
 });
 
 // Envio direto do Blender/Unity (link de envio com chave gerada pelo mestre):

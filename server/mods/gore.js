@@ -16,6 +16,8 @@
 //        rendido com 1 PV e sem a arma (disarm → token.yielded). Os nomes antigos continuam: glory, spare, faint.
 import { goreSettings, sizeClass, GLORY, gloryVariant, FINISH_IDS, finishList, WEAPON_CATS } from '../../public/js/gore/config.js';
 import { BUILTIN_SYSTEMS } from '../rooms.js';
+// V7 (44): alcance e parede da finalização (mesma regra do toque/interação: shared/reach.js)
+import { reachBlocked, reachMessage } from '../../public/js/shared/reach.js';
 
 export function register(api) {
   const { handlers: H, isGM, ownsEntity, applyEntityChanges, sendActorChange, scheduleSave, clone, broadcast, postSystem } = api;
@@ -45,6 +47,8 @@ export function register(api) {
   const origLimb = H['gore.limb'];
   if (origLimb) {
     H['gore.limb'] = (client, room, msg) => {
+      // V7 (44): interruptor geral 'Gore' desligado → nenhum membro é arrancado (nem pelo mestre, nem por código)
+      if (goreSettings(room.state.settings).master === false) throw new Error('🚫 O mestre desligou o gore (interruptor geral).');
       if (!isGM(client) && goreSettings(room.state.settings).players === false) throw new Error('🚫 O mestre desligou o desmembramento pelos jogadores.');
       return origLimb(client, room, msg);
     };
@@ -86,6 +90,17 @@ export function register(api) {
     const v = t.stats?.hp?.value;
     return typeof v === 'number' ? v : null;
   }
+  /** V7 (44): PV máximo (0 se não souber) — usado na execução manual (PV baixo). */
+  function hpMaxOf(room, t) {
+    const actor = t.actorId && room.state.actors[t.actorId];
+    if (actor && !actor.stub) {
+      const sys = room.state.systems?.[actor.systemId] || BUILTIN_SYSTEMS[actor.systemId] || null;
+      const res = sys?.damageResource || 'pv';
+      const v = res.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), actor.data)?.max;
+      return typeof v === 'number' ? v : 0;
+    }
+    return Number(t.stats?.hp?.max) || 0;
+  }
 
   // ------------------------------------------------------------ 83: ragdoll (posição final + rastro + poça)
   const ragAt = new Map();
@@ -106,7 +121,7 @@ export function register(api) {
     applyEntityChanges(SYS, room, sid, t, ch);
     // sangue: rastro do deslize, poça crescendo (3 camadas com atraso) e escorrendo para o lado mais baixo
     const D = api.destruction;
-    if (!D || t.bleeds === false) return { ok: true };
+    if (!D || t.bleeds === false || goreSettings(room.state.settings).master === false) return { ok: true };
     const cf = D.cfgOf(room, sid);
     const lv = Number(cf.gore?.level ?? 1);
     if (!cf.blood?.on || !(lv > 0)) return { ok: true };
@@ -132,10 +147,11 @@ export function register(api) {
   // ------------------------------------------------------------ 117: GLORY KILL / Poupar / Desmaiar
   const keyOf = (room, id) => room.state.id + '|' + id;
   function clearTimer(room, id) { const k = keyOf(room, id); clearTimeout(timers.get(k)); timers.delete(k); }
+  const gloryLast = new Map(); // V7 (44): último início de finalização por atacante (cooldown)
 
   H['gore.glory.start'] = (client, room, msg) => {
     const cfg = goreSettings(room.state.settings);
-    if (!cfg.glory) return { ok: false, off: true };
+    if (!cfg.glory || cfg.master === false) return { ok: false, off: true };
     const sid = msg.sceneId;
     const t = tokenIn(room, sid, msg.targetId), a = tokenIn(room, sid, msg.attackerId);
     if (!t || !a || t.id === a.id) throw new Error('Alvo inválido');
@@ -143,14 +159,29 @@ export function register(api) {
     if (!gm && !ownsEntity(client, room, a)) throw new Error('Você não controla este token');
     if (gm && cfg.gloryWho !== 'all') return { ok: false, who: true };
     if (t.glory || deadTok(room, t)) return { ok: false, dead: true };
-    // V7 (44/8): só finaliza quem o golpe realmente derruba (o cliente pode não ver as barras de outro dono)
-    const hp = hpOf(room, t), dmg = Number(msg.dmg);
-    if (hp !== null && Number.isFinite(dmg) && hp - dmg > 0) return { ok: false, alive: true };
-    if (Math.hypot(a.position[0] - t.position[0], a.position[2] - t.position[2]) > 80) throw new Error('Longe demais');
+    const now = Date.now();
+    // V7 (44): alcance (arma de perto ~2,8 m; à distância o cliente manda o alcance da arma, até 40 m) e parede
+    const dist = Math.hypot(a.position[0] - t.position[0], a.position[2] - t.position[2]);
+    if (dist > clamp(Number(msg.range) || 2.8, 2.8, 40) + 0.5) return { ok: false, far: true };
+    if (dist > 80) throw new Error('Longe demais');
+    const wall = reachBlocked(Object.values(sceneOf(room, sid).entities), a, t);
+    if (wall) return { ok: false, wall: true, why: reachMessage(wall) };
+    // V7 (44): cooldown por atacante (padrão 6 s; o mestre ajusta em Ajustes)
+    const cdMs = clamp(Number(cfg.gloryCooldown) || 0, 0, 120) * 1000, ck = keyOf(room, a.id);
+    const last = gloryLast.get(ck) || 0;
+    if (cdMs && now - last < cdMs) return { ok: false, cool: Math.ceil((cdMs - (now - last)) / 1000) };
+    // V7 (8/44): só finaliza quem o golpe realmente derruba (o cliente pode não ver as barras de outro dono);
+    // execução MANUAL (msg.manual): PV até 25% do máximo; o mestre pode executar quando quiser
+    const hp = hpOf(room, t), dmg = Number(msg.dmg), mx = hpMaxOf(room, t);
+    if (msg.manual) {
+      const low = hp !== null && mx > 0 && hp / mx <= 0.25;
+      if (!gm && !low) return { ok: false, notLow: true };
+    } else if (hp !== null && Number.isFinite(dmg) && hp - dmg > 0) return { ok: false, alive: true };
     // V6 (15): atacante sem dono jogador (NPC) → a escolha é do mestre (qualquer mestre), nunca de jogador
     const npc = !playerOwners(room, a).length;
     if (npc && !gm) throw new Error('Você não controla este token');
-    const now = Date.now(), T = clamp(Number(cfg.gloryTimeout) || 20, 5, 120) * 1000;
+    const T = clamp(Number(cfg.gloryTimeout) || 20, 5, 120) * 1000;
+    gloryLast.set(ck, now);
     applyEntityChanges(SYS, room, sid, t, { glory: { by: a.id, uid: client.user.id, gm: npc, t: now, exp: now + T, phase: 'choose' } });
     clearTimer(room, t.id);
     timers.set(keyOf(room, t.id), setTimeout(() => expire(room, sid, t.id), T + 400));

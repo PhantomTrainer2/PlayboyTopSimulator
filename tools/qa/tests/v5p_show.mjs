@@ -13,7 +13,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     await f.clear();
     const m = await f.gen('nightclub', { size: 'medium', seed: 8, layout: 'cyber' }); await f.hideRoofs(true);
     await st.updateScene(st.viewSceneId, { club: m.scene.club }); await f.ready(); await f.sleep(1500);
-    const dj = f.byPrim('dj-booth')[0];
+    // V7 (fechamento): a boate grande/cyber põe o palco do DJ ('dj-stage-big'), não a cabine ('dj-booth'); ambos são o "show"
+    const dj = f.byPrim('dj-booth')[0] || f.byPrim('dj-stage-big')[0];
     const items = []; for (const fn of app.contextMenuProviders) { try { const r = fn({ entity: dj }); if (r) items.push(...r); } catch {} }
     const it = items.find(i => /Show de luzes/.test(i.label)); it?.action();
     await f.sleep(800);

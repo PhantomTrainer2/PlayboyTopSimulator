@@ -15,10 +15,20 @@ export const HEALTH_HATS = new Set(['surgical_cap', 'head_bandage']);
  *  - head_bandage (curativo na cabeça): faixa branca enrolada na cabeça, sem calota.
  */
 export function drawHealthHat(S, HC, id, col, h) {
-  const { band, dome, boxOf, paintCloth } = h;
+  const { band, dome, boxOf, paintCloth, crown } = h;
   if (id === 'surgical_cap') {
-    const d = dome(S, HC, 0.2, 0.34);
-    const o = HC.outline(0.2, 1, 0.3);
+    // V7 face9: fv 2 encaixa a touca mais justa (calota com o contorno da cabeça maior; antes flutuava)
+    const f2 = S.r?.face?.fv === 2;
+    if (f2) {
+      // V7 Rostos 11b (fv 2): calota em anéis que seguem o crânio e descem atrás das orelhas (antes era um disco chapado
+      // com o cabelo aparecendo por baixo). fv 1 segue o desenho antigo abaixo.
+      const ys = [-0.04, 0.08, 0.2, 0.32, 0.42, 0.5, 0.56];
+      crown(ys.map((y, i) => { const a = HC.at(y), k = i === ys.length - 1 ? 0.7 : 1; return { y, hw: (a[1] + 0.24) * k, zf: (a[2] + 0.24) * k, zb: (a[3] + 0.24) * k }; }), col);
+      band(0.12, 0.2, 0.36, '#e6f4f2');
+      return;
+    }
+    const d = dome(S, HC, 0.2, f2 ? 0.26 : 0.34);
+    const o = HC.outline(f2 ? 0.16 : 0.2, 1, 0.3);
     paintCloth(S, d, col, 'cotton', boxOf([...o.L, ...o.R]), { seed: 9 });
     band(0.12, 0.2, 0.36, '#e6f4f2');
     return;

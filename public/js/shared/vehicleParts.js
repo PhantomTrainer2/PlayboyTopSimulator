@@ -185,3 +185,99 @@ export function wearParts(parts, dist) {
 export function stateTone(state) {
   return state >= 70 ? 'ok' : state >= 35 ? 'warn' : 'bad';
 }
+
+// ---------------------------------------------------------------- V7 (X3): manutenção e diagnóstico (puro: cliente e servidor)
+/** Taxa de desgaste de uma peça (% por metro), para prever a quebra. */
+export function wearRate(kind) { return WEAR_PER_M[kind] || 0; }
+
+/**
+ * Ações de manutenção do jogador. `kinds` = peças em que a ação vale; `item` = peça de reposição/insumo exigido
+ * (no inventário do token: data.partKind); `base` = estado mínimo que a ação deixa (o minigame sobe até 100).
+ * `dur` = segundos sugeridos para o minigame (5 a 15 s). `game` = tipo de minigame (maintGames.js).
+ */
+export const MAINT = {
+  replace: { label: 'Reparar / trocar peça', icon: '🔧', kinds: null, item: 'spare', base: 70, dur: 12, game: 'bolt' },
+  oil: { label: 'Trocar óleo', icon: '🛢️', kinds: ['oil'], item: 'oil', base: 80, dur: 9, game: 'gauge' },
+  battery: { label: 'Recarregar bateria', icon: '🔋', kinds: ['battery'], item: null, base: 60, dur: 10, game: 'sequence' },
+  brakes: { label: 'Ajustar freio', icon: '🛑', kinds: ['brakes'], item: null, base: 60, dur: 8, game: 'gauge' },
+  filter: { label: 'Limpar filtro', icon: '🧽', kinds: ['airfilter', 'oilfilter'], item: null, base: 55, dur: 6, game: 'specks' },
+};
+/** Peça de reposição: pode ser trocada ou reparada com essa peça (sem o estado de fábrica). */
+export const MAINT_ACTION_IDS = Object.keys(MAINT);
+
+/** Peças em que uma ação vale (o painel e o servidor usam a mesma regra). */
+export function maintApplies(action, part) {
+  const m = MAINT[action];
+  if (!m || !part) return false;
+  return m.kinds === null ? true : m.kinds.includes(part.kind);
+}
+
+/**
+ * Resultado de um minigame (score 0..1) com a dificuldade do mestre (0,5 fácil ... 2 difícil; 1 = padrão).
+ * Abaixo do limiar, a ação falha (nada muda, o item não é gasto). Acima, q = 0..1 é a qualidade do serviço.
+ */
+export function maintOutcome(score, difficulty = 1) {
+  const d = clamp(Number(difficulty) || 1, 0.5, 2);
+  const s = clamp(Number(score) || 0, 0, 1);
+  const need = clamp(0.3 * d, 0.1, 0.9);
+  if (s < need) return { ok: false, q: 0 };
+  return { ok: true, q: clamp((s - need) / (1 - need), 0, 1) };
+}
+
+/** Estado novo de uma peça depois da ação (q = qualidade 0..1). */
+export function maintState(action, part, q) {
+  const m = MAINT[action];
+  const base = m?.base ?? 60;
+  const target = base + (100 - base) * clamp(q, 0, 1);
+  // troca/reparo: a peça nova ou reparada volta com ao menos 70% (q = 1 vira 100%)
+  if (action === 'replace') return Math.round((70 + 30 * clamp(q, 0, 1)) * 10) / 10;
+  return Math.round(Math.max(part?.state ?? 0, target) * 10) / 10;
+}
+
+/** Códigos de falha em linguagem simples (inspirados no OBD-II; P = motor/transmissão, C = chassi, B = carroceria/elétrica). */
+const CODES = [
+  { id: 'plugs', code: 'P0300', label: 'Falha de ignição: velas gastas', lim: 50 },
+  { id: 'airfilter', code: 'P0171', label: 'Mistura pobre: filtro de ar sujo', lim: 45 },
+  { id: 'oilfilter', code: 'P0521', label: 'Pressão de óleo irregular: filtro de óleo sujo', lim: 40 },
+  { id: 'exhaust', code: 'P0420', label: 'Catalisador cansado: escapamento gasto', lim: 40 },
+  { id: 'belt', code: 'P0016', label: 'Correia dentada desgastada: risco de quebra do motor', lim: 40, sev: 'alta' },
+  { id: 'battery', code: 'B0562', label: 'Tensão baixa: bateria fraca', lim: 35 },
+  { id: 'alt', code: 'B0563', label: 'Alternador fraco: a bateria não recarrega', lim: 40 },
+  { id: 'brakes', code: 'C0035', label: 'Freio gasto: frenagem reduzida', lim: 40, sev: 'alta' },
+  { id: 'shock', code: 'C0265', label: 'Amortecedor gasto: o carro balança e perde aderência', lim: 35 },
+  { id: 'tire', code: 'C0040', label: 'Pneu gasto ou furado: aderência ruim', lim: 30, sev: 'alta' },
+  { id: 'radiator', code: 'P0217', label: 'Radiador entupido: o motor esquenta', lim: 45 },
+  { id: 'coolant', code: 'P0128', label: 'Líquido de arrefecimento baixo: o motor superaquece', lim: 40, level: true },
+  { id: 'oil', code: 'P0520', label: 'Óleo do motor baixo ou velho: troque ou complete', lim: 35, level: true },
+];
+const BREAK_AT = 35;
+
+/**
+ * Diagnóstico: códigos de falha (peças abaixo do limite; nível de óleo/arrefecimento quando há nível) e previsão de
+ * quebra (km até a peça chegar a 35%, pelo desgaste atual). `odo` em km. Puro: o painel só mostra o resultado.
+ */
+export function diagnose(parts, odo = 0) {
+  const codes = [], predict = [];
+  for (const p of parts || []) {
+    const st = clamp(Number(p.state ?? 100), 0, 100);
+    const rule = CODES.find(c => c.id === p.kind);
+    if (rule) {
+      const low = rule.level && typeof p.level === 'number' ? p.level < rule.lim : st < rule.lim;
+      if (low) codes.push({ code: rule.code, label: rule.label, part: p.id, sev: rule.sev || (st < 20 ? 'alta' : 'media'), state: Math.round(st) });
+    }
+    const rate = wearRate(p.kind) * 1000; // % por km
+    if (rate > 0 && st > BREAK_AT) predict.push({ id: p.id, kind: p.kind, km: Math.round(((st - BREAK_AT) / rate) * 10) / 10, state: Math.round(st) });
+  }
+  predict.sort((a, b) => a.km - b.km);
+  return { odo: Math.round((Number(odo) || 0) * 10) / 10, codes, predict: predict.slice(0, 5), healthy: codes.length === 0 };
+}
+
+/** Preço e duração (segundos simulados) do mecânico NPC por serviço. */
+export const MECH_SERVICE = {
+  repair: { label: 'Conserto geral (peças e mão de obra)', price: 300, secs: 600 },
+  oil: { label: 'Troca de óleo e filtro', price: 80, secs: 120 },
+  battery: { label: 'Bateria: recarga ou troca', price: 120, secs: 180 },
+  tire: { label: 'Pneus: troca de todos', price: 160, secs: 240 },
+  brakes: { label: 'Freios: pastilhas e ajuste', price: 200, secs: 300 },
+  filter: { label: 'Filtros e limpeza', price: 60, secs: 90 },
+};

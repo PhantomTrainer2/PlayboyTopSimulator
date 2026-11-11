@@ -6,7 +6,8 @@
 //    clientes tocam a mesma coreografia (mesma semente) — atacante e vítima animados, sangue e câmera opcional.
 
 // V6 (15): gloryWho padrão 'all' — finalização de NPC/token sem dono jogador vai para o MESTRE escolher
-export const GORE_DEFAULTS = { players: true, glory: false, gloryWho: 'all', gloryCam: true, gloryTimeout: 20, ragdoll: true };
+// V7 (44): gloryCooldown = segundos entre duas execuções do mesmo atacante (servidor confere).
+export const GORE_DEFAULTS = { master: true, players: true, glory: false, gloryWho: 'all', gloryCam: true, gloryTimeout: 20, gloryCooldown: 6, ragdoll: true };
 /** Ajustes de gore da mesa (com os padrões). */
 export function goreSettings(settings) { return { ...GORE_DEFAULTS, ...((settings && settings.gore) || {}) }; }
 
@@ -170,13 +171,22 @@ export const FINISH = {
       ] },
     ],
     large: [
+      { id: 'pisao_g', label: 'Pisão e martelada', dur: 3.4, steps: [
+        { t: 0, go: 'front' }, { t: 0.3, a: 'hit-heavy', who: 'V' }, { t: 0.5, sink: 0.4 }, { t: 0.8, a: 'attack-overhead', who: 'A' },
+        { t: 1.1, snd: 'stomp' }, { t: 1.12, blood: 1.8, cut: 'D', at: 0.3 }, { t: 1.12, shake: 0.8 }, { t: 1.6, a: 'attack-overhead', who: 'A' },
+        { t: 1.9, snd: 'crack' }, { t: 1.92, blood: 2.2, cut: 'D', at: 0.45 }, { t: 1.92, shake: 0.9 }, { t: 1.95, gush: [1.2, 1.2], at: 0.4 }, { t: 2.9, down: true },
+      ] },
       { id: 'escalada_m', label: 'Escalada e estocadas', dur: 3.8, steps: [
         { t: 0, go: 'front' }, { t: 0.3, leap: [0.55, 2.2], to: 'back' }, { t: 0.75, a: 'attack-thrust', who: 'A' }, { t: 1.0, blood: 1.6, cut: 'F', at: 0.6 }, { t: 1.02, snd: 'crack' },
         { t: 1.25, a: 'attack-thrust', who: 'A' }, { t: 1.5, blood: 1.8, cut: 'B', at: 0.6 }, { t: 1.52, shake: 0.5 }, { t: 1.75, a: 'attack-overhead', who: 'A' },
         { t: 2.05, blood: 2.4, cut: 'F', at: 0.7 }, { t: 2.08, snd: 'gslash' }, { t: 2.1, gush: [1.4, 1.2], at: 0.62 }, { t: 3.0, down: true },
       ] },
     ],
-    huge: [GLORY.huge[0]],
+    huge: [GLORY.huge[0], { id: 'pisao_gigante', label: 'Pisão de gigante', dur: 4.0, steps: [
+      { t: 0, go: 'front' }, { t: 0.3, leap: [0.9, 2.0], to: 'front' }, { t: 0.9, a: 'attack-overhead', who: 'A' },
+      { t: 1.6, snd: 'stomp' }, { t: 1.62, blood: 2.6, cut: 'D', at: 0.2 }, { t: 1.63, shake: 1 }, { t: 2.0, a: 'attack-overhead', who: 'A' },
+      { t: 2.5, snd: 'crack' }, { t: 2.52, blood: 2.8, cut: 'D', at: 0.15 }, { t: 2.55, gush: [2.0, 2.0], at: 0.2 }, { t: 3.5, down: true },
+    ] }],
   },
   decap: {
     small: [
@@ -187,24 +197,35 @@ export const FINISH = {
     ],
     medium: [GLORY.medium[0]],
     large: [
+      { id: 'decap_cima', label: 'Golpe de cima', dur: 3.0, steps: [
+        { t: 0, go: 'front' }, { t: 0.4, a: 'hit', who: 'V' }, { t: 0.5, a: 'attack-overhead', who: 'A' },
+        { t: 1.0, limb: 'head' }, { t: 1.01, blood: 2.4, cut: 'U', at: 0.9 }, { t: 1.01, shake: 0.8 }, { t: 1.02, gush: [1.6, 1.4], at: 0.85 }, { t: 1.05, snd: 'gush' }, { t: 2.4, down: true },
+      ] },
       { id: 'decap_salto', label: 'Salto e degola', dur: 3.3, steps: [
         { t: 0, go: 'front' }, { t: 0.3, a: 'hit-heavy', who: 'V' }, { t: 0.45, sink: 0.2 }, { t: 0.6, leap: [0.62, 1.2], to: 'front' }, { t: 0.95, a: 'attack-slash', who: 'A' },
         { t: 1.2, snd: 'gslash' }, { t: 1.22, limb: 'head' }, { t: 1.23, blood: 2.4, cut: 'R', at: 0.85 }, { t: 1.24, shake: 0.8 }, { t: 1.3, gush: [1.6, 1.5], at: 0.82 },
         { t: 1.35, snd: 'gush' }, { t: 2.5, down: true },
       ] },
     ],
-    huge: [GLORY.huge[1]],
+    huge: [GLORY.huge[1], { id: 'machado_gigante', label: 'Machado de gigante', dur: 3.6, steps: [
+      { t: 0, go: 'front' }, { t: 0.4, a: 'hit-heavy', who: 'V' }, { t: 0.9, a: 'attack-overhead', who: 'A' },
+      { t: 1.9, limb: 'head' }, { t: 1.92, blood: 2.8, cut: 'D', at: 0.95 }, { t: 1.92, shake: 1 }, { t: 1.95, gush: [2.2, 1.8], at: 0.9 }, { t: 2.0, snd: 'gush' }, { t: 3.0, down: true },
+    ] }],
   },
 };
 // ---------------------------------------------------------------- V7 (44): coreografias POR ARMA
 // Categoria da arma de quem executa (o cliente calcula pela definição e manda; o servidor só aceita uma destas).
-export const WEAPON_CATS = ['short', 'long', 'heavy', 'blunt', 'spear', 'pistol', 'rifle', 'unarmed'];
-export const WEAPON_CAT_LABEL = { short: 'lâmina curta', long: 'espada', heavy: 'arma pesada', blunt: 'contundente', spear: 'lança', pistol: 'pistola', rifle: 'arma longa', unarmed: 'mãos nuas' };
+// V7 (44): arco/besta e magia (cajado, varinha) têm coreografia própria (antes caíam em "arma longa" e "mãos nuas").
+export const WEAPON_CATS = ['short', 'long', 'heavy', 'blunt', 'spear', 'pistol', 'rifle', 'bow', 'magic', 'chain', 'unarmed'];
+export const WEAPON_CAT_LABEL = { short: 'lâmina curta', long: 'espada', heavy: 'arma pesada', blunt: 'contundente', spear: 'lança', pistol: 'pistola', rifle: 'arma longa', bow: 'arco e besta', magic: 'magia', chain: 'motosserra', unarmed: 'mãos nuas' };
 const CAT_RX = [
   ['pistol', /pistola|rev[oó]lver|pistol/i],
-  ['rifle', /fuzil|escopeta|submetralhadora|sniper|rifle|carabina|\barco\b|besta|bazuca|foguete/i],
+  ['rifle', /fuzil|escopeta|submetralhadora|sniper|rifle|carabina|bazuca|foguete/i],
+  ['bow', /\barco\b|besta|crossbow|\bbow\b/i],
+  ['magic', /cajado|varinha|magia|magic|staff|wand/i],
   ['short', /adaga|\bfaca\b|punhal|tant[oō]|kunai|canivete|dagger|knife/i],
   ['spear', /lan[cç]a(?!-?foguete)|naginata|tridente|alabarda|spear|pique/i],
+  ['chain', /motosserra|serra/i],
   ['heavy', /machad|montante|nodachi|[oō]dachi|greataxe|\baxe\b|claymore/i],
   ['blunt', /martelo|ma[cç]a\b|clava|porrete|bast[aã]o|taco|mangual|hammer|mace|club/i],
   ['long', /espada|katana|wakizashi|ninjat|fac[aã]o|sabre|cimitarra|rapieira|kusarigama|sword|l[aâ]mina/i],
@@ -214,8 +235,9 @@ export function weaponCategory(def) {
   if (!def || def.id === 'unarmed') return 'unarmed';
   const k = def.kind, txt = `${def.base || ''} ${def.name || ''}`;
   if (k === 'firearm' || k === 'launcher') return def.automatic || (def.range || 0) > 50 || /fuzil|rifle|escopeta|shotgun|sub|sniper|bazuca|foguete/i.test(txt) ? 'rifle' : 'pistol';
-  if (k === 'bow') return 'rifle';
-  if (k === 'magic' || k === 'throwable') return 'unarmed';
+  if (k === 'bow') return 'bow';
+  if (k === 'magic') return 'magic';
+  if (k === 'throwable') return 'unarmed';
   for (const [c, rx] of CAT_RX) if (rx.test(txt)) return c;
   if (def.damageType === 'contundente') return 'blunt';
   if (def.damageType === 'perfurante') return (def.range || 0) > 2.2 ? 'spear' : 'short';
@@ -365,6 +387,57 @@ const CAT_FINISH = {
       { id: 'ua_rip', label: 'Arrancar a cabeça', dur: 3.0, cam: 'close', vFace: 'away', steps: [
         { t: 0, go: 'back' }, { t: 0.2, da: 'gk_neck_snap', a: 'attack-slash', who: 'A' }, { t: 1.04, da: 'gkv_neck', a: 'hit-heavy', who: 'V' }, { t: 1.04, snd: 'crack' }, { t: 1.05, hs: 0.12 },
         { t: 1.5, da: 'gk_lift', who: 'A' }, { t: 1.95, limb: 'head' }, { t: 1.95, blood: 2.4, cut: 'U', at: 0.9 }, { t: 1.96, hs: 0.14 }, { t: 1.96, shake: 0.9 }, { t: 1.98, gush: [1.6, 1.6], at: 0.86 }, { t: 2.0, snd: 'gush' }, { t: 2.5, down: true },
+      ] },
+    ],
+  },
+  // V7 (44): arco/besta — flecha cravada (a vítima é empalada e cai) ou coronhada com o arco e tiro à queima-roupa.
+  bow: {
+    kill: [
+      { id: 'bw_pin', label: 'Flecha cravada no pescoço', dur: 2.8, cam: 'close', steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_impale', a: 'attack-thrust', who: 'A' }, { t: 0.45, da: 'gkv_impaled', a: 'hit', who: 'V' },
+        { t: 0.45, blood: 1.6, cut: 'F', at: 0.5 }, { t: 0.45, snd: 'crack' }, { t: 0.46, hs: 0.06 }, { t: 0.5, shake: 0.4 },
+        { t: 1.2, blood: 1.2, cut: 'U', at: 0.45 }, { t: 1.22, gush: [0.8, 0.8], at: 0.5 }, { t: 1.9, sink: 0.2 }, { t: 2.4, down: true },
+      ] },
+      { id: 'bw_butt', label: 'Coronhada com o arco', dur: 2.6, steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_buttstroke', a: 'attack-thrust', who: 'A' }, { t: 0.55, da: 'stagger', a: 'hit', who: 'V' },
+        { t: 0.55, blood: 0.9, cut: 'L', at: 0.8 }, { t: 0.55, snd: 'crack' }, { t: 0.56, hs: 0.07 }, { t: 0.6, shake: 0.4 },
+        { t: 1.2, da: 'gkv_kneel', who: 'V' }, { t: 1.6, da: 'gk_aim_down', who: 'A' }, { t: 1.9, blood: 1.0, cut: 'F', at: 0.42 }, { t: 1.9, hs: 0.06 }, { t: 2.2, down: true },
+      ] },
+    ],
+  },
+  // V7 (44): magia (cajado/varinha) — explosão de energia que arremessa, ou drenar: a vítima é erguida e cai.
+  magic: {
+    kill: [
+      { id: 'mg_blast', label: 'Cajado: explosão de energia', dur: 3.0, cam: 'low', steps: [
+        { t: 0, go: 'front' }, { t: 0.3, da: 'gk_overhead_big', a: 'attack-overhead', who: 'A' }, { t: 0.8, da: 'stagger', a: 'hit-heavy', who: 'V' },
+        { t: 0.8, blood: 1.2, cut: 'F', at: 0.55 }, { t: 0.8, snd: 'crack' }, { t: 0.82, hs: 0.1 }, { t: 0.82, shake: 0.9 },
+        { t: 1.1, fly: [3.0, 1.0] }, { t: 1.6, gush: [1.0, 1.0], at: 0.6 }, { t: 1.9, snd: 'bodyfall' }, { t: 2.2, down: true },
+      ] },
+      { id: 'mg_drain', label: 'Drenar a vida', dur: 3.2, cam: 'close', steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_lift', who: 'A' }, { t: 0.9, da: 'gkv_lifted', who: 'V' }, { t: 0.9, sink: -0.3 },
+        { t: 1.0, blood: 1.4, cut: 'U', at: 0.7 }, { t: 1.0, snd: 'crack' }, { t: 1.02, hs: 0.1 }, { t: 1.02, shake: 0.6 },
+        { t: 2.2, sink: 0 }, { t: 2.5, snd: 'bodyfall' }, { t: 2.7, down: true },
+      ] },
+    ],
+  },
+  // V7 (44+): motosserra — corte pesado de cima para baixo e serra; o sangue sai em jato e a cabeça pode ser separada.
+  chain: {
+    kill: [
+      { id: 'ch_rip', label: 'Serra na barriga', dur: 3.0, cam: 'close', steps: [
+        { t: 0, go: 'front' }, { t: 0.25, a: 'attack-overhead', who: 'A' }, { t: 0.6, a: 'hit-heavy', who: 'V' },
+        { t: 0.62, blood: 2.0, cut: 'F', at: 0.5 }, { t: 0.62, snd: 'gslash' }, { t: 0.64, hs: 0.1 }, { t: 0.65, shake: 0.6 },
+        { t: 1.2, a: 'attack-thrust', who: 'A' }, { t: 1.5, blood: 2.4, cut: 'F', at: 0.55 }, { t: 1.52, gush: [1.4, 1.4], at: 0.55 }, { t: 1.55, snd: 'gush' },
+        { t: 2.3, sink: 0.3 }, { t: 2.7, down: true },
+      ] },
+      { id: 'ch_saw', label: 'Serra no ombro e no peito', dur: 3.0, steps: [
+        { t: 0, go: 'front' }, { t: 0.3, a: 'attack-slash', who: 'A' }, { t: 0.7, a: 'hit', who: 'V' }, { t: 0.72, blood: 1.6, cut: 'R', at: 0.7 }, { t: 0.74, snd: 'gslash' }, { t: 0.76, hs: 0.08 },
+        { t: 1.3, a: 'attack-slash', who: 'A' }, { t: 1.5, blood: 2.0, cut: 'L', at: 0.6 }, { t: 1.52, shake: 0.5 }, { t: 1.6, gush: [1.2, 1.2], at: 0.6 }, { t: 1.8, sink: 0.25 }, { t: 2.6, down: true },
+      ] },
+    ],
+    decap: [
+      { id: 'ch_head', label: 'Serra na cabeça', dur: 3.2, cam: 'low', steps: [
+        { t: 0, go: 'front' }, { t: 0.3, a: 'attack-overhead', who: 'A' }, { t: 0.9, a: 'hit-heavy', who: 'V' }, { t: 1.2, limb: 'head' }, { t: 1.21, blood: 2.6, cut: 'D', at: 0.85 },
+        { t: 1.22, hs: 0.14 }, { t: 1.22, shake: 0.9 }, { t: 1.25, gush: [1.8, 1.6], at: 0.82 }, { t: 1.3, snd: 'gush' }, { t: 2.6, down: true },
       ] },
     ],
   },

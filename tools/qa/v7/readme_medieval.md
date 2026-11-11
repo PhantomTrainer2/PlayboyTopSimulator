@@ -42,8 +42,8 @@
 
 ## Atualização (V7-Y, passagem 6): fosso, caverna e luz da vila
 - **Fosso com água**: a cidade medieval pode ter um fosso em volta da muralha, com pontes de pedra nos portões e onde as
-  estradas de fora cruzam. No gerador, em **Fosso**: Automático (padrão, só cidade grande), Ligado ou Desligado. Nada
-  nasce dentro da água; o terreno sob o fosso fica nivelado.
+  estradas de fora cruzam. No gerador, em **Fosso**: Desligado (padrão desde a V8-Y), Automático (só cidade grande e
+  com qualidade alta/ultra) ou Ligado. Nada nasce dentro da água; o terreno sob o fosso fica nivelado.
 - **Caverna**: no morro fora da muralha há uma **boca de caverna** de pedra. Quando a cidade é gerada (opção **Caverna
   ligada (ATP)**, ligada por padrão), a caverna é criada numa cena nova. Quem entra na área da boca cai na caverna; a
   saída da caverna leva de volta à cidade (são duas áreas de teleporte, ATP).
@@ -51,3 +51,28 @@
 
 Limitações: a caverna é uma cena separada (não é escavada no morro); o fosso ainda não tem ponte levadiça; mapas
 gerados antes desta versão não têm fosso nem caverna.
+
+## Atualização (V7-Y, passagem 7): galinhas, torre no platô, caverna no lugar
+- **Fazendas voltam com o fosso**: com o fosso ligado (cidade grande), o anel do fosso tirava as três fazendas do mapa
+  (nenhuma nascia, portanto nenhuma galinha). Agora, se o primeiro raio da fazenda está bloqueado, o gerador tenta raios
+  fixos mais afastados (sem sorteio extra, então o resto da cidade não sai do lugar). Galinhas: 0 → 10 a 15 por cidade grande.
+- **Torre entrável no platô do castelo**: a torre de canto do castelo sobe ao nível do platô do castelo (não há degrau entre os
+  dois). Torres isoladas ganham margem plana de 2,5 m, para que a grade do terreno não misture a borda com a encosta.
+- **Caverna**: a boca e as pedras da entrada estavam com a altura do chão somada duas vezes (a boca flutuava 2,5 m; a "Pedra do
+  topo" ficava 3,6–6 m no ar). Agora assentam no terreno. A boca fica com o centro no chão e o dobro da altura (2,7 m aparecem).
+- Limitação: alguns prédios encostados (casa com loja, loja com casa) ainda passam de 0,15 m de desvio no piso, porque os
+  platôs se sobrepõem na borda; é preciso espaçar esses prédios no posicionamento. Também há torre da muralha que pode
+  encostar numa loja. A "Boca da caverna" lê como um monólito escuro na encosta, não como uma escavação.
+
+## Atualização (V7-Y, passagem 8): prédios sem sobreposição, entrada de caverna com arco
+- **Prédios e torres sem sobreposição**: a folga mínima entre pegadas de prédios passou a 1,8 m, as torres da muralha ficam
+  reservadas (nada nasce sobre elas) e a parede é cortada pela pegada real da torre (antes 0,4–0,6 m entravam na torre).
+- **Platôs**: o referencial de cada prédio usava o ângulo com o sinal trocado; a caixa do platô sobrava e vizinhos
+  ficavam com alturas misturadas. Corrigido em `build/medievalRelief.js` (e no teste `v7y2_city`, que media a mesma caixa).
+  Desvio do piso sob os prédios: até 0,58 m → ≤ 0,05 m nas 72 combinações do verificador.
+- **Caverna**: a boca fica num morro (topo plano de ~11 m, 2,6 m acima do entorno) com arco de pedra (dois pés-direitos
+  de parede e lintel), abertura escura recuada, pedras de desmoronamento e uma tocha presa no pé-direito. A ATP fica dentro
+  da abertura. A estrutura é um grupo `caverna-…` (não entra na conta de objetos de rua).
+- Limitações: o morro é aterrado no relevo (não é uma escavação na encosta); a tocha tem uma luz real, do mesmo tipo das
+  tochas de portão. A caminhada até a boca foi confirmada andando com a tecla W (`v8y_cavewalk`, 4,2 s, pass). A altura
+  real do morro não foi medida de forma confiável (ver fechamento, Y8b).

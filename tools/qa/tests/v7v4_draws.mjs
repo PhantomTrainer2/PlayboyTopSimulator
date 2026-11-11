@@ -62,7 +62,10 @@ export default async ({ page, base, outDir, msgs }) => {
   // V7 (V4, 3): LOTPROPS=1 serve o lote com pisos/telhados ligado (teste A/B: LOT_PROPS em engine/staticLots.js)
   const LSW = [];
   if (process.env.LOTPROPS === '1') LSW.push(['const LOT_PROPS = false;', 'const LOT_PROPS = true;']);
-  if (LSW.length) await routeSwap(page, { 'engine/staticLots.js': LSW });
+  // V7 (V4, 3): NOFUSE=1 tira a fusão de peças estáticas dos carros (A/B de chamadas)
+  const VSW = process.env.NOFUSE === '1' ? [['if (fuse) fuseCar(root, res.parts); // V7 (V4, 3)', '']] : [];
+  const SW = {}; if (LSW.length) SW['engine/staticLots.js'] = LSW; if (VSW.length) SW['vehicles/catalog.js'] = VSW;
+  if (Object.keys(SW).length) await routeSwap(page, SW);
   if (ORIG) await antesRoute(page);
   await joinAsGM(page, base);
   await mainEval(page, T_HELPERS);

@@ -7,7 +7,8 @@
 // V5: morto não interage nem usa armas (37/80: app.deadGate + store.interact; o servidor confere), caído de
 // bêbado não anda (81), comer/beber baixa a embriaguez (23).
 import { contextMenu } from '../ui/dom.js';
-import { B, RESTING, actingToken, flatDist, ownsStrict, inVehicle } from '../actions/util.js';
+import { B, RESTING, actingToken, flatDist, ownsStrict, inVehicle, updateToken } from '../actions/util.js';
+import { EXPRESSIONS } from '../characters/catalog.js'; // V7 Z: submenu de expressão do rosto
 import { installPoseAddon, TINT_OUTFITS, showBubble } from '../actions/poses.js';
 import { installMovement, jump, crouch, setPose, standUp } from '../actions/movement.js';
 import { installFurniture, furnitureMenu, furnitureDefault, furnitureSpec, sit, useBed, hideIn, outfitDialog } from '../actions/furniture.js';
@@ -72,6 +73,10 @@ function selfItems(app, e) {
   if (!down) more.push({ icon: '🧍', label: `Destravar (voltar ao normal)`, action: () => unstuck(app, id) });
   more.push('-');
   more.push({ icon: '☠️', label: 'Morrer', danger: true, action: () => kill(app, id) });
+  // V7 Z: expressão do rosto (troca o boneco na hora; 'Padrão' volta à expressão da ficha). Morto e dormindo são automáticos.
+  const expr = [{ header: '🙂 Expressão do rosto' }, { icon: '↺', label: 'Padrão (da ficha)', action: () => updateToken(app, id, { expression: null }) }, '-'];
+  for (const [v, l, ico] of EXPRESSIONS) if (v !== 'dead' && v !== 'sleep') expr.push({ icon: ico, label: l, action: () => updateToken(app, id, { expression: v }) });
+  items.push(sub('Expressão do rosto…', expr));
   items.push(sub('Poses e ações…', more));
   return items;
 }

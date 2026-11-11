@@ -464,24 +464,36 @@ function genFeudalV6(o, R) {
   for (let k = 0, t = 0; k < [1, 2, 3][si] && t < 30; t++) {
     const rd = R.pick(roads), q = rd[R.int(1, rd.length - 2)], x = q[0] + 2.6, z = q[1] + 2.6;
     if (Math.hypot(x - pond[0], z - pond[1]) < 10 || roadDist(x, z) < 3) continue;
-    const tr = F.add(x - 1.4, 0, z + 0.6, { role: 'traveler', name: `${F.first(R.chance(0.5))} (viajante)`, facing: Math.atan2(q[0] - x, q[1] - z) });
+    const fem = R.chance(0.5);
+    const tr = F.add(x - 1.4, 0, z + 0.6, { role: 'traveler', name: `${F.first(fem)} (viajante)`, facing: Math.atan2(q[0] - x, q[1] - z), extra: dressed('traveler', fem, k) });
     if (tr) k++;
   }
-  // V7 (V3, bloco 1): viajante a cavalo — o cavalo (mount:horse, do sistema de veículos) parado ao lado da estrada e o
-  // viajante já sentado nele (vehicleId + seat 0, como o servidor grava ao montar; não anda sozinho)
+  // V7 (V3, bloco 1) / Z (1): viajante a cavalo — a montaria (cavalo, mula ou camelo: mount:*, do sistema de veículos)
+  // parada ao lado da estrada e o viajante sentado nela. Mesmo estado que o servidor grava ao montar (vehicleId, seat 0,
+  // pose do assento 'ride') + boneco vestido: sem boneco o viajante aparece como disco com inicial sobre o dorso (o "Y").
+  // Não anda sozinho; o jogador desmonta e remonta pelo fluxo normal (app.vehicles.exit / enter).
+  const MOUNTS = [
+    { prim: 'mount:horse', label: 'Cavalo', params: () => ({ coat: R.pick(['baio', 'preto', 'tordilho']), tack: 'medieval' }), w: 0.6 },
+    { prim: 'mount:donkey', label: 'Mula', params: () => ({ tack: 'medieval' }), w: 0.25 },
+    { prim: 'mount:camel', label: 'Camelo', params: () => ({ tack: 'moderna' }), w: 0.15 },
+  ];
+  const pickMount = () => { let r = R.range(0, 1), acc = 0; for (const m of MOUNTS) { acc += m.w; if (r < acc) return m; } return MOUNTS[0]; };
   for (let k = 0, t = 0; k < [0, 1, 2][si] && t < 60 && !F.full; t++) {
     const rd = R.pick(roads), q = rd[R.int(1, rd.length - 2)], an = R.range(0, 6.28), dd = R.range(3, 4.5);
     const x = q[0] + Math.cos(an) * dd, z = q[1] + Math.sin(an) * dd;
     if (Math.hypot(x - pond[0], z - pond[1]) < 10 || roadDist(x, z) < 2.6) continue;
     const hb = { x0: x - 1.0, x1: x + 1.0, z0: z - 1.8, z1: z + 1.8 };
     if (!free(hb)) continue;
-    used.push(hb);
     const face = Math.atan2(q[0] - x, q[1] - z);
-    // id explícito: o servidor só mantém a referência do viajante (vehicleId) se o id do cavalo já vier do gerador
-    const horse = createEntity('prop', { id: uid('e'), name: 'Cavalo do viajante', primitive: 'mount:horse', params: { coat: R.pick(['baio', 'preto', 'tordilho']), tack: 'medieval' }, position: [r3(x), 0, r3(z)], rotation: [0, r3(face), 0], scale: [1, 1, 1], collider: 'box', surface: 'dirt', noCompanions: true, interact: { type: 'vehicle', state: 'closed', hp: 60, maxHp: 60 } });
-    ents.push(horse);
-    const rider = F.add(x, 0, z, { role: 'traveler', name: `${F.first(R.chance(0.5))} (viajante a cavalo)`, facing: face });
-    if (rider) { rider.vehicleId = horse.id; rider.seat = 0; rider.pose = 'sit'; }
+    const mt = pickMount();
+    const fem = R.chance(0.5);
+    // id explícito: o servidor só mantém a referência do viajante (vehicleId) se o id da montaria já vier do gerador
+    const mount = createEntity('prop', { id: uid('e'), name: `${mt.label} do viajante`, primitive: mt.prim, params: mt.params(), position: [r3(x), 0, r3(z)], rotation: [0, r3(face), 0], scale: [1, 1, 1], collider: 'box', surface: 'dirt', noCompanions: true, interact: { type: 'vehicle', state: 'closed', hp: 60, maxHp: 60 } });
+    const rider = F.add(x, 0, z, { role: 'traveler', name: `${F.first(fem)} (viajante a cavalo)`, facing: face, extra: dressed('traveler', fem, k) });
+    if (!rider) continue;
+    used.push(hb);
+    ents.push(mount);
+    rider.vehicleId = mount.id; rider.seat = 0; rider.pose = 'ride';
     k++;
   }
   // V7 (V3, bloco 1): duas crianças brincando na praça da feira (pulam e acenam, sem conversa)
@@ -554,10 +566,15 @@ function genFeudalV6(o, R) {
       // V7 (V4): preset "manhã com neblina" (o.morning): sol baixo, neblina branca e densa perto do chão
       environment: o.morning
         ? { sky: true, skyPreset: 'afternoon', timeOfDay: 7.2, ambient: 0.8, fog: { enabled: true, color: '#dfe3e0', density: 0.022, height: 4, falloff: 0.35, noise: 0.7 } }
-        : { sky: true, skyPreset: 'afternoon', timeOfDay: 17.4, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.006, height: 3, falloff: 0.4, noise: 0.5 } },
+        : o.winter
+          ? { sky: true, skyPreset: 'afternoon', timeOfDay: 15.5, ambient: 0.9, fog: { enabled: true, color: '#d9e2ea', density: 0.01, height: 4, falloff: 0.35, noise: 0.5 } }
+          : { sky: true, skyPreset: 'afternoon', timeOfDay: 17.4, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.006, height: 3, falloff: 0.4, noise: 0.5 } },
       vision: { fogOfWar: true, globalLight: true },
-      weather: { type: 'none', intensity: 0.5, layers: [{ type: 'leaves', intensity: 0.35 }] },
-      background: { color: '#4a6b34' }, grid: { size: 1.5, unit: 'm', type: 'square' },
+      // V7 (Z, 2): preset de inverno (o.winter): neve já acumulada no chão (as pegadas de neve aparecem ao andar)
+      weather: o.winter
+        ? { type: 'snow', intensity: 0.7, layers: [], snowCover: { enabled: true, maxHeight: 0.25, accumulateMinutes: 1, startedAt: Date.now() - 3600000 } }
+        : { type: 'none', intensity: 0.5, layers: [{ type: 'leaves', intensity: 0.35 }] },
+      background: { color: o.winter ? '#dfe7ee' : '#4a6b34' }, grid: { size: 1.5, unit: 'm', type: 'square' },
       bounds: { minX: -S / 2, minZ: -S / 2, size: S },
     },
     city: { npcs: F.n, buildings: built.map(b => ({ kind: b.kind, groupId: b.res.groupId, x: b.cx, z: b.cz })), placed: built.length, wanted: plan.length },
@@ -567,5 +584,7 @@ function genFeudalV6(o, R) {
 registerMapType({ id: 'japan-feudal', label: 'Japão feudal', icon: '⛩️', desc: 'Vila inteira: santuário com caminho de torii e pagode, casas machiya com famílias no tatame, casa de chá, ryokan, ferreiro de katanas, loja de saquê, dojo com alunos, feira, lago de carpas com ponte arqueada, onsen, arrozais com lavradores, bambuzais e cerejeiras', cat: 'tema', era: 'feudal' }, genFeudalV6);
 // V7 (V4): mesma vila, com o preset de manhã (neblina e luz baixa) como um tipo de mapa à parte
 registerMapType({ id: 'japan-feudal-manha', label: 'Japão feudal (manhã com neblina)', icon: '🌫️', desc: 'A mesma vila feudal no começo do dia: neblina branca sobre o lago, a estrada e os telhados, luz baixa e fria', cat: 'tema', era: 'feudal' }, (o, R) => genFeudalV6({ ...o, morning: true }, R));
+// V7 (Z, 2): mesma vila no inverno (neve acumulada, luz fria). Sem tipo de deserto: não existe no gerador.
+registerMapType({ id: 'japan-feudal-inverno', label: 'Japão feudal (inverno)', icon: '❄️', desc: 'A mesma vila feudal com neve acumulada no chão e nos telhados; as pegadas na neve aparecem ao andar', cat: 'tema', era: 'feudal' }, (o, R) => genFeudalV6({ ...o, winter: true }, R));
 export { genFeudalV6 };
 void fenceLine;

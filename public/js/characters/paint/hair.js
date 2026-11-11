@@ -8,6 +8,11 @@ import { hairById } from '../catalog.js';
 
 const DEG = Math.PI / 180;
 const LEN = { none: null, ear: -0.12, neck: -0.42, jaw: -0.36, chin: -0.52, shoulder: -0.95, chest: -1.6, midback: -2.3, waist: -3.1 };
+// V7 Cabelos 3 (fv 2, toon): ajustes por id de estilo (os outros estilos não mudam)
+const C3_LONGS = new Set(['long_wavy', 'long_curly', 'bob_wavy', 'long_layered']); // calota menos inflada (sem aba na testa)
+const C3_CURLS = new Set(['curly_short']); // calota de cachos: borda com lóbulos, não boina
+const C3_SMOOTH_T = new Set(['messy', 'textured']); // degrau da têmpora vira rampa (sem emenda no perfil)
+const f2t = S => !!S.toon && S.r.face?.fv === 2;
 
 // altura da linha do cabelo por ângulo (graus, 0 = frente)
 function hairlineTable(p) {
@@ -259,6 +264,16 @@ function templeLocks(S, HC, H, inf) {
   }
 }
 
+/** V7 Cabelos 3: lóbulos de cacho no contorno (bumps que crescem para fora, mais embaixo; topo liso). */
+function curlLobes(pts, dir, HC) {
+  const n = pts.length;
+  return pts.map((p, i) => {
+    const t = i / Math.max(1, n - 1);
+    const k = Math.abs(Math.sin(i * 1.15 + 0.6));
+    return { ...p, x: p.x + dir * HC.W * 0.03 * k * (0.35 + 0.65 * t) };
+  });
+}
+
 /** V7 (46): risca do cabelo (do alto até a franja) — o cabelo "sai" da risca, não parece um capacete. */
 function toonPart(S, HC, H, inf, x0) {
   const { ctx } = S;
@@ -361,7 +376,19 @@ function capPath(S, HC, H, inf, tab) {
   const o = HC.outline(inf);
   const jr = S.randFixed(13);
   const amp = (H.p.tex === 'straight' ? 0.18 : 0.32) * (0.3 + inf) * HC.W / 2;
-  if (S.toon) { const wild = ['messy', 'spiky', 'curls'].includes(H.p.fringe) || H.p.tex !== 'straight'; const a2 = (wild ? 0.2 : 0.1) * HC.W / 2 * (0.5 + inf * 3); o.L = clumpy(o.L, -1, a2, jr, wild ? 0.6 : 0.2); o.R = clumpy(o.R, 1, a2, jr, wild ? 0.6 : 0.2); } // V7 (46): mechas
+  if (S.toon) {
+    const wild = ['messy', 'spiky', 'curls'].includes(H.p.fringe) || H.p.tex !== 'straight'; const a2 = (wild ? 0.2 : 0.1) * HC.W / 2 * (0.5 + inf * 3);
+    const L0 = o.L, R0 = o.R;
+    o.L = clumpy(o.L, -1, a2, jr, wild ? 0.6 : 0.2); o.R = clumpy(o.R, 1, a2, jr, wild ? 0.6 : 0.2); // V7 (46): mechas
+    // V7 Cabelos 3 (fv 2, cachos curtos): lóbulos irregulares no contorno (massa de cachos, não calota lisa)
+    if (f2t(S) && C3_CURLS.has(H.st?.id)) { o.L = curlLobes(o.L, -1, HC); o.R = curlLobes(o.R, 1, HC); }
+    // V7 face11 (fv 2): perto da linha do cabelo o contorno volta ao da cabeça (sem degrau: a "aba" de boina)
+    if (S.r.face?.fv === 2 && wild && run.length >= 2) {
+      const yH = run.reduce((s, p) => s + p.y, 0) / run.length, band = HC.W * 0.2;
+      const taper = (cl, base) => cl.map((p, i) => { const w = clamp((yH - p.y) / band, 0, 1); return { ...p, x: lerp(p.x, base[i].x, w), y: lerp(p.y, base[i].y, w) }; });
+      o.L = taper(o.L, L0); o.R = taper(o.R, R0);
+    }
+  }
   else { o.L = lumpy(o.L, -1, amp, jr); o.R = lumpy(o.R, 1, amp, jr); }
   if (run.length < 2) return { build: c => { const L = o.L, R = o.R; c.beginPath(); c.moveTo(L[0].x, L[0].y); smoothPath(c, L, false, 0.5, false); smoothPath(c, R.slice().reverse(), false, 0.5, false); c.closePath(); }, o, run };
   // ordena o trecho da esquerda para a direita na tela
@@ -625,18 +652,18 @@ function tailPoints(S, HC, from, lenY, side = 0, n = 7, out = 0) {
   return pts;
 }
 
-function sphereRows(c, r, n = 6) {
+function sphereRows(c, r, n = 6, round = false) {
   const rows = [];
   for (let i = 0; i <= n; i++) {
     const a = -Math.PI / 2 + Math.PI * i / n;
-    const y = c[1] + Math.sin(-a) * r * 0.7;
+    const y = c[1] + Math.sin(-a) * r * (round ? 1 : 0.7);
     const hw = Math.max(0.02, Math.cos(a) * r);
     rows.push({ x: c[0], y, z: c[2], hw, zf: hw * 1.2, zb: hw * 1.2 });
   }
   return rows;
 }
-function drawBlob(S, HC, H, c, r, { curly = false } = {}) {
-  const rows = sphereRows(c, r);
+function drawBlob(S, HC, H, c, r, { curly = false, round = false } = {}) {
+  const rows = sphereRows(c, r, 6, round);
   const o = loftEdges(S, HC, rows);
   const build = loftPath(o, 0.5);
   const box = boxOf([...o.L, ...o.R]);
@@ -654,7 +681,13 @@ function drawBlob(S, HC, H, c, r, { curly = false } = {}) {
 function spikes(S, HC, H, kind, which = 'front') {
   const { ctx } = S;
   const list = [];
-  if (kind === 'mohawk') {
+  if (kind === 'crest') { // V7 Cabelos 3: moicano curto (topo raspado nas laterais), sem filtro de frente/costas
+    for (let i = 0; i <= 7; i++) {
+      const a = -0.3 + i * 0.2;
+      const y = Math.cos(a) * 0.5, z = Math.sin(a) * -0.95;
+      list.push({ base: [0, y * 0.98, z * 0.98], dir: [0, Math.cos(a), -Math.sin(a)], len: 0.2 + 0.05 * Math.sin(i * 1.3), w: 0.12 });
+    }
+  } else if (kind === 'mohawk') {
     for (let i = 0; i <= 9; i++) {
       const a = -0.35 + i * 0.27; // da testa para a nuca (ângulo sagital)
       const y = Math.cos(a) * 0.5, z = Math.sin(a) * -0.95;
@@ -673,7 +706,7 @@ function spikes(S, HC, H, kind, which = 'front') {
   list.sort((a, b) => dirW(a.base) - dirW(b.base));
   for (const sp of list) {
     const facing = dirW(sp.base) >= -0.05;
-    if ((which === 'front') !== facing) continue;
+    if (kind !== 'crest' && (which === 'front') !== facing) continue;
     const b = HC.P(...sp.base);
     const tip = HC.P(sp.base[0] + sp.dir[0] * sp.len, sp.base[1] + sp.dir[1] * sp.len * 0.6, sp.base[2] + sp.dir[2] * sp.len);
     const d = norm(tip.x - b.x, tip.y - b.y);
@@ -761,7 +794,7 @@ export function drawHairBack(S, HC, H) {
       if (ex === 'twinbraids') rope(S, HC, H, pts, 0.2, { braided: true }); else ponytail(S, HC, H, pts, 0.75);
     }
   }
-  if (ex === 'bun' || ex === 'manbun') drawBlob(S, HC, H, [0, ex === 'manbun' ? 0.4 : 0.25, -(0.95 + inf)], 0.36);
+  if (ex === 'bun' || ex === 'manbun') drawBlob(S, HC, H, [0, ex === 'manbun' ? 0.4 : 0.25, -(0.95 + inf)], 0.36, { round: f2t(S) && H.st?.id === 'bun' }); // V7 Cabelos 3: coque com domo redondo
   if (p.tex === 'coily' && (ex === null || ex === 'afro')) afroMass(S, HC, H); // C1: volume redondo do afro (≈1,6x a cabeça)
   if (ex === 'lowbun') drawBlob(S, HC, H, [0, -0.2, -(0.9 + inf)], 0.3); // V7 (C1): coque baixo, preso à nuca
   if (ex === 'sidebraid' && HC.cos <= -0.2) sideBraid(S, HC, H, inf);
@@ -776,8 +809,23 @@ export function drawHairBack(S, HC, H) {
  */
 function afroMass(S, HC, H) {
   const c = HC.P(0, 0.3, -0.45);
-  const rx = HC.W * 0.84, ry = HC.W * 0.74;
-  const build = ctx => { ctx.beginPath(); ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); };
+  const f2 = S.r.face?.fv === 2; // V7 face9: fv 2 afro menos inflado (sem cara de capacete)
+  const rx = HC.W * (f2 ? 0.7 : 0.84), ry = HC.W * (f2 ? 0.6 : 0.74);
+  // V7 face11 (fv 2, toon): contorno em lóbulos de cacho (raio modulado), não elipse lisa
+  const lob = f2 && S.toon;
+  const ph = lob ? S.randFixed(97)() * 6.283 : 0;
+  const N = 56;
+  const build = ctx => {
+    ctx.beginPath();
+    if (!lob) { ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); return; }
+    for (let i = 0; i <= N; i++) {
+      const a = i / N * Math.PI * 2;
+      const R = 1 + 0.055 * Math.sin(9 * a + ph) + 0.035 * Math.sin(16 * a + ph * 1.3);
+      const x = c.x + Math.cos(a) * rx * R, y = c.y + Math.sin(a) * ry * R;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+  };
   const box = { x0: c.x - rx, x1: c.x + rx, y0: c.y - ry, y1: c.y + ry };
   paintMass(S, HC, H, build, box, { k: 0.9, tips: false, sheenY: lerp(box.y0, box.y1, 0.3), strands: ctx => {
     if (S.detail < 1) return;
@@ -817,24 +865,42 @@ export function drawHairFront(S, HC, H) {
   const ex = p.extra;
   // V7 (C1): afro = massa redonda atrás e calota justa na frente (inflar a calota fazia uma aba de chapéu)
   const afro = p.tex === 'coily' && (ex === null || ex === 'afro');
-  const inf = afro ? Math.min(H.inf, 0.2) : H.inf;
+  const inf = afro ? Math.min(H.inf, S.r.face?.fv === 2 ? 0.12 : 0.2) : H.inf; // V7 face9: fv 2 com calota mais justa
   if (p.line === 'bald' || p.hidden) {
     if (p.line === 'bald' && !p.hidden) baldShine(S, HC);
     return;
   }
   let tab = hairlineTable(p);
+  // V7 face11 (fv 2, toon): a linha de trás desce até a nuca (sem "pires" reto de calota sobre o pescoço)
+  const NAPE11 = ['curly_short', 'curly_medium', 'medium_wavy', 'messy', 'afro_short', 'sidepart', 'bun', 'curtain_short', 'receding_short', 'bun_messy']; // V7 Cabelos 3: 'pompadour' saiu (fazia talo na nuca) // só os estilos da lista (os outros não mudam)
+  if (S.toon && S.r.face?.fv === 2 && NAPE11.includes(H.st?.id)) tab = tab.map(([a, y]) => [a, a >= 118 ? y - 0.1 * clamp((a - 118) / 62, 0, 1) - 0.04 : y]);
+  // V7 face11 (fv 2, toon): linha da testa irregular e suave (leve curva em M, sem reta) e recuo nas têmporas
+  // (a orelha aparece, sem aba reta de calota). Fase fixa por ângulo: não gasta aleatório.
+  if (S.toon && S.r.face?.fv === 2 && p.line !== 'bald') tab = tab.map(([a, y]) => {
+    const fore = a <= 62 ? 0.02 * Math.sin(a / 9 + 1.3) * (1 - a / 90) : 0;
+    const temple = a >= 60 && a <= 118 ? 0.035 * Math.sin((a - 60) / 58 * Math.PI) : 0;
+    return [a, y + fore + temple];
+  });
   // V7 (C1): cabelo curto sem mechas nas laterais sobe nas têmporas: a orelha aparece (as mechas de têmpora cobrem a frente)
-  if (S.toon && (!p.sides || p.sides === 'none') && (!p.back || p.back === 'none') && p.line === 'normal') tab = tab.map(([a, y]) => [a, a >= 60 && a <= 110 ? y + 0.07 : y]);
+  if (S.toon && (!p.sides || p.sides === 'none') && (!p.back || p.back === 'none') && p.line === 'normal' && !(f2t(S) && C3_SMOOTH_T.has(H.st?.id))) tab = tab.map(([a, y]) => [a, a >= 60 && a <= 110 ? y + 0.07 : y]);
+  // V7 Cabelos 3 (messy/textured): mesmo recuo da têmpora, mas em rampa (o degrau reto virava emenda no perfil)
+  if (f2t(S) && C3_SMOOTH_T.has(H.st?.id) && p.line === 'normal') tab = tab.map(([a, y]) => [a, y + 0.07 * (a >= 60 && a <= 110 ? Math.sin((a - 60) / 50 * Math.PI) : 0)]);
   if (ex === 'undercut' || ex === 'mohawk' || ex === 'buzz' || ex === 'cornrows') {
     // laterais raspadas
     const c = capPath(S, HC, H, 0.02, tab);
-    buzzTexture(S, HC, c.build, H, ex === 'buzz' ? (p.vol < 0.01 ? 0.32 : 0.55) : 0.4);
+    // V7 Cabelos 3 (undercut com franja longa): laterais raspadas (textura leve, sem calota chapada) e moicano curto no topo
+    const ucCut = f2t(S) && H.st?.id === 'cyber_undercut';
+    buzzTexture(S, HC, c.build, H, ex === 'buzz' ? (p.vol < 0.01 ? 0.32 : 0.55) : (ucCut ? 0.22 : 0.4));
     if (ex === 'buzz') return;
     if (ex === 'cornrows') { cornrows(S, HC, H, c.build); return; }
     if (ex === 'mohawk') { spikes(S, HC, H, 'mohawk', 'front'); return; }
-    tab = tab.map(([a, y]) => [a, a > 40 ? Math.max(y, 0.3) : y]);
+    if (ucCut) { spikes(S, HC, H, 'crest'); drawFringe(S, HC, H, inf, tab); return; }
+    // V7 face11 (fv 2): raspado lateral com topo curto, sem a calota subindo até o alto (capacete)
+    tab = tab.map(([a, y]) => [a, a > 40 ? (S.toon && S.r.face?.fv === 2 ? Math.max(y, 0.12) : Math.max(y, 0.3)) : y]);
   }
-  const cap = capPath(S, HC, H, inf, tab);
+  // V7 Cabelos 3 (fv 2, cabelos longos): calota menos inflada (a inflação criava a aba sobre a testa em ¾ e perfil)
+  const capInf = f2t(S) && C3_LONGS.has(H.st?.id) ? Math.min(inf, 0.16) : inf;
+  const cap = capPath(S, HC, H, capInf, tab);
   const box = boxOf([...cap.o.L, ...cap.o.R]);
   const curly = p.tex === 'curly' || p.tex === 'coily';
   // V7 (46): calvície em "ferradura" — recorta a coroa (o cabelo fica só nas laterais e na nuca)

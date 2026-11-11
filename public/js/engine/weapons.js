@@ -58,6 +58,7 @@ export const TEMPLATES = {
   machado: { name: 'Machado', kind: 'melee', damage: '1d10', damageType: 'cortante', range: 1.8, arc: 90, durability: { max: 140, perHit: 1 }, attacks: ['overhead', 'slash'], mount: 'back', model: M({ colors: { blade: '#9aa0a8', handle: '#5a3a20' } }), fx: { trail: '#d0d4dc', sound: 'heavy' } },
   martelo: { name: 'Martelo de guerra', kind: 'melee', damage: '1d10', damageType: 'contundente', range: 1.8, arc: 80, durability: { max: 200, perHit: 1 }, attacks: ['overhead'], mount: 'back', model: M({ colors: { blade: '#7d828a', handle: '#4a3220' } }), fx: { trail: '#c0c0c0', sound: 'heavy' } },
   adaga: { name: 'Adaga', kind: 'melee', damage: '1d4', damageType: 'perfurante', range: 1.3, arc: 70, durability: { max: 80, perHit: 1 }, attacks: ['thrust', 'slash'], mount: 'hip', model: M({ scale: 0.75 }), fx: { trail: '#ffffff', sound: 'sword' } },
+  motosserra: { name: 'Motosserra', kind: 'melee', damage: '2d6', damageType: 'cortante', range: 1.7, arc: 90, durability: { max: 90, perHit: 2 }, attacks: ['overhead', 'slash'], mount: 'hip', model: M({ colors: { blade: '#b8bcc4', handle: '#c4281c' } }), fx: { trail: '#ffb0a0', sound: 'sword' } }, // V7 (44): motosserra (finalizer 'chain')
   lanca: { name: 'Lança', kind: 'melee', damage: '1d8', damageType: 'perfurante', range: 2.7, arc: 40, durability: { max: 110, perHit: 1 }, attacks: ['thrust'], mount: 'back', model: M({ colors: { handle: '#6b4a2a' } }), fx: { trail: '#e0e0e0', sound: 'whoosh' } },
   montante: { name: 'Montante', kind: 'melee', damage: '2d6', damageType: 'cortante', range: 2.2, arc: 140, durability: { max: 160, perHit: 1 }, attacks: ['overhead', 'slash'], mount: 'back', model: M({ scale: 1.3 }), fx: { trail: '#f0f4ff', sound: 'heavy' } },
   facao: { name: 'Facão', kind: 'melee', damage: '1d6', damageType: 'cortante', range: 1.5, arc: 100, durability: { max: 90, perHit: 1 }, attacks: ['slash'], mount: 'hip', model: M({ colors: { handle: '#202020' } }), fx: { trail: '#ffffff', sound: 'sword' } },
@@ -78,6 +79,10 @@ export const TEMPLATES = {
   fumaca: { name: 'Granada de fumaça', kind: 'throwable', damage: '0', damageType: 'contundente', range: 32, fireRate: 0.8, automatic: false, spread: 0, pellets: 1, magazine: { size: 1, ammoItem: 'Granada de fumaça', grenade: 'smoke' }, reloadTime: 0.8, mount: 'hip', crosshair: 'throw', blast: { ...ORDNANCE.fumaca }, model: M({ colors: { blade: '#5d6670', handle: '#30353a', accent: '#cfd6dc' } }), fx: { sound: 'throw' } },
   bazuca: { name: 'Bazuca', kind: 'launcher', damage: `${ORDNANCE.bazuca.power}`, damageType: 'explosao', range: 150, fireRate: 0.4, automatic: false, spread: 0.6, pellets: 1, magazine: { size: 1, ammoItem: 'Foguete', caliber: 'foguete' }, reloadTime: 3.2, mount: 'back', crosshair: 'circle', zoom: 1, blast: { ...ORDNANCE.bazuca }, model: M({ colors: { blade: '#4a5238', handle: '#2a2d22', accent: '#9c9c90' } }), fx: { muzzle: '#ffb24a', tracer: '#ffd27a', sound: 'launcher' } },
   lancafoguetes: { name: 'Lança-foguetes múltiplo', kind: 'launcher', damage: `${ORDNANCE.lancafoguetes.power}`, damageType: 'explosao', range: 120, fireRate: 1.6, automatic: false, spread: 1.8, pellets: 1, magazine: { size: 4, ammoItem: 'Foguete', caliber: 'foguete' }, reloadTime: 4.2, mount: 'back', crosshair: 'circle', blast: { ...ORDNANCE.lancafoguetes }, model: M({ colors: { blade: '#3a3f44', handle: '#1d2024', accent: '#b8b8b0' } }), fx: { muzzle: '#ffb24a', tracer: '#ffd27a', sound: 'launcher' } },
+  // ---- guerra genérica (item 45): energia em ciano, sem luz nova (só o emissivo do modelo e o traço de partículas)
+  fuzil_plasma: { name: 'Fuzil de plasma', kind: 'firearm', damage: '2d8', damageType: 'eletrico', range: 90, fireRate: 7, automatic: true, spread: 1.6, pellets: 1, magazine: { size: 40, ammoItem: 'Célula de energia', caliber: 'plasma', mag: true }, reloadTime: 2.4, mount: 'back', crosshair: 'cross', model: M({ glow: 1, colors: { blade: '#3a4046', handle: '#2a2f36', accent: '#1d2024', glow: '#5fe0ff' } }), fx: { muzzle: '#7fe9ff', tracer: '#5fe0ff', impact: 'bullet-impact', sound: 'rifle' } },
+  espada_energia: { name: 'Espada de energia', kind: 'melee', damage: '1d10', damageType: 'eletrico', range: 2, arc: 110, durability: { max: 150, perHit: 1 }, attacks: ['slash', 'thrust', 'overhead'], mount: 'hip', model: M({ glow: 1.2, colors: { handle: '#2a2f36', guard: '#3a4046', blade: '#d8f6ff', glow: '#5fe0ff' } }), fx: { trail: '#7fe9ff', sound: 'sword' } },
+  lanca_granadas: { name: 'Lança-granadas', kind: 'launcher', damage: `${ORDNANCE.granada.power}`, damageType: 'explosao', range: 110, fireRate: 0.9, automatic: false, spread: 1.2, pellets: 1, magazine: { size: 6, ammoItem: 'Granada de 40 mm', caliber: '40mm' }, reloadTime: 3, mount: 'back', crosshair: 'circle', zoom: 1, blast: { ...ORDNANCE.granada }, model: M({ colors: { blade: '#4a5238', handle: '#2a2d22', accent: '#a8a8a8' } }), fx: { muzzle: '#ffd27a', tracer: '#ffe7a0', sound: 'launcher' } },
   varinha: { name: 'Varinha', kind: 'magic', damage: '1d10', damageType: 'forca', range: 25, fireRate: 2, automatic: false, spread: 0.6, pellets: 1, magazine: null, mount: 'hip', crosshair: 'dot', model: M({ glow: 1.2, scale: 0.8, colors: { handle: '#2a1a12', glow: '#a98bff' } }), fx: { muzzle: '#a98bff', tracer: '#c4b0ff', impact: 'force', sound: 'magic' } },
 };
 
@@ -390,6 +395,15 @@ const BUILDERS = {
     g.add(box(0.04, 0.05, 0.12, mat(c.accent, { metal: 0.8, rough: 0.35 }), 0.1, 0.1, 0.0));
     g.userData.muzzle = new THREE.Vector3(0, 0.03, 0.42); return g;
   },
+  // guerra genérica (item 45): mesmas formas das armas de base, com o emissivo de energia
+  fuzil_plasma(c, glow) {
+    const g = BUILDERS.fuzil(c, glow);
+    g.add(box(0.05, 0.05, 0.12, mat(c.glow, { emissive: c.glow, glow: Math.max(glow, 1) }), 0, 0.075, -0.06));
+    g.userData.muzzle = new THREE.Vector3(0, 0.045, 0.66); return g;
+  },
+  motosserra(c, glow) { const g = BUILDERS.espada(c, glow); g.scale.set(1.1, 1, 1.05); return g; },
+  espada_energia(c, glow) { return BUILDERS.espada(c, glow); },
+  lanca_granadas(c, glow) { return BUILDERS.lancafoguetes(c, glow); },
   varinha(c, glow) {
     const g = new THREE.Group();
     g.add(cyl(0.012, 0.005, 0.32, mat(c.handle, { rough: 0.6 })));
@@ -407,6 +421,7 @@ const GRIPS = {
   escopeta: [0, -0.01, -0.15], arco: [0, 0, 0.12], besta: [0, -0.03, -0.1],
   granada: [0, 0, 0.05], molotov: [0, 0, 0.07], dinamite: [0, 0, 0.06], c4: [0, 0, 0.06], fumaca: [0, 0, 0.06],
   bazuca: [0, -0.1, 0], lancafoguetes: [0, -0.12, -0.05],
+  fuzil_plasma: [0, -0.05, -0.03], espada_energia: [0, 0, -0.1], lanca_granadas: [0, -0.12, -0.05],
 };
 
 /** Cria o objeto 3D da arma (procedural, imagem 2D ou modelo importado). Origem = empunhadura. */

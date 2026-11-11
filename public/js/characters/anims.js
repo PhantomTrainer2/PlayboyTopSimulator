@@ -14,6 +14,7 @@ import { combatAnims } from './combatAnims.js'; // V7 (44): ataques por arma, re
 import { serviceAnims } from './serviceAnims.js';
 import { clinicAnims } from './clinicAnims.js'; // V7 (W2j, 30): médico, enfermeira, cirurgia, recepção, sala de espera, cadeira de rodas
 import { clubAnims } from './clubAnims.js'; // V7 (W2e, 38): DJ mixando e segurança parado // V7 (W1b, 34/36/37): comer, beber, servir, cozinhar, caixa
+import { warAnims } from './warAnims.js'; // V7 (Z, 45): guerra genérica (tiro em atividade, recarga)
 import { activityAnims } from './activityAnims.js'; // V7 (V2, bloco 3): varrer, rezar e treinar espada (Japão feudal)
 import { horrorSceneAnims, HN_EXPR } from './horrorSceneAnims.js'; // V7 (T, 20/22): gente perturbada, cenas de morte em loop, enforcados
 
@@ -548,6 +549,7 @@ serviceAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT });
 clinicAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT }); // V7 (W2j, 30)
 clubAnims(A, { merge, fin, ft, SB, blinkAt });
 activityAnims(A, { merge, fin, ft, SB, blinkAt });
+warAnims(A, { merge, fin, ft, SB, blinkAt }); // V7 (Z, 45): soldado atirando em atividade parada e recarga
 
 export const ANIMS = A;
 /** Assento com braços (poltrona, sofá, trono, cadeira de escritório/de rodas) → antebraços apoiados; senão mãos nas coxas (V5, 27).
@@ -624,6 +626,7 @@ export const EXPR = {
   rage: { brows: -0.9, inner: -1.2, lid: 1.18, low: 0.45, smile: -0.7, open: 0.85, wide: 1.2, teeth: true, sneer: 0.9, vein: 1, pupil: 0.6, blush: 0.45 },
   dizzy: { brows: 0.25, inner: 0.55, lid: 0.62, low: 0.2, smile: -0.2, open: 0.22, wide: 0.95, asym: 0.6, browAsym: 0.5, cross: 1, sweat: 0.3 },
   drunk: { brows: 0.1, inner: 0.35, lid: 0.5, low: 0.35, smile: 0.35, open: 0.12, wide: 1.05, asym: 0.75, blush: 0.85, browAsym: 0.3 },
+  smirk: { brows: 0.1, inner: -0.05, lid: 0.8, low: 0.4, smile: 0.5, open: 0, wide: 1, asym: 1, browAsym: 0.5, blush: 0.1 }, // V7 Z: deboche (sorriso torto)
 };
 Object.assign(EXPR, COND_EXPR); // V5 (112): sick, tired, cold, hot
 Object.assign(EXPR, HX_EXPR); // V5 (W): grito, sorriso arreganhado, olhar vazio dos monstros

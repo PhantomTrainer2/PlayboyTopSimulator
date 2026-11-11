@@ -11,6 +11,7 @@ import { WEAPON_INFO } from '../catalog.js';
 import { drawFairyWings } from './race.js';
 import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
 import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
+import { WAR_HATS, WAR_BACKS, WAR_GUNS, drawWarHat, drawWarBack, drawWarGun } from './war.js'; // V7 (45): capacete, mochila de energia e armas de guerra
 import { HEALTH_HATS, drawHealthHat, drawStethoscope } from './health.js'; // V7 (W2j, 30): touca cirúrgica, curativo, estetoscópio
 
 const DEG = Math.PI / 180;
@@ -66,7 +67,7 @@ export function drawHat(S, HC, phase) {
   const H = HC.H;
   const cd = S.pr(HC.c).d;
   const at = y => HC.at(y);
-  const metal = id.startsWith('helmet') || id === 'crown' || id === 'tiara';
+  const metal = id.startsWith('helmet') || id.startsWith('war_helmet') || id === 'crown' || id === 'tiara';
   const m = metal ? 'metal' : id === 'straw' ? 'canvas' : id === 'hood' || id === 'hijab' || id === 'turban' ? 'wool' : 'wool';
   if (phase === 'back') {
     // kabuto: shikoro (aba de placas que protege a nuca e os lados) — atrás da cabeça
@@ -103,6 +104,7 @@ export function drawHat(S, HC, phase) {
   if (SERVICE_HATS.has(id)) { drawServiceHat(S, HC, id, col, { crown, band, dome, boxOf, paintCloth }); return; }
   if (HEALTH_HATS.has(id)) { drawHealthHat(S, HC, id, col, { crown, band, dome, boxOf, paintCloth }); return; } // V7 (W2j, 30)
   if (CLUB_HATS.has(id)) { drawClubHat(S, HC, id, col, { band }); return; } // V7 (W2i, 38): faixa de LED de balada
+  if (WAR_HATS.has(id)) { drawWarHat(S, HC, id, col, { crown, band }); return; } // V7 (45): capacete de guerra
   switch (id) {
     case 'cap': case 'cap_back': case 'police_cap': {
       const dir = id === 'cap_back' ? -1 : 1;
@@ -111,7 +113,9 @@ export function drawHat(S, HC, phase) {
       const brimP = brim.map(p => ({ x: p.x, y: p.y + p.d * 0.22 }));
       const brimD = S.pr(HC.P3(0, 0.2, dir * 1.6)).d;
       if (brimD < cd) drawBrim(brimP);
-      if (id === 'police_cap') { crown([{ y: 0.22, hw: 1.08, zf: 1.05, zb: 1.05 }, { y: 0.42, hw: 1.18, zf: 1.15, zb: 1.15 }, { y: 0.56, hw: 1.22, zf: 1.2, zb: 1.2 }]); band(0.22, 0.3, 0.12, '#14161c'); }
+      // V7 Rostos 11b (fv 2): quepe segue o crânio (larguras fixas davam uma aba de bico em perfil)
+      if (id === 'police_cap' && HC.f?.fv === 2) { const pa = y => HC.at(y); crown([{ y: 0.22, hw: pa(0.22)[1] + 0.1, zf: pa(0.22)[2] + 0.1, zb: pa(0.22)[3] + 0.1 }, { y: 0.42, hw: pa(0.42)[1] + 0.12, zf: pa(0.42)[2] + 0.12, zb: pa(0.42)[3] + 0.12 }, { y: 0.56, hw: pa(0.56)[1] * 0.8 + 0.1, zf: pa(0.56)[2] * 0.8 + 0.1, zb: pa(0.56)[3] * 0.8 + 0.1 }]); band(0.22, 0.3, 0.12, '#14161c'); }
+      else if (id === 'police_cap') { crown([{ y: 0.22, hw: 1.08, zf: 1.05, zb: 1.05 }, { y: 0.42, hw: 1.18, zf: 1.15, zb: 1.15 }, { y: 0.56, hw: 1.22, zf: 1.2, zb: 1.2 }]); band(0.22, 0.3, 0.12, '#14161c'); }
       else { const d = dome(S, HC, 0.2, 0.22); paintCloth(S, d, col, 'cotton', boxOf(HC.outline(0.22, 1, 0.2).L.concat(HC.outline(0.22, 1, 0.2).R)), { seed: 2 }); }
       if (brimD >= cd) drawBrim(brimP);
       if (id === 'police_cap' && HC.cos > 0.2) { const p = HC.surf(0, 0.38, 0.35); const ctx = S.ctx; ctx.fillStyle = '#d9b04a'; ctx.beginPath(); ctx.arc(p.x, p.y, H * 0.03, 0, Math.PI * 2); ctx.fill(); }
@@ -130,7 +134,9 @@ export function drawHat(S, HC, phase) {
       const a0 = at(0.24);
       const outer = ring(S, HC, 0.24, a0[1] + 0.5, (a0[2] + a0[3]) / 2 + 0.5, { lift: a => Math.pow(Math.abs(Math.sin(a)), 2) * 0.05, n: 40 });
       drawBrim(outer);
-      crown([{ y: 0.24, hw: a0[1] + 0.1, zf: a0[2] + 0.1, zb: a0[3] + 0.1 }, { y: 0.4, hw: a0[1] + 0.08, zf: a0[2] + 0.08, zb: a0[3] + 0.08 }, { y: 0.48, hw: a0[1] + 0.05, zf: a0[2] + 0.05, zb: a0[3] + 0.05 }], col);
+      // V7 Rostos 11b (fv 2): copa acompanha o crânio e fecha no topo (antes era um cilindro reto que parecia caixa)
+      const pc = HC.f?.fv === 2 ? [{ y: 0.24, hw: a0[1] + 0.1, zf: a0[2] + 0.1, zb: a0[3] + 0.1 }, { y: 0.38, hw: a0[1] + 0.08, zf: a0[2] + 0.08, zb: a0[3] + 0.08 }, { y: 0.46, hw: a0[1] + 0.04, zf: a0[2] + 0.04, zb: a0[3] + 0.04 }, { y: 0.5, hw: a0[1] * 0.5, zf: a0[2] * 0.5, zb: a0[3] * 0.5 }] : [{ y: 0.24, hw: a0[1] + 0.1, zf: a0[2] + 0.1, zb: a0[3] + 0.1 }, { y: 0.4, hw: a0[1] + 0.08, zf: a0[2] + 0.08, zb: a0[3] + 0.08 }, { y: 0.48, hw: a0[1] + 0.05, zf: a0[2] + 0.05, zb: a0[3] + 0.05 }];
+      crown(pc, col);
       band(0.24, 0.31, 0.11, '#2a1a10');
       break;
     }
@@ -225,10 +231,12 @@ export function drawHat(S, HC, phase) {
     }
     case 'helmet_knight': case 'helmet_open': case 'helmet_viking': case 'helmet_tactical': {
       const full = id === 'helmet_knight';
-      const yCut = full ? -0.52 : id === 'helmet_tactical' ? 0.06 : 0.0;
+      // V7 Rostos 11b (fv 2): elmos abertos descem até a nuca (antes havia fresta entre a borda e o pescoço)
+      const yCut = full ? -0.52 : id === 'helmet_tactical' ? 0.06 : (HC.f?.fv === 2 ? -0.12 : 0.0);
       const inf = id === 'helmet_tactical' ? 0.32 : 0.26;
       const o = HC.outline(inf, 1, yCut);
-      const build = full ? headPath(HC, inf) : dome(S, HC, yCut, inf);
+      // V7 Rostos 11b (fv 2): elmo de cavaleiro em anéis que seguem o crânio (antes headPath virava cúpula solta à frente em perfil)
+      const build = full ? (HC.f?.fv === 2 ? loftPath(loftEdges(S, HC, [-0.56, -0.42, -0.22, 0, 0.2, 0.38, 0.5, 0.6].map(y => { const a = HC.at(Math.max(y, -0.5)), k = y > 0.5 ? 0.78 : 1; return { y, hw: (a[1] + inf) * k, zf: (a[2] + inf) * k, zb: (a[3] + inf) * k }; })), 0.05) : headPath(HC, inf)) : dome(S, HC, yCut, inf);
       const b = boxOf([...o.L, ...o.R]);
       paintCloth(S, build, col, id === 'helmet_tactical' ? 'canvas' : 'metal', b, { seed: 4, after: c => {
         if (full && HC.cos > 0.05) {
@@ -269,7 +277,10 @@ export function drawHat(S, HC, phase) {
       if (HC.cos > -0.3) {
         const gold = '#d9b04a';
         for (const s of [-1, 1]) {
-          const pts = [HC.P(s * 0.08, 0.3, 1.02), HC.P(s * 0.4, 0.55, 1.08), HC.P(s * 0.62, 0.95, 1.0), HC.P(s * 0.7, 1.15, 0.92), HC.P(s * 0.55, 0.9, 0.98), HC.P(s * 0.28, 0.48, 1.0)];
+          // V7 face5 (fv 2): a base do chifre assenta na frente real do crânio (antes z fixo 1,02 ficava no ar)
+          const zf = y => HC.f?.fv === 2 ? Math.max(0.2, HC.at(y)[2]) + 0.04 : null;
+          const z1 = zf(0.3) ?? 1.02, z2 = zf(0.55) ?? 1.08, z3 = zf(0.48) ?? 1.0;
+          const pts = [HC.P(s * 0.08, 0.3, z1), HC.P(s * 0.4, 0.55, z2), HC.P(s * 0.62, 0.95, 1.0), HC.P(s * 0.7, 1.15, 0.92), HC.P(s * 0.55, 0.9, 0.98), HC.P(s * 0.28, 0.48, z3)];
           const ctx = S.ctx; ctx.beginPath(); roundedPoly(ctx, pts, true); ctx.fillStyle = gold; ctx.fill();
           ctx.save(); ctx.clip(); metalSheen(S, boxOf(pts), gold); ctx.restore(); outline(ctx, S, gold, 0.8);
         }
@@ -699,6 +710,7 @@ export function drawBackItem(S, phase) {
   const id = it.id, col = it.color;
   const fv = backItemDepth(S);
   const behind = fv > -0.1;
+  if (WAR_BACKS.has(id)) { drawWarBack(S, phase, id, col, behind); return; } // V7 (45): mochila de energia
   // straps na frente (mochila) — fase 'front'
   if (phase === 'front') {
     if (id === 'backpack' && fv > 0.1) {
@@ -899,6 +911,7 @@ export function weaponShape(S, type, g, t, color, { sheathed = false } = {}) {
       break;
     }
     case 'gun': {
+      if (WAR_GUNS.has(type)) { drawWarGun(S, type, { P, flatFill, L, w, col: metal }); break; } // V7 (45): fuzil de plasma e lança-granadas
       const long = L > 0.2;
       const bodyCol = dark;
       if (type === 'crossbow' || type === 'handcrossbow' || type === 'heavycrossbow') { flatFill([P(-0.02, -w), P(L, -w * 0.7), P(L, w * 0.7), P(-0.02, w)], wood); ctx.strokeStyle = '#7a7f86'; ctx.lineWidth = w; ctx.beginPath(); const a = P(L * 0.85, -w * 6), b = P(L * 0.85, w * 6); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(P(L * 0.95, 0).x, P(L * 0.95, 0).y, b.x, b.y); ctx.stroke(); break; }

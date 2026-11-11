@@ -4,23 +4,34 @@ import { app, add3, sectionEdges } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, sat, smoothPath, roundedPoly, cylShade, rimLight, outline, norm, lum, innerShadow } from './util.js';
 import { shadeToonHead, drawToonFace } from './toonFace.js'; // V7 (46): rosto Anime/Toon
 
+// V7 Z (fv 2): ajuste por formato do rosto (mandíbula, queixo, maçãs e altura). Só a receita nova usa.
+const FV2_SHAPE = {
+  oval: {}, round: { cheek: 1.06, y: 0.97 }, square: { jaw: 1.14, chin: 1.1 }, heart: { jaw: 0.8, chin: 0.8, cheek: 1.05 },
+  long: { y: 1.1 }, diamond: { cheek: 1.12, jaw: 0.78, chin: 0.86 }, triangle: { jaw: 1.22, cheek: 0.92 },
+  pear: { jaw: 1.2, cheek: 0.9, chin: 1.05 }, vshape: { jaw: 0.72, chin: 0.66, cheek: 1.02 },
+};
 // níveis da cabeça: [y (×H a partir do centro), meia-largura (×W/2), frente (×D/2), costas (×D/2)]
 // crânio arredondado (mais largo acima das orelhas), maçãs do rosto, ângulo da mandíbula e queixo
 function headLevels(D, f) {
   const fs = D.fs;
-  const jaw = fs.jaw * (0.84 + 0.32 * f.jaw) * (1 + D.fa * 0.14) * (1 + D.fem * -0.04);
-  const chin = fs.chin * (0.8 + 0.4 * f.chin) * (1 + D.fa * 0.25);
-  const cheek = fs.cheek * (0.97 + 0.06 * f.cheekbones) * (1 + D.fa * 0.05);
+  const v2 = f.fv === 2, K = v2 ? (FV2_SHAPE[f.shape] || {}) : {};
+  const jaw = fs.jaw * (v2 ? 0.6 + 0.62 * f.jaw : 0.84 + 0.32 * f.jaw) * (K.jaw || 1) * (1 + D.fa * 0.14) * (1 + D.fem * -0.04);
+  const chin = fs.chin * (v2 ? 0.6 + 0.8 * f.chin : 0.8 + 0.4 * f.chin) * (K.chin || 1) * (1 + D.fa * 0.25);
+  const cheek = fs.cheek * (v2 ? 0.9 + 0.2 * f.cheekbones : 0.97 + 0.06 * f.cheekbones) * (K.cheek || 1) * (1 + D.fa * 0.05);
   // perfil: testa inclinada, arcada da sobrancelha, órbita recuada, maxila/lábios à frente, queixo, sob o queixo
-  return [
+  const lv = [
     [0.5, 0.18, 0.18, 0.3], [0.46, 0.56, 0.48, 0.72], [0.36, 0.84, 0.72, 0.95], [0.22, 0.96, 0.86, 1.02], [0.12, 0.99, 0.95, 1.0],
     [0.02, 1.0, 0.9, 0.97], [-0.08, 0.98 * cheek, 0.94, 0.88], [-0.18, lerp(0.95 * cheek, jaw, 0.35), 0.95, 0.7], [-0.29, lerp(0.92 * cheek, jaw, 0.85), 0.97, 0.42],
     [-0.37, jaw * 0.95, 0.93, 0.24], [-0.45, lerp(jaw, chin, 0.62), 0.9, 0.1], [-0.5, chin * 0.85, 0.68, 0.06],
   ];
+  if (K.y) for (const row of lv) row[0] *= K.y; // V7 Z: rosto mais alto ou baixo por formato
+  // V7 face4 (fv 2): contorno do preset — largura da cabeça (hw) e altura do rosto (fh); 1 = como antes
+  if (v2 && (f.hw !== 1 || f.fh !== 1)) for (const row of lv) { row[0] *= f.fh || 1; row[1] *= f.hw || 1; row[3] *= f.hw || 1; }
+  return lv;
 }
 
 /** V7 (46): cabeça toon — crânio mais cheio, rosto mais achatado na frente, mandíbula/queixo mais suaves e finos. */
-function toonLevels(lv, D) {
+function toonLevels(lv, D, v2 = false) {
   const soft = 0.9 + 0.07 * (1 - D.fem);
   for (const row of lv) {
     const y = row[0];
@@ -30,19 +41,31 @@ function toonLevels(lv, D) {
   }
   // queixo mais curto (rosto de baixo menor = mais jovem/delicado)
   for (const row of lv) if (row[0] < -0.25) row[0] = -0.25 + (row[0] + 0.25) * 0.86;
+  // V7 face11 (fv 2): quinas da mandíbula arredondadas — a largura (hw e costas) de cada nível da mandíbula vira média com
+  // os vizinhos (1-2-1); os extremos (topo e queixo) ficam. Sem isso, Triângulo largo, Bruto, Durão e Rude tinham aba chapada.
+  if (v2) {
+    const hw = lv.map(r => r[1]), bk = lv.map(r => r[3]);
+    for (let i = 6; i <= 10; i++) { lv[i][1] = 0.25 * hw[i - 1] + 0.5 * hw[i] + 0.25 * hw[i + 1]; lv[i][3] = 0.25 * bk[i - 1] + 0.5 * bk[i] + 0.25 * bk[i + 1]; }
+  }
 }
 
 /** Contexto geométrico da cabeça para o quadro atual. */
+/** V7 face5 (fv 2, toon): cabeça ~12% maior na pintura. Escala em torno do ponto de encaixe do pescoço (J.neckTop),
+ *  então o pescoço e os ombros (rig.js: shY) não mudam; só a malha e a pintura da cabeça crescem. headH não muda. */
+export const HEAD_SCALE_V2 = 1.12;
 export function makeHead(S) {
   const { D, J, pr, r } = S;
   const f = r.face;
-  const H = D.headH, W = D.headW, Dp = D.headD;
-  const Rh = J.Rh, c = J.head;
+  const v2Scale = f.fv === 2 && S.toon ? HEAD_SCALE_V2 : 1;
+  const k = v2Scale;
+  const H = D.headH * k, W = D.headW * k, Dp = D.headD * k;
+  const Rh = J.Rh;
+  const c = k === 1 ? J.head : J.neckTop.map((v, i) => v + k * (J.head[i] - v));
   const fwd = app(Rh, [0, 0, 1]);
   const yawH = Math.atan2(fwd[0], fwd[2]);
   const thh = S.theta - yawH;
   const lv = headLevels(D, f);
-  if (S.toon) toonLevels(lv, D);
+  if (S.toon) toonLevels(lv, D, f.fv === 2);
   const HC = { c, Rh, H, W, Dp, yawH, thh, lv, f, cos: Math.cos(thh), sin: Math.sin(thh) };
   HC.P3 = (x, y, z) => add3(c, app(Rh, [x * W / 2, y * H, z * Dp / 2]));
   HC.P = (x, y, z) => pr(HC.P3(x, y, z));
@@ -864,7 +887,16 @@ function marksOver(S, HC) {
 }
 function exprExtras(S, HC, E) {
   const { ctx } = S;
-  if (E.tears && HC.cos > 0.2) {
+  if (E.tears && HC.cos > 0.2 && S.r?.face?.fv === 2) {
+    // V7 Z3 (fv 2): lágrima de verdade (gota azulada e grossa sob o olho) em vez de risco fino
+    for (const s of [-1, 1]) {
+      const a = HC.surf(s * 0.3, -0.07, 0.03);
+      if (a.vis < 0.2) continue;
+      const R = HC.H * 0.03 * (E.tears || 0.6);
+      ctx.fillStyle = 'rgba(150,200,255,0.85)';
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.bezierCurveTo(a.x + R, a.y + R * 1.2, a.x + R * 0.6, a.y + R * 4.5, a.x, a.y + R * 4.8); ctx.bezierCurveTo(a.x - R * 0.6, a.y + R * 4.5, a.x - R, a.y + R * 1.2, a.x, a.y); ctx.fill();
+    }
+  } else if (E.tears && HC.cos > 0.2) {
     for (const s of [-1, 1]) {
       const a = HC.surf(s * 0.3, -0.04, 0.03), b = HC.surf(s * 0.36, -0.22, 0.03);
       if (a.vis < 0.2) continue;
