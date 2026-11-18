@@ -164,13 +164,21 @@ export async function prewarm(app, asset) {
     const { scene } = await app.assets.loadModel(asset.url, asset.name);
     // mesmas flags do token (tokenView): as variantes de sombra são parte dos programas que o token usaria
     scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    // K4: o token real recebe os remendos de molhado (ws2b) e tingimento (tp1) em 'model.loaded' ANTES do 1º quadro;
+    // sem o mesmo evento aqui, o aquecimento compilava a variante sem remendo e o 1º token compilava a outra (~1 s).
+    // A vista é de mentira (não entra na cena); os ouvintes são protegidos por try/catch.
+    app.scenes.emit?.('model.loaded', { id: '__warm_model__', e: { kind: 'token', id: '__warm_model__' }, model: scene, mesh: null });
     await app.scenes.warmObject(scene);
   } catch (err) { console.warn('[modelo 3D] pré-aquecimento', err); }
 }
 
-/** Dados de mídia do token a partir de um modelo da biblioteca. */
-export function modelMedia(asset) {
-  return { type: 'model', v: 1, url: asset.url, name: asset.name, assetId: asset.id, states: asset.model?.states || [] };
+/**
+ * Dados de mídia do token a partir de um modelo da biblioteca. `prev` é a mídia que sai: se for o boneco procedural,
+ * ela fica em `fallback` para voltar a ele se o modelo for removido da mesa (o servidor usa isso em asset.delete).
+ */
+export function modelMedia(asset, prev = null) {
+  const fallback = prev?.type === 'doll' ? { type: 'doll', recipe: prev.recipe || {} } : (prev?.type === 'model' ? prev.fallback : null);
+  return { type: 'model', v: 1, url: asset.url, name: asset.name, assetId: asset.id, states: asset.model?.states || [], ...(fallback ? { fallback } : {}) };
 }
 
 /** Tamanho do token: altura = estatura do modelo (1,75 m se as unidades forem estranhas). */
@@ -184,16 +192,17 @@ export function modelSize(asset) {
 /** Aplica um modelo da biblioteca: a um token existente, à ficha (ator) ou cria um token novo. */
 export async function applyModel(app, asset, { tokenId = null, actorId = null, position = null } = {}) {
   const st = app.store;
-  const media = modelMedia(asset), size = modelSize(asset);
+  const size = modelSize(asset);
   const collider = { radius: 0.25, height: size[1] };
   if (tokenId) {
     const e = st.entity(tokenId);
     if (!e) throw new Error('token não encontrado');
     if (app.perms?.canCustomize && !app.perms.canCustomize(e)) throw new Error('🔒 Aparência travada pelo mestre.');
-    await st.updateEntity(tokenId, { media, size, collider: { ...(e.collider || {}), ...collider } });
+    await st.updateEntity(tokenId, { media: modelMedia(asset, e.media), size, collider: { ...(e.collider || {}), ...collider } });
     return;
   }
   const aId = actorId && (st.ownsActor ? st.ownsActor(st.actor(actorId)) : st.isGM) ? actorId : null;
+  const media = modelMedia(asset, aId ? st.actor(aId)?.tokenMedia : null);
   if (aId) await st.updateActor(aId, { tokenMedia: media, tokenSize: size }).catch(() => { });
   if (!st.isGM && !aId) throw new Error('Crie sua ficha primeiro (aba Fichas) para colocar seu personagem.');
   const ent = createEntity('token', {

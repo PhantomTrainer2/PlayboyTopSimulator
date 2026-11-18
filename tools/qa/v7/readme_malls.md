@@ -16,15 +16,18 @@
 - **Escada rolante animada e que carrega personagens.** Os degraus andam para cima e a escada leva quem está em cima
   dela: um personagem parado na escada sobe sozinho até o andar de cima, no ritmo dos degraus (0,45 m/s, uns 14 s).
   Se o jogador anda, o que ele caminha soma ao que a escada leva (subindo, sobe mais rápido; descendo, desce mais
-  devagar). Enquanto você arrasta o próprio token na escada, ela não mexe nele; ao soltar, ele segue. Não leva quem está
+  devagar). Quando você solta o token, o que a escada levou durante o arrasto entra aos poucos (0,5 m/s), sem salto. Enquanto você arrasta o próprio token na escada, ela não mexe nele; ao soltar, ele segue. Não leva quem está
   caído, dormindo, morto, em veículo ou montaria, nem quem está em combate. Um personagem sem dono (do mestre) também
-  é levado. **Limitação atual:** no topo das escadas do shopping há uma parede na borda do vão do andar de cima, entre o
-  fim da rampa e o patamar; a escada para o personagem na rampa, antes da parede (ele não atravessa nem fica preso). Cada
-  escada é desenhada em uma só malha, o que deixa a cena mais leve.
+  é levado. No topo, o personagem chega ao andar de cima (a parede que parava a subida foi cortada nesta rodada: o
+  corte da parede do vão nunca tinha funcionado). Cada escada é desenhada em uma só malha, o que deixa a cena mais leve.
+- **Estacionamento na cobertura (shopping médio e grande).** Um piso de cobertura com mureta, uma guarita com segurança,
+  uma fileira de vagas numeradas e carros parados nas vagas. A escada da cobertura sobe por baixo da laje até o topo (o
+  poço da laje fica aberto só sobre o lance). Pelo elevador, a cabine da cobertura aparece como "Ir à cobertura
+  (estacionamento)". Um carro que desce ao chão volta ao andar térreo.
 - **Mais leve dentro do prédio.** Quando você está dentro de um shopping (ou de outro prédio de vários andares), só o
   andar em que você está e os vizinhos de cima e de baixo são desenhados. Além disso, no mesmo andar, o que está a
   mais de 24 m de você também some. Os demais andares somem até você sair do prédio.
 
-**Ainda não tem:** estacionamento, escada rolante que chega ao andar de cima pelo patamar (hoje para na parede do vão), shopping de 90×70 m, shopping médio como
-lote na cidade, shopping dentro das cidades grandes, loja âncora (supermercado ou loja de departamento), praça infantil,
-vestiário na academia, seguranças patrulhando, fila na bilheteria do cinema e famílias.
+- **Pessoas no shopping.** Dois seguranças de pé no corredor da frente (1º e último andar), um faxineiro com carrinho de limpeza na praça de alimentação do térreo e uma fila de 5 a 8 pessoas na bilheteria do cinema.
+
+**Ainda não tem:** shopping de 90×70 m, shopping médio como lote na cidade, shopping dentro das cidades grandes, loja âncora (supermercado ou loja de departamento), praça infantil, vestiário na academia, treino com halteres e famílias. (Desempenho e pessoas: ver agents.md, seções "Shopping 5", "Shopping 6" e "Shopping 7".)

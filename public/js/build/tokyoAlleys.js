@@ -3,7 +3,7 @@
 // nas duas paredes que dão para o beco, chōchin pendurados, fios cruzando o céu, uma estátua ou gato de pedra e, às
 // vezes, um santuário pequeno escondido (torii + lanternas de pedra). Também põe poças na rua e semáforos nas esquinas.
 // Tudo com primitivas que já existem (sem geometria nova por quadro) e com um teto por mapa (desempenho).
-import { r3 } from '../engine/generators.js';
+import { r3, overlap } from '../engine/generators.js';
 import { cityItem as item } from './city.js';
 import { createEntity } from '../shared/entities.js';
 
@@ -131,15 +131,6 @@ export function tokyoTrafficLights(ctx, put) {
   return n;
 }
 
-/** Algum trecho de rua (faixa de carros, com calçada não) cobre a caixa x0..x1, z0..z1? */
-function onRoad(segs, x0, x1, z0, z1) {
-  for (const s of segs) {
-    const [ax0, ax1, az0, az1] = s.axis === 'x' ? [s.a, s.b, s.c - s.w / 2, s.c + s.w / 2] : [s.c - s.w / 2, s.c + s.w / 2, s.a, s.b];
-    if (x1 > ax0 && x0 < ax1 && z1 > az0 && z0 < az1) return true;
-  }
-  return false;
-}
-
 /**
  * V8 (Tóquio vivo, passo 3): corvos nos fios dos postes, tampas de bueiro com vapor, santuário de beira de rua,
  * fileira de pachinko na frente de um arcade (com jogadores sentados) e um trem parado ao lado da estação.
@@ -150,6 +141,8 @@ export function tokyoLife(ctx, put, facadeAt, FACE) {
   const { ents, R, segs, built, F } = ctx;
   const si = ctx.si ?? 1;
   const st = { crows: 0, manholes: 0, shrines: 0, pachinko: 0, players: 0, trains: 0 };
+  // ponto livre de prédios (com folga de 0,6 m): gente nova não nasce dentro de loja
+  const free = (x, z) => !built.some(q => q.rect && x > q.rect.x0 - 0.6 && x < q.rect.x1 + 0.6 && z > q.rect.z0 - 0.6 && z < q.rect.z1 + 0.6);
   // corvos: em cima da travessa dos postes (cada grupo de 3 a 5 pássaros é uma malha)
   const crowCap = [2, 4, 5][si] ?? 4;
   for (const e of R.shuffle(ents.filter(q => q.primitive === 'pack:utility-pole' && q.position))) {
@@ -170,16 +163,37 @@ export function tokyoLife(ctx, put, facadeAt, FACE) {
   }
   // santuário de beira de rua (hokora) no passeio, entre os prédios
   const shrCap = [1, 2, 2][si] ?? 2;
+  const shrinePos = [];
   for (let t = 0; st.shrines < shrCap && t < 60; t++) {
     const s = R.pick(segs.filter(q => q.axis === 'x' && !q.river)); if (!s) break;
     const sd = R.chance(0.5) ? 1 : -1, x = R.range(s.a + 8, s.b - 8), z = s.c + sd * (s.w / 2 + 2.6);
-    if (put(ctx, 'hokora', x, 0.06, z, sd > 0 ? Math.PI : 0, {}, 0.1)) st.shrines++;
+    if (put(ctx, 'hokora', x, 0.06, z, sd > 0 ? Math.PI : 0, {}, 0.1)) { st.shrines++; shrinePos.push({ x, z, sd }); }
+  }
+  // V8 (passo 4): gente parada no santuário — um idoso rezando e um turista de câmera, em frente ao hokora
+  for (const sh of shrinePos.slice(0, 2)) {
+    const zf = sh.z - sh.sd * 1.5;
+    if (!free(sh.x - 0.5, zf) || !free(sh.x + 0.5, zf)) continue;
+    if (F.add(sh.x - 0.55, 0.06, zf, { role: 'citizen', age: 'elder', facing: Math.PI / 2 + (sh.sd > 0 ? Math.PI : 0), name: `${F.first(true)} (idosa)` })) st.people = (st.people || 0) + 1;
+    if (F.add(sh.x + 0.55, 0.06, zf, { role: 'tourist', facing: sh.sd > 0 ? Math.PI : 0 })) st.people = (st.people || 0) + 1;
+  }
+  // V8 (passo 4): harajuku parados na esquina de um cruzamento e um entregador junto da calçada (uma pessoa por esquina)
+  for (const role of ['harajuku', 'delivery']) {
+    for (let t = 0; t < 30; t++) {
+      const s = R.pick(segs.filter(q => !q.river)); if (!s) break;
+      const u = R.range(0.1, 0.9), along = s.a + (s.b - s.a) * u, side = R.chance(0.5) ? 1 : -1;
+      const off = s.w / 2 + 1.0;
+      const x = s.axis === 'x' ? along : s.c + side * off, z = s.axis === 'x' ? s.c + side * off : along;
+      if (!free(x, z)) continue;
+      if (F.add(x, 0.06, z, { role, facing: R.range(-Math.PI, Math.PI) })) st.people = (st.people || 0) + 1;
+      break;
+    }
   }
   // pachinko: fileira de 6 máquinas no passeio, na frente de um arcade; jogadores sentados em banquetas do lado de fora
-  const pachCap = [1, 1, 2][si] ?? 1;
+  // V8 (passo 4): o prédio de pachinko (jp-pachinko, com letreiro e salão próprios) ou o fliperama (jp-arcade)
+  const pachCap = [1, 2, 3][si] ?? 2;
   for (const p of built) {
     if (st.pachinko >= pachCap) break;
-    if (p.it.kind !== 'jp-arcade' || !p.rect) continue;
+    if ((p.it.kind !== 'jp-pachinko' && p.it.kind !== 'jp-arcade') || !p.rect) continue;
     const face = FACE[p.side], alongX = p.side === 'S' || p.side === 'N';
     const [px, pz] = facadeAt(p, 0.5, 1.6);
     if (!put(ctx, 'pachinko-row', px, p.baseY, pz, face, { params: { n: 6, c: '#e8e4dc', glow: '#ff4fd8' } }, 0.1)) continue;
@@ -191,15 +205,67 @@ export function tokyoLife(ctx, put, facadeAt, FACE) {
       if (stool && R.chance(0.7)) { const tk = F.sit(stool, { role: 'customer', name: `${F.first(R.chance(0.5))} (jogador)` }); if (tk) st.players++; }
     }
   }
-  // trem parado ao lado da estação (paralelo à fachada, 2 m de passeio entre o prédio e o trem)
+  // estação: pátio com plataforma, guarda-corpo, trilho e um trem que anda de um lado ao outro (ver stationYard)
   for (const p of built) {
     if (st.trains >= 1) break;
     if (p.it.kind !== 'jp-station' || !p.rect) continue;
-    const alongX = p.side === 'S' || p.side === 'N';
-    const [tx, tz] = facadeAt(p, 0.5, 4.6);
-    const hx = alongX ? 6.2 : 1.5, hz = alongX ? 1.5 : 6.2;
-    if (onRoad(segs, tx - hx, tx + hx, tz - hz, tz + hz)) continue;
-    if (put(ctx, 'train-jp', tx, p.baseY, tz, alongX ? 0 : Math.PI / 2, { params: { l: 12 } }, 0.2)) st.trains++;
+    const y = stationYard(p, ctx);
+    if (!y) { st.yardMiss = (st.yardMiss || 0) + 1; continue; }
+    st.trains++;
+    st.yard = y.side;
+    const rot = y.horiz ? 0 : Math.PI / 2;
+    const at = s => [y.wx + y.ox * s, y.wz + y.oz * s];
+    const [px, pz] = at(1.25), [gx, gz] = at(2.6), [tx, tz] = at(4.0);
+    item(ents, 'platform-jp', px, p.baseY, pz, rot, { params: { l: y.len, w: 2.5 } });
+    item(ents, 'guard-jp', gx, p.baseY, gz, rot, { params: { l: y.len } });
+    item(ents, 'track-jp', tx, p.baseY, tz, rot, { params: { l: y.len } });
+    const L = Math.min(12, y.len - 4), amp = Math.max(0, y.hl - L / 2 - 0.5);
+    item(ents, 'train-jp', tx, p.baseY, tz, rot, { params: { l: L, amp: r3(amp) } });
+    ctx.occ.push({ x0: y.x0, x1: y.x1, z0: y.z0, z1: y.z1 });
+    // gente esperando na plataforma (de frente para a linha)
+    const face = Math.atan2(y.oz, y.ox);
+    for (const role of ['salaryman', 'salaryman', 'tourist']) {
+      const s = R.range(-y.hl + 2.5, y.hl - 2.5), [wx, wz] = at(1.0);
+      const x = y.horiz ? wx + s : wx, z = y.horiz ? wz : wz + s;
+      if (F && F.add(x, p.baseY, z, { role, facing: face })) st.waiting = (st.waiting || 0) + 1;
+    }
   }
   return st;
+}
+
+/**
+ * Pátio da estação (V8, passo 4): faixa de 6,6 m encostada numa parede da estação (a de trás, ou uma lateral), dentro
+ * do bloco e fora dos prédios e da rua. Dentro: plataforma (0–2,5 m da parede), guarda-corpo (2,6 m), trilho (3–5 m) e
+ * o trem (2,7–5,3 m). Devolve a geometria (wx/wz = centro da parede, ox/oz = direção para fora, hl = meia-largura,
+ * horiz) ou null se nenhuma das três faixas couber.
+ */
+export function stationYard(p, ctx) {
+  const r = p.rect, I = p.blk?.inner;
+  if (!I) return null;
+  const DEP = 6.6, OUT = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] }, OPP = { S: 'N', N: 'S', E: 'W', W: 'E' };
+  const cands = [OPP[p.side], ...(p.side === 'S' || p.side === 'N' ? ['E', 'W'] : ['S', 'N'])];
+  const used = (p.blk.used || []).filter(u => u !== r);
+  for (const side of cands) {
+    const [ox, oz] = OUT[side], horiz = side === 'S' || side === 'N';
+    let cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+    const hl = (horiz ? r.x1 - r.x0 : r.z1 - r.z0) / 2 + 2;
+    // a faixa só precisa encostar na parede: desliza ao longo dela para caber dentro do bloco
+    if (horiz) { if (I.x1 - I.x0 < 2 * hl) continue; cx = Math.min(Math.max(cx, I.x0 + hl), I.x1 - hl); }
+    else { if (I.z1 - I.z0 < 2 * hl) continue; cz = Math.min(Math.max(cz, I.z0 + hl), I.z1 - hl); }
+    // parede e faixa (x0..x1, z0..z1)
+    const wx = side === 'E' ? r.x1 : side === 'W' ? r.x0 : cx, wz = side === 'S' ? r.z1 : side === 'N' ? r.z0 : cz;
+    const e0 = 0, e1 = DEP;
+    const b = horiz
+      ? { x0: cx - hl, x1: cx + hl, z0: side === 'S' ? r.z1 + e0 : r.z0 - e1, z1: side === 'S' ? r.z1 + e1 : r.z0 - e0 }
+      : { x0: side === 'E' ? r.x1 + e0 : r.x0 - e1, x1: side === 'E' ? r.x1 + e1 : r.x0 - e0, z0: cz - hl, z1: cz + hl };
+    if (b.x0 < I.x0 - 1e-6 || b.x1 > I.x1 + 1e-6 || b.z0 < I.z0 - 1e-6 || b.z1 > I.z1 + 1e-6) continue;
+    const g = { x0: b.x0 - 0.2, x1: b.x1 + 0.2, z0: b.z0 - 0.2, z1: b.z1 + 0.2 };
+    if (used.some(u => overlap(g, u))) continue;
+    // caixas de objetos do próprio prédio (encostados na parede de trás) não vetam o pátio
+    const own = q => q.x0 > r.x0 - 1.2 && q.x1 < r.x1 + 1.2 && q.z0 > r.z0 - 1.2 && q.z1 < r.z1 + 1.2;
+    if (ctx.occ.some(q => overlap(g, q) && !own(q))) continue;
+    if (ctx.built.some(q => q !== p && q.rect && overlap(g, q.rect))) continue;
+    return { side, horiz, wx, wz, ox, oz, hl, len: r3(2 * hl), x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 };
+  }
+  return null;
 }

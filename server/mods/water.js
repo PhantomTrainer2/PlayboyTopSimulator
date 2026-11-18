@@ -59,6 +59,7 @@ export async function register(api) {
     const e = createEntity(raw.kind, raw);
     e.id = newId('e');
     sc.entities[e.id] = e;
+    if (e.kind === 'token') api.invLink?.markTokens(room); // V7 Z: índice de tokens por personagem (invlink.js)
     scheduleSave(room);
     broadcast(room, null, c => ((isGM(c) || sceneId === room.state.activeSceneId) && canSeeEntity(c, e) ? { t: 'entity.created', sceneId, entity: e, by: client.user.id } : null));
     return e;

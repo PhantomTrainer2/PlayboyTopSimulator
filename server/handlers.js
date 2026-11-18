@@ -1,7 +1,9 @@
 // Protocolo WebSocket: autenticação, permissões, filtragem (camada do mestre) e difusão.
 import { createEntity, createScene, ENTITY_KINDS, sceneDistance } from '../public/js/shared/entities.js';
-import { getRoom, hashSecret, newId, scheduleSave, saveRoomNow, saveListeners, BUILTIN_SYSTEMS } from './rooms.js';
-import { isRoomModelUrl } from './models3d.js'; // V7 (Z): jogador só usa modelo 3D da própria sala
+import fs from 'node:fs';
+import path from 'node:path';
+import { getRoom, hashSecret, newId, scheduleSave, saveRoomAsync, saveRoomIfDirty, saveListeners, BUILTIN_SYSTEMS, ASSETS_DIR, assetUrlInUse } from './rooms.js';
+import { isRoomModelUrl, MODEL_FOLDER } from './models3d.js'; // V7 (Z): jogador só usa modelo 3D da própria sala
 
 // avisa os mestres conectados que a mesa foi gravada em disco
 saveListeners.add(room => broadcast(room, null, c => (isGM(c) ? { t: 'room.saved', at: room.savedAt } : null)));
@@ -28,6 +30,53 @@ function setPath(obj, path, value) {
 function applyChanges(obj, changes) {
   for (const [k, v] of Object.entries(changes || {})) setPath(obj, k, v);
   return obj;
+}
+
+// V7 (Z): a mídia pedida em `key` ('media', 'tokenMedia'), lendo também as chaves com ponto ('media.url'), que o
+// setPath aceita. Assim o guarda de jogador não pode ser contornado por 'media.url' no lugar de 'media'.
+function mediaIn(obj, key) {
+  if (!obj || typeof obj !== 'object') return null;
+  let out = obj[key] && typeof obj[key] === 'object' ? { ...obj[key] } : null;
+  for (const [k, v] of Object.entries(obj)) {
+    if (k.startsWith(key + '.')) { out = out || {}; out[k.slice(key.length + 1).split('.')[0]] = v; }
+  }
+  return out;
+}
+/** Modelo 3D que não é da sala (jogador não pode usar). */
+const foreignModel = (room, m) => !!m && m.type === 'model' && !isRoomModelUrl(room, m.url);
+const FOREIGN_MSG = 'Jogador só usa modelo 3D importado nesta mesa';
+
+/** Aparência procedural que volta quando o modelo some: a guardada ao aplicar o modelo, ou um boneco padrão. */
+function proceduralFallback(media) {
+  const f = media?.fallback;
+  return f && f.type === 'doll' ? { type: 'doll', recipe: f.recipe && typeof f.recipe === 'object' ? f.recipe : {} } : { type: 'doll', recipe: {} };
+}
+
+/** Tokens e fichas que usavam o modelo removido voltam ao procedural (o cliente vê a mudança como qualquer outra). */
+function releaseModel(client, room, url) {
+  for (const [sceneId, scene] of Object.entries(room.state.scenes || {})) {
+    for (const e of Object.values(scene.entities || {})) {
+      if (e.kind !== 'token' || e.media?.type !== 'model' || e.media.url !== url) continue;
+      const before = clone(e);
+      e.media = proceduralFallback(e.media);
+      scheduleSave(room);
+      sendEntityUpdate(room, sceneId, before, e, { media: e.media }, { by: client.user.id });
+    }
+  }
+  for (const a of Object.values(room.state.actors || {})) {
+    if (a.tokenMedia?.type !== 'model' || a.tokenMedia.url !== url) continue;
+    const before = clone(a);
+    a.tokenMedia = proceduralFallback(a.tokenMedia);
+    scheduleSave(room);
+    sendActorChange(room, before, a, { tokenMedia: a.tokenMedia });
+  }
+}
+
+/** Apaga o arquivo do modelo só se nenhuma mesa o referencia mais (o arquivo é compartilhado pelo hash). */
+function dropModelFile(url) {
+  if (!/^\/assets\/[0-9a-f]{24}\.glb$/.test(String(url || ''))) return;
+  if (assetUrlInUse(url)) return;
+  try { fs.unlinkSync(path.join(ASSETS_DIR, path.basename(url))); } catch { /* já não existe */ }
 }
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 
@@ -65,6 +114,9 @@ const messageGuards = [];
 const entityChangeHooks = [];
 /** V7: fn(room, before, actor, changes) depois de qualquer alteração de ficha (sendActorChange). */
 const actorChangeHooks = [];
+/** V7 Z: fn(room) antes de a primeira pessoa entrar na sala (onHello, antes do welcome). Trabalho que mexe em muitas
+ *  entidades (migração do inventário, invlink.js) roda aqui, e não na primeira mensagem de jogo. */
+const roomOpenHooks = [];
 const runHooks = (list, ...args) => { for (const h of list) { try { h(...args); } catch (err) { console.warn('[gancho]', err?.message || err); } } };
 
 // ---------------------------------------------------------------- visibilidade
@@ -227,7 +279,7 @@ function playerMayChange(client, room, e, changes) {
     // aparência travada pelo mestre (padrão da mesa ou do token)
     if (keys.some(k => CUSTOM_KEYS.includes(top(k))) && !canCustomize(room, e)) return false;
     // V7 (Z): modelo 3D (GLB) só se for um dos modelos importados da mesa (nada de URL externa)
-    if ('media' in changes && changes.media?.type === 'model' && !isGM(client) && !isRoomModelUrl(room, changes.media.url)) return false;
+    if (foreignModel(room, mediaIn(changes, 'media'))) return false;
     // colisor do próprio token (criador de personagem): só tamanhos de corpo humano
     if (keys.some(k => k.startsWith('collider.'))) return false;
     if ('collider' in changes) {
@@ -307,6 +359,7 @@ handlers['entity.create'] = (client, room, msg) => {
       const okTemplate = e.kind === 'template';
       const okToken = e.kind === 'token' && room.state.settings.allowPlayerTokens !== false && e.actorId && ownsActor(client, room.state.actors[e.actorId]);
       if (!okTemplate && !okToken) throw new Error('Sem permissão para criar este objeto');
+      if (foreignModel(room, mediaIn(raw, 'media'))) throw new Error(FOREIGN_MSG); // V7 (Z)
       e.hidden = false;
       e.ownerIds = [client.user.id];
     }
@@ -746,6 +799,7 @@ handlers['actor.update'] = (client, room, msg) => {
   const changes = msg.changes || {};
   delete changes.id;
   if (!isGM(client)) { delete changes.ownerIds; delete changes.visibility; delete changes.barsPublic; delete changes.pubBars; }
+  if (!isGM(client) && foreignModel(room, mediaIn(changes, 'tokenMedia'))) throw new Error(FOREIGN_MSG); // V7 (Z)
   const before = clone(a);
   applyChanges(a, changes);
   scheduleSave(room);
@@ -1158,9 +1212,13 @@ handlers['asset.delete'] = (client, room, msg) => {
   const i = room.state.assets.findIndex(x => x.id === msg.id);
   if (i < 0) return;
   if (!isGM(client) && room.state.assets[i].ownerId !== client.user.id) throw new Error('Sem permissão');
-  room.state.assets.splice(i, 1);
+  const [gone] = room.state.assets.splice(i, 1);
+  // V7 (Z): modelo 3D removido: os tokens que o usavam voltam ao procedural e, se nenhuma mesa mais o usa, o arquivo sai do disco
+  const isModel = gone?.type === 'model' && gone.folder === MODEL_FOLDER;
+  if (isModel) releaseModel(client, room, gone.url);
   scheduleSave(room);
   broadcast(room, { t: 'asset.deleted', id: msg.id });
+  if (isModel) dropModelFile(gone.url);
 };
 
 // ---------------------------------------------------------------- biblioteca (armas, presets...)
@@ -1193,10 +1251,11 @@ handlers['lib.delete'] = (client, room, msg) => {
   broadcast(room, { t: 'lib.deleted', collection: col, id: msg.id });
 };
 
-// salvar agora (botão "💾" do mestre) — o servidor já salva sozinho a cada alteração
+// salvar agora (botão "💾" do mestre) — o servidor já salva sozinho; aqui só antecipa a gravação em segundo plano
+// (o aviso 'room.saved' chega quando o arquivo estiver no disco)
 handlers['room.save'] = (client, room) => {
   requireGM(client);
-  saveRoomNow(room);
+  saveRoomAsync(room);
   return { savedAt: Date.now() };
 };
 
@@ -1240,6 +1299,7 @@ export function handleConnection(ws, sessions) {
     const room = client.room;
     if (!room) return;
     room.clients.delete(client);
+    if (room.clients.size === 0) saveRoomIfDirty(room); // última pessoa saiu: não deixa alteração pendente
     if (client.session) sessions.delete(client.session);
     if (client.user) {
       const still = [...room.clients].some(c => c.user?.id === client.user.id);
@@ -1304,6 +1364,7 @@ function onHello(client, msg, sessions) {
     scheduleSave(room);
   }
 
+  if (roomOpenHooks.length) runHooks(roomOpenHooks, room);
   client.user = user;
   client.room = room;
   client.session = newId('t') + newId();
@@ -1365,7 +1426,7 @@ export async function loadServerMods() {
   const api = {
     handlers, broadcast, send, isGM, canSeeEntity, ownsEntity, ownsActor, playerMayChange, requireGM,
     applyChanges, applyEntityChanges, sendEntityUpdate, sendActorChange, actionChanges, runLinks,
-    scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, visibilityHooks, interactHooks, refKeys: REF_KEYS, isDeadToken, messageGuards, entityChangeHooks, actorChangeHooks, combatMoveCheck,
+    scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, visibilityHooks, interactHooks, refKeys: REF_KEYS, isDeadToken, messageGuards, roomOpenHooks, entityChangeHooks, actorChangeHooks, combatMoveCheck,
     scene: (room, sceneId) => room.state.scenes[sceneId] || null,
     postSystem: (room, text, userId = null) => {
       const out = { id: newId('m'), ts: Date.now(), userId, type: 'system', text: String(text).slice(0, 1000), speaker: { name: '⚙️' }, rollMode: 'public' };

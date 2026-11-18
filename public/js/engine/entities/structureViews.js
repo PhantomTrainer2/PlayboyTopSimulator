@@ -82,7 +82,9 @@ export class WallView {
     this.update(e);
   }
   get pickables() { return [this.mesh, this.handle].filter(Boolean); }
-  _disposeMat(m) { for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && !m[k].userData?.shared && m[k] !== _crackTex) m[k].dispose(); m.dispose(); }
+  // K7: descarte adiado. Material trocado com o programa ainda compilando (aquecimento) era apagado no meio da
+  // compilação: o driver/ANGLE então emitia GL_INVALID_VALUE glGetProgramiv (ver tools/qa/out/k7/delc3.json).
+  _disposeMat(m) { setTimeout(() => { for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && !m[k].userData?.shared && m[k] !== _crackTex) m[k].dispose(); m.dispose(); }, 3000); }
   async update(e) {
     const prev = this.e;
     this.e = e;

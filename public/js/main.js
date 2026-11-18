@@ -2,6 +2,8 @@
 import { Socket } from './net/socket.js';
 import { Store } from './state/store.js';
 import { h, clear, toast, modal, prompt } from './ui/dom.js';
+import { maybeInstallGlProbe } from './engine/glProbe.js'; // K3: sonda de WebGL, só com ?glprobe=1 (ou localStorage glProbe)
+maybeInstallGlProbe();
 
 const params = new URLSearchParams(location.search);
 const lobby = document.getElementById('lobby');

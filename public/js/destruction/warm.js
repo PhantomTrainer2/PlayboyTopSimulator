@@ -88,7 +88,14 @@ function keepVfx(app, type, opts = {}) {
 const VFX_USED = ['explosion', 'shockwave', 'smoke', 'dust-impact', 'wood-splinters', 'stone-debris', 'metal-sparks', 'glass-shatter', 'blood', 'blood-burst', 'muzzle', 'tracer', 'bullet-impact', 'pierce', 'slash-arc', 'fire', 'sparkles'];
 
 /** Compila todos os moldes (paralelo, sem travar) na variante do alvo HDR da cena. */
+/** K3: pela fila do aquecimento progressivo (engine/progressiveWarm.js) quando ligada; senão, direto (modo antigo). */
 export function warmShaders(app) {
+  const pw = app.scenes?.progressive;
+  if (pw?.enabled) { pw.enqueue('destruicao', () => warmShadersNow(app), true); pw.start(); /* K7: segundo plano (só faz falta no 1º golpe) */ return; }
+  warmShadersNow(app);
+}
+
+function warmShadersNow(app) {
   const r = app.engine?.renderer;
   if (!r || !app.engine.scene) return;
   for (const t of VFX_USED) if (!_vfxDone.has(t)) { _vfxDone.add(t); keepVfx(app, t); }
@@ -96,7 +103,7 @@ export function warmShaders(app) {
   for (const t of _textures) { try { r.initTexture?.(t); } catch { /* ignora */ } }
   _textures.clear();
   // núcleo novo: warmObject compila em paralelo na variante do alvo HDR
-  if (app.scenes?.warmObject) { app.scenes.warmObject(_molds); return; }
+  if (app.scenes?.warmObject) { return app.scenes.warmObject(_molds); }
   _rt ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const prev = r.getRenderTarget();
   r.setRenderTarget(_rt);

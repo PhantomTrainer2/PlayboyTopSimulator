@@ -23,7 +23,7 @@ import { MONEY, MONEY_KEYS } from '../../public/js/build/catalog.js';
 import { BUILTIN_SYSTEMS } from '../rooms.js';
 
 export function register(api) {
-  const { handlers, isGM, ownsEntity, applyEntityChanges, sendActorChange, scheduleSave, newId, clone, entityChangeHooks, actorChangeHooks, messageGuards, postSystem } = api;
+  const { handlers, isGM, ownsEntity, applyEntityChanges, sendActorChange, scheduleSave, newId, clone, entityChangeHooks, actorChangeHooks, messageGuards, roomOpenHooks, postSystem } = api;
   if (!entityChangeHooks || !actorChangeHooks) { console.warn('[inventário único] núcleo sem ganchos — desligado'); return; }
   const SYS = { user: { id: null, name: 'Sistema', role: 'gm' }, cid: 'server' };
   const busy = new Set(); // fichas sendo sincronizadas agora (evita voltar pelo gancho)
@@ -66,14 +66,73 @@ export function register(api) {
     return Array.isArray(v) ? v : [];
   }
   const actorOf = (room, tok) => (tok?.kind === 'token' && tok.actorId ? room.state.actors[tok.actorId] || null : null);
-  function tokensOf(room, actorId) {
-    const out = [];
+
+  // V7 Z (servidor quente): índice dos tokens por personagem. Antes, tokensOf varria TODAS as entidades de TODAS as
+  // cenas a cada chamada, e linkAll chama pushMirror (→ tokensOf) uma vez por personagem: 300 personagens × 17 mil
+  // entidades = o primeiro token.move de uma sala grande travava o servidor. Agora:
+  //   - uma varredura monta o índice (sala → personagem → [cena, entidade, chave], na mesma ordem da varredura);
+  //   - cada consulta confere as entradas do personagem (a entidade ainda está na cena, na mesma chave, ainda é token
+  //     do mesmo personagem) e as cenas (mesmo objeto `entities`); qualquer diferença reconstrói o índice;
+  //   - criação de token e troca de personagem marcam o índice como sujo (markTokens); apagar ou mover um token é
+  //     pego pela conferência da entrada.
+  // O resultado é idêntico ao da varredura (mesmos tokens, mesma ordem), só não varre a sala inteira.
+  const tokIdx = new WeakMap(); // room -> índice (ver acima)
+  const entsRoom = new WeakMap(); // objeto `entities` de uma cena -> sala (para tokensIn, sem o room)
+  function buildTokIdx(room) {
+    const ix = { dirty: false, scenes: new Map(), entsSet: new Set(), byActor: new Map(), byEnts: new Map(), all: [] };
     for (const [sid, sc] of Object.entries(room.state.scenes || {})) {
       const ents = sc?.entities;
+      ix.scenes.set(sid, ents);
       if (!ents) continue;
-      for (const id in ents) { const e = ents[id]; if (e && e.kind === 'token' && e.actorId === actorId) out.push([sid, e]); }
+      ix.entsSet.add(ents);
+      entsRoom.set(ents, room);
+      const here = [];
+      for (const key in ents) {
+        const e = ents[key];
+        if (!(e && e.kind === 'token')) continue;
+        const ent = [sid, e, key, e.actorId];
+        here.push([e, key]);
+        ix.all.push(ent);
+        let arr = ix.byActor.get(e.actorId);
+        if (!arr) ix.byActor.set(e.actorId, arr = []);
+        arr.push(ent);
+      }
+      if (here.length) ix.byEnts.set(ents, here.map(([e]) => e));
     }
-    return out;
+    return ix;
+  }
+  /** Índice validado: confere cenas (mesmo objeto `entities`) e cada token indexado (ainda na cena, na mesma chave,
+   *  ainda token do mesmo personagem). Qualquer diferença reconstrói. Custo: O(tokens), não O(entidades). */
+  function tokIdxOf(room) {
+    let ix = tokIdx.get(room);
+    if (ix && !ix.dirty) {
+      const scenes = room.state.scenes || {};
+      const sids = Object.keys(scenes);
+      let ok = sids.length === ix.scenes.size;
+      for (let i = 0; ok && i < sids.length; i++) ok = ix.scenes.has(sids[i]) && scenes[sids[i]]?.entities === ix.scenes.get(sids[i]);
+      for (let i = 0; ok && i < ix.all.length; i++) {
+        const [sid, e, key, actorId] = ix.all[i];
+        ok = room.state.scenes?.[sid]?.entities?.[key] === e && e.kind === 'token' && e.actorId === actorId;
+      }
+      if (ok) return ix;
+    }
+    ix = buildTokIdx(room);
+    tokIdx.set(room, ix);
+    return ix;
+  }
+  /** Marca o índice de tokens da sala como sujo (criação de token, troca de personagem). */
+  const markTokens = room => { const ix = tokIdx.get(room); if (ix) ix.dirty = true; };
+  /** Tokens (cena, entidade) do personagem, na ordem da varredura. */
+  function tokensOf(room, actorId) {
+    return (tokIdxOf(room).byActor.get(actorId) || []).map(([sid, e]) => [sid, e]);
+  }
+  /** Tokens de uma cena (pelo objeto `entities`), na ordem da varredura; null se o objeto não é de cena da sala. */
+  function tokensIn(ents) {
+    const room = entsRoom.get(ents);
+    if (!room) return null;
+    const ix = tokIdxOf(room);
+    if (!ix.entsSet.has(ents)) return null;
+    return ix.byEnts.get(ents) || [];
   }
 
   // ---------------------------------------------------------------- ficha → itens (espelho)
@@ -184,6 +243,7 @@ export function register(api) {
     const keys = Object.keys(changes || {});
     const inv = keys.some(INV_KEY);
     const relink = keys.includes('actorId');
+    if (relink) markTokens(room); // o token entra/sai de outro personagem: índice de tokens refeito
     if (!inv && !relink) return;
     const actor = actorOf(room, e);
     if (!actor || busy.has(actor.id)) return;
@@ -217,6 +277,7 @@ export function register(api) {
       const sc = room.state.scenes[msg?.sceneId];
       for (const id of r?.ids || []) {
         const t = sc?.entities[id];
+        if (t?.kind === 'token') markTokens(room);
         const a = actorOf(room, t);
         if (a) linkToken(room, msg.sceneId, t, a, { created: true });
       }
@@ -237,11 +298,14 @@ export function register(api) {
       }
     }
   }
-  messageGuards?.push((client, room) => {
+  // V7 Z: a migração roda ao abrir a sala (antes do welcome da primeira pessoa), não na primeira mensagem de jogo
+  const migrate = room => {
     if (!room || room._invLinked) return;
     room._invLinked = true;
     try { linkAll(room); } catch (err) { console.warn('[inventário único] migração', err); }
-  });
+  };
+  roomOpenHooks?.push(migrate);
+  messageGuards?.push((client, room) => migrate(room)); // rede de segurança (sala já aberta por outro caminho)
 
   // ---------------------------------------------------------------- dinheiro (uma carteira só)
   const itemsOfTok = (room, tok) => { const a = actorOf(room, tok); return a ? mirrorItems(room, a) : (invOf(tok)?.items || []); };
@@ -271,7 +335,7 @@ export function register(api) {
     const per = MONEY[actor.systemId || room.state.settings?.defaultSystem] || shop?.style === 'medieval' ? 100 : 1;
     return { unit: shop?.currency || (per === 100 ? 'po' : 'R$'), paths: [], per, total: () => total(room, actor) / per, pay: price => pay(room, actor, Math.round(price * per)) };
   }
-  api.invLink = { invPath, moneyFields, mirrorItems, commitItems, pushMirror, linkToken, actorOf, total, pay, add, shopWallet, itemsOfTok, commitTok };
+  api.invLink = { invPath, moneyFields, mirrorItems, commitItems, pushMirror, linkToken, actorOf, total, pay, add, shopWallet, itemsOfTok, commitTok, markTokens, tokensOf, tokensIn };
 
   const sceneOf = (room, id) => { const sc = room.state.scenes[id]; if (!sc) throw new Error('Cena não encontrada'); return sc; };
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);

@@ -1,6 +1,7 @@
 // Trava ao criar o 1º token numa cena vazia? Mede pior quadro e programas de shader novos ao criar: 1º token comum,
 // 2º token comum, 1º personagem pintado (boneco do criador), e um monstro do bestiário. Q=ultra para o preset ultra.
 import { mainEval, joinAsGM } from '../lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 export default async ({ page, base, outDir }) => {
   await joinAsGM(page, base);
   const out = {};
@@ -9,6 +10,8 @@ export default async ({ page, base, outDir }) => {
     ${process.env.Q ? `const R = await import('/js/engine/renderer.js'); app.engine.applyGraphics({ ...app.engine.settings, ...R.QUALITY_PRESETS[${JSON.stringify(process.env.Q)}], preset: ${JSON.stringify(process.env.Q)} });` : ''}
     await new Promise(r => setTimeout(r, Number(${JSON.stringify(process.env.WAIT || '12000')})));
     return { programs: app.engine.renderer.info.programs.length, ents: Object.keys(app.store.scene?.entities || {}).length };`, 60000)).r;
+  // K6: espera o assentamento real (overlay "Preparando gráficos" some) antes do 1º passo medido; NOWAIT=1 = modo antigo
+  out.wait = await settleWarm(page);
   const spawn = (label, make) => mainEval(page, `
     const app = window.vtt, st = app.store;
     const { createEntity } = await import('/js/shared/entities.js');

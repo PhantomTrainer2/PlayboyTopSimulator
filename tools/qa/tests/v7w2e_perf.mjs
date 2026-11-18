@@ -34,6 +34,8 @@ async function snapRoute(page, dir, map) {
 // guarda: se a troca gerar código inválido, o mod não instala e a medida sai errada; aqui isso falha alto
 export default async (ctx) => {
   if (process.env.ANTES === '1') await routeSwap(ctx.page, SWAPS);
+  // W3 (Shopping 7): NOROOF=1 tira a cobertura (laje, mureta, vagas, carros, guarita, cabine) só para o A/B de desempenho
+  if (process.env.NOROOF === '1') await routeSwap(ctx.page, { 'build/establishments.js': [['if (NF >= 3) mallRoofPark(', 'if (false && NF >= 3) mallRoofPark(']] });
   if (process.env.SNAP) await snapRoute(ctx.page, process.env.SNAP, { 'build/establishments.js': 'establishments.js', 'mods/cityLod.js': 'cityLod.js' });
   // A/B da escada: OLDESC=<arquivo> serve a versão anterior de mods/mallEscalator.js (13 malhas) em vez do disco.
   if (process.env.OLDESC) await snapRoute(ctx.page, path.dirname(process.env.OLDESC), { 'mods/mallEscalator.js': path.basename(process.env.OLDESC) });

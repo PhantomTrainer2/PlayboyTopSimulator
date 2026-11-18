@@ -58,7 +58,9 @@ function atlas() {
   });
   return t;
 }
-const facadeMat = () => mat('cybertower-facade-u3', () => new THREE.MeshStandardMaterial({ color: '#1d2230', map: atlas(), emissiveMap: atlas(), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 3.6, roughness: 0.55, metalness: 0.1 }));
+// V7 (Z, item 2 bairros): cor da fachada por prédio (p.wall, uma por bairro): o material é um por cor, compartilhado
+let TOWER_WALL = null;
+const facadeMat = () => { const c = TOWER_WALL || '#1d2230'; return mat('cybertower-facade-u3' + (TOWER_WALL ? '-' + c : ''), () => new THREE.MeshStandardMaterial({ color: c, map: atlas(), emissiveMap: atlas(), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 3.6, roughness: 0.55, metalness: 0.1 })); };
 const fireMat = () => glow('#ff7a1a', 2.2, '#140800');
 
 /** Geometria com todas as UVs na célula escura (aço, fuligem): usa o material da pele sem brilho. */
@@ -145,6 +147,7 @@ registerPrimitive('cyber-tower', {
   defaults: { w: 14, d: 14, h: 60, sil: 'slab', neon: '#00e5ff', pad: false, dmg: false },
   build: p => {
     const g = grp();
+    TOWER_WALL = p.wall || null;
     const w = Math.max(6, +p.w || 14), d = Math.max(6, +p.d || 14), h = Math.min(180, Math.max(20, +p.h || 60));
     const neon = p.neon || NEON[0], sil = p.sil || 'slab', dmg = !!p.dmg;
     let top = h;
@@ -180,6 +183,7 @@ registerPrimitive('cyber-tower', {
       const r2 = rng(Math.round(w * 13 + d * 7 + h));
       for (let k = 0; k < 4; k++) M(g, dbox(1.6 + r2() * 2, 1.2 + r2() * 2, 1.4), facadeMat(), (r2() - 0.5) * w * 0.8, top + 0.6, (r2() - 0.5) * d * 0.8, 0, r2() * PI);
     }
+    TOWER_WALL = null;
     return { object: finishStatic(g) };
   },
 });

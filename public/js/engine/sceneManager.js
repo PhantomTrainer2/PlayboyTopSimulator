@@ -211,8 +211,8 @@ export class SceneManager extends Emitter {
     // gráficos mudaram (sombras, qualidade): os programas do token-modelo são outros — pré-compila de novo
     this._gfxSig = gfxProgramSig(this.engine.settings); // a assinatura inicial já existe (o 'graphics' inicial é anterior a este ouvinte)
     this.engine.on?.('graphics', (s) => {
-      if (this._tokTemplate) this._warmTokenTemplate();
-      this._warmStatic();
+      // K3: com preWarm ligado, token-modelo e auxiliares entram na fila (progressive.request); timers só no modo antigo
+      if (!this.progressive?.enabled) { if (this._tokTemplate) this._warmTokenTemplate(); this._warmStatic(); }
       // Pacote K: só troca de preset/qualidade que muda programas pede o overlay (controles como exposição não)
       const sig = gfxProgramSig(s);
       if (this._gfxSig !== undefined && sig !== this._gfxSig) this.progressive.request('graphics');
@@ -246,8 +246,7 @@ export class SceneManager extends Emitter {
     this._segDirty = true;
     this._reverbDirty = true;
     this.emit('loaded', sc);
-    this._warmTokenTemplate();
-    this._warmStatic();
+    if (!this.progressive.enabled) { this._warmTokenTemplate(); this._warmStatic(); }
     this.progressive.request('scene'); // Pacote K: overlay "Preparando gráficos…" (só se demorar >300 ms)
   }
 
@@ -269,10 +268,19 @@ export class SceneManager extends Emitter {
     if (!v) {
       try { v = this._tokTemplate = new TokenView(this.ctx, createEntity('token', { id: '__warm_token__', name: 'Token', position: [0, -500, 0] })); }
       catch (err) { logLimited('warn', '[cena] token-modelo', err); return; }
-      await new Promise(r => setTimeout(r, 600)); // a mídia do token é montada de forma assíncrona
+      // K4 (A): a mídia do token é montada de forma assíncrona. Espera (até 3 s) e então emite 'token.media' — o mesmo
+      // evento que um token real recebe — para que os remendos de molhado (ws2b), tingimento (tp1), ferimentos e lama
+      // entrem no molde ANTES de compilar. Idempotente: quem já tiver remendo não é remendado de novo.
+      const tw = performance.now();
+      for (let i = 0; i < 60 && !v.mesh && !v.model; i++) await new Promise(r => setTimeout(r, 50));
+      this._tokStat = { waitMs: Math.round(performance.now() - tw) }; // K7: diagnóstico (espera pela mídia do molde)
+      if (v.mesh) this.emit('token.media', v);
+      if (v.model) this.emit('model.loaded', v);
     }
     v.root.updateMatrixWorld(true);
+    const tc = performance.now(), p0 = this.engine.renderer.info.programs.length, mats = new Set(); v.root.traverse(o => { if (o.material) [].concat(o.material).forEach(m => mats.add(m.uuid)); });
     try { await this.warmObject(v.root); } catch (err) { logLimited('warn', '[cena] token-modelo', err); }
+    if (this._tokStat) Object.assign(this._tokStat, { compileMs: Math.round(performance.now() - tc), progs: this.engine.renderer.info.programs.length - p0, mats: mats.size });
   }
 
   /**
@@ -917,6 +925,7 @@ export class SceneManager extends Emitter {
   async warmObject(obj, { priority = false } = {}) {
     const r = this.engine.renderer;
     if (!r.compileAsync || !obj) return;
+    this._ensurePads(); // K5: a contagem de luzes do programa precisa dos enchimentos (ver _ensurePads)
     // Cada par (malha, material) vira um "fantasma" (Object.create: herda geometria, instâncias, ossos)
     // com o material a compilar. Também entram as variantes do passe de SOMBRA (profundidade para sol/
     // spots, distância para luzes pontuais), que o compileAsync não cobre e que senão compilam no 1º
@@ -1081,7 +1090,7 @@ export class SceneManager extends Emitter {
 
   _tick(dt, t) {
     if ((this._sweepT = (this._sweepT || 0) + dt) > 1) { this._sweepT = 0; this._singlePassSweep(); }
-    if (this._warmAt && performance.now() > this._warmAt) { this._warmAt = 0; this._singlePassSweep(); this._warmShaders(); }
+    if (this._warmAt && performance.now() > this._warmAt) { this._warmAt = 0; this._singlePassSweep(); this.progressive.enqueue('varredura', async () => this._warmShaders()); this.progressive.start(); } // K3: pela fila, não síncrono no quadro
     if (this._wallsDirty) this._rebuildWalls();
     if (this._segDirty) this.rebuildSegments();
     this._warmBatches();
@@ -1157,6 +1166,23 @@ export class SceneManager extends Emitter {
    * materiais recompilam e todo mundo trava segundos. Completa com luzes "vazias" (intensidade 0, longe)
    * até o orçamento da qualidade. Roda logo antes de desenhar, depois de tudo que mexe em visibilidade.
    */
+  /**
+   * K5: o programa leva a contagem de luzes da cena INCLUINDO os enchimentos de _padLights (alta: 17 pontuais, 5 spots,
+   * 2 + 1 com sombra). Um molde compilado antes de existirem enchimentos saía com 6 pontuais e 0 spots, e o 1º token
+   * real compilava de novo na 1ª visualização (~1 s). Antes de qualquer compilação, os enchimentos são montados (é
+   * idempotente: os pools são reaproveitados) e a lista de luzes do compile é refeita se algum enchimento nasceu agora.
+   */
+  _ensurePads() {
+    const count = () => { let c = 0; for (const a of Object.values(this._pads || {})) c += a.length; return c; };
+    const before = count();
+    // K5: o mapa de ambiente também entra na chave (envMap). Ele só nasce no 1º update do ambiente (quadro); um
+    // molde compilado antes sai sem ele e o 1º token real compilava de novo. Monta-o aqui se ainda não existe.
+    if (!this.engine.scene.environment && this.environment?.settings) this.environment.update(0);
+    if (!this._padsBudgeted) { this._padsBudgeted = true; this._applyLightBudget(this.focus || new THREE.Vector3()); }
+    this._padLights();
+    if (count() !== before && this._lp) this._lp.t = -1e9;
+  }
+
   _padLights() {
     const st = this.engine.settings;
     const maxP = st.maxLights ?? 12, maxS = Math.max(2, Math.round(maxP / 3));

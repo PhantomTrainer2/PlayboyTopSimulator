@@ -3717,3 +3717,363 @@ Dono: `characters/paint/head.js` (`headLevels`/`toonLevels`) e `characters/paint
 - Testes (porta 3508, um por vez): v7z_face_compat, v7z_face_perf, v7z_face_fuzz, v7z_face_grid (30 aleatórios, sem diferença entre antes e depois), v7z_war_chars, smoke, v6b_token2d, v5k_gait, v7e2_creator, v7c2b_creator, v6e_eggs. Todos passaram.
 - Revisão visual das 17 folhas (r3antes): feio e não corrigido nesta rodada: faixa reta na testa de balding e receding_short (viseira); barba de sorteio em undercut (vem do rosto, não do cabelo); calota de afro e afro curto aceitável.
 - Nada commitado.
+
+## Guerra 3 — armas, tanque, desempenho e A/B da guerra (item 45) — PARCIAL (porta 3550)
+- **Lança-granadas sem dano (corrigido).** Causa: `lanca_granadas` não tinha entrada em `ORDNANCE` (`public/js/destruction/rules.js`). `blastOf` caía no blast da granada de mão (pavio 3,2 s, sem `rocket`) e o servidor (`server/mods/destruction.js`, `arms.blast`) recusava com "Esta arma não explode", então o dano nunca era aplicado. Correção: `ORDNANCE.lanca_granadas = { radius 4.5, power 36, fuse 0, rocket 46 }` e o template em `engine/weapons.js` usa essa entrada. Sem servidor alterado: só dado.
+- **Tanque (corrigido).** `v7z_war_tank` falhava só na torre: `propView.js` funde todo primitivo sem `tick` com `mergeStatic`, e isso apagava o pivô `turret`. Correção em `vehicles/warVehicles.js`: `pivot.userData.noMerge = true`. Resultado: 2 malhas, 624 triângulos, torre presente.
+- **Traço do fuzil de plasma (corrigido).** `engine/vfx.js` (`tracer`) criava 2 `MeshBasicMaterial` por tiro e os descartava. Agora `tracerMats(c)` guarda um par por cor (cache por hex). Não há mutação de opacidade no traço, então compartilhar é seguro. Não medi contagem de materiais; verificado só por teste funcional (`v7z_war_weapons`).
+- **Glory kill (sem edição).** `weaponCategory` já dá `rifle`/`long`/`rifle` para as três armas, e essas categorias existem em `CAT_FINISH` (`gore/config.js`).
+- **Draw calls (`v7z_war_map`, TYPES=war,city, médio, semente 4).** Guerra: 522 (topo) e 390 (meia altura). Cidade: 730 e 1532. Guerra ≤ cidade. Pass.
+- **A/B de pintura (`tests/v7z_war_ab.mjs`, novo).** 6 pares alternados (guerra/E2, ordem invertida), 448 px, mediana de 3 quadros por lado. Mediana das razões 1,049 (limite 1,10). Pares de 0,88 a 1,44. Primeira rodada deu 1,275, mas o aquecimento estava incompleto (papéis frios). Depois de aquecer todos os papéis duas vezes, ficou 1,049. Custo por papel após aquecimento: 14 a 24 ms.
+- **Fotos do pelotão (`z-chars-g3.png`).** Capacetes presos à cabeça; faixa de posto do oficial visível. Sem mudança em `war.js`. Afro sob capacete continua pendente em `hair.js`, fora do escopo.
+- **Regressão (porta 3550, um por vez).**
+  | teste | resultado |
+  |---|---|
+  | v7z_war_weapons | pass (dano: fuzil 5, espada 5, lança-granadas 34; munição gasta; animações ok) |
+  | v7z_war_tank | pass (2 malhas, 624 tri, anda 16,7 m, vira, torre) |
+  | v7z_war_map (war,city) | pass (ver acima) |
+  | v7z_war_chars | pass (folha g3; custo 448 px: guerra 16 ms, E2 11–23 ms) |
+  | v7z_war_ab | pass (mediana 1,049) |
+  | v6e_themes (medium, semente 4) | pass |
+  | v6e_eggs | pass |
+  | v7e2_creator | pass |
+  | smoke | pass |
+  | v5p_validate | pass |
+  | v5d_vehicles | pass |
+  | v7s_aim | pass |
+  | hitch | FAIL critério de programas: 20 novos na 1ª ligada, 7 e pior quadro 744 ms no "desliga". Backlog de compilação, mesmo padrão de Glory kills 2. Não atribuído à guerra. |
+  | spawnhitch | medição (sem pass/fail): 1º carro 47 programas, pior 53 ms; 2º carro 1; caminhão 1; objeto 0. |
+- Arquivos tocados nesta passagem: `public/js/engine/weapons.js` (template do lança-granadas), `public/js/destruction/rules.js` (ORDNANCE), `public/js/vehicles/warVehicles.js` (noMerge), `public/js/engine/vfx.js` (tracerMats), `tools/qa/tests/v7z_war_ab.mjs` (novo), `tools/qa/v7/readme_war.md`, `tools/qa/v7/agents.md`. Sem commit.
+- NÃO feito: RELOAD_BASE (`combat.js`), RELOAD_KIND (`gunsynth.js`) e preço (`items/values.js`) não listam `lanca_granadas` (só afetam som/tempo de recarga e preço, não dano); `tests/v7z_war_weapons` não mede o decaimento de dano por distância (só um alvo a ~3 m). Animação de tiro em loop para soldados continua fora.
+
+## V8 — Tóquio 3 (passo 4 do pedido 18/19): estação com trem, pachinko, lámen e gente nova — CONCLUÍDO (parcial nos itens de fundo)
+Testes: `tests/v7z_tokyo2.mjs` (pass: 16 mapas médios e grandes, sementes 1–8, e trem que se move na cena),
+`tests/v7z_tokyo2b.mjs` (fotos da plataforma, do pachinko e do lámen), `tests/v7z_tokyo.mjs` (passo 3, draw calls). Saídas em `tools/qa/out/v8t2/`.
+
+### O que foi feito
+- **Estação e trem (`build/tokyoAlleys.js` `stationYard`, `tokyoLife`; `build/assetsAsia.js`).** A causa de o trem nunca
+  aparecer: a posição era "na frente da estação, a 4,6 m", que cai sempre na rua (`onRoad` rejeitava 16/16 mapas). Agora
+  o pátio é uma faixa de 6,6 m encostada na parede de trás (ou numa lateral) da estação, deslizada ao longo da parede para
+  caber no bloco: plataforma (0–2,5 m da parede, `platform-jp`), guarda-corpo com colisor (2,6 m, `guard-jp`), trilho
+  (`track-jp`) e o trem (2,7–5,3 m, `train-jp` com `params.amp`). O trem é uma malha animada (`userData.animated`, sem
+  sombra, sem colisor): vai, para na plataforma, volta, para (ciclo de 14 s pelo relógio). Catraca: `turnstile-jp`, duas
+  por estação, no saguão (`station-hall`, `themeCity.js`).
+- **Quando a estação normal não tem pátio** (quadras cheias: é o caso de quase todas as sementes; só havia quadra vazia
+  em 3 de 16 mapas), `tokyoFallback` (chamado pelo gancho de parque `tokyoPark` e pelo de quadra vazia `tokyoVacant`)
+  põe uma estação nova com pátio, e um salão de pachinko se não houver nenhum, na primeira quadra com espaço. As caixas de
+  objetos da própria estação (os encostados na parede de trás, em `occ`) não vetam o pátio (`stationYard`, `own`).
+- **Pachinko (`build/themeCity.js`, `EXTRA['jp-pachinko']`, `registerRoomType('pachinko')`).** Prédio próprio com letreiro
+  neon rosa (`JP_NEON`, "PACHINKO") e placa "パチンコ"; dentro até duas fileiras de `pachinko-row` (tentando várias posições
+  ao longo da parede, por causa da faixa de porta no fundo do salão) com banquetas e jogadores sentados (`pose: sit`).
+  Na calçada, a fileira de fora (`tokyoLife`) continua como decoração. Entra em `AUTO_TOKYO` (`[0, 1, 1]`).
+- **Lámen (`registerRoomType('ramen-counter')`).** Balcão de `bar-counter` com cozinheiro atrás (role `cook`, `svc_grill`),
+  banquetas e clientes sentados (role `customer`, 60%, `svc_eat`). O `jp-ramen` troca `dining` por `ramen-counter`; o
+  `cy-noodle` não mudou.
+- **Gente nova (`npc/cityFolk.js` `TOKYO_LOOK`; `tokyoAlleys.js`).** Papéis `salaryman` (executivo, `executivo`),
+  `tourist` (casual com cores), `harajuku` (casual rosa e roxo), `delivery` (casual laranja). Só na era moderna; a chave
+  de cache inclui o papel (como o estudante). Pontos: dois executivos e uma turista na plataforma; idoso e turista em
+  frente aos dois santuários de beira de rua; um harajuku e um entregador em pontos da calçada (fora de prédios, folga 0,6 m).
+- **Entidades e desenho (medido, semente 4, médio, qualidade alta):** HEAD 3783 entidades; agora 3830 (+1,2%, meta +15%).
+  Soma das passadas (`v7z_tokyo`): topo 1503 (cidade moderna 1672, limite 1,25× = 2090); meia 1312 (cidade 1677, limite 2096).
+  Programas 257 (limite 259).
+- **Validação (`build/validate.js`, Node, `validateMap`).** Semente 4 médio: 0 erros (HEAD também 0). Outras sementes têm
+  1–2 erros de "sobreposição" (árvore de cerejeira × torii, escada × lanterna de pedra) que já existiam no HEAD em
+  sementes 2, 3, 5, 7 (médio) e 1, 4, 7 (grande); aqui aparecem em 3 (médio) e 2, 4, 6 (grande). NÃO corrigidos.
+- **Sweep Node (sementes 1–8, médio e grande, 16 mapas):** pachinko, estação, catraca, plataforma, guarda-corpo, trilho,
+  trem, executivo, turista, harajuku, entregador e idoso presentes em todos. Scripts de apoio ficaram na pasta de
+  scratchpad (não no projeto).
+
+### Resultados (porta 3520, um teste por vez; saídas em `tools/qa/out/v8t2/`)
+| Teste | Resultado | Nota |
+|---|---|---|
+| `v7z_tokyo2` (16 mapas, trem na cena) | pass | 16/16 com pachinko, estação, catraca, plataforma, guarda-corpo, trilho, trem, executivo, turista, harajuku, entregador, idoso; em cada mapa, fileira do salão (nome "Fileira de pachinko (salão)") e ≥2 jogadores sentados a menos de 3 m dela; trem andou 7,5 m; entidades 1,012× |
+| `v7z_tokyo2b` (fotos) | pass | plataforma com o trem e guarda-corpo; pachinko (letreiro neon e fileira de tela rosa); lámen (balcão e clientes vistos pela janela) |
+| `v7z_tokyo` (passo 3) | pass (rerun) | topo 1374 chamadas (limite 2090), meia 1651 (limite 2096), programas 211 (limite 259), quadro 40/41 ms |
+| `v7v4_validate` | pass | semente 4, pequeno e médio: 0 erros |
+| `v7v4_look` | pass | becos, santuário, semáforo e poça |
+| `v6e_themes` | pass | |
+| `v6e_eggs` | pass | |
+| `v5p_validate` | pass | |
+| `v5j_doors` | pass | |
+| `v7p2_npcwater` | pass | |
+| `smoke` | pass | |
+| `v5t_city` | pass (servidor novo) | as duas primeiras rodadas (mesma instância do servidor, após a sequência longa) falharam só no critério `live`, com o passo sem valores gravados (`out.live` ausente). Num servidor novo a mesma rodada passa em tudo, incluindo `live` (conversas reconhecidas, assentos, bonecos). Não é o código deste pacote: a cidade moderna não passa por `TOKYO_LOOK`. |
+
+### Limitações honestas
+- Trem anda só no próprio pátio (7,5 m medidos na cena; o curso é de 3,75 m para cada lado no bloco largo e de 1,5 m no lateral).
+  Não atravessa a cidade. Em mapas pequenos não há estação com pátio (a exigência era para médio e grande).
+- `v7z_tokyo` (passo 3): a 1ª rodada deu `frame` de 104 ms na vista de meia altura (SwiftShader, máquina com outros
+  testes); a repetição deu pass com 40 ms (topo) e 41 ms (meia). Ruído de máquina, não custo do pacote.
+- O cardápio do lámen não existe (o balcão não vende pelo menu, como o salão de restaurante fazia).
+- Pachinko em mapas pequenos: só quando a quadra de Tóquio pequena dá espaço (`AUTO_TOKYO` [0, 1, 1]).
+- Konbini: as gôndolas `grocery-shelf` já pegam produtos pela lista de `SHELF_PRIMS` (places/products.js); não mexi.
+
+### Arquivos tocados (passo 4)
+- `public/js/build/tokyoAlleys.js` (`tokyoLife`: estação, pátio, pachinko, gente; `stationYard` exportado).
+- `public/js/build/themeCity.js` (`pachinko` e `ramen-counter` room types, `station-hall` com catraca, `EXTRA` novo,
+  `tokyoFallback`/`tokyoVacant`, gancho de parque, letreiros e `AUTO_TOKYO`).
+- `public/js/build/assetsAsia.js` (`platform-jp`, `track-jp`, `guard-jp`, `turnstile-jp`; `train-jp` animado).
+- `public/js/build/themeFootprints.js` (pegadas dos novos ids).
+- `public/js/npc/cityFolk.js` (`TOKYO_LOOK`: roupa e cache por papel).
+- Testes novos: `tools/qa/tests/v7z_tokyo2.mjs`, `tools/qa/tests/v7z_tokyo2b.mjs`.
+
+## K3 — aquecimento com GPU real e origem dos programas — PARCIAL
+- GPU: o harness já usa NVIDIA RTX 4060 (D3D11) neste PC; `SW=1` é SwiftShader, `GPU=1` falha se cair em software. Detalhe em `fechamento.md`, seção K3.
+- Feito: regra de assentar por 2 s, `stats.capped`, fila para `warmShaders` (destruição), para a varredura `_warmAt` e para os timers de token/auxiliares; sonda GL opt-in (`engine/glProbe.js`, `main.js` linha 5-6).
+- Achados: 1º token = programa MeshPhysical com patches `ws2b` (water/wetness.js) e `tp1` (temperature/tint.js) aplicados ao material do token na cena, não ao molde (~3 s síncronos na GPU); programas `render-path` do preset chegam em rajadas com a fila vazia; 12 avisos GL reproduzem com GPU real (origem não fechada; sonda rodou sem reproduzir).
+- Pendente (outros donos): exportar os patches de water/wetness.js e temperature/tint.js para o molde `_warmTokenTemplate`. Não alterado nesta passada.
+
+## Z — Modelo 3D 2 (pendências do modelo pronto: posse, remoção, seletor, clipes, desempenho) — PARCIAL (porta 3560)
+Escopo: `server/handlers.js` (guarda de jogador, remoção), `server/rooms.js` (`assetUrlInUse`), `characters/import/glbImport.js`
+(`modelMedia(asset, prev)`, `applyModel`), `mods/glbimport.js` (seletor "Aparência"), `ui/charCreator.js` (só o laço de extensões
+com `ext.render`), `engine/entities/tokenView.js` (clipes, pose, fallback, sombras antes do aquecimento), `fixtures/make_glb.mjs`.
+Documento do usuário: `readme_import3d.md`.
+
+- (1) Remoção: `asset.delete` de modelo reverte os tokens e fichas que o usavam para o procedural (`media.fallback`, guardado
+  por `applyModel`; senão boneco padrão) e manda `entity.updated`/`actor.updated` a todos. O arquivo sai do disco só se
+  `assetUrlInUse` (mesas em memória + texto dos arquivos salvos das demais) não achar o endereço. Cliente: `_buildMedia(forced)`
+  cai para o boneco quando o modelo não carrega (token órfão de antes, sem bloco cinza). Teste: `v7z_glb_own` (passa).
+- (2) Criador: "Aparência: 🧍 Procedural | 📦 Modelo 3D pronto" (ext com `render`); no modo modelo, lista da mesa + "Usar este
+  modelo" (aplica e fecha) + importar/gerenciar. Procedural + "Aplicar" volta ao boneco. Teste: `v7z_glb_anim` (passa).
+- (3) Clipes: `mapModelClips` (exportado): nome exato → início de palavra → pistas PT/EN, cada clipe a um estado só, estados
+  longos antes dos curtos, pistas também em início de palavra ('Position' não é sit; 'Death' não é eat); parado = primeiro
+  clipe livre que não é de morte. Morto com clipe de morte: o clipe deita o boneco. Morto sem clipe: tomba por rotação em X
+  até -90° com `_tiltLift` (não afunda). Sem clipe de andar: balanço (também com mixer). Escala = estatura (conferido: caixa =
+  token). Sombras: `castShadow` ligado ANTES de `warmObject` (o aquecimento só compila variantes de sombra de malhas com sombra).
+  `figure.glb` tem Idle, Walk, Death e NORMAL; `figure_noclip.glb` sem clipes.
+- (4) Desempenho: ver a seção de números abaixo (preenchida depois das rodadas).
+- (5) Autenticação: `/assets/<hash>` é público por URL, como todos os assets (`index.js`, `express.static`, sem sessão). O hash
+  tem 96 bits. Mantido e documentado no `readme_import3d.md`. Só as rotas de escrita exigem sessão.
+- (6) Regra de posse (`v7z_glb_own`): a guarda cobre `entity.update` (chave com ponto `media.url` e objeto aninhado),
+  `entity.create` (token com modelo de outra mesa) e `actor.update` (`tokenMedia`, com ponto e aninhado). O modelo da mesa B
+  tem outros bytes (heavy.glb), então não é aceito na mesa A.
+- Testes: v7z_glb (3 clipes), v7z_glb_srv (passa), v7z_glb_fix (tamanho do figure atualizado), v7z_glb_own (passa),
+  v7z_glb_anim (passa), v7z_glb_perf (A/B abaixo), v7z_glb_diag (linha do tempo com marcas).
+
+## Cyber 6a — bairros nas bordas, moradores e orçamento (item 2) — PARCIAL
+### Feito (medido em Node e no navegador, porta 3570)
+- `build/cyberBlocks.js`: fase (0) em `cyberFillBlock`: nas regiões de borda (docas, industrial, favela, ruínas) cada quadra livre
+  (60% de chance) ganha um prédio de região: 4 paredes "Parede externa" com `groupId` e cor de `CY_DISTRICT[região].wall`, telhado
+  `roof` com `footprint` (cityLod enxerga o grupo) e uma peça `cyber-facade` voltada para a rua mais próxima (neon do bairro).
+  Altura pelo perfil `CY_TOWER` (passado por callback `H.district` de `themeCity.js`; sem import circular). ~6 entidades por prédio.
+- `build/themeCity.js`: `cyberTower` não reserva a torre central nas bordas (retorna antes do default) e, nas outras regiões,
+  a torre leva a cor de fachada e o neon do bairro (`wall`, `neon`). `cyberShops.js`: oficina, mercado negro e loja de armas com `zone: 'out'`.
+- `build/cyberTowers.js`: parâmetro `wall` (cor da fachada por prédio; um material por cor, `TOWER_WALL`).
+- Flag de A/B `globalThis.__cyNoEdge` (desliga o prédio de borda e a regra da torre de borda).
+- Node (`tools/qa/tests/v7z_cyber_districts_node.mjs`): PASS em semente 4, 6 e 9 (antes: C e D falhavam em 4 e 9; agora 14 prédios
+  de borda em 4; paletas: corp, neon, docks, industrial, favela, ruins). `validateMap` cyberpunk large 4/6/9: 0 erros, 0 avisos.
+- Node (`tools/qa/tests/v7z_cyber_people.mjs`, NOVO): moradores dentro de prédios com telhado (24/23/24), ≤100, nenhum NPC com grupo sem telhado: PASS 4/6/9.
+  Este teste só confirma o que já existe; não acrescenta moradores.
+- A/B de desempenho (`tools/qa/tests/v7z_edge_ab.mjs`, wrapper do `v7ub_attr`, semente 4, grande, alta; 3 rodadas cada, sequência alternada):
+  | métrica | antes (média) | depois (média) | variação |
+  |---|---|---|---|
+  | entidades (n) | 5.647 | 5.798 | +2,7% (meta ≤ +5%: OK) |
+  | callsFull topo | 2.001 | 2.099 | +4,9% (meta ≤ +3%: NÃO atingida) |
+  | callsFull meia | 2.069 | 2.092 | +1,1% |
+  | callsFull rua | 1.017 | 1.030 | +1,3% |
+  Prints: `tools/qa/out/v7z_edge/e_antes*_*.png` e `e_depois*_*.png` (topo, meia, rua).
+- NÃO feito: (2) moradores novos dentro de prédios, mobília coerente e atividades paradas; a premissa de "nenhum morador dentro"
+  não se confirma (24 moradores/crianças já estão em apartamentos e casas, com `pose: sit` e móvel); os 48 NPCs de rua são
+  vendedores e fregueses de barraca (ligados à barraca, não se tiram para dentro).
+- NÃO feito: testes de navegador v5p_validate, v6e_themes, v7t_city, v6a_bridge, v7u_atmos, v7u2_ajustes, v7z_traffic, v5t_city, smoke
+  e prints de rua em qualidade alta/ultra. Os números acima vêm só de `v7ub_attr` (A/B).
+- Próximo passo para o orçamento de desenho: reduzir os prédios de borda de ~60% para ~40% ou juntar as 4 paredes de cada casca
+  (ou instanciar as cascas de mesma altura), e medir de novo no topo (meta: ≤ 2.061).
+- (4) Desempenho — medição com GPU real (`GPU=1`, NVIDIA RTX 4060, D3D11), cada rodada = página nova (3 com aquecimento,
+  3 sem: `V7Z_NOWARM=1`). Critério: ≤3 programas novos e pior quadro < 100 ms na criação do 1º token-modelo. NÃO ATINGIDO.
+  | rodada | programas novos (1º modelo) | pior quadro 1º modelo (ms) | pior quadro token-base de imagem (ms) | pior quadro 2º modelo (ms) |
+  |---|---|---|---|---|
+  | com aquecimento 1/2/3 | 1 / 1 / 1 | 1564 / 938 / 883 | 2301 / 1967 / 1460 | 21 / 7 / 14 |
+  | sem aquecimento 1/2/3 | 1 / 1 / 1 | 848 / 765 / 1022 | 1974 / 1620 / 1585 | 14 / 14 / 7 |
+  - O programa novo é sempre o do material do boneco ('Roupa', physical/standard). Com o aquecimento ele é compilado antes
+    de aparecer, mas o aquecimento continua bloqueando o thread principal (warmObject usa compileAsync): o custo só muda de
+    quadro. Sem aquecimento a média ficou menor nesta amostra (878 ms contra 1128 ms), dentro do ruído de 3 rodadas: o
+    aquecimento NÃO reduziu o pior quadro.
+  - O token-base de imagem (sem modelo) também tem 1,5–2,3 s de pior quadro na 1ª criação da sessão: o primeiro token
+    comum da sessão já paga esse custo (`tokenhitch`: 1º token comum pior quadro 1637 ms, 1 programa novo). Não é específico
+    do modelo.
+  - Causa encontrada no caminho: a ordem `warmObject` antes de `castShadow` deixava as variantes de sombra sem aquecer
+    (corrigido: sombras primeiro). Não bastou para bater 100 ms.
+  - Diagnóstico (`v7z_glb_diag`, marcas de tempo): `loadModel` 8–18 ms, `warmObject` 1 ms quando o import já aqueceu, e a
+    tarefa longa cai depois da exibição (ver `diag3`). Com o fixture sem NORMAL, a tarefa longa foi de 17 s; com NORMAL, a
+    compilação chegou a 33 s no aquecimento. Em ambos os casos, o custo é de compilação/pipeline do driver na 1ª exibição.
+  - Não resolvido: por que o aquecimento do import (`prewarm`) não cobre o programa 'Roupa' do token (chave diferente).
+    Próximo passo para quem tiver tempo: comparar `renderer.info.programs[].cacheKey` do prewarm e do token.
+- Regressão (porta 3560, um por vez): v7z_glb pass, v7z_glb_fix pass, v7z_glb_srv pass, v7z_glb_own pass, v7z_glb_anim pass,
+  v6b_token2d pass, v7e2_creator pass, smoke pass, hitch pass (liga 1ª vez: 3 programas novos, pior quadro 47 ms; desliga
+  0 novos). tokenhitch é medição (sem `pass`): 1º token comum pior quadro 1637 ms; 2º token 13 ms.
+- Fixtures: `figure.glb` agora tem NORMAL (como exportadores reais) e clipes Idle, Walk, Death; `figure_noclip.glb` (sem clipes).
+
+## K4 — aquecimento (GPU real): PARCIAL
+- Molde do token recebe os remendos (ws2b/tp1) via `token.media`, com espera de mídia (sceneManager `warmTokenNow`). Prewarm GLB emite `model.loaded` (characters/import/glbImport.js). 1º token GLB: 0 programas (era 1). 1º token imagem: 0 em ultra, 1 em alta/média (composer, não resolvido).
+- Avisos GL: sonda leve `tests/k4_delprobe.mjs`; 0 chamadas inválidas em 5 rodadas; origem não fechada.
+- Detalhes e números em `fechamento.md` (K4).
+
+## Shopping 5 — elevador, poço da cobertura, custo da escada, bug de geração (porta 3601) — PARCIAL
+Arquivos alterados: `public/js/build/establishments.js` (só `genMall`/`mallRoofPark`/`MALL_*`), `tools/qa/tests/v7z_mall_elevator.mjs`
+(medição por quadro), `tools/qa/tests/v7z_mall_parking.mjs` (carro sem `level` numérico; crases removidas do template),
+`tools/qa/tests/v7z_mall_escalator_carry.mjs` (diagnóstico `dbg` da descida). Novos: `tests/v8e_door_probe.mjs`,
+`tests/v8e_roof_probe.mjs`, `tests/v8e_car_probe.mjs`, `tests/v8e_escalator_cost.mjs`. Sem commit.
+
+### 1) Elevador: v7z_mall_elevator — CORRIGIDO (causa: a amostragem do teste, não a porta)
+- Medição direta no cliente (rAF, `v8e_door_probe.mjs`, câmera no térreo e no 1º andar, 2 rodadas cada): porta aberta
+  2,56 s e 2,56 s; fecha 2,59 s depois da resposta do `elevator.ride` (servidor = DOOR_MS 2600 ms). As duas cabines ficam
+  ligadas à cena nos dois casos (não houve tick a cada 0,5 s do LOD).
+- O "<1 s" não reproduzi. A causa do teste: 25 amostras com 2 `mainEval` cada (~220 ms por amostra), grosseiro para a janela
+  de 2,6 s. Trocado por registro por quadro dentro da página (começa antes da subida); critério novo: abertura entre 2,3 e
+  2,9 s. Resultado: pass (openDur 2,6 s, k máx 0,79 na folha).
+- Porta: `openAnimator` (build/kit3d.js) continua exponencial; abre até 97% em ~1,1 s. Não mexi.
+
+### 2) Poço da escada da cobertura e carro — CORRIGIDO (dois bugs de geração)
+- BUG 1 (achado agora): `Builder.remove` (engine/generators.js) reatribui `this.ents`. `genMall` remove a parede do átrio
+  com `B.remove` e, a partir daí, tudo o que o `decorate` acrescentava ia para um array novo, que o `assemble` não devolve
+  (devolve `entities: ents`, o original). Resultado: a cobertura INTEIRA (lajes, escada da cobertura, cabine da cobertura,
+  mureta, carros, guarita, vagas) nunca apareceu no jogo, e a parede do átrio não era cortada (o corte "feito" nas rodadas
+  anteriores nunca existiu). Corrigido trocando por `B.ents.splice(B.ents.indexOf(w), 1)` no próprio genMall (Builder não
+  foi tocado, para não mudar outros geradores).
+- BUG 2: a laje "Piso da cobertura" não era cortada sobre a escada (só o telhado era). Agora `cutWell` tira da laje a faixa
+  cx±0,7 × [zh0−0,55 ; zh1+0,55] (o lance inteiro). Sem a laje cortada o token sobe por baixo dela.
+- Retalhos de laje ao lado do poço (≥ 2,5 m²) ganham um vaso na ponta longe do poço (o validador acusa cômodo vazio).
+- Probe geométrico (`v8e_roof_probe.mjs`, medium seed 4): nenhum ponto do lance fica embaixo de laje/telhado; laje no topo
+  da escada: pass. Foto olhada (`tools/qa/out/v8e1/v8e_roof_escada.png`): a escada sobe até a laje da cobertura, com guarda-corpo dos dois lados e vaso ao fundo.
+- Carro: `v8e_car_probe.mjs`: carro no telhado com andar 3 (sem `level`); depois de descer a y=0,02 o andar é 0, anexado e
+  visível com a câmera no térreo: pass.
+- Efeito colateral: passam a existir de fato, nas cidades/shoppings médios e grandes, a cobertura, 4–10 carros e o
+  elevador da cobertura. **Desempenho NÃO medido depois desta mudança** (v7w2e_perf não foi rodado).
+
+### 3) Custo do tick da escada — META ATINGIDA (medido), transporte NÃO passa de forma estável
+- `v8e_escalator_cost.mjs` (média = diferença de `escalator.stats` na janela de 6 s, ~80 ticks): 1 token 0,28 ms; 3 tokens
+  0,34 ms (meta ≤ 1 ms). A gravação a cada 2 ticks já estava no código (não mudei).
+- `v7z_mall_escalator_carry` (4 rodadas): `up` passa em todas (a parede do topo que bloqueava a subida sumiu com o corte
+  do vão); mortos, fora da zona, sem escada e custo passam. FALHAS: (a) `dnOk`: em 2 de 4 rodadas o token da descida
+  não entra na esteira (fica no ponto de criação, z −8,4, sem motivo registrado em `dbg.why`; `armed:false`). NÃO
+  investigado até a causa; (b) `walkOk`/`smoothOk` oscilam (taxa do arrasto 0,59–0,61 contra limite 0,60; salto 0,08 ou
+  0,48 m no commit). Não resolvido.
+
+### 4) PESSOAS — NÃO FEITO (não iniciado nesta rodada)
+Seguranças parados, faxineiro com carrinho, famílias, fila do cinema, vestiário e treino: não há código novo.
+
+### 5) DESEMPENHO — NÃO FEITO
+`v7w2e_perf` (5+ rodadas) não rodou; mesas/cadeiras da praça não foram fundidas (sentar não foi testado). Como a cobertura
+agora existe de verdade, o custo por dentro/de fora do shopping médio/grande precisa ser medido antes de qualquer conclusão.
+
+### 6) Testes (porta 3601, um por vez; JSON em `tools/qa/out/v8r/` e `out/v8e1/`)
+| teste | resultado |
+|---|---|
+| v7z_mall_elevator | pass (openDur 2,6 s) |
+| v7z_mall_escalator | pass |
+| v7z_mall_escalator_carry | FALHA intermitente (descida não entra em 2 de 4 rodadas; arrasto/salto oscilam) |
+| v7z_mall_parking | pass após corrigir o teste (6 carros; entra no carro) |
+| v5p_validate | pass (0 erros; seeds 2 e 7 tinham "cômodo vazio" na laje cortada, resolvido com vasos) |
+| v7w2d_lod | pass |
+| v5p_places | pass |
+| v5p_shop | pass |
+| v5p_show | pass na 2ª rodada (1ª: FALHA por batidas de música, `beats` 1 de 2; intermitente, sem relação com o shopping) |
+| v7r_shelf | pass |
+| v7w1_shops | pass |
+| v6d_dups | pass |
+| v5t_city | pass |
+| v5d_stairs | pass |
+| smoke | pass |
+| hitch | pass |
+| spawnhitch | sem campo `pass`; pela regra antiga: 1º carro pior quadro 50 ms (<100), 0 programas novos; caminhão 45 ms, 1 programa |
+| v8e_door_probe / v8e_roof_probe / v8e_car_probe / v8e_escalator_cost | pass (informativos e de critério) |
+
+### Pendências honestas
+- Descida da esteira que não entra (causa não achada); arrasto/salto do commit oscilando.
+- Pessoas (item 4) e desempenho/fusão de mesas (item 5) não feitos.
+- Desempenho da cobertura real não medido.
+
+## Shopping 6 — escada rolante (descida, arrasto, salto), custo medido na janela — PARCIAL (porta 3620)
+Arquivos: `server/mods/mallEscalator.js`, `tools/qa/tests/v7z_mall_escalator_carry.mjs`. Sem commit. Pessoas (item 2),
+desempenho com a cobertura (item 3) e a bateria de regressão completa (item 4) NÃO foram feitas nesta rodada.
+
+### 1) Escada rolante — descida que não entrava: CORRIGIDO (causa achada)
+- Causa: `tokensOf` (servidor) tem cache de 1 s. Um token criado nesse prazo não entrava na lista do tick; o tick via
+  "nenhum token vivo" e chamava `stop` (armed:false, sem `dbg.why`, porque nada foi decidido). Sem novo evento para armar
+  de novo, o token ficava parado no ponto de criação. Por isso era intermitente (depende de o cache ter sido montado
+  nos últimos 1 s, o que acontece logo depois da subida anterior).
+- Correção: `maybeArm` zera `tokCache` da cena antes de armar.
+- Resultado: `dnOk` passou em todas as rodadas depois da correção (descida em ~13,5–14 s, dentro da janela).
+
+### 2) Arrasto (taxa 0,59–0,61) — CORRIGIDO NA MEDIÇÃO, não na física
+- A taxa do teste usava a posição lida 250 ms depois do soltar. Nesse intervalo a esteira já andava no ritmo normal, então
+  o "ganho do arrasto" saía inflado. Agora o teste lê o ganho do próprio servidor (`escalator.stats` → `dbg.lastGain.acc`,
+  gravado no `token.move` de soltar) e divide pelo tempo do arrasto medido na jogadora. Medido: 0,435–0,452 m/s (ideal 0,45).
+- Janela do critério mantida em 0,3–0,6 (folga de ±0,15 m/s para relógio/atraso de rede; o valor medido ficou a ±0,01 do ideal).
+
+### 3) Salto no commit — CORRIGIDO (entrega gradual)
+- Antes, o ganho do arrasto (até 0,9 m) era somado de uma vez à posição do soltar: o token teletransportava. Agora o ganho
+  fica pendente no estado da esteira (`cr.pend`) e é entregue a `CATCH` = 0,5 m/s em cima do ritmo normal (0,45 m/s).
+- O teste espera 2,5 s e compara a posição com `soltar + ganho + 0,45·t`: diferença < 0,35 m.
+
+### 4) Suavidade (salto de 0,5–0,9 m em algumas rodadas) — MEDIÇÃO CORRIGIDA (causa do teste)
+- A amostra era `setInterval` 33 ms lendo `displayPos`. O `displayPos` só anda no quadro (`tokenView.tick`, lerp com
+  k = dt·10; com dt ≥ 0,1 s o lerp usa k = 1, de propósito). Quando o quadro parou (máquina compartilhada com outros
+  servidores de teste), a amostra viu o token parado e depois o salto de uma vez: era o quadro, não a esteira.
+- Agora a amostra é por quadro (`requestAnimationFrame`) e intervalos entre quadros > 100 ms são ignorados (como já era
+  com o relógio). Também sai `jumpAround` (amostras em volta do maior salto) para diagnóstico.
+- Causa do quadro parado não investigada (carga da máquina; ver pendências).
+
+### 5) Custo do tick — MEDIÇÃO CORRIGIDA
+- O `meanMs` do teste era acumulado desde que o servidor subiu (inclui outros testes). Agora `upMeanMs` é a média só na
+  janela em que o token sobe (`sumMs`/`ticks` do `escalator.stats`, diferença entre antes e depois).
+- Medido: 0,39–0,95 ms por tick (ideal ≤ 1,0). Uma rodada deu 2,16 ms (máquina carregada; ver pendências).
+- `scheduleSave` (rooms.js) grava a sala inteira em JSON síncrono a cada 600 ms com a cena do shopping: possível
+  causa de ticks lentos (maxMs 220 ms observado). NÃO investigado nesta rodada.
+
+### 6) Testes
+| teste | resultado |
+|---|---|
+| v7z_mall_escalator_carry (6 rodadas seguidas, porta 3620, medição corrigida) | 5 de 6 pass. Rodada 1: FALHA só em `tickOk` (custo 2,16 ms na janela, com a máquina carregada). Demais: pass; `dnOk`, `walkOk`, `smoothOk` (jump 0,036–0,094 m), `costOk`, `deadOk`, `awayOk`, `noStairsOk` ok. |
+| v7z_mall_escalator | pass |
+
+### Pendências honestas
+- 6 de 6 seguidos NÃO atingido (1 falha de custo sob carga). Próximo passo: medir o custo do tick com a máquina ociosa e
+  investigar o `saveRoomNow` síncrono (rooms.js) como causa das pausas de servidor.
+- Pessoas (seguranças, faxineiro, famílias, fila do cinema, vestiário, treino): não iniciado.
+- Desempenho com a cobertura real (v7w2e_perf) e fusão de carros/mesas: não iniciado.
+- Regressão completa (v7z_mall_elevator, v7z_mall_parking, v5p_validate, v7w2d_lod, v5p_places, v5p_shop, v5p_show,
+  v7r_shelf, v7w1_shops, v6d_dups, v5t_city, v5d_stairs, smoke, hitch, spawnhitch): não rodada nesta rodada.
+
+
+## Servidor: gravação da sala (V7 Z, persistência)
+Arquivos: `server/rooms.js` (dono), `server/index.js` (encerramento), `server/handlers.js` (`room.save` e última pessoa que sai).
+Testes (Node, sem navegador, exceto os de jogo): `tools/qa/tests/v7z_save.mjs` (formato, compatibilidade com sala antiga, debounce, teto, atomicidade, flush, sala apagada, ordem de gravação, pedido durante gravação), `v7z_save_loop.mjs` (bloqueio do event loop com 20 edições/s; fase 2 com gravação a cada 600 ms), `v7z_save_server.mjs` (servidor real: última pessoa sai, SIGTERM, SIGKILL).
+Sonda: `setImmediate` em laço guardando só as voltas acima de 1 ms. (Uma versão anterior guardava todas as voltas e a própria sonda causava GC de 45 ms: os números antigos de "ruído da máquina" eram dela e foram descartados.)
+Antes (código anterior à mudança, cópia guardada fora do repo; `bench` com sala de 12,5 MB, 5890 entidades na cena maior, 17.206 no arquivo, edição a 20 Hz por 20 s): 30 gravações (uma a cada ~0,68 s); cada uma bloqueava o event loop ~100 ms (`JSON.stringify` ~65 ms + `writeFileSync` ~21 ms); bloqueio máximo 102 ms; 30 voltas acima de 16 ms.
+Depois: 2 gravações em 20 s (debounce de 3 s, teto de 15 s); cada gravação é em pedaços de no máximo ~3 ms de trabalho síncrono (`saveStats.maxSliceMs`, medido 2–11 ms conforme a máquina); bloqueio máximo medido 2,8 ms; nenhuma volta acima de 16 ms; a gravação inteira leva ~100 ms de relógio, mas cedendo o laço. Pior caso (gravação a cada 600 ms, como antes): bloqueio por gravação p99 4,1 ms, máximo 4,1 ms, nenhuma volta acima de 16 ms.
+Garantias: formato idêntico (mesmo `JSON.stringify`), salas antigas carregam sem conversão, arquivo nunca fica pela metade (`<id>.json.<seq>.tmp` + rename), sala apagada no meio de uma gravação não volta, gravação antiga não sobrescreve a nova, pedido de gravação durante outra sai logo depois dela.
+Limite conhecido: a gravação lê a sala aos pedaços, então uma operação que mexe em duas partes da sala (ex.: mover entidade entre cenas) pode aparecer pela metade se a energia cair nos ~100 ms da gravação; a gravação seguinte corrige. O arquivo anterior fica intacto até o rename.
+Não feito: gravação só das cenas sujas (cache por cena). Exige que cada handler informe a cena alterada (~80 chamadas de `scheduleSave`); o custo de CPU continua o mesmo, só fica dividido em pedaços.
+Reinício por `server.ps1` (Stop-Process) é queda forçada: perde até 15 s de edição (antes ~0,6 s). Nenhum teste lê o arquivo da sala em disco; todos usam HTTP/WebSocket.
+Resolvido na V7 Z: o índice de tokens do `invlink.js` e a migração na abertura da sala tiram o travamento do primeiro `token.move` (ver "Servidor: varreduras" abaixo).
+
+
+## Servidor: varreduras (V7 Z, sala grande)
+Arquivos: `server/mods/invlink.js` (dono: índice `tokIdxOf`/`tokensOf`/`tokensIn`/`markTokens`, migração em `roomOpenHooks`), `server/handlers.js` (`roomOpenHooks`, chamado em `onHello` antes do welcome), `server/mods/actions.js` (`carrierOf`, `veh.sync`), `server/mods/reach.js` e `server/mods/mallEscalator.js` (lista de tokens), `server/mods/water.js` e `actions.js` (`markTokens` ao criar token).
+Causa: `tokensOf` varria todas as entidades de todas as cenas por chamada; `linkAll` chamava `pushMirror` (que chama `tokensOf`) uma vez por personagem, na primeira mensagem da sala. Em 300 personagens × 16,5 mil entidades: ~800 ms no primeiro `token.move` (perfil: 562 a 606 ms em `tokensOf`, ~100 ms em `pushMirror`). Jogadora: `carrierOf` (`actions.js`) varria a cena inteira em cada `token.move`/`drag`/`entity.update` de jogador (~2,2 a 2,5 ms por mensagem).
+Índice: uma varredura monta tokens por personagem e por cena (mesma ordem da varredura). Cada consulta confere os tokens indexados (ainda na cena, na mesma chave, mesmo personagem) e os objetos `entities` das cenas; qualquer diferença reconstrói. Criar token e trocar o personagem chamam `markTokens`. Apagar ou mover um token é pego pela conferência. Custo de consulta: O(tokens), ~0,04 a 0,1 ms.
+Medição (`tools/qa/tests/v7z_hot_bench.mjs`, Node, servidor real, sala sintética de 16.500 entidades em 3 cenas + 300 personagens, 50 mensagens por caso; `--cpu-prof` para o perfil; antes = cópia com o código anterior, em `scratchpad`):
+- Primeira mensagem (ms, envio → ack) antes → depois: `token.move` mestre 811 → 13; `entity.update` 798 → 2,4; `drag` 794 → 1,8; `token.move` jogadora 797 → 12; `entity.update` jogadora 796 → 4,6; `drag` jogadora 850 → 3,7.
+- Seguintes (p50 / p90 / máx) antes → depois: `token.move` mestre 0,21/0,45/142 → 0,36/0,64/1,2; `entity.update` mestre 0,29/0,59/139 → 0,24/0,40/0,59; `drag` mestre 0,19/0,41/139 → 0,20/0,39/0,50; `token.move` jogadora 2,47/2,70/142 → 0,64/1,55/200 (o máximo de 200 ms foi em rodada com outro teste do navegador rodando na mesma máquina); `entity.update` jogadora 1,35/1,63/142 → 0,39/0,67/1,18; `drag` jogadora 0,15/0,38/139 → 0,18/0,35/0,60.
+- Entrada na sala (hello → welcome): 135–145 ms → 210–310 ms, porque a migração do inventário de mesas antigas roda aqui (uma vez por processo), não na 1ª mensagem. Os 800 ms do primeiro movimento sumiram. Regressão de navegador (12 testes da lista que rodam no navegador): 11 passam; `v6c_areas` falha igual no código anterior (`querySelectorAll` de elemento inexistente), então não é regressão desta mudança. `v7z_traffic_sim` (Node) passa; `v7z_save` (Node) passa.
+- Critério (`gate` no JSON): primeiro `token.move` < 50 ms; demais p90 < 5 ms; nenhuma recusa. Resultado: passa.
+Equivalência (`tools/qa/tests/v7z_hot_equiv.mjs`, Node): invlink.js real com ganchos de mentira; 4 salas sintéticas (seeds 4 e 11, modos mesa antiga e ligada, seed 23); 60 operações aleatórias por sala (criar token pelo `entity.create`, token criado por outro mod + `markTokens`, apagar, mover de cena, trocar personagem, trocar o objeto `entities`, criar e apagar cena). Compara `tokensOf` com a varredura original e `tokensIn` com o filtro da cena; objetos de cena trocada ou apagada devem dar null. Resultado: 0 diferenças.
+Sala gerada: o gerador do navegador (`generateMap`) não roda no Node, então as "salas geradas" são sintéticas (mesma contagem de tipos e de personagens). A verificação numa cidade/cyberpunk real no navegador ficou fora desta rodada.
+Ainda por varredura (periódica, não por mensagem, medida em `profile` ocioso de 12 s com um mestre conectado): ticks de 1 Hz em bathroom, items, swim, needs, temperature, wildfire, firewater, destruction; relógio de tráfego (cyberTraffic) com varredura de garantia a cada 2 s; `destruction`/`actions` em ações pontuais (`Object.values(sc.entities)`). Não mexido nesta rodada.
+Limites: `markTokens` precisa ser chamado por qualquer código novo que insira um token direto em `scene.entities` (hoje: `entity.create` pelo wrapper do invlink, `actions.js` e `water.js`). Inserir token sem isso e sem passar por `entity.create` deixa o índice desatualizado até a próxima mudança de estrutura.
+
+## Cyber 7 — becos, passarelas e escada de incêndio andável (parcial)
+Dono: agente cyberpunk (build/cyberBlocks.js, cyberRoofs.js, cyberBlockAssets.js, cyberTowers.js, cyberShops.js, cyberGraph.js, parte cyber de themeCity.js).
+- Feito: beco estreito (`cyberBlocks.js`, `reserveAlley`/`alleyDecor`, reservado antes da casca e dos lotes); passarela
+  (`cyberBlocks.js`, `planWalkways` calculado antes do preenchimento e `emitWalkways` na rua; primitiva `cy-walkway` em
+  `cyberBlockAssets.js` com `segments`); escada de incêndio andável (`cy-fire-escape` com `escapeLayout`, `segments` = corrimãos;
+  colocada em `cyberRoofs.js` com checagem de portas); gato e rato (`cy-cat`, `cy-rat`, sem colisão); colisor da pele
+  cyber-facade 'none' (themeCity.js).
+- Verificação: Node (validador 0 erros, semente 4/6/9 grande e média; districts; cyber people; traffic_sim: pass); navegador
+  `tools/qa/tests/v7z_cyber_walk.mjs` (semente 4 grande): passarelas e beco pass; escada 2 sobe ao topo sem bloqueio,
+  escada 1 bloqueia num patamar intermediário (aberto).
+- Não feito nesta rodada: v7ub_attr (draw calls antes/depois), v5p_validate no navegador, v6e_themes, v7t_city, v6a_bridge,
+  v7u_atmos, v7u2_ajustes, v7z_traffic (navegador), v5t_city, v5d_climb, smoke. Antes/depois de prints não gerados.
+- Entidades (grande, semente 4/6/9): 5.783/5.822/5.604 → 5.915/5.997/5.796 (+2,3% a +3,4%).

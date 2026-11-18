@@ -215,6 +215,8 @@ export const ORDNANCE = {
   fumaca: { radius: 0, power: 0, fuse: 1.6, smoke: 6, bounce: 0.35 },
   bazuca: { radius: 5, power: 48, fuse: 0, rocket: 38 },
   lancafoguetes: { radius: 4, power: 30, fuse: 0, rocket: 46, pellets: 1 },
+  // guerra (item 45): lança-granadas de 40 mm; explode ao bater (sem pavio), como o lança-foguetes
+  lanca_granadas: { radius: 4.5, power: 36, fuse: 0, rocket: 46 },
 };
 /** Parâmetros de explosão de uma definição de arma (modelo pronto + ajustes do mestre). */
 export function blastOf(def) {

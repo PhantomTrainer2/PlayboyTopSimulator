@@ -4,6 +4,7 @@
 // faixas de piso (uma malha por faixa, faixas vizinhas de mesma largura são unidas), com um objeto barato em parte delas.
 // Sem three: roda no Node (gerador/probe). As primitivas ficam em build/cyberBlockAssets.js (navegador).
 import { makeRng, r3, overlap, registerFootprints } from '../engine/generators.js';
+import { createEntity } from '../shared/entities.js';
 
 // Pegadas das primitivas novas [largura, profundidade, alto (bloqueia janela), nome, colisão]
 registerFootprints({
@@ -11,8 +12,108 @@ registerFootprints({
   'cy-chimney': [1.6, 1.6, 0, 'Chaminé industrial', 'box'], 'cy-pipes': [4, 0.8, 0, 'Tubulação', 'none'], 'cy-crane': [4, 4, 0, 'Guindaste de doca', 'box'],
   'cy-shack': [3, 3, 0, 'Casa empilhada', 'box'], 'cy-lona': [3, 2, 0, 'Lona de barraca', 'none'], 'cy-rubble': [2, 2, 0, 'Escombros', 'box'],
   'cy-shell': [2, 1, 0, 'Parede destruída', 'box'], 'cy-antenna': [0.6, 0.6, 0, 'Antena com farol', 'none'], 'cy-dish': [1.6, 1.6, 0, 'Parabólica', 'none'],
-  'cy-heli': [9, 9, 0, 'Heliponto', 'none'], 'cy-fire-escape': [1.6, 1.0, 0, 'Escada de incêndio', 'none'],
+  'cy-heli': [9, 9, 0, 'Heliponto', 'none'], 'cy-fire-escape': [5.0, 2.1, 0, 'Escada de incêndio', 'none'],
+  'cy-cat': [0.5, 0.25, 0, 'Gato de rua', 'none'], 'cy-rat': [0.25, 0.12, 0, 'Rato', 'none'], 'cy-walkway': [2, 13, 0, 'Passarela elevada', 'none'],
 });
+
+// V7 (Cyber 7, 1): beco estreito entre prédios. Largura 2,2 m (≥ 1,6 m livres: a lixeira fica encostada numa parede).
+// Reservado ANTES da casca de borda e dos lotes (que ficam a 0,6 m dele) e atravessa a quadra de uma rua à outra.
+// Só em quadras grandes (≥ 18 m) e com um vão livre de ponta a ponta; sem vão, não há beco (não mexe nos prédios).
+const ALLEY_W = 2.2;
+function reserveAlley(b, ctx) {
+  const I = b.inner, used = b.used;
+  if (Math.max(I.x1 - I.x0, I.z1 - I.z0) < 18) return null;
+  const G = makeRng('alley-' + b.i + ',' + b.j);
+  if (!G.chance(0.75)) return null;
+  const zAxis = G.chance(0.5);
+  const a0 = zAxis ? I.z0 : I.x0, a1 = zAxis ? I.z1 : I.x1; // ao longo do beco (de rua a rua)
+  const c0 = zAxis ? I.x0 : I.z0, c1 = zAxis ? I.x1 : I.z1; // através do beco
+  const cand = [];
+  for (let p = c0 + 0.8; p + ALLEY_W <= c1 - 0.8; p += 0.25) {
+    const r = zAxis ? { x0: p, x1: p + ALLEY_W, z0: a0, z1: a1 } : { x0: a0, x1: a1, z0: p, z1: p + ALLEY_W };
+    if (!used.some(u => overlap({ x0: r.x0 - 0.05, x1: r.x1 + 0.05, z0: r.z0 - 0.05, z1: r.z1 + 0.05 }, u))) cand.push(r);
+  }
+  if (!cand.length) return null;
+  const r = cand[G.int(0, cand.length - 1)];
+  used.push(r);
+  return { r, zAxis, G };
+}
+/** Decoração do beco: piso escuro próprio, lixeira na parede (0,6 m), neon, vapor, fios, gato e ratos (sem colisão, exceto a lixeira). */
+function alleyDecor(al, ctx, H, floorY) {
+  const { r, zAxis, G } = al;
+  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, len = zAxis ? r.z1 - r.z0 : r.x1 - r.x0;
+  H.item('cy-floors', r3(cx), floorY, r3(cz), 0, { name: 'Beco', params: { r: [0, 0, r3(r.x1 - r.x0), r3(r.z1 - r.z0)], c: '#17181e', t: 0.06 }, collider: 'none' });
+  // lixeira encostada na parede, junto da entrada (0,6 m: sobram 1,6 m livres)
+  if (zAxis) H.item('trash-can', r3(r.x0 + 0.3), floorY, r3(r.z0 + 0.6), 0, {});
+  else H.item('trash-can', r3(r.x0 + 0.6), floorY, r3(r.z0 + 0.3), 0, {});
+  // neon na parede do beco (faz face para o beco), vapor de bueiro e fios por cima
+  const nt = G.pick(['BAR', 'NOODLE', '24H', 'DRONES', 'CHIP']), nc = G.pick(['#ff2fb0', '#00e5ff', '#b6ff00', '#ffd23f']);
+  if (zAxis) H.item('neon-anim', r3(r.x0 + 0.04), floorY, r3(cz + len * 0.2), Math.PI / 2, { params: { text: nt, color: nc, mode: 'flicker', w: 1.6, y: 3.2 } });
+  else H.item('neon-anim', r3(cx + len * 0.2), floorY, r3(r.z0 + 0.04), 0, { params: { text: nt, color: nc, mode: 'flicker', w: 1.6, y: 3.2 } });
+  const vx = zAxis ? r.x1 - 0.4 : cx - len * 0.25, vz = zAxis ? cz - len * 0.25 : r.z1 - 0.4;
+  H.item('steam-vent', r3(vx), floorY, r3(vz), 0, {});
+  ctx.ents.push(createEntity('emitter', { name: 'Vapor do beco', effect: 'smoke', position: [r3(vx), 0.1, r3(vz)], size: [0.6, 2.2, 0.6], intensity: 0.3, color: '#b8b8c8', level: 0 }));
+  H.item('power-wires', r3(cx), 0.06, r3(cz), zAxis ? 0 : Math.PI / 2, { params: { l: ALLEY_W + 0.4, sag: 0.3, n: 2, y: 6.2, color: '#0a0a0a' } });
+  // gato e ratos (sem colisão), na faixa livre do meio do beco
+  if (G.chance(0.5)) H.item('cy-cat', r3(zAxis ? r.x0 + 1.5 : cx + len * 0.15), floorY, r3(zAxis ? cz - len * 0.2 : r.z0 + 1.5), zAxis ? Math.PI / 2 : 0, { params: { seed: G.int(0, 2) } });
+  for (let k = 0; k < G.int(1, 2); k++) H.item('cy-rat', r3(zAxis ? r.x0 + 1.3 + G.range(0, 0.6) : cx + len * 0.3 * (k ? -1 : 1)), floorY, r3(zAxis ? cz + len * 0.3 * (k ? -1 : 1) : r.z0 + 1.3 + G.range(0, 0.6)), G.range(0, 6.28), {});
+}
+
+// V7 (Cyber 7, 2): passarelas elevadas sobre as ruas (2 a 4 por mapa). Tabuleiro a 5,4 m; cada ponta tem escada sólida
+// (12 degraus de 0,45 m) na calçada, a 1,5 m além da borda da rua; as escadas e os pilares ficam fora da pista.
+// Ficam fora do trecho mais longo (o monotrilho passa lá) e ≥ 10 m de cruzamentos. Ocupação: ctx.occ + quadras.
+// Pura (sem three): roda no Node; usa RNG próprio ('walkway-'+semente), não mexe no RNG do mapa.
+export function planWalkways(ctx, { segs, blocks, built, max = 4, seedKey = 'map' }) {
+  const G = makeRng('walkway-' + seedKey);
+  const WP = { w: 2, h: 5.4, setback: 1.5, S: 4.8 };
+  const roads = (segs || []).filter(s => s && !s.river && s.b - s.a > 40);
+  const longest = roads.filter(s => s.w > 12).sort((p, q) => (q.b - q.a) - (p.b - p.a))[0];
+  const blockers = [...built.map(p => p.rect).filter(Boolean), ...blocks.flatMap(b => b.used || []), ...(ctx.occ || [])];
+  const placed = [], out = [];
+  const order = G.shuffle(roads.slice()).sort((p, q) => (q.w > 12) - (p.w > 12)); // avenidas primeiro
+  for (const s of order) {
+    if (out.length >= max) break;
+    if (s === longest) continue;
+    const D = s.w + 2 * WP.setback, L = D + 2 * WP.S;
+    for (let t = 0; t < 14 && out.length < max; t++) {
+      const u = s.a + 14 + G.range(0, Math.max(1, (s.b - s.a) - 28));
+      // cruzamentos perto demais (≥ 10 m da passarela)
+      if (roads.some(q => q.axis !== s.axis && Math.abs(q.c - u) < q.w / 2 + 10 && q.a < s.c + 1 && q.b > s.c - 1)) continue;
+      const along = s.axis === 'x';
+      const box = along
+        ? { x0: u - WP.w / 2, x1: u + WP.w / 2, z0: s.c - L / 2, z1: s.c + L / 2 }
+        : { x0: s.c - L / 2, x1: s.c + L / 2, z0: u - WP.w / 2, z1: u + WP.w / 2 };
+      const pad = { x0: box.x0 - 0.3, x1: box.x1 + 0.3, z0: box.z0 - 0.3, z1: box.z1 + 0.3 };
+      if (blockers.some(q => overlap(pad, q)) || placed.some(q => overlap(pad, q))) continue;
+      placed.push(box);
+      if (ctx.occ) ctx.occ.push(box);
+      const x = along ? u : s.c, z = along ? s.c : u, rot = along ? 0 : Math.PI / 2;
+      out.push({ box, x: r3(x), z: r3(z), rot, D: r3(D) });
+      break; // uma por rua
+    }
+  }
+  return out;
+}
+/**
+ * Plano das passarelas, calculado UMA vez por mapa, ANTES do preenchimento das quadras (cyberFillBlock): as escadas
+ * reservam o seu vão em b.used das quadras vizinhas, então o lote e a casca não ocupam a calçada da passarela.
+ * Guardado em ctx.__walk (o ctx é o do gancho de rua, um por mapa).
+ */
+export function walkPlanFor(ctx, args) {
+  // __cyNoWalk: A/B de orçamento (sem passarelas, escadas e barracas reservadas); não muda o RNG do mapa
+  if (!ctx.__walk) ctx.__walk = globalThis.__cyNoWalk ? [] : planWalkways(ctx, args);
+  return ctx.__walk;
+}
+/** Reserva, em cada quadra que o vão da passarela toca, a caixa dela (para o preenchimento não ocupar a escada). */
+export function reserveWalkways(ctx, b) {
+  const boxes = ctx.__walk || [];
+  const outer = { x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 };
+  for (const p of boxes) if (overlap(p.box, outer)) b.used.push(p.box);
+}
+/** Põe as passarelas do plano (entidades cy-walkway) no mapa; devolve as entidades. */
+export function emitWalkways(ctx, item) {
+  return (ctx.__walk || []).map(p => item('cy-walkway', p.x, 0.065, p.z, p.rot, { name: 'Passarela elevada', params: { w: 2, h: 5.4, D: p.D }, collider: 'none' }));
+}
 
 // Lotes por região: { name, w, d (área em m), mat (piso), col (cor), parts: [[id, dx, dz, rot, params?]] } (dx/dz a partir do centro)
 const LOTS = {
@@ -54,6 +155,10 @@ const LEFT = {
   favela: { mat: 'asphalt', col: '#3f3a33', part: 'crate-wood' }, ruins: { mat: 'asphalt', col: '#2a2724', part: 'cy-rubble' },
 };
 const REGIONS = ['corp', 'neon', 'docks', 'industrial', 'favela', 'ruins'];
+// V7 (Z, item 2 bairros): bordas têm prédios de região (casca de 4 paredes externas com a cor do bairro, telhado plano e
+// fachada de neon). Sem interior: 6 entidades por prédio. Cor e altura vêm de H.district (CY_DISTRICT/CY_TOWER, themeCity.js).
+const EDGE = new Set(['docks', 'industrial', 'favela', 'ruins']);
+const FACE_ROT = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 };
 
 /** Região do bloco: centro = corporativo; anel do meio = neon; borda = um dos quatro setores (docas, industrial, favela, ruínas). */
 export function cyberRegion(b, maxDist) {
@@ -87,6 +192,37 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   const inside = r => r.x0 >= I.x0 - 1e-6 && r.x1 <= I.x1 + 1e-6 && r.z0 >= I.z0 - 1e-6 && r.z1 <= I.z1 + 1e-6;
   const clear = (r, pad) => inside(r) && !used.some(u => overlap({ x0: r.x0 - pad, x1: r.x1 + pad, z0: r.z0 - pad, z1: r.z1 + pad }, u));
   let nL = 0, nF = 0, nP = 0;
+  // (-2) V7 (Cyber 7, 2): passarelas planejadas antes do preenchimento; a escada da passarela entra no `used` da quadra
+  walkPlanFor(ctx, { segs: ctx.segs, blocks: ctx.blocks, built: ctx.built, seedKey: ctx.o?.seed });
+  reserveWalkways(ctx, b);
+  // (-1) V7 (Cyber 7, 1): beco estreito entre prédios; reservado antes da casca e dos lotes (ficam a 0,6 m dele)
+  const alley = globalThis.__cyNoAlley ? null : reserveAlley(b, ctx); // __cyNoAlley: só para o A/B
+  if (alley) alleyDecor(alley, ctx, H, floorY);
+  // (0) V7 (Z, item 2 bairros): prédio de região nas bordas (casca com a cor do bairro, telhado e fachada de neon)
+  if (!globalThis.__cyNoEdge && EDGE.has(region) && H.district && R.chance(0.45)) { // __cyNoEdge: só para o A/B de desempenho
+    const D = H.district(region);
+    const w = R.range(8, 11), d = R.range(7, 10);
+    for (let t = 0; t < 14; t++) {
+      const x = R.range(I.x0 + w / 2, I.x1 - w / 2), z = R.range(I.z0 + d / 2, I.z1 - d / 2);
+      const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
+      if (!clear(r, 0.6)) continue;
+      const H3 = Math.round(R.range(D.T.h[0], D.T.h[1])), wc = R.pick(D.P.wall), gid = `cy-${region}-${b.i}-${b.j}`;
+      used.push(r);
+      const wall = (a, c) => createEntity('wall', { name: 'Parede externa', groupId: gid, a: [r3(a[0]), r3(a[1])], b: [r3(c[0]), r3(c[1])], bottom: 0, height: H3, thickness: 0.3, material: 'concrete', color: wc, level: 0, render: true });
+      const corners = [[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]];
+      for (let k = 0; k < 4; k++) ctx.ents.push(wall(corners[k], corners[(k + 1) % 4]));
+      const topY = H3 + 0.75, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+      const roof = createEntity('prop', { name: 'Telhado', primitive: 'roof', params: { w: r3(w + 0.6), d: r3(d + 0.6), height: 0.75, style: 'flat', material: 'concrete', gableMaterial: 'concrete', overhang: 0.1 }, position: [r3(cx), r3(topY), r3(cz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', level: 0, surface: 'concrete', groupId: gid, roof: true, roofHidden: false, noCompanions: true });
+      roof.footprint = { minX: r3(r.x0 - 0.1), maxX: r3(r.x1 + 0.1), minZ: r3(r.z0 - 0.1), maxZ: r3(r.z1 + 0.1), bottom: 0, top: r3(topY) };
+      ctx.ents.push(roof);
+      // fachada de neon voltada para a rua mais próxima (uma peça com a cor do bairro)
+      const side = [['S', b.z1 - r.z1], ['N', r.z0 - b.z0], ['E', b.x1 - r.x1], ['W', r.x0 - b.x0]].sort((p, q) => p[1] - q[1])[0][0];
+      const f = side === 'S' ? [cx, r.z1 + 0.2, w] : side === 'N' ? [cx, r.z0 - 0.2, w] : side === 'E' ? [r.x1 + 0.2, cz, d] : [r.x0 - 0.2, cz, d];
+      H.item('cyber-facade', r3(f[0]), 0, r3(f[1]), FACE_ROT[side], { params: { w: r3(f[2] - 0.6), h: H3, base: 0, neon: R.pick(D.P.neon), glow: 4 } });
+      nL++;
+      break;
+    }
+  }
   // (A) lotes temáticos em posições aleatórias (folga de 0,6 m entre lotes)
   const order = lots.slice().sort((p, q) => q.w * q.d - p.w * p.d);
   for (let t = 0; t < 36 && nL < 4; t++) {
@@ -130,7 +266,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
     if (R.chance(0.35) && r.x1 - r.x0 > 2.2 && r.z1 - r.z0 > 2.2) { H.item(left.part, r3(cx), floorY, r3(cz), R.range(0, 6.28), {}); nP++; }
   }
   if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, c: left.col, t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
-  const rep = { region, lots: nL, floors: nF, parts: nP, cover: Math.round(lotCover(b) * 1000) / 1000 };
+  const rep = { region, lots: nL, floors: nF, parts: nP, alley: alley ? 1 : 0, cover: Math.round(lotCover(b) * 1000) / 1000 };
   ctx.report?.push({ type: b.type || 'livre', region, dist: r3(b.dist), ...rep });
   return rep;
 }

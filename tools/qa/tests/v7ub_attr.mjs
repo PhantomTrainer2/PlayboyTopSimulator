@@ -10,6 +10,8 @@ export default async ({ page, base, outDir, msgs }) => {
   const SIZE = process.env.SIZE || 'large', SEED = +(process.env.SEED || 4), Q = process.env.Q || 'alta', TAG = process.env.TAG || 'x';
   const TYPE = process.env.TYPE || 'cyberpunk';
   await mainEval(page, `await window.__t.quality('${Q}'); ${process.env.LOTS === "1" ? "window.vtt.engine.applyGraphics({ staticLots: true, instancing: true });" : ""} await import('/js/build/themes.js'); try { await import('/js/build/themeCity.js'); } catch (err) {} return 1;`, 60000);
+  // A/B de orçamento: NOWALK=1 desliga becos, passarelas e escadas de incêndio (flags temporárias do gerador)
+  if (process.env.NOWALK === '1') await mainEval(page, 'window.__cyNoWalk = true; window.__cyNoAlley = true; return 1;', 60000);
   const g = await mainEval(page, `
     const t = window.__t, st = t.app.store, app = t.app;
     // V7 (U): a criacao de cidade grande passa de 15 s nesta maquina (SwiftShader): folga para os lotes

@@ -9,6 +9,13 @@ import { applyOutfit } from '../characters/catalog.js'; // V7 (V2): uniforme de 
 import { cyberFolkRecipe, folkIndex, CYBER_FOLK } from './cyberFolk.js'; // V7 (U-gente, 2): moradores do cyberpunk (só era 'cyberpunk')
 
 const hash = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+// V8 (Tóquio vivo, passo 4): gente nova de Tóquio, vestida pelo papel (só na era moderna). A cor da roupa vem por cima do conjunto.
+const TOKYO_LOOK = {
+  salaryman: { outfit: 'executivo' },
+  tourist: { outfit: 'casual', top: '#e8e2d0', bottom: '#4a5a6a' },
+  harajuku: { outfit: 'casual', top: '#ff6fb5', bottom: '#6a3fa0' },
+  delivery: { outfit: 'casual', top: '#ff8a00', bottom: '#2b2f3a' },
+};
 const ERA_OF = e => e.npc?.era === 'medieval' || e.shop?.style === 'medieval' ? 'medieval' : e.npc?.era === 'feudal' ? 'feudal' : e.npc?.era === 'cyberpunk' ? 'cyberpunk' : 'moderno';
 /** Uniforme por papel: [cor da blusa, cor de destaque] (só quando o papel pede). */
 const UNIFORM = {
@@ -50,7 +57,7 @@ export async function dressGenerated(app, ents, opts = {}) {
     const role = e.npc.role || '';
     const cyber = g.era === 'cyberpunk'; // V7 (U-gente, 2): mapa cyberpunk — arquétipos próprios e nada de uniforme normal
     const uni = cyber ? null : (UNIFORM[role] || null);
-    const ck = `${g.k}|${idx}|${uni || role === 'student' ? role : ''}`; // V7 (V2): estudante tem receita própria (uniforme)
+    const ck = `${g.k}|${idx}|${uni || role === 'student' || (TOKYO_LOOK[role] && g.era === 'moderno') ? role : ''}`; // V7 (V2): estudante tem receita própria (uniforme); V8: papéis de Tóquio também
     let recipe = cache.get(ck);
     if (!recipe && cyber) { recipe = cyberFolkRecipe(C, folkIndex(`${g.k}|${idx}`, g.age), `${g.k}|${idx}`, g.base === 'fem' ? 'fem' : 'masc').recipe; cache.set(ck, recipe); }
     if (!recipe) {
@@ -60,6 +67,13 @@ export async function dressGenerated(app, ents, opts = {}) {
       r.weapons = [];
       // V7 (V2): estudantes de Tóquio vestem o uniforme da escola (marinheiro ou gakuran)
       if (role === 'student' && g.era === 'moderno' && g.age !== 'elder') r = applyOutfit(r, g.base === 'fem' ? 'estudante_marinheiro' : 'estudante_gakuran');
+      // V8 (Tóquio vivo, passo 4): executivo, turista, harajuku e entregador (roupa do conjunto + cores do papel)
+      if (TOKYO_LOOK[role] && g.era === 'moderno' && g.age !== 'child') {
+        const L = TOKYO_LOOK[role];
+        r = applyOutfit(r, L.outfit);
+        if (L.top && r.clothes?.top?.id !== 'none') r.clothes.top = { ...r.clothes.top, color: L.top };
+        if (L.bottom && r.clothes?.bottom?.id !== 'none') r.clothes.bottom = { ...r.clothes.bottom, color: L.bottom };
+      }
       if (g.age === 'child') { r.body.height = +(1.08 + (hash(ck) % 30) / 100).toFixed(2); r.body.age = 0; r.body.muscle = 0.1; r.hair.facial = 'none'; r.body.breasts = 0; }
       else if (g.age === 'elder') { r.body.age = 0.92; r.hair.color = ['#c9c9c9', '#8a8a8a', '#f4efe6', '#a8a29a', '#8a8078'][hash(ck) % 5]; if (r.hair.facialColor) r.hair.facialColor = ''; if (g.base !== 'fem' && hash(ck + 'c') % 3 === 0) r.hair.style = ['balding', 'receding_short', 'bald'][hash(ck) % 3]; } // V7 (46): grisalhos e calvície
       if (uni && r.clothes?.top) {

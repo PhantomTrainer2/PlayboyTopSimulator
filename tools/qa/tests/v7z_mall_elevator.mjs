@@ -51,16 +51,33 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   // 2) token que não é meu (o do mestre) perto da cabine: recusado
   out.steps.notMine = await ride(P.page, cabs[0].id, gmTokId, 1);
   // 3) sobe: térreo → 1º andar
+  // V8 (Shopping 5): a amostragem antiga lia o estado com 2 chamadas por amostra (~220 ms cada), grossa demais para medir
+  // a porta. Agora o registro roda por quadro DENTRO da página (rAF), desde antes da subida: instante em que o estado
+  // muda e a maior abertura das folhas (k = 0..1). O servidor deixa a porta aberta DOOR_MS (2,6 s).
+  await mainEval(page, `
+    window.__dl = []; window.__kmax = 0; const t0 = performance.now(), id = ${JSON.stringify(cabs[1].id)};
+    const loop = () => {
+      const e = window.vtt.store.entity(id), v = window.vtt.scenes.view(id), xs = [];
+      v?.root?.traverse(o => { if (o.userData?.part && o.isMesh) xs.push(Math.abs(o.position.x)); });
+      const s = e?.interact?.state ?? null, last = window.__dl[window.__dl.length - 1];
+      if (!last || last[1] !== s) window.__dl.push([+(performance.now() - t0).toFixed(0), s]);
+      if (s === 'open' && xs.length) window.__kmax = Math.max(window.__kmax, (Math.max(...xs) - 0.3) / 0.5);
+      if (performance.now() - t0 < 4000) requestAnimationFrame(loop);
+    };
+    loop(); return 1;`);
   out.steps.up = await ride(P.page, cabs[0].id, tokId, 1);
   await P.page.waitForTimeout(400);
   out.posUp = (await tokPos(page)).r;
   out.doorOpenState = (await cabState(cabs[0].id)).r;
   out.leavesOpen = (await leaves(cabs[1].id)).r;
-  out.sample = [];
-  for (let i = 0; i < 25; i++) { out.sample.push([(await cabState(cabs[1].id)).r, (await leaves(cabs[1].id)).r?.[0]?.toFixed(3)]); await page.waitForTimeout(100); }
-  out.openSeen = out.sample.some(s => s[0] === 'open') || out.doorOpenState === 'open';
-  out.maxLeaf = Math.max(0, ...out.sample.map(s => Number(s[1]) || 0), ...(out.leavesOpen || [0]));
-  await page.waitForTimeout(900);
+  // (o registro por quadro começou antes da subida, ver acima)
+  await page.waitForTimeout(4100);
+  const dl = (await mainEval(page, `return { log: window.__dl, kmax: window.__kmax };`)).r;
+  const tOpen = dl.log.find(r => r[1] === 'open')?.[0] ?? null;
+  const tClose = tOpen != null ? dl.log.find(r => r[1] === 'closed' && r[0] > tOpen)?.[0] ?? null : null;
+  out.log = dl.log; out.openDur = tOpen != null && tClose != null ? +((tClose - tOpen) / 1000).toFixed(2) : null;
+  out.openSeen = tOpen != null || out.doorOpenState === 'open';
+  out.maxLeaf = 0.3 + 0.5 * Math.min(1, dl.kmax || 0);
   // 4) desce: 1º andar → térreo (o token agora está na cabine do 1º andar)
   out.steps.down = await ride(P.page, cabs[1].id, tokId, 0);
   await P.page.waitForTimeout(400);
@@ -76,7 +93,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     && near(out.posUp, cabs[1], 0.05) && Math.abs(out.posUp[1] - cabs[1].y) < 0.05
     && near(out.posDown, cabs[0], 0.05) && Math.abs(out.posDown[1] - cabs[0].y) < 0.05
     && out.steps.far?.r?.ok === false && out.steps.notMine?.r?.ok === false
-    && out.openSeen && out.maxLeaf > 0.6 && out.doorClosedState === 'closed' && Math.max(...(out.leavesClosed || [9])) < 0.45;
+    && out.openSeen && out.maxLeaf > 0.6 && out.doorClosedState === 'closed' && Math.max(...(out.leavesClosed || [9])) < 0.45
+    // porta aberta pelo tempo do servidor (2,6 s) + latência; medido por quadro no cliente
+    && out.openDur != null && out.openDur >= 2.3 && out.openDur <= 2.9;
   const bad = msgs.filter(m => /pageerror|\[error\]/i.test(m) && !/favicon|ERR_|404/.test(m));
   return { pass: ok && !bad.length, out, bad: bad.slice(0, 5) };
 };

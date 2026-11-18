@@ -22,6 +22,7 @@ export const SPEED = 0.45;     // m/s da esteira
 export const TICK_MS = 66;     // ~15 Hz
 export const DRAG_HOLD = 1000; // ms sem arrasto recente para o token voltar a ser da esteira (drag também chega por P2P em amostras de ~0,4 s)
 const HOLD_MS = 1500;          // ms sem reentrar depois de sair ou bater
+const CATCH = 0.5;             // m/s: ritmo em que o ganho da esteira no soltar (arrasto) é entregue ao token (sem salto)
 const LAND = 0.55;             // patamar além das pontas (igual a stairEnds em levels.js)
 const TREAD_Y = 0.055;         // altura do topo das pisadas visuais sobre a linha da rampa (public/js/mods/mallEscalator.js)
 const TREAD_CLEAR = 1.0;       // m antes da saída em que ainda se pode entrar
@@ -78,6 +79,9 @@ export function register(api) {
   const tokensOf = sc => {
     const ents = sc?.entities;
     if (!ents) return [];
+    // V7 Z: índice exato de tokens da sala (invlink.js) quando existe; o cache de 1 s fica como reserva
+    const indexed = api.invLink?.tokensIn?.(ents);
+    if (indexed) return indexed;
     const now = Date.now(), c = tokCache.get(ents);
     if (c && now - c.at < 1000) return c.list;
     const list = Object.values(ents).filter(t => t.kind === 'token');
@@ -92,6 +96,8 @@ export function register(api) {
     const now = Date.now(), c = escCache.get(ents);
     if (c && now - c.at < 2000) return c.list;
     const list = Object.values(ents).filter(isEsc).map(geom);
+    // centro e raio da zona (só para descartar tokens longe antes das checagens caras, ver tick)
+    for (const g of list) { const [cx, cz] = toWorld(g, 0, g.len / 2); g.cx = cx; g.cz = cz; g.reach = g.len / 2 + LAND + g.w / 2 + 1.0; }
     if (list.length) {
       const structs = Object.values(ents).filter(e => e.kind === 'wall' || e.kind === 'door' || e.kind === 'window');
       for (const g of list) g.near = nearStructs(g, structs);
@@ -129,6 +135,9 @@ export function register(api) {
     if (!sc || !free(room, t)) return;
     const escs = escalatorsOf(sc);
     if (!escs.length || !entryOf(escs, t)) return;
+    // V8 (causa da descida que não entrava): a lista de tokens tem cache de 1 s. Um token criado dentro desse prazo não
+    // aparecia no tick; o tick via "nenhum vivo" e parava (stop), sem novo evento para armar de novo. Zera o cache aqui.
+    tokCache.delete(sc.entities);
     arm(room, sceneId);
   }
 
@@ -183,6 +192,8 @@ export function register(api) {
       if (sc.entities[t.id] !== t) continue; // apagado desde a última lista
       let cr = R.carried.get(t.id);
       if (!cr) {
+        // V7 (Z, custo): token longe de todas as escadas não passa das checagens (a cena do shopping tem dezenas de NPCs)
+        if (!Array.isArray(t.position) || !escs.some(g => Math.abs(t.position[0] - g.cx) <= g.reach && Math.abs(t.position[2] - g.cz) <= g.reach)) continue;
         if ((R.holds.get(t.id) || 0) > now || !free(room, t)) continue;
         const d = R.drags.get(t.id);
         if (d && now - d.t < DRAG_HOLD) continue; // arrastando: entra depois de soltar
@@ -217,6 +228,11 @@ export function register(api) {
       cr.lx = lx; cr.lz = lz;
     }
     cr.lz += g.flow * SPEED * dt;
+    if (cr.pend) { // ganho pendente do arrasto: entregue aos poucos, no mesmo sentido do fluxo
+      const k = Math.sign(cr.pend) * Math.min(Math.abs(cr.pend), CATCH * dt);
+      cr.lz += k; cr.pend -= k;
+      if (Math.abs(cr.pend) < 1e-4) cr.pend = 0;
+    }
     const ex = exitLz(g);
     const reached = g.flow > 0 ? cr.lz >= ex : cr.lz <= ex;
     if (reached) {
@@ -226,8 +242,12 @@ export function register(api) {
       release(R, t.id, now, HOLD_MS, 'exit');
       return;
     }
+    // V7 (Z, custo): a posição interna anda a cada tick, mas a gravação (difusão) sai a cada 2 ticks (~133 ms). Com
+    // 0,45 m/s o passo é de 6 cm; o cliente interpola. Chegando à saída, grava na hora.
+    cr.n = (cr.n || 0) + 1;
     const [x, z] = toWorld(g, cr.lx, cr.lz);
     const pos = [x, +rideY(g, cr.lz).toFixed(3), z];
+    if (cr.n % 2 === 1) return;
     if (blockedAt(g, t, pos)) { release(R, t.id, now, HOLD_MS, 'wall' + JSON.stringify(pos)); return; }
     write(room, R, t, pos, facingOf(g));
     cr.last = pos.slice();
@@ -255,15 +275,11 @@ export function register(api) {
     if (R && R.drags.has(msg?.id)) { R.drags.delete(msg.id); R.quiet.set(msg.id, Date.now() + 400); } // soltou: a esteira volta já neste quadro
     if (acc && Array.isArray(msg.position)) {
       R.accum.delete(msg.id);
-      const sc = room.state.scenes[msg.sceneId];
+      // V8 (salto no commit): o ganho não é somado de uma vez à posição do soltar (isso teletransportava o token em
+      // até 0,9 m). Fica pendente no próprio estado da esteira e é entregue a CATCH m/s, em cima do ritmo normal.
       const cr = R.carried.get(msg.id);
-      const g = cr && sc ? escalatorsOf(sc).find(x => x.id === cr.escId) : null;
-      if (g) {
-        const [lx, lz] = toLocal(g, msg.position[0], msg.position[2]);
-        const lz2 = clamp(lz + acc, -LAND, g.len + LAND);
-        const [x, z] = toWorld(g, lx, lz2);
-        msg.position = [x, +rideY(g, lz2).toFixed(3), z];
-      }
+      if (cr) cr.pend = (cr.pend || 0) + acc;
+      R.lastGain = { id: msg.id, acc: +acc.toFixed(4), t: Date.now() };
     }
     return prevMove(client, room, msg);
   };
@@ -290,7 +306,7 @@ export function register(api) {
   handlers['escalator.stats'] = (client, room) => {
     if (!isGM(client)) throw new Error('Só o mestre');
     const R = rooms.get(room);
-    const dbg = R ? { why: R.why || {}, carried: Object.fromEntries(R.carried), accum: Object.fromEntries(R.accum), drags: [...R.drags.keys()], armed: !!R.timer } : null;
+    const dbg = R ? { why: R.why || {}, carried: Object.fromEntries([...R.carried].map(([k, v]) => [k, { escId: v.escId, lz: v.lz, pend: v.pend || 0 }])), accum: Object.fromEntries(R.accum), drags: [...R.drags.keys()], armed: !!R.timer, lastGain: R.lastGain || null } : null;
     return { ...stats, meanMs: stats.ticks ? +(stats.sumMs / stats.ticks).toFixed(4) : 0, maxMs: +stats.maxMs.toFixed(4), dbg };
   };
 }

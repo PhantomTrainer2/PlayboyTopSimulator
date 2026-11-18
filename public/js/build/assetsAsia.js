@@ -716,10 +716,65 @@ def('hokora', {
     return g;
   },
 });
-def('train-jp', {
-  label: 'Trem parado (2 vagões)', category: 'Tóquio', icon: '🚆', collider: 'box', defaults: { l: 12 },
+// V8 (Tóquio vivo, passo 4): plataforma, trilho, guarda-corpo da plataforma e catraca da estação.
+def('platform-jp', {
+  label: 'Plataforma de estação', category: 'Tóquio', icon: '🚉', collider: 'none', defaults: { l: 16, w: 2.5 },
   build: p => {
-    const g = grp(); const L = Math.max(6, Math.min(16, +p.l || 12)), cl = L / 2;
+    const g = grp(); const L = Math.max(6, Math.min(40, +p.l || 16)), W = Math.max(1.6, Math.min(4, +p.w || 2.5));
+    CM(g, 'plat' + L + '_' + W, (add, k) => {
+      k.box(L, 0.22, W, '#9b9c9f', 0, 0.11, 0);             // laje da plataforma
+      k.box(L, 0.024, 0.14, '#e9c46a', 0, 0.23, W / 2 - 0.2); // faixa amarela na borda da linha
+      for (let x = -L / 2 + 1; x < L / 2 - 0.5; x += 2.5) k.box(0.02, 0.005, W - 0.3, '#6e7075', x, 0.225, 0); // juntas
+    }, 0.85);
+    return g;
+  },
+});
+def('track-jp', {
+  label: 'Trilho (linha de trem)', category: 'Tóquio', icon: '🛤️', collider: 'none', defaults: { l: 16 },
+  build: p => {
+    const g = grp(); const L = Math.max(6, Math.min(40, +p.l || 16));
+    CM(g, 'track' + L, (add, k) => {
+      k.box(L, 0.16, 2.0, '#6b6a66', 0, 0.08, 0);            // brita
+      for (let x = -L / 2 + 0.3; x < L / 2; x += 0.6) k.box(0.14, 0.05, 2.0, '#5a4028', x, 0.185, 0); // dormentes
+      for (const z of [-0.72, 0.72]) k.box(L, 0.07, 0.07, '#8c8f94', 0, 0.245, z); // trilhos
+    }, 0.8, 0.3);
+    return g;
+  },
+});
+def('guard-jp', {
+  label: 'Guarda-corpo da plataforma', category: 'Tóquio', icon: '🚧', collider: 'box', defaults: { l: 16 },
+  build: p => {
+    const g = grp(); const L = Math.max(6, Math.min(40, +p.l || 16));
+    CM(g, 'guard' + L, (add, k) => {
+      for (let x = -L / 2; x <= L / 2 + 1e-6; x += 2) k.box(0.06, 1.0, 0.06, '#3a3d42', x, 0.5, 0); // postes
+      k.box(L, 0.05, 0.05, '#c9ccd1', 0, 1.0, 0);             // corrimão
+      k.box(L, 0.04, 0.04, '#c9ccd1', 0, 0.45, 0);            // travessa
+    }, 0.5, 0.5);
+    return g;
+  },
+});
+def('turnstile-jp', {
+  label: 'Catraca de metrô', category: 'Tóquio', icon: '🚪', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'turnstile', (add, k) => {
+      k.box(0.36, 1.0, 0.5, '#c9ccd1', 0, 0.5, 0);           // coluna
+      k.box(0.36, 0.06, 0.5, '#2b2d31', 0, 1.03, 0);          // tampo
+      k.box(0.5, 0.05, 0.05, '#e8b923', 0.25, 0.82, 0);        // braço (barra)
+      k.box(0.08, 0.02, 0.6, '#8a8f98', 0, 0.02, 0.0);        // pé
+    }, 0.4, 0.6);
+    const scr = M(g, new THREE.PlaneGeometry(0.22, 0.12), glow('#2bffb8', 1.4, '#0a1a14'), 0, 0.92, 0.26);
+    scr.castShadow = false;
+    return g;
+  },
+});
+// V8 (Tóquio vivo, passo 4): trem parado que anda de um lado ao outro do pátio (vai, para na plataforma, volta).
+// params.amp = curso (m) para cada lado do centro; 0 = parado. Só o tempo do relógio dita a posição (todos os
+// clientes ficam parecidos). Sem sombra (a passada de sombra não roda por quadro) e sem colisor (o guarda-corpo protege).
+def('train-jp', {
+  label: 'Trem (2 vagões, anda na plataforma)', category: 'Tóquio', icon: '🚆', collider: 'none', defaults: { l: 12, amp: 0 },
+  build: p => {
+    const g = grp(); const L = Math.max(6, Math.min(16, +p.l || 12)), cl = L / 2, amp = Math.max(0, +p.amp || 0);
     const cm = CM(g, 'trainb' + L, (add, k) => {
       for (let i = 0; i < 2; i++) {
         const x = -L / 2 + cl * (i + 0.5), c = i ? '#e8e4dc' : '#1f6fb5';
@@ -729,12 +784,24 @@ def('train-jp', {
         k.box(cl - 0.2, 0.06, 2.1, '#1b1b1b', x, 0.12, 0);     // chassi
       }
     }, 0.6);
-    cm.castShadow = true;
+    cm.castShadow = false;
     // janelas acesas (emissivo, sem luz real): uma malha só dos dois lados
     const wins = []; for (let i = 0; i < 2 * 5; i++) for (const s of [-1, 1]) { const a = new THREE.PlaneGeometry(0.7, 0.55); a.rotateY(s > 0 ? 0 : PI); a.translate(-L / 2 + (L / 10) * (i + 0.5), 1.9, s * 1.31); wins.push(a); }
     const wg = mergeGeometries(wins, false); wins.forEach(q => q.dispose());
     const wm = M(g, wg, glow('#ffe7a0', 0.9, '#2a2418'), 0, 0, 0); wm.castShadow = false;
-    return g;
+    if (!amp) return g;
+    g.userData.animated = true;
+    // ciclo de 14 s: vai (3,5 s), para na plataforma (3 s), volta (3,5 s), para (4 s)
+    const P = 14, ease = u => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)));
+    return { object: g, tick: () => {
+      const t = (Date.now() / 1000) % P;
+      let x;
+      if (t < 3.5) x = -amp + 2 * amp * ease(t / 3.5);
+      else if (t < 6.5) x = amp;
+      else if (t < 10) x = amp - 2 * amp * ease((t - 6.5) / 3.5);
+      else x = -amp;
+      g.position.x = x;
+    } };
   },
 });
 

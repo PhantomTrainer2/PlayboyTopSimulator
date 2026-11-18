@@ -22,8 +22,8 @@ import './cyberTowers.js'; // V7 (U, 2): arranha-céu barato (uma malha por pré
 import { buildCyberGraph } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
-import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
-import { cyberFillBlock, cyberRegion } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
+import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, stationYard } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
+import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
 
 // ------------------------------------------------------------------ nomes
@@ -53,6 +53,9 @@ registerRoomType('station-hall', {
     const mach = { kind: 'general', name: 'Máquina de bilhetes', style: 'modern', items: [it('bil', 'Bilhete de metrô', '🎫', 2, 'Bilhetes'), it('passe', 'Passe de um dia', '🎟️', 8, 'Bilhetes')] };
     for (let k = 0; k < 2; k++) F.wallItem('vending-machine', { sides: ['back', 'left', 'right'], extra: { interact: { type: 'shop', state: 'closed', shop: mach } }, name: 'Máquina de bilhetes' });
     wallMany(F, ['vending-jp', 'locker', 'locker', 'potted-plant'], 4);
+    // V8 (Tóquio vivo, passo 4): catraca de metrô (duas, na passagem do centro da sala; a plataforma fica atrás da estação)
+    let gates = 0;
+    for (const gx of [F.cx - 0.6, F.cx + 0.4, F.cx - 1.6, F.cx + 1.4]) { if (gates >= 2) break; if (F.place('turnstile-jp', gx, F.cz - 0.6, 0)) gates++; }
     F.grid('bench-park', { x0: i.x0 + 1.5, x1: i.x1 - 1.5, z0: (i.z0 + i.z1) / 2, z1: i.z1 - 1.6, rot: Math.PI, gapX: 1.4, gapZ: 1.8, max: 4 });
   },
 });
@@ -82,12 +85,63 @@ function mixedShop(o) {
   plan.entrance = { x: r3((sx0 + x1) / 2 - x0), width: fw, doorType: o.entranceType || 'glass', name: o.title ? `Entrada — ${o.title}` : 'Entrada' };
   return buildFromPlan({ style: 'modern', material: o.material || R.pick(['concrete', 'brick', 'plaster']), seed: o.seed, origin: o.origin, rotation: o.rotation, baseY: o.baseY || 0, furnish: o.furnish !== false, roof: 'flat', theme: o.theme === 'cyber' ? 'cyber' : 'japan', power: true, doorType: o.theme === 'cyber' ? 'metal' : 'sliding', detail: 'light', windowSpacing: 4.5 }, plan);
 }
+// V8 (Tóquio vivo, passo 4): salão de pachinko — duas fileiras de máquinas acesas, banquetas e jogadores sentados.
+registerRoomType('pachinko', {
+  label: 'Salão de pachinko', hub: true, floor: { modern: 'tiles', medieval: 'stone' }, lights: ctx => panels(ctx), furnish(ctx) {
+    const { F, R } = ctx;
+    const i = F.inner, cx = F.cx, cz = F.cz;
+    // fileiras de máquinas (até duas): primeiro na parede de trás (viradas para a sala), depois na lateral esquerda.
+    // Cada uma tenta várias posições ao longo da parede (a porta do salão reserva faixa no fundo) e ganha 3 banquetas
+    // com jogadores sentados (75%) do lado da sala, de frente para as telas.
+    const spots = [
+      ...[0, -1.8, 1.8, -3.2, 3.2].map(d => ({ x: cx + d, z: i.z0 + 0.7, rot: 0, along: [1, 0], off: [0, 1.4], face: Math.PI })),
+      ...[0, -2.2, 2.2].map(d => ({ x: i.x0 + 0.7, z: cz + d, rot: Math.PI / 2, along: [0, 1], off: [1.4, 0], face: -Math.PI / 2 })),
+    ];
+    let rows = 0;
+    for (const s of spots) {
+      if (rows >= 2) break;
+      const row = F.place('pachinko-row', s.x, s.z, s.rot, {});
+      if (!row) continue;
+      rows++;
+      for (const e of row.ents || []) e.name = 'Fileira de pachinko (salão)';
+      for (const k of [-1.8, 0, 1.8]) {
+        const sx = s.x + s.along[0] * k + s.off[0], sz = s.z + s.along[1] * k + s.off[1];
+        const st = F.place('stool', sx, sz, 0, {});
+        const seat = st?.ents?.[0];
+        if (!seat || !R.chance(0.75)) continue;
+        seat.id ||= uid('seat');
+        const t = npc(ctx, sx, sz, s.face, `${R.pick(['Haruka', 'Kenji', 'Daiki', 'Mio', 'Tomo', 'Ryo'])} (jogador)`, 'customer', null, 'moderno');
+        if (t) { t.pose = 'sit'; t.furniture = { id: seat.id, kind: 'chair', h: 0.5 }; }
+      }
+    }
+    const ns = F.wallSpot(1.4, 0.06, false, ['front']);
+    if (ns) F.deco('neon-sign', ns.x, ns.z, ns.rot, { params: { text: 'パチンコ', color: '#ff4fd8' } });
+  },
+});
+// V8 (Tóquio vivo, passo 4): lámen com balcão de verdade — cozinheiro atrás do balcão e clientes sentados nas banquetas.
+registerRoomType('ramen-counter', {
+  label: 'Balcão de lámen', hub: true, floor: { modern: 'tiles', medieval: 'stone' }, lights: ctx => panels(ctx), furnish(ctx) {
+    const { F, R } = ctx;
+    const i = F.inner;
+    for (let x = i.x0 + 1.4; x < i.x1 - 1.0; x += 2.4) F.place('bar-counter', x, i.z0 + 1.2, 0, {});
+    npc(ctx, F.cx, i.z0 + 0.35, 0, `${R.pick(['Takumi', 'Hiro', 'Genji', 'Susumu'])} (cozinheiro)`, 'cook', null, 'moderno');
+    for (let x = i.x0 + 1.2; x < i.x1 - 0.8; x += 1.1) {
+      const st = F.place('stool', x, i.z0 + 2.4, 0, {});
+      const seat = st?.ents?.[0];
+      if (!seat || !R.chance(0.6)) continue;
+      seat.id ||= uid('seat');
+      const t = npc(ctx, x, i.z0 + 2.4, 0, `${R.pick(['Ana', 'Ken', 'Lia', 'Osamu', 'Yuki', 'Sho'])} (cliente)`, 'customer', null, 'moderno');
+      if (t) { t.pose = 'sit'; t.furniture = { id: seat.id, kind: 'chair', h: 0.5 }; }
+    }
+  },
+});
+
 /** Embrulha a construção como as EXTRA_BUILDINGS da cidade: { entities, size, groupId, title, front, building }. */
 function wrap(res, title) { return { entities: res.entities, size: res.size, groupId: res.groupId, title, front: null, building: res }; }
 const TITLES = {
   'jp-konbini': ['Lawson-ya', 'FamiMart', '7-Eleven Shibuya', 'Ministop Kōenji', 'Daily Yamazaki'], 'jp-izakaya': ['Izakaya Tanuki', 'Izakaya Kaze', 'Torikizoku', 'Izakaya Hachi'],
   'jp-ramen': ['Ramen Ichiban', 'Menya Tokyo', 'Ramen Hanabi', 'Tonkotsu Taro'], 'jp-sushi': ['Sushi Zanmai', 'Kaiten Sushi Umi', 'Sushi Sakura'], 'jp-arcade': ['Game Center Taito', 'Sega World', 'Fliperama Pixel'],
-  'jp-capsule': ['Hotel-Cápsula Nine', 'Cápsulas Sora'], 'jp-station': ['Estação Shimokita', 'Estação Kōenji', 'Estação Yanaka', 'Estação Sangenjaya'],
+  'jp-capsule': ['Hotel-Cápsula Nine', 'Cápsulas Sora'], 'jp-station': ['Estação Shimokita', 'Estação Kōenji', 'Estação Yanaka', 'Estação Sangenjaya'], 'jp-pachinko': ['Pachinko Tōkyō', 'Pachinko Sakura', 'Pachinko Dragon'],
   'cy-bar': ['Bar Afterlife', 'Neon Coffin', 'Bar 2077', 'Lizzie Byte'], 'cy-ripper': ['Clínica Ripper', 'Cromo & Carne', 'Doc Viktor'], 'cy-capsule': ['Hotel-Cápsula Sono', 'Cápsulas 24H'],
   'cy-arcade': ['Fliperama Pixel', 'Arcade Glitch'], 'cy-noodle': ['Noodles 24h', 'Lámen Sintético', 'Sushi Neon'], 'cy-konbini': ['NeoMart 24/7', 'Kombini Cromo', 'Stop & Byte'],
 };
@@ -96,7 +150,8 @@ const pickT = (seed, kind) => { const R = makeRng(`t-${seed}`); return R.pick(TI
 const EXTRA = {
   'jp-konbini': { label: 'Konbini', icon: '🏪', dims: [[10.5, 10.5]], make: o => mixedShop({ ...o, W: 10.5, D: 10.5, floors: makeRng(`f-${o.seed}`).int(1, 3), front: 'konbini', back: ['stockroom', 'restroom'], entranceType: 'auto' }) },
   'jp-izakaya': { label: 'Izakaya', icon: '🏮', dims: [[10.5, 12]], make: o => mixedShop({ ...o, W: 10.5, D: 12, floors: makeRng(`f-${o.seed}`).int(1, 2), front: 'dining', back: ['pro-kitchen', 'restroom'], culture: 'japanese', entranceType: 'sliding' }) },
-  'jp-ramen': { label: 'Lámen', icon: '🍜', dims: [[9, 10.5]], make: o => mixedShop({ ...o, W: 9, D: 10.5, floors: 1, front: 'dining', back: ['pro-kitchen', 'restroom'], culture: 'japanese', entranceType: 'sliding' }) },
+  'jp-ramen': { label: 'Lámen', icon: '🍜', dims: [[9, 10.5]], make: o => mixedShop({ ...o, W: 9, D: 10.5, floors: 1, front: 'ramen-counter', back: ['pro-kitchen', 'restroom'], culture: 'japanese', entranceType: 'sliding' }) },
+  'jp-pachinko': { label: 'Pachinko', icon: '🎰', dims: [[12, 12]], make: o => mixedShop({ ...o, W: 12, D: 12, floors: 1, front: 'pachinko', back: ['stockroom', 'restroom'], entranceType: 'auto' }) },
   'jp-sushi': { label: 'Sushi', icon: '🍣', dims: [[10.5, 10.5]], make: o => mixedShop({ ...o, W: 10.5, D: 10.5, floors: makeRng(`f-${o.seed}`).int(1, 2), front: 'dining', back: ['pro-kitchen', 'restroom'], culture: 'japanese', entranceType: 'sliding' }) },
   'jp-arcade': { label: 'Fliperama (game center)', icon: '🕹️', dims: [[12, 12]], make: o => mixedShop({ ...o, W: 12, D: 12, floors: 2, front: 'arcade', back: ['stockroom', 'restroom'], entranceType: 'auto' }) },
   'jp-capsule': { label: 'Hotel-cápsula', icon: '🛏️', dims: [[10.5, 12]], make: o => mixedShop({ ...o, W: 10.5, D: 12, floors: 3, front: 'capsules', back: ['restroom', 'stockroom'], entranceType: 'glass' }) },
@@ -121,7 +176,7 @@ for (const [kind, d] of Object.entries(EXTRA)) {
 
 /** Quantidades automáticas [pequena, média, grande]. */
 const AUTO_TOKYO = {
-  'jp-konbini': [2, 3, 4], 'jp-izakaya': [1, 2, 3], 'jp-ramen': [1, 2, 2], 'jp-sushi': [0, 1, 2], 'jp-arcade': [0, 1, 1], 'jp-capsule': [0, 1, 1], 'jp-station': [1, 1, 1],
+  'jp-konbini': [2, 3, 4], 'jp-izakaya': [1, 2, 3], 'jp-ramen': [1, 2, 2], 'jp-sushi': [0, 1, 2], 'jp-arcade': [0, 1, 1], 'jp-capsule': [0, 1, 1], 'jp-station': [1, 1, 1], 'jp-pachinko': [0, 1, 1],
   school: [0, 1, 1], hospital: [0, 1, 1], library: [0, 0, 1], supermarket: [0, 1, 1], mall: [0, 0, 1], pharmacy: [1, 1, 1], cafe: [1, 1, 2], nightclub: [0, 0, 1], shop: [1, 2, 3],
   'house-small': [3, 6, 9], 'house-large': [1, 2, 3], apartment: [1, 2, 3], park: [1, 1, 2],
 };
@@ -159,8 +214,8 @@ function crossings(segs) {
 const VEND_SHOP = R => ({ kind: 'general', name: 'Máquina de bebidas', style: 'modern', items: [it('cha', 'Chá verde', '🍵', 2, 'Bebidas'), it('cafe', 'Café em lata', '☕', 2, 'Bebidas'), it('ramune', 'Ramune', '🥤', 2, 'Bebidas'), it('agua', 'Água', '💧', 1, 'Bebidas'), ...(R.chance(0.3) ? [it('pocari', 'Isotônico', '🧃', 2, 'Bebidas')] : [])] });
 
 // letreiros: poucos textos com cor fixa (material compartilhado por texto)
-const JP_SIGNS = { 'jp-konbini': ['コンビニ', '#0a84ff'], 'jp-izakaya': ['居酒屋', '#ff3b30'], 'jp-ramen': ['ラーメン', '#ff3b30'], 'jp-sushi': ['寿司', '#ff9f0a'], 'jp-arcade': ['ゲーム', '#bf5af2'], 'jp-capsule': ['ホテル', '#30d158'], 'jp-station': ['駅', '#0a84ff'], pharmacy: ['薬局', '#30d158'], cafe: ['喫茶', '#ff9f0a'], shop: ['書店', '#0a84ff'], nightclub: ['カラオケ', '#bf5af2'], restaurant: ['焼肉', '#ff3b30'], supermarket: ['スーパー', '#ff9f0a'], hospital: ['病院', '#ff3b30'], mall: ['百貨店', '#0a84ff'] };
-const JP_NEON = { 'jp-izakaya': ['居酒屋', '#ff4d4d', 'flicker'], 'jp-ramen': ['ラーメン', '#ffd23f', 'flicker'], 'jp-sushi': ['寿司', '#ff9f0a', 'flicker'], 'jp-arcade': ['GAME', '#b6ff00', 'scroll'], 'jp-capsule': ['HOTEL', '#9b5cff', 'cycle'], 'jp-konbini': ['24H', '#2bffb8', 'flicker'] };
+const JP_SIGNS = { 'jp-konbini': ['コンビニ', '#0a84ff'], 'jp-izakaya': ['居酒屋', '#ff3b30'], 'jp-ramen': ['ラーメン', '#ff3b30'], 'jp-sushi': ['寿司', '#ff9f0a'], 'jp-arcade': ['ゲーム', '#bf5af2'], 'jp-pachinko': ['パチンコ', '#ff4fd8'], 'jp-capsule': ['ホテル', '#30d158'], 'jp-station': ['駅', '#0a84ff'], pharmacy: ['薬局', '#30d158'], cafe: ['喫茶', '#ff9f0a'], shop: ['書店', '#0a84ff'], nightclub: ['カラオケ', '#bf5af2'], restaurant: ['焼肉', '#ff3b30'], supermarket: ['スーパー', '#ff9f0a'], hospital: ['病院', '#ff3b30'], mall: ['百貨店', '#0a84ff'] };
+const JP_NEON = { 'jp-izakaya': ['居酒屋', '#ff4d4d', 'flicker'], 'jp-ramen': ['ラーメン', '#ffd23f', 'flicker'], 'jp-sushi': ['寿司', '#ff9f0a', 'flicker'], 'jp-arcade': ['GAME', '#b6ff00', 'scroll'], 'jp-pachinko': ['PACHINKO', '#ff4fd8', 'flicker'], 'jp-capsule': ['HOTEL', '#9b5cff', 'cycle'], 'jp-konbini': ['24H', '#2bffb8', 'flicker'] };
 const CY_SIGNS = { 'cy-bar': ['BAR', '#ff2fb0', 'flicker'], 'cy-ripper': ['RIPPER', '#00e5ff', 'flicker'], 'cy-capsule': ['CAPSULAS', '#9b5cff', 'cycle'], 'cy-arcade': ['ARCADE', '#b6ff00', 'scroll'], 'cy-noodle': ['NOODLES', '#ffd23f', 'flicker'], 'cy-konbini': ['OPEN 24H', '#2bffb8', 'scroll'], nightclub: ['CLUB', '#ff2fb0', 'cycle'], pharmacy: ['CLINICA', '#2bffb8', 'flicker'], hospital: ['CLINICA', '#2bffb8', 'flicker'], shop: ['CROMO', '#ff4d4d', 'flicker'], market: ['MERCADO', '#ffd23f', 'scroll'], apartment: ['HOTEL', '#9b5cff', 'cycle'] };
 const CY_EXTRA = [['電脳', '#00e5ff', 'flicker'], ['ネオン', '#ff2fb0', 'cycle'], ['SAKE', '#ffd23f', 'flicker'], ['DRONES', '#b6ff00', 'scroll'], ['NEO-TOKYO', '#9b5cff', 'cycle']];
 
@@ -174,6 +229,33 @@ function occupyProps(ctx) {
     ctx.occ.push(itemBox(key, e.position[0], e.position[2], e.rotation?.[1] || 0, 0.05));
   }
 }
+// V8 (Tóquio vivo, passo 4): garante no mapa uma estação com pátio (plataforma e trilho atrás da estação) e um salão
+// de pachinko. Quase sempre a estação normal não tem pátio livre (quadras cheias), e quase não há quadra vazia; por isso
+// a primeira quadra VAZIA ou de PARQUE com espaço vira o prédio que falta, com a frente para a rua (lado sul) e o pátio
+// livre atrás. Chamado pelo gancho de parque (tokyoPark) e pelo de quadra vazia; devolve true quando usou a quadra.
+function tokyoFallback(b, ctx) {
+  const { built, ents, o, night } = ctx;
+  if (ctx.tkNeed === undefined) {
+    ctx.tkNeed = [];
+    if (!built.some(p => p.it.kind === 'jp-station' && p.rect && stationYard(p, ctx))) ctx.tkNeed.push({ kind: 'jp-station', W: 16.5, D: 12, back: 7.0 });
+    if (!built.some(p => p.it.kind === 'jp-pachinko')) ctx.tkNeed.push({ kind: 'jp-pachinko', W: 12, D: 12, back: 0 });
+  }
+  const k = ctx.tkNeed[0];
+  if (!k) return false;
+  const I = b.inner, bw = I.x1 - I.x0, bd = I.z1 - I.z0;
+  if (bw < k.W + 4 || bd < k.D + 0.4 + k.back + 1) return false;
+  const cx = (I.x0 + I.x1) / 2, cz = I.z1 - 0.4 - k.D / 2;
+  const seed = `${o.seed}-fb-${k.kind}`;
+  const res = EXTRA_BUILDINGS[k.kind]({ style: 'modern', seed, size: 'medium', origin: [r3(cx), r3(cz)], rotation: 0, baseY: 0, furnish: true, lights: true, night, theme: 'tokyo' });
+  ents.push(...res.entities);
+  const rect = { x0: cx - k.W / 2, x1: cx + k.W / 2, z0: cz - k.D / 2, z1: cz + k.D / 2 };
+  (b.used ||= []).push(rect);
+  built.push({ it: { kind: k.kind, k: 'fb', seed, W: k.W, D: k.D, size: 'medium' }, rect, side: 'S', rot: 0, baseY: 0, blk: b, res, cx, cz });
+  ctx.tkNeed.shift();
+  return true;
+}
+/** Quadra vazia (sem tipo): o mesmo recurso do parque (tokyoFallback); sem ele o gerador põe estacionamento ou árvores. */
+function tokyoVacant(b, ctx) { return tokyoFallback(b, ctx); }
 function tokyoStreet(ctx) {
   const { ents, R, F, segs, built, o } = ctx;
   occupyProps(ctx);
@@ -267,6 +349,7 @@ function tokyoStreet(ctx) {
 /** Praça de bairro com santuário: torii na entrada, lanternas de pedra, cerejeiras no lugar de parte das árvores. */
 function tokyoPark(b, ctx) {
   const { ents, ops, R, F, night, o } = ctx;
+  if (tokyoFallback(b, ctx)) return true; // V8 (passo 4): o parque dá lugar à estação ou ao pachinko que faltam
   const I = b.inner, cx = (I.x0 + I.x1) / 2;
   const i0 = ents.length;
   buildPark(I, ents, ops, R, F, { night, lights: o.lights, season: o.season, lake: R.chance(0.6) });
@@ -309,13 +392,19 @@ function cyberStreet(ctx) {
     // uma árvore por prédio, sem luz real. Altura = andares do prédio; a pele cobre só os andares de cima.
     const r0 = p.rect, fw = (p.side === 'S' || p.side === 'N') ? r0.x1 - r0.x0 : r0.z1 - r0.z0;
     const [fx, fz] = facadeAt(p, 0.5, 0);
-    item(ents, 'cyber-facade', fx, p.baseY, fz, face, { params: { w: r3(Math.min(fw, 60) - 0.6), h: r3(Math.max(1, p.it.floors || 1) * 3), base: p.baseY, neon: sc, glow: 4 } });
+    // collider 'none': a pele é decoração na parede (antes, o colisor padrão 'box' de 0,8 m bloqueava a calçada e a escada)
+    item(ents, 'cyber-facade', fx, p.baseY, fz, face, { collider: 'none', params: { w: r3(Math.min(fw, 60) - 0.6), h: r3(Math.max(1, p.it.floors || 1) * 3), base: p.baseY, neon: sc, glow: 4 } });
     if (R.chance(0.6)) { const ex = R.pick(CY_EXTRA); const [ex2, ez2] = facadeAt(p, R.chance(0.5) ? 0.12 : 0.88, 0.3); item(ents, 'neon-anim', ex2, p.baseY, ez2, face, { params: { text: ex[0], color: ex[1], mode: ex[2], w: 2.2, y: 4.6 + (p.it.kind === 'apartment' ? 6 : 0) } }); }
     if (R.chance(0.5)) { const [ax, az] = facadeAt(p, R.range(0.2, 0.8), 0.2); item(ents, 'ac-unit', ax, p.baseY + 3.1, az, face, { collider: 'none' }); }
     if (!K.house && R.chance(0.5)) { const [vx, vz] = facadeAt(p, R.chance(0.5) ? 0.1 : 0.9, 0.55); put(ctx, 'vending-jp', vx, p.baseY, vz, face, { name: 'Máquina de bebidas', extra: { interact: { type: 'shop', state: 'closed', shop: VEND_SHOP(R) } }, params: { color: R.pick(['#15161c', '#2b1d3a']) } }, 0.05); }
     if (R.chance(0.4)) { const [tx, tz] = facadeAt(p, R.chance(0.5) ? 0.02 : 0.98, 0.9); put(ctx, R.pick(['dumpster', 'trash-bags', 'plastic-crate']), tx, p.baseY, tz, face, {}, 0.05); }
     // V7 (U, 1 e 3): telhados (caixa d'água, antena, parabólica, horta, letreiro, heliponto) e escada de incêndio
-    if (!K.house || K.house === 'apartment') cyberRoofs(p, !!K.house, { item: (id, x, y, z, rot, o) => item(ents, id, x, y, z, rot, o), put: (id, x, y, z, rot, o, pad) => put(ctx, id, x, y, z, rot, o, pad) });
+    // Cyber 8: fits() = a caixa do item não encosta em outro prédio (a escada de incêndio ficava entre dois prédios a ~1,5 m)
+    if (!K.house || K.house === 'apartment') cyberRoofs(p, !!K.house, {
+      item: (id, x, y, z, rot, o) => item(ents, id, x, y, z, rot, o),
+      put: (id, x, y, z, rot, o, pad) => put(ctx, id, x, y, z, rot, o, pad),
+      fits: (id, x, z, rot, pad) => globalThis.__cyNoWalk || !built.some(q => q !== p && q.rect && overlap(itemBox(id, x, z, rot, pad), q.rect)),
+    });
   }
   // hologramas nas esquinas, vapor e poças nas ruas, drones no alto, fios atravessando
   cross.forEach((c, k) => {
@@ -348,6 +437,8 @@ function cyberStreet(ctx) {
     if (v && c) F.talk([v, c]);
     k++;
   }
+  // V7 (Cyber 7, 2): passarelas elevadas sobre as ruas (2 a 4), com escada sólida nas duas pontas (cyberBlocks.js)
+  emitWalkways(ctx, (id, x, y, z, rot, o) => item(ents, id, x, y, z, rot, o)); // plano feito antes do preenchimento (cyberFillBlock)
   // V7 (U-atmosfera): atmosfera da cidade (holos, telões, letreiros suspensos, blimps, drones, chaminés)
   cyberAtmosStreet(ctx, { put, item, facadeAt, FACE, crossings });
   // postes com luz neon colorida (troca a cor das luzes da cidade; poucas)
@@ -367,6 +458,9 @@ function cyberStreet(ctx) {
 function cyberMarket(b, ctx) {
   const { ents, R, F, o } = ctx;
   const I = b.inner, cx = (I.x0 + I.x1) / 2, cz = (I.z0 + I.z1) / 2;
+  // Cyber 8: a praça é preenchida ANTES do plano das passarelas (que normalmente sai na 1ª quadra de lote): planeja
+  // aqui para as escadas das passarelas entrarem em ctx.occ e as barracas não ficarem em cima delas (teste v7z_cyber_walk).
+  walkPlanFor(ctx, { segs: ctx.segs, blocks: ctx.blocks, built: ctx.built, seedKey: ctx.o?.seed });
   floor(ents, 'Pátio do mercado', cx, 0.065, cz, I.x1 - I.x0, I.z1 - I.z0, 'concrete', { t: 0.06, color: '#4a4c56' });
   item(ents, 'hologram', cx, 0.07, cz, 0, { params: { kind: R.int(0, 2), h: 4.2 } });
   const GOODS = [['Espetinhos', '🍢', 'food-churrasco'], ['Noodles', '🍜', 'food-ramen'], ['Peças e chips', '💾', null], ['Roupas neon', '🧥', null], ['Bebidas', '🥤', 'food-water'], ['Implantes usados', '🦾', null]];
@@ -374,6 +468,9 @@ function cyberMarket(b, ctx) {
   let k = 0;
   for (let z = I.z0 + 4; z < I.z1 - 3; z += 6) for (let x = I.x0 + 4; x < I.x1 - 3; x += 5.5) {
     if (Math.hypot(x - cx, z - cz) < 4) continue;
+    // Cyber 8: barraca não entra em caixa ocupada (passarela, escada de incêndio, prop da rua já posto)
+    const sbox = { x0: x - 1.3, x1: x + 1.3, z0: z - 1.3, z1: z + 1.3 };
+    if (!globalThis.__cyNoWalk && (ctx.occ || []).some(q => overlap(sbox, q))) continue;
     const g = GOODS[k++ % GOODS.length];
     const shop = { kind: g[2] ? 'restaurant' : 'general', name: `Barraca: ${g[0]}`, style: 'modern', items: [it('a' + k, g[0], g[1], R.int(3, 40), 'Mercado', g[2] ? { spawn: g[2] } : {})] };
     item(ents, 'street-stall', x, 0.07, z, 0, { name: `Barraca: ${g[0]}`, extra: { interact: { type: 'shop', state: 'closed', shop } }, params: { color: R.pick(NEONS) } });
@@ -389,13 +486,17 @@ function cyberMarket(b, ctx) {
 function cyberTower(b, ctx) {
   const { ents, R } = ctx;
   const I = b.inner, cx = (I.x0 + I.x1) / 2, cz = (I.z0 + I.z1) / 2;
+  // V7 (Z, item 2 bairros): nas bordas a quadra vazia fica para o prédio de região (cyberBlocks.js, fase 0): sem torre central
+  if (!globalThis.__cyNoEdge && ['docks', 'industrial', 'favela', 'ruins'].includes(cyberRegion(b, cyMaxDist(ctx)))) return true; // __cyNoEdge: A/B
   // V7 (U, 1): a torre reserva só o seu lote; o resto da quadra é preenchido por cyberBlocks.js (sem praça cinza inteira)
   const w = clamp((I.x1 - I.x0) * 0.5, 10, 16), d = clamp((I.z1 - I.z0) * 0.5, 10, 16);
   b.used.push({ x0: cx - w / 2 - 1, x1: cx + w / 2 + 1, z0: cz - d / 2 - 1, z1: cz + d / 2 + 1 });
   // V7 (U, 2): zonas — centro = corporativo (torres altas, espiras, helipad); meio = misto; borda = industrial/destruído
   // V7 (Z, item 2 bairros): a mesma região da quadra (cyberRegion) manda na altura e no perfil; antes era outra conta de distância
   const P = CY_TOWER[cyberRegion(b, cyMaxDist(ctx))];
-  item(ents, 'cyber-tower', cx, 0.06, cz, 0, { name: 'Arranha-céu', params: { w: r3(w), d: r3(d), h: r3(R.range(P.h[0], P.h[1])), sil: R.pick(P.sil), pad: R.chance(P.pad), dmg: R.chance(P.dmg), neon: R.pick(NEONS) } });
+  // V7 (Z, item 2 bairros): a torre usa a cor da fachada e o neon do bairro (uma cor de fachada por bairro: material compartilhado)
+  const D = CY_DISTRICT[cyberRegion(b, cyMaxDist(ctx))];
+  item(ents, 'cyber-tower', cx, 0.06, cz, 0, { name: 'Arranha-céu', params: { w: r3(w), d: r3(d), h: r3(R.range(P.h[0], P.h[1])), sil: R.pick(P.sil), pad: R.chance(P.pad), dmg: R.chance(P.dmg), neon: R.pick(D.neon), wall: D.wall[0] } });
   return true;
 }
 // V7 (Z, item 2 bairros): cada região tem altura/perfil das torres, cor das fachadas e paleta de neon próprias.
@@ -422,7 +523,8 @@ const cyMaxDist = ctx => Math.max(1, ...ctx.blocks.map(q => q.dist));
 /** V7 (U, 1-2): preenche a área livre de uma quadra (lotes por região e faixas de piso) — build/cyberBlocks.js. */
 function cyberFill(b, ctx) {
   const maxDist = Math.max(1, ...ctx.blocks.map(q => q.dist));
-  return cyberFillBlock(b, ctx, { floor: (...a) => floor(ctx.ents, ...a), item: (id, x, y, z, rot, o) => item(ctx.ents, id, x, y, z, rot, o) }, maxDist);
+  // V7 (Z, item 2 bairros): cor (CY_DISTRICT) e perfil de altura (CY_TOWER) do bairro, por callback (cyberBlocks.js não importa este arquivo)
+  return cyberFillBlock(b, ctx, { floor: (...a) => floor(ctx.ents, ...a), item: (id, x, y, z, rot, o) => item(ctx.ents, id, x, y, z, rot, o), district: region => ({ P: CY_DISTRICT[region], T: CY_TOWER[region] }) }, maxDist);
 }
 
 /** V7 (Z, item 2 desempenho): poças soltas (pack:puddle) de cada célula de 60 m viram uma malha só (pack:cy-puddles). */
@@ -484,7 +586,7 @@ export function mergeLooseFloors(ents, cell = 60) {
 // ------------------------------------------------------------------ geradores
 function genTokyoV6(o, R) {
   const night = o.night ?? R.chance(0.6);
-  const res = genCityV5({ ...o, theme: 'japan', night, road: 7.5, auto: AUTO_TOKYO, names: THEME_NAMES.tokyo, hooks: { street: tokyoStreet, park: tokyoPark } }, R);
+  const res = genCityV5({ ...o, theme: 'japan', night, road: 7.5, auto: AUTO_TOKYO, names: THEME_NAMES.tokyo, hooks: { street: tokyoStreet, park: tokyoPark, vacant: tokyoVacant } }, R);
   const s = res.scene;
   s.name = 'Tóquio';
   s.environment = { ...s.environment, ambient: night ? 0.8 : 1, fog: { enabled: true, color: night ? '#2c3446' : '#c9d2dc', density: night ? 0.008 : 0.004, height: 4, falloff: 0.3, noise: 0.4 } };

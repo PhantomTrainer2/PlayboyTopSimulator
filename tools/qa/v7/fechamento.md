@@ -214,3 +214,57 @@ Atribuição: a contagem de programas se sobrepõe nos dois lados (mediana 10 bl
 | v7y8_perf off | pass | |
 
 Arquivos alterados nesta passagem: `public/js/ui/generatorDialog.js` (padrão e rótulos do fosso), `public/js/build/medieval.js` (`moatOn`), `tools/qa/tests/v7y_cave.mjs` (y), novos `tools/qa/tests/v8y_cavewalk.mjs`, `v8y_moatab.mjs`, `v8y_hitchab.mjs`. Sem commit.
+
+## Pacote K3 (aquecimento com GPU real, origem dos programas, sonda GL) — PARCIAL (porta 3530 / linha de base 3531)
+**Passo 1, GPU real: resolvido.** Nesta máquina o harness JÁ usa a GPU: `run.mjs` (padrão) reporta `ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 ... Direct3D11)`. `SW=1` força SwiftShader (verificado). `GPU=1` força `--use-angle=d3d11` e falha rápido se o renderer for SwiftShader. A premissa "SwiftShader" do brief não vale para este PC; números antigos só são comparáveis com o renderer string registrado.
+
+**Medições com GPU real (ultra, cena vazia; `tools/qa/tests/k3_origin.mjs`, saídas em `out/k3/antes` e `out/k3/gpu_after`):**
+
+| Métrica | Antes (HEAD) | Depois (K3) |
+|---|---|---|
+| Entrada: assentou (regra de 2 s) | 11,2 s | 13,0 s |
+| Entrada: overlay (teto 20 s) | 20,0 s (teto) | 20,0 s (teto) |
+| Troca para ultra: assentou | 22,4 s | 23,2 s |
+| Troca para ultra: overlay | 20,0 s (teto) | 20,0 s (teto) |
+| Ociosidade após assentar (4 s) | 0 programas novos | 0 programas novos |
+| 1º token: programas novos | 1 (composer / ScenePass) | 1 |
+| 1º token: tempo de `createEntities` | 3.682 ms | 2.969 ms (dispersão: 16 ms e 4.369 ms em rodadas anteriores) |
+| Chamadas de getProgramParameter > 50 ms | 0 | 0 |
+
+Observação: o teto de 20 s é atingido nas duas versões. Os números "antes" do teste antigo ("settled 2 quadros") não são comparáveis com a regra de 2 s.
+
+**Origem dos programas (hook em `renderer.info.programs.push`, pilha de 26 quadros, cacheKey completa):**
+- Entrada e troca de preset: os programas nascem em `renderBufferDirect`/`renderObject` dentro de `ScenePass.render` (`engine/postfx.js:33`), não na fila (`warmObject`). Após a fila esvaziar, 56–77 programas `render-path` e ~20 `composer` aparecem em rajadas de 12 s a 32 s após a troca, com a fila vazia (modo overlay, pendentes = 0).
+- 1º token: o único programa novo é um MeshPhysical com a cadeia de `customProgramCacheKey` de `water/wetness.js` (`ws2b`, molhado/neve aplicado de forma preguiçosa ao material do token que entra na cena) e de `temperature/tint.js` (`tp1`). O molde `_warmTokenTemplate` não recebe esses patches, então a variante só compila na primeira renderização do token: ~3 s síncronos com GPU real. **Causa identificada, não corrigida**: exige exportar os patches de `water/wetness.js` e `temperature/tint.js` e aplicá-los ao molde (outros donos).
+- Fontes de programas fora da fila que o hook confirmou: `destruction/warm.js` (agora pela fila), `_warmShaders` (agora pela fila), timers de token/auxiliares (agora pela fila quando `preWarm` está ligado).
+
+**Mudanças de código (K3):**
+- `engine/progressiveWarm.js`: assentar = fila vazia + contagem parada por **2 s** (antes: 2 quadros); `stats.capped` exposto em `window.__vttWarm`; com `preWarm` desligado, `request()` cai nos timers antigos.
+- `engine/sceneManager.js`: `_tick` (varredura `_warmAt`) e o `_warmShaders` pela fila; timers de token/auxiliares só no modo antigo quando a fila cuida deles.
+- `destruction/warm.js`: `warmShaders(app)` enfileira `warmShadersNow` na fila (direto se `preWarm` desligado); retorna a promessa do `warmObject`.
+- `engine/glProbe.js` (novo) + `main.js` (uma linha): sonda de WebGL opt-in (`?glprobe=1` ou `localStorage vtt:glProbe=1`). Envolve getProgramParameter/linkProgram/useProgram/deleteProgram/getShaderParameter/getProgramInfoLog, chama getError e registra a primeira ocorrência por (método, erro, contexto) com pilha; marca cada contexto com a pilha de criação.
+- `tools/qa/run.mjs`: `SW=1`, `GPU=1` (fail-fast), `GLPROBE=1` (flag via addInitScript; anexa `glprobe` ao JSON).
+
+**Sonda GL (item 4):** com GPU real, os 12 avisos `GL_INVALID_VALUE: glGetProgramiv` REPRODUZEM no `v5t_city` sem SwiftShader (mesma contagem, mesmo contexto). Na rodada com a sonda (`out/k3/gl/v5t_city_probe.json`) não apareceu nenhum aviso e nenhum erro registrado; esse run deu `pass: false` (o run anterior, sem sonda, deu `pass: true`). Dois contextos foram identificados: o renderer principal (`scene-canvas`) e o do `Dice3D` (`dice/dice3d.js:28`, canvas fora do DOM). A origem NÃO foi fechada: a rodada que reproduz os avisos precisa ser repetida com a sonda, e o `pass: false` precisa ser explicado antes de atribuir qualquer coisa.
+
+**Não feito nesta passada (honesto):** metas de 1º token ≤3 programas e <100 ms (o token ainda faz ~3 s síncronos com GPU real: falta o item de patches acima); overlay ≤12 s (bate no teto de 20 s; a compilação de ~235 programas no D3D11 leva 15–20 s); programas `render-path` do preset após a fila (causa por objeto não identificada); 1º carro, lanterna, andar do hospital, golpe de glory kill e a bateria completa (não rodados). `readme_perf.md` não atualizado.
+
+## Pacote K4 (aquecimento, GPU real: A, B, C, D) — PARCIAL (porta 3580)
+**Mudanças**: `engine/sceneManager.js` `warmTokenNow`: espera a mídia do molde (até 3 s) e emite `token.media` (e `model.loaded`) no molde, o mesmo evento de um token real, antes do `warmObject`; assim os remendos ws2b (molhado) e tp1 (tingimento), e os de ferimentos/lama, entram no molde. `characters/import/glbImport.js` `prewarm`: emite `model.loaded` com uma vista falsa no modelo GLB antes do `warmObject` (sem isto, o material do modelo compilava sem o remendo).
+**Achado sobre o K3**: o molde JÁ recebia ws2b/tp1 nesta sessão (a patch chegava por `token.media`, depois de uma espera fixa de 600 ms), então o K3 "o molde não recebe o patch" não se reproduziu em ultra: 0 programas novos no 1º token antes e depois.
+
+| Métrica (GPU real, RTX 4060 D3D11) | Antes | Depois |
+|---|---|---|
+| 1º token imagem, ultra (`k3_tokframes`) | 0 programas, 77 ms de criação | 0 programas, 16 ms (`k4_tplprobe`) |
+| 1º token imagem, alta | — | **1 programa** (MeshPhysical, `ScenePass.render`, composer), pior quadro 1103–1230 ms |
+| 1º token imagem, média | — | 1 programa, criação 794 ms (`k3_origin` média) |
+| 1º token GLB (`v7z_glb_perf`) | 1 programa, pior 0,85–1,6 s (relato do modelo 3D) | **0 programas, pior 76 ms**, pass |
+| v7z_warm (C_token) | — | 1 programa, pior 1491 ms: **pass:false** (critério de programa novo) |
+
+**Não resolvido**: o programa novo do 1º token imagem (alta/média) NÃO vem do molde: nasce no `ScenePass.render` (`postfx.js:33`) com chave `physical,STANDARD,...` sem a cadeia de patches; ainda sem o objeto de origem.
+**B (programas tardios)**: a origem é a própria fila: `sceneManager.js` (`warmObject`, `compileAsync`), passes do composer (`GTAOPass`, `FullScreenQuad`), `VTTSSRPass._warmAlpha` (`postfx.js:247-248`), `lightVolumes.js` (272/276/476) e `fxcore.js:500`. Com a fila já assentada, o teste de ociosidade (4 s) deu 0 programas novos; o que aparece "depois" é backlog que ultrapassa o teto de 20 s.
+**C (overlay, GPU real)**: entrada 20,0 s (teto) nas duas rodadas de ultra; troca para ultra: 20,0 s (teto, 242 programas); média: troca 8,9 s sem teto (meta ≤8 s: quase); alta: entrada 18,1 s, troca 2,5 s (assentou). Os tempos variam muito entre rodadas (alta: 8,9 e 18,1 s). Meta NÃO atingida em ultra. Não foi feita redução de variantes nem ajuste de `_gateMax` (driver-bound: ~100 ms/programa efetivo).
+**D (avisos GL)**: 5 rodadas de v5t_city com sonda leve (`tests/k4_delprobe.mjs`: programas criados/apagados por contexto, null, de outro contexto, contexto perdido, e as 8 entradas de programa): **0 chamadas com argumento inválido** registradas, e nº de avisos 12, 24, 12, 0 entre rodadas (intermitente). Nenhum `loseContext` chamado nessas rodadas. Origem NÃO fechada. Candidatos lidos mas não confirmados: `characters/import/gl.js:263` (loseContext), `ui/panels/arsenalPanel.js:447` (forceContextLoss), `engine/dice/dice3d.js` (WebGLRenderer com canvas anexado ao container; `dispose()` chama `renderer.dispose()`). `isReady()` de three.js (linha 7156) chama `getProgramParameter` no programa fechado em `destroy()`, mas a sonda não viu isso.
+**Pass:false da sonda K3 (GLPROBE)**: a sonda antiga chamava `getError()` após cada chamada de programa; o custo fez as etapas `live` e `lod` do v5t_city não concluírem (`out.live` indefinido), não um erro GL. Sonda leve (K4) não muda o resultado do teste.
+Testes rodados: k3_tokframes (ultra, alta), k4_tplprobe (ultra, alta), k3_origin (ultra, média, alta), v7z_glb_perf (GPU), v7z_warm (GPU), v5t_city (com a sonda leve, 5 rodadas; sem GLPROBE). **Não rodados nesta passagem**: tokenhitch, hitch, spawnhitch, v7x2fix_hitch, v7z_hosp_floors, v7z_glory_blood, v7s_blood, v6b_finish, smoke, v6b_token2d, v5k_gait, v7e2_creator, v6e_themes, v7u3_bars, v6b_horse.
+Arquivos novos: `tools/qa/tests/k4_tplprobe.mjs`, `tools/qa/tests/k4_delprobe.mjs`. Saídas: `tools/qa/out/k4/`. Sem commit.

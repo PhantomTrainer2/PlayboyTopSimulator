@@ -50,6 +50,7 @@ export function buildWarTank(params = {}) {
   root.name = 'body';
   const hullMesh = new THREE.Mesh(hull, mat); hullMesh.name = 'war-hull'; root.add(hullMesh);
   const pivot = new THREE.Group(); pivot.name = 'turret'; pivot.position.set(0, TURRET_Y, 0);
+  pivot.userData.noMerge = true; // a torre gira: o mergeStatic do prop (propView) não pode fundi-la no casco
   const turretMesh = new THREE.Mesh(turret, mat); turretMesh.name = 'war-turret'; pivot.add(turretMesh); root.add(pivot);
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 

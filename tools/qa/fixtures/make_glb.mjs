@@ -1,5 +1,7 @@
 // V7 (Z): gera GLBs de teste programaticamente (sem internet). Uso: node make_glb.mjs [pasta]
-//   figure.glb    — boneco pequeno: corpo, cabeça, clipes "Idle" e "Walk", câmera e luz (que o importador remove)
+//   figure.glb    — boneco pequeno: corpo e cabeça (filhos de "Raiz"), clipes "Idle", "Walk" e "Death" (Death gira a
+//                   Raiz e deita o boneco em -90° sobre X), câmera e luz (que o importador remove)
+//   figure_noclip.glb — o mesmo boneco sem nenhum clipe (testa o balanço e o tombar procedurais)
 //   heavy.glb     — ~115 mil triângulos (passa do aviso de 100 mil, abaixo do limite do servidor)
 //   bigtex.glb    — textura 2400×2400 (o importador reduz para 2048)
 //   external.glb  — GLB cujo JSON aponta um arquivo externo (o servidor recusa)
@@ -57,7 +59,7 @@ function box(p, cx, cy, cz, sx, sy, sz) {
   return { pos, idx };
 }
 
-function figure() {
+function figure({ clips = true } = {}) {
   const P = packer();
   const meshesJson = [];
   const nodes = [];
@@ -76,10 +78,19 @@ function figure() {
     for (let i = 0; i < pv.length; i += 3) for (let k = 0; k < 3; k++) { minP[k] = Math.min(minP[k], pv[i + k]); maxP[k] = Math.max(maxP[k], pv[i + k]); }
     const aPos = P.acc(vOff, 5126, pv.length / 3, 'VEC3', { min: minP, max: maxP });
     const aIdx = P.acc(iOff, 5123, iv.length, 'SCALAR');
-    meshesJson.push({ primitives: [{ attributes: { POSITION: aPos }, indices: aIdx, material: 0 }] });
+    // normais (como em qualquer exportador): direção do centro da peça ao vértice (unitária)
+    const cen = [0, 1, 2].map(k => (minP[k] + maxP[k]) / 2);
+    const nv = new Float32Array(pv.length);
+    for (let i = 0; i < pv.length; i += 3) {
+      const d = [0, 1, 2].map(k => pv[i + k] - cen[k]);
+      const L = Math.hypot(d[0], d[1], d[2]) || 1;
+      for (let k = 0; k < 3; k++) nv[i + k] = d[k] / L;
+    }
+    const aNrm = P.acc(P.add(Buffer.from(nv.buffer), 34962), 5126, nv.length / 3, 'VEC3');
+    meshesJson.push({ primitives: [{ attributes: { POSITION: aPos, NORMAL: aNrm }, indices: aIdx, material: 0 }] });
     nodes.push({ mesh: meshIndex++, name: meshIndex === 1 ? 'Corpo' : 'Cabeca' });
   }
-  // animação: o "Corpo" (nó 0) balança; "Idle" e "Walk" com rotações
+  // animação: o "Corpo" (nó 0) balança; "Idle" e "Walk" com rotações; "Death" gira a "Raiz" (nó 2) até -90° sobre X
   const times = new Float32Array([0, 0.5, 1]);
   const tIdle = P.acc(P.add(Buffer.from(times.buffer)), 5126, 3, 'SCALAR', { min: [0], max: [1] });
   const qIdle = new Float32Array([0, 0, 0, 1, 0, 0.0872, 0, 0.9962, 0, 0, 0, 1]);
@@ -88,17 +99,20 @@ function figure() {
   const qWalk = new Float32Array([0, 0, 0, 1, 0, 0.2, 0, 0.9798, 0, 0, 0, 1]);
   const qWalkAcc = P.acc(P.add(Buffer.from(qWalk.buffer)), 5126, 3, 'VEC4');
   const anim = (name, tIn, qIn) => ({ name, samplers: [{ input: tIn, output: qIn, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] });
-  nodes.push({ children: [], name: 'Raiz', translation: [0, 0, 0] });
+  // Raiz (nó 2) é pai de Corpo e Cabeça: o clipe Death gira o boneco inteiro
+  const qDeath = new Float32Array([0, 0, 0, 1, -0.38268, 0, 0, 0.92388, -0.70711, 0, 0, 0.70711]);
+  const qDeathAcc = P.acc(P.add(Buffer.from(qDeath.buffer)), 5126, 3, 'VEC4');
+  nodes.push({ children: [0, 1], name: 'Raiz', translation: [0, 0, 0] });
   // luz e câmera (o importador remove; o servidor só conta)
   nodes.push({ camera: 0, name: 'CameraTeste', translation: [0, 1.6, 3] });
   nodes.push({ name: 'LuzTeste', extensions: { KHR_lights_punctual: { light: 0 } } });
-  const scene = { nodes: [0, 1, 2, 3, 4] };
+  const scene = { nodes: [2, 3, 4] };
   const json = {
     asset: { version: '2.0', generator: 'make_glb.mjs' },
     scene: 0, scenes: [scene], nodes, meshes: meshesJson, materials: mats,
     cameras: [{ type: 'perspective', perspective: { yfov: 0.8, znear: 0.1, zfar: 100, aspectRatio: 1 } }],
     accessors: P.accessors, bufferViews: P.views, buffers: [{ byteLength: P.len }],
-    animations: [anim('Idle', tIdle, qIdleAcc), anim('Walk', tWalk, qWalkAcc)],
+    animations: clips ? [anim('Idle', tIdle, qIdleAcc), anim('Walk', tWalk, qWalkAcc), { ...anim('Death', tIdle, qDeathAcc), channels: [{ sampler: 0, target: { node: 2, path: 'rotation' } }] }] : undefined,
     extensionsUsed: ['KHR_lights_punctual'],
     extensions: { KHR_lights_punctual: { lights: [{ type: 'directional', intensity: 2 }] } },
   };
@@ -173,7 +187,7 @@ function external() {
 }
 
 const files = {
-  'figure.glb': figure(), 'heavy.glb': heavy(), 'bigtex.glb': bigTex(), 'external.glb': external(),
+  'figure.glb': figure(), 'figure_noclip.glb': figure({ clips: false }), 'heavy.glb': heavy(), 'bigtex.glb': bigTex(), 'external.glb': external(),
   'notglb.glb': Buffer.from('isto nao e um glb, so texto\n'.repeat(20)),
 };
 fs.mkdirSync(outDir, { recursive: true });

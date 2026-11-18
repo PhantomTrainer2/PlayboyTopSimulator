@@ -23,7 +23,7 @@ export function register(api) {
     if (!target || !Array.isArray(tp)) return null;
     let cands;
     if (tokenId && sc.entities[tokenId]?.kind === 'token') cands = [sc.entities[tokenId]];
-    else cands = Object.values(sc.entities).filter(t => t.kind === 'token' && ownsEntity(client, room, t));
+    else cands = (api.invLink?.tokensIn?.(sc.entities) || Object.values(sc.entities)).filter(t => t.kind === 'token' && ownsEntity(client, room, t)); // V7 Z: tokens pelo índice
     cands = cands.filter(t => t.id !== target.id && Array.isArray(t.position) && flat(t.position, tp) <= R && Math.abs((t.position[1] || 0) - (tp[1] || 0)) <= DY);
     if (!cands.length) return null; // ninguém perto: o módulo do objeto decide (distância, controle remoto…)
     const ents = Object.values(sc.entities);

@@ -56,7 +56,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     out.afterReload = await ev(page, `const sc = window.vtt.store.state.scenes[window.vtt.store.viewSceneId]; const e = sc?.entities[${JSON.stringify(tokId)}]; const a = window.vtt.store.state.assets.find(x => x.folder === 'Modelos 3D'); return { media: e?.media?.type, url: e?.media?.url === a?.url, assets: window.vtt.store.state.assets.filter(x => x.folder === 'Modelos 3D').length };`, 60000);
   }
   out.errors = msgs.filter(m => /pageerror|\[error\]|GL_INVALID|TypeError|ReferenceError/i.test(m) && !/AudioContext/i.test(m)).slice(0, 8); // AudioContext: áudio do Edge headless, não é do teste
-  out.pass = !!(out.imported && out.imported.model?.clips?.length === 2 && out.imported.model?.tris === 24 && out.libOpen
+  out.pass = !!(out.imported && out.imported.model?.clips?.length === 3 && out.imported.model?.tris === 24 && out.libOpen
     && out.tokenId && out.modelShown && out.playerSeesAsset && out.playerModel?.ok && out.moved && out.playerPos
     && Math.abs(out.playerPos[0] - 3) < 0.01 && Math.abs(out.playerPos[2] - 2) < 0.01
     && (!back || (out.afterReload?.media === 'model' && out.afterReload?.url && out.afterReload?.assets >= 1))

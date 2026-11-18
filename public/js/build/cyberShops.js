@@ -55,15 +55,16 @@ const TITLES = {
   'cy-drones': ['Drones Kestrel', 'Céu Aberto Drones', 'Voo Neon'], 'cy-pharmacy': ['Farmácia Dose 9', 'Química Viva', 'Remédios Nexus'],
 };
 const SHOP_DEFS = {
-  'cy-weapons': { label: 'Loja de armas', icon: '🔫', front: 'cy-weapons', entrance: 'metal' },
+  'cy-weapons': { label: 'Loja de armas', icon: '🔫', front: 'cy-weapons', entrance: 'metal', zone: 'out' },
   'cy-cafe': { label: 'Cyber-café', icon: '☕', front: 'cy-cafe', entrance: 'auto' },
-  'cy-black': { label: 'Mercado negro', icon: '🕶️', front: 'cy-black', entrance: 'metal' },
-  'cy-workshop': { label: 'Oficina mecânica', icon: '🔧', front: 'cy-workshop', entrance: 'rollup' },
+  'cy-black': { label: 'Mercado negro', icon: '🕶️', front: 'cy-black', entrance: 'metal', zone: 'out' },
+  'cy-workshop': { label: 'Oficina mecânica', icon: '🔧', front: 'cy-workshop', entrance: 'rollup', zone: 'out' },
   'cy-drones': { label: 'Loja de drones', icon: '🛸', front: 'cy-drones', entrance: 'auto' },
   'cy-pharmacy': { label: 'Farmácia de química', icon: '💊', front: 'cy-pharmacy', entrance: 'auto' },
 };
 for (const [kind, d] of Object.entries(SHOP_DEFS)) {
-  CITY_KINDS[kind] = { label: d.label, icon: d.icon, extra: kind, dims: [[10.5, 10.5]], zone: 'center', theme: true };
+  // V7 (Z, item 2 bairros): zone 'out' = a loja vai para as quadras mais externas (docas, industrial, favela, ruínas)
+  CITY_KINDS[kind] = { label: d.label, icon: d.icon, extra: kind, dims: [[10.5, 10.5]], zone: d.zone || 'center', theme: true };
   EXTRA_BUILDINGS[kind] = o => {
     const R = makeRng(`${o.seed}-${kind}`);
     const title = R.pick(TITLES[kind]);

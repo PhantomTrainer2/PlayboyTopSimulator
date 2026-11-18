@@ -164,14 +164,139 @@ def('cy-heli', {
     return g;
   },
 });
+// V7 (Cyber 7, 3): escada de incêndio ANDÁVEL. Local: x ∈ [-2,5; 2,5], fachada em z = -0,75 e +z para fora (origem no
+// centro da pegada). Patamares (k ≥ 1) em x = ±1,9, alternados; o lance k liga o patamar k ao k+1 por degraus de até 0,45 m.
+// O lance 0 sai da calçada e NÃO tem corrimão (a entrada fica livre); os demais têm corrimão de colisão em z = 0,72.
+// escapeLayout é puro (usado pelo desenho e pelos segmentos de colisão); H = altura do telhado acima da calçada.
+const FE_RISE = 0.45, FE_FLOOR = 3.4;
+export const FE_RAIL = 1.0; // corrimão de colisão (z local); os lances de fora ficam a ≥ 0,25 dele
+// Cyber 8: z (local) dos lances e patamares intermediários. O patamar vai de z = 0 a 0,75 e tem um guarda-corpo baixo
+// (colisão, z = 0, 1 m de altura) na borda da parede: sem ele o token pisa fora do patamar, cai no chão do prédio e fica
+// preso junto à parede (foi a causa do bloqueio). Com o guarda, o centro do token fica em z ≥ 0,25 (FE_KERB).
+export const FE_TREAD_Z_IN = 0.3, FE_TREAD_Z_OUT = 0.7, FE_LAND_Z0 = 0, FE_LAND_Z1 = 1.0, FE_KERB = 0.25; // faixas com 0,4 m de distância: lance de cima não deixa ver o de baixo
+export function escapeLayout(H) {
+  const Hh = Math.max(0.5, +H || 3.4);
+  const K = Math.max(1, Math.ceil(Hh / FE_FLOOR - 1e-6));
+  const ys = []; for (let k = 0; k <= K; k++) ys.push(Math.min(k * FE_FLOOR, Hh));
+  const sideX = k => (k % 2 ? 1.9 : -1.9);
+  const landings = [], treads = [], rails = [];
+  for (let k = 1; k <= K; k++) {
+    const x = sideX(k);
+    landings.push({ x0: x - 0.6, x1: x + 0.6, y: ys[k] });
+    rails.push({ x0: x - 0.6, x1: x + 0.6, y: ys[k] });
+  }
+  const flights = [];
+  for (let k = 0; k < K; k++) {
+    const xk = sideX(k), s = xk < 0 ? -1 : 1;
+    const xs = xk - s * 0.6, xe = -xs;
+    // lances alternados em faixas diferentes (sem sobrepor o degrau de baixo e o de cima). Folga da parede: a face
+    // externa fica em z ≈ -0,6 (linha da parede em -0,75, 0,3 m de espessura); o centro do token tem que ficar a ≥
+    // raio (0,37 = 0,25 + 0,12) + 0,25 m dela, ou seja z ≥ 0,02. Faixa de dentro em z = 0,3 (≥ guarda do patamar + raio
+    // do corpo, 0,25); faixa de fora em z = 0,45 (≤ 0,47 do corrimão em z = 0,72, para o corrimão não empurrar o token).
+    const Z = k % 2 ? FE_TREAD_Z_OUT : FE_TREAD_Z_IN;
+    const dy = ys[k + 1] - ys[k], n = Math.max(1, Math.ceil(dy / FE_RISE - 1e-6));
+    const ft = [];
+    for (let i = 0; i < n; i++) {
+      const x0 = xs + (xe - xs) * i / n, x1 = xs + (xe - xs) * (i + 1) / n, y = ys[k] + dy * (i + 1) / n;
+      ft.push({ x0, x1, y, z: Z });
+      if (k >= 1) rails.push({ x0, x1, y });
+    }
+    flights.push(ft); treads.push(...ft);
+  }
+  return { K, ys, landings, treads, rails, flights };
+}
+const feKey = L => 'cyfe2|' + L.ys.map(v => v.toFixed(2)).join(',');
+/** Segmentos de colisão da escada (corrimãos): o desenho em local vira mundo com a rotação da entidade (como stairSegments). */
+function feSegs(e) {
+  const L = escapeLayout(e.params?.H); const p = e.position || [0, 0, 0]; const ry = e.rotation?.[1] || 0;
+  const c = Math.cos(ry), s = Math.sin(ry), W = (x, z) => [p[0] + x * c + z * s, p[2] - x * s + z * c];
+  const base = { id: e.id, move: true, vision: false, light: false, sound: false };
+  const out = L.rails.map(r => ({ a: W(r.x0, FE_RAIL), b: W(r.x1, FE_RAIL), bottom: p[1] + r.y, top: p[1] + r.y + 1.0, ...base }));
+  // guarda-corpo da borda dos patamares intermediários (não o do topo, que avança sobre o telhado)
+  L.landings.slice(0, -1).forEach(l => out.push({ a: W(l.x0, FE_LAND_Z0), b: W(l.x1, FE_LAND_Z0), bottom: p[1] + l.y, top: p[1] + l.y + 1.0, ...base }));
+  return out;
+}
 def('cy-fire-escape', {
-  label: 'Escada de incêndio', icon: '🪜', collider: 'none', defaults: { h: 6 },
+  label: 'Escada de incêndio', icon: '🪜', collider: 'none', surface: 'metal', defaults: { H: 6 },
   build: p => {
-    const g = grp(); const h = Math.max(3, Math.min(24, +p.h || 6)); const n = Math.max(1, Math.floor(h / 3));
-    CM(g, 'cyfire' + n, (add, k) => {
-      for (let i = 0; i < n; i++) { const y = i * 3; k.box(1.6, 0.08, 1.0, '#3a3d44', 0, y, 0.5); k.box(1.6, 0.9, 0.04, '#3a3d44', 0, y, 1.0); k.box(0.04, 0.9, 0.04, '#2a2d33', -0.8, y, 0.5); k.box(0.04, 0.9, 0.04, '#2a2d33', 0.8, y, 0.5); }
-      k.box(0.08, h, 0.08, '#2a2d33', 0.7, 0, 0.1);
+    const L = escapeLayout(p.H); const g = grp();
+    CM(g, feKey(L), (add, k) => {
+      for (const t of L.treads) k.box(t.x1 - t.x0 + 0.02, 0.12, 0.4, '#3a3d44', (t.x0 + t.x1) / 2, t.y - 0.12, t.z);
+      for (let li = 0; li < L.landings.length; li++) {
+        const l = L.landings[li], xc = (l.x0 + l.x1) / 2;
+        // o patamar do topo avança 1,2 m sobre o telhado (o raio da engine não acerta a malha do telhado; esta laje é a superfície)
+        if (li === L.landings.length - 1) k.box(1.2, 0.15, FE_LAND_Z1 + 1.5, '#4a4d55', xc, l.y - 0.12, (FE_LAND_Z1 - 1.5) / 2);
+        else k.box(1.2, 0.12, FE_LAND_Z1 - FE_LAND_Z0, '#4a4d55', xc, l.y - 0.12, (FE_LAND_Z0 + FE_LAND_Z1) / 2);
+        if (li < L.landings.length - 1) k.box(1.2, 1.0, 0.04, '#2b2e35', xc, l.y + 0.5, FE_LAND_Z0); // guarda-corpo da borda da parede
+        for (const z of [FE_LAND_Z0 + 0.04, FE_LAND_Z1 - 0.1]) k.box(0.08, l.y, 0.08, '#2a2d33', xc + 0.5, 0, z);
+      }
+      for (const r of L.rails) k.box(r.x1 - r.x0, 1.0, 0.04, '#2b2e35', (r.x0 + r.x1) / 2, r.y, FE_RAIL);
     }, 0.8, 0.5);
+    return g;
+  },
+  segments: (e) => feSegs(e),
+});
+
+// V7 (Cyber 7, 2): passarela elevada andável (tabuleiro a h = 5,4 m, acima dos carros). Local: tabuleiro em z ∈ [-D/2, D/2]
+// (sobre a rua), escadas sólidas de 12 degraus de 0,45 m (ou seja, ≤ MANTLE) em cada ponta, sobre a calçada. Corrimão de
+// colisão nos dois lados (tabuleiro e escadas). Sem luz real: o neon é um filete emissivo.
+const WK = { n: 12, t: 0.4 };
+export function walkwayParams(p) {
+  const w = Math.max(1.6, Math.min(3, +p.w || 2)), h = Math.max(5.2, Math.min(9, +p.h || 5.4)), D = Math.max(6, Math.min(40, +p.D || 13));
+  return { w, h, D, n: WK.n, t: WK.t, rise: h / WK.n, S: WK.n * WK.t };
+}
+function walkSegs(e) {
+  const { w, h, D, S } = walkwayParams(e.params || {});
+  const p = e.position || [0, 0, 0]; const ry = e.rotation?.[1] || 0;
+  const c = Math.cos(ry), s = Math.sin(ry), W = (x, z) => [p[0] + x * c + z * s, p[2] - x * s + z * c];
+  const base = { id: e.id, move: true, vision: false, light: false, sound: false };
+  const out = [];
+  for (const x of [-1, 1]) {
+    const xr = x * (w / 2 - 0.03);
+    out.push({ a: W(xr, -D / 2), b: W(xr, D / 2), bottom: p[1] + h, top: p[1] + h + 1.0, ...base });
+    for (const sg of [-1, 1]) out.push({ a: W(xr, sg * D / 2), b: W(xr, sg * (D / 2 + S)), bottom: p[1], top: p[1] + h + 1.0, ...base });
+  }
+  return out;
+}
+def('cy-walkway', {
+  label: 'Passarela elevada', icon: '🌉', collider: 'none', surface: 'metal', defaults: { w: 2, h: 5.4, D: 13 },
+  build: p => {
+    const { w, h, D, n, t, rise } = walkwayParams(p);
+    const g = grp();
+    CM(g, `cywalk|${w}|${h}|${D}`, (add, k) => {
+      k.box(w, 0.25, D, '#3c4048', 0, h - 0.25, 0); // tabuleiro
+      for (const sg of [-1, 1]) for (let i = 0; i < n - 1; i++) k.box(w, h - (i + 1) * rise, t, '#4a4d55', 0, 0, sg * (D / 2 + (i + 0.5) * t)); // escadas sólidas
+      for (const x of [-1, 1]) k.box(0.05, 1.0, D, '#2b2e35', x * (w / 2 - 0.03), h, 0); // corrimão
+    }, 0.7, 0.4);
+    for (const x of [-1, 1]) M(g, box(0.06, 0.06, D), GLOW('#00e5ff', 1.6), x * (w / 2 - 0.03), h + 1.0, 0); // filete de neon
+    return g;
+  },
+  segments: (e) => walkSegs(e),
+});
+
+// V7 (Cyber 7, 1): bichos leves do beco (sem colisão). Gato de rua e rato, em tons escuros.
+def('cy-cat', {
+  label: 'Gato de rua', icon: '🐈', collider: 'none', defaults: { seed: 0 },
+  build: p => {
+    const g = grp(); const c = ['#2a2a2e', '#8a6a4a', '#d8d2c4'][(+p.seed | 0) % 3];
+    CM(g, 'cycat' + ((+p.seed | 0) % 3), (add, k) => {
+      k.box(0.16, 0.14, 0.36, c, 0, 0.08, 0);
+      k.box(0.13, 0.13, 0.13, c, 0, 0.16, 0.24);
+      k.box(0.04, 0.05, 0.04, c, -0.04, 0.28, 0.24); k.box(0.04, 0.05, 0.04, c, 0.04, 0.28, 0.24);
+      k.box(0.03, 0.03, 0.3, c, 0, 0.12, -0.34);
+    }, 0.9, 0);
+    return g;
+  },
+});
+def('cy-rat', {
+  label: 'Rato', icon: '🐀', collider: 'none', defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'cyrat', (add, k) => {
+      k.box(0.08, 0.07, 0.18, '#4a4540', 0, 0.02, 0);
+      k.box(0.06, 0.06, 0.06, '#4a4540', 0, 0.04, 0.12);
+      k.box(0.01, 0.01, 0.2, '#7a6a60', 0, 0.01, -0.2);
+    }, 0.9, 0);
     return g;
   },
 });
@@ -215,4 +340,4 @@ def('cy-puddles', {
   },
 });
 
-export const CY_BLOCK_PRIMS = ['cy-container', 'cy-hydro', 'cy-tank', 'cy-chimney', 'cy-pipes', 'cy-crane', 'cy-shack', 'cy-lona', 'cy-rubble', 'cy-shell', 'cy-antenna', 'cy-dish', 'cy-heli', 'cy-fire-escape', 'cy-floors'];
+export const CY_BLOCK_PRIMS = ['cy-container', 'cy-hydro', 'cy-tank', 'cy-chimney', 'cy-pipes', 'cy-crane', 'cy-shack', 'cy-lona', 'cy-rubble', 'cy-shell', 'cy-antenna', 'cy-dish', 'cy-heli', 'cy-fire-escape', 'cy-floors', 'cy-walkway', 'cy-cat', 'cy-rat'];

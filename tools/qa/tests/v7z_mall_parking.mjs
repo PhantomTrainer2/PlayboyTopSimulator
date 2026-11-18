@@ -23,7 +23,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const top = ents.filter(e => e.level === NF && e.kind === 'prop');
     return {
       cabs, NF,
-      cars: ents.filter(e => e.kind === 'prop' && /^veh:/.test(e.primitive || '') && e.level === NF).map(e => ({ id: e.id, x: e.position[0], y: e.position[1], z: e.position[2], rot: e.rotation?.[1] ?? 0 })),
+      // V8: o carro estacionado nao tem level numerico (derivado da altura, como levelOf em engine/levels.js)
+      cars: ents.filter(e => e.kind === 'prop' && /^veh:/.test(e.primitive || '') && (typeof e.level === 'number' ? e.level : Math.max(0, Math.floor(((e.position?.[1] || 0) + 0.6) / 3))) === NF).map(e => ({ id: e.id, x: e.position[0], y: e.position[1], z: e.position[2], rot: e.rotation?.[1] ?? 0 })),
       rails: top.filter(e => e.name === 'Mureta da cobertura').length,
       slabs: top.filter(e => e.name === 'Piso da cobertura').length,
       rows: top.filter(e => e.primitive === 'pack:mall-park-row').length,

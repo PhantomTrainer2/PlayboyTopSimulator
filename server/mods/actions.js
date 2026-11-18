@@ -16,7 +16,9 @@ export function register(api) {
     return sc;
   };
   const findScene = (room, e) => Object.values(room.state.scenes).find(s => s.entities?.[e.id] === e) || null;
-  const carrierOf = (sc, id) => Object.values(sc.entities).find(t => t.kind === 'token' && t.carry?.id === id) || null;
+  // V7 Z: tokens da cena pelo índice de tokens (invlink.js, exato); sem ele, varre a cena como antes
+  const tokensOfScene = sc => api.invLink?.tokensIn?.(sc.entities) || Object.values(sc.entities);
+  const carrierOf = (sc, id) => tokensOfScene(sc).find(t => t.kind === 'token' && t.carry?.id === id) || null;
   const control = (client, room, e) => {
     if (!e || e.kind !== 'token') throw new Error('Token não encontrado');
     if (!isGM(client) && (!ownsEntity(client, room, e) || e.locked)) throw new Error('Você não controla este token');
@@ -42,6 +44,7 @@ export function register(api) {
     const e = createEntity(raw.kind, raw);
     e.id = newId('e');
     sc.entities[e.id] = e;
+    if (e.kind === 'token') api.invLink?.markTokens(room); // V7 Z: índice de tokens por personagem (invlink.js)
     scheduleSave(room);
     broadcast(room, null, c => ((isGM(c) || sceneId === room.state.activeSceneId) && canSeeEntity(c, e) ? { t: 'entity.created', sceneId, entity: e, by: client.user.id } : null));
     return e;
@@ -139,7 +142,7 @@ export function register(api) {
     }
     if (msg.t === 'veh.sync') {
       const sc = sceneOfMsg(room, msg);
-      const drv = sc && Object.values(sc.entities).find(t => t.kind === 'token' && t.vehicleId === msg.id && (t.seat ?? 0) === 0);
+      const drv = sc && tokensOfScene(sc).find(t => t.kind === 'token' && t.vehicleId === msg.id && (t.seat ?? 0) === 0);
       if (drv && (deadTok(room, drv) || drunkDown(drv))) return false;
       return;
     }

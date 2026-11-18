@@ -24,6 +24,8 @@ export const STAFF_LOOK = {
   security: L({ id: 'shirt', color: '#1d2a4a' }, { id: 'waistcoat', color: '#1d2a4a' }, { id: 'pants', color: '#14161c' }, { id: 'combat_boots', color: '#14161c' }, { acc: { hat: { id: 'cap', color: '#14161c' } } }),
   // V7 (W1e, 28): repositor (colete laranja de trabalho, calça de brim e boné)
   restocker: L({ id: 'shirt', color: '#f4f4f1' }, { id: 'butcher_vest', color: '#ff7a00' }, { id: 'pants', color: '#3a4a5a' }, { id: 'combat_boots', color: '#3b3f46' }, { acc: { hat: { id: 'cap', color: '#ff7a00' } } }),
+  // V8 (Shopping 7): faxineiro (camisa verde-água, colete de trabalho e boné; diferente do repositor laranja)
+  cleaner: L({ id: 'shirt', color: '#dff3ee' }, { id: 'butcher_vest', color: '#2a9d8f' }, { id: 'pants', color: '#2b2f36' }, { id: 'combat_boots', color: '#3b3f46' }, { acc: { hat: { id: 'cap', color: '#2a9d8f' } } }),
   pharmacist: L({ id: 'shirt', color: '#f4f4f1' }, { id: 'waistcoat', color: '#f4f4f1' }, { id: 'pants', color: '#2b2f36' }, { id: 'sneakers', color: '#f1efe9' }),
   // V7 (W2g, 25): escola americana — alunos (polo da escola, calça ou saia escura, tênis), professores em dois looks
   // (blazer ou colete sobre a camisa), treinador (polo vermelho e boné), enfermeira (branco) e secretária. Só peças do

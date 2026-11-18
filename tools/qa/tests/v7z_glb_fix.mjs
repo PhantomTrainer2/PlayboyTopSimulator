@@ -22,7 +22,7 @@ export default async ({ page, base, msgs }) => {
   out.bigtexStatus = await doFile('bigtex.glb');
   out.heavyStatus = await doFile('heavy.glb', 180000);
   out.assets = await ev(page, `return window.vtt.store.state.assets.filter(x => x.folder === 'Modelos 3D').map(a => ({ name: a.name, size: a.size, tris: a.model?.tris, tex: a.model?.textures, clips: a.model?.clips?.length, h: a.model?.height }));`);
-  const orig = { 'figure.glb': 3288, 'bigtex.glb': 23112, 'heavy.glb': 2079948 };
+  const orig = { 'figure.glb': 3584, 'bigtex.glb': 23112, 'heavy.glb': 2079948 };
   out.reexported = out.assets.map(a => ({ name: a.name, changed: a.size !== orig[a.name] }));
   out.errors = msgs.filter(m => /pageerror/i.test(m)).slice(0, 5);
   await page.screenshot({ path: `${(globalThis.__outDir || '.')}/z-fix-biblioteca.png` }).catch(() => { });

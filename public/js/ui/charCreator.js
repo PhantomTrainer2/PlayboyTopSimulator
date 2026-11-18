@@ -458,6 +458,8 @@ export function openCharacterCreator(app, opts = {}) {
   const extCtx = () => ({ app, get recipe() { return clone(S.recipe); }, reload: r => reload(r), setRecipe: r => reload(r), close: () => closeWindow(WIN), tokenId: token?.id || null, actorId, readOnly });
   const extRow = h('div.cc2-row');
   for (const ext of app.characters?.creatorExtensions || []) {
+    // V7 (Z): controle próprio (ex.: "Aparência: Procedural | Modelo 3D pronto") no lugar de um botão
+    if (ext && typeof ext.render === 'function') { try { const el = ext.render(extCtx()); if (el) extRow.append(el); } catch (e) { app.toast?.(e.message, 'error'); } continue; }
     if (!ext || typeof ext.onClick !== 'function') continue;
     extRow.append(h('button', { title: ext.title || ext.label || '', onclick: () => { try { ext.onClick(extCtx()); } catch (e) { app.toast?.(e.message, 'error'); } } }, `${ext.icon || '🧩'} ${ext.label || ''}`.trim()));
   }

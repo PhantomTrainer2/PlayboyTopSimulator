@@ -83,3 +83,22 @@
 **Ainda não tem**
 - Mapa de deserto: não existe no gerador. As pegadas de areia funcionam em qualquer mapa com piso de areia.
 - Pegadas em chão seco de terra e de grama: não aparecem (só em chão molhado, lama, neve, areia e sangue).
+
+**Tóquio 3 (estação, pachinko, lámen e gente nova)**
+- **Estação com trem**: em todo mapa médio e grande de Tóquio há uma estação com catraca (duas, no saguão). Atrás do prédio
+  fica o pátio: plataforma com guarda-corpo (o trilho é protegido, ninguém entra nele), trilho e um trem de dois vagões que
+  anda de um lado ao outro da plataforma (vai, para, volta, para; ciclo de 14 s). Quatro pessoas esperam na plataforma
+  (dois executivos e uma turista). Se as quadras da estação não tiverem espaço atrás, o gerador põe uma estação nova
+  no lugar de um parque ou de uma quadra vazia.
+- **Pachinko**: prédio próprio com letreiro neon rosa (パチンコ / PACHINKO), uma ou duas fileiras de máquinas acesas dentro e
+  banquetas com jogadores sentados. Em mapas médios e grandes há sempre um salão (se faltar, o gerador põe um).
+- **Lámen**: o balcão tem cozinheiro atrás, banquetas e clientes sentados comendo (antes era um salão com mesas baixas).
+- **Gente nova**: executivos de terno; turistas; um idoso e uma turista em frente ao santuário de beira de rua; harajuku
+  parados nas esquinas, de roupa colorida; um entregador de jaqueta laranja parado na calçada.
+- **Trilho e guarda-corpo** só ficam dentro do pátio da estação (não atravessam a cidade).
+
+**Ainda não tem**
+- O trem só anda no próprio pátio: não passa pela cidade nem aparece em mapas pequenos.
+- O balcão do lámen não vende pelo cardápio (o salão de restaurante que havia antes tinha garçom e menu).
+- Gente nova não tem falas próprias: fica parada ou conversa como os outros moradores.
+- Os programas de sombra e de luz continuam os mesmos: o trem e o letreiro não projetam sombra.

@@ -45,7 +45,10 @@ export default async ({ page, base, outDir }) => {
     const app = window.vtt; const R = await import('/js/engine/renderer.js');
     const before = window.__vttWarm?.skipped ?? 0;
     app.engine.applyGraphics({ ...app.engine.settings, preWarm: false });
-    app.engine.applyGraphics({ ...R.QUALITY_PRESETS.media, preset: 'media' });
+    // K6: o preset de D tem de ser DIFERENTE do já aplicado em B (a assinatura de programas só muda com o preset);
+    // com Q=media, D repetia 'media' e nenhum pedido era feito, por isso skippedDelta ficava 0 e o teste falhava.
+    const alt = ${JSON.stringify(Q)} === 'media' ? 'alta' : 'media';
+    app.engine.applyGraphics({ ...R.QUALITY_PRESETS[alt], preset: alt });
     await new Promise(r => setTimeout(r, 1500));
     return { overlayShown: !!document.querySelector('.warm-overlay'), skippedDelta: (window.__vttWarm?.skipped ?? 0) - before };`, 30000)).r;
   await page.screenshot({ path: `${outDir}/v7z_warm.png` });

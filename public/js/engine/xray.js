@@ -10,6 +10,9 @@ const U = {
   xrayDepth: { value: 0 },                               // profundidade de vista do token (só corta o que está na frente)
 };
 
+// K7: cache de módulo (a variante de cada material é a mesma para a bolha e para o aquecimento)
+const XRAY_CACHE = new WeakMap();
+
 function xrayMaterial(orig, cache) {
   let m = cache.get(orig);
   if (m) return m;
@@ -44,8 +47,11 @@ function xrayMaterial(orig, cache) {
   return m;
 }
 
+/** K7: material com recorte da bolha para um material (o mesmo que a bolha usa; o aquecimento compila antes). */
+export function xrayVariant(orig) { return xrayMaterial(orig, XRAY_CACHE); }
+
 export function install(app) {
-  const cache = new WeakMap();
+  const cache = XRAY_CACHE;
   const faded = new Map();   // mesh → { orig, until }
   const rc = new THREE.Raycaster();
   const head = new THREE.Vector3(), camPos = new THREE.Vector3(), dir = new THREE.Vector3(), tmp = new THREE.Vector3();

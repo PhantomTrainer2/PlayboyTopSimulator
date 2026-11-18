@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
   ASSETS_DIR, DATA_DIR, listRooms, createRoom, getRoom, deleteRoom, importRoom, hashSecret, newId,
-  scheduleSave, flushAll, loadBuiltinSystems, BUILTIN_SYSTEMS,
+  scheduleSave, flushAll, flushAllAsync, loadBuiltinSystems, BUILTIN_SYSTEMS,
 } from './rooms.js';
 import { handleConnection, announceAsset, announcePush, loadServerMods } from './handlers.js';
 import { MODEL_FOLDER, MODEL_MAX_BYTES, MODEL_MAX_PER_ROOM, MODEL_MIME, safeModelName, modelUrlFor, parseGlb, roomModels, cleanMeta } from './models3d.js';
@@ -235,10 +235,14 @@ server.listen(PORT, () => {
   console.log(`  Sistemas carregados: ${Object.values(BUILTIN_SYSTEMS).map(s => s.name).join(', ') || '(nenhum)'}\n`);
 });
 
+let exiting = false;
 function shutdown() {
+  if (exiting) return;
+  exiting = true;
   console.log('\nSalvando mesas...');
-  flushAll();
-  process.exit(0);
+  // espera a gravação em curso e grava o pendente; se travar, grava de forma síncrona e sai
+  const hard = setTimeout(() => { try { flushAll(); } catch { } process.exit(0); }, 8000);
+  flushAllAsync().catch(e => console.error(e)).then(() => { clearTimeout(hard); process.exit(0); });
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

@@ -39,12 +39,34 @@ export function cyberRoofs(p, isHouse, H) {
     }
     if (p.blk?.region === 'corp' && w >= 12 && d >= 12 && R.chance(0.35)) { RT('cy-heli', r3(cx), top, r3(cz), 0, {}); n++; }
   }
-  // escada de incêndio na frente de prédio com 2 andares ou mais (fica na calçada, na frente da construção)
-  if (fl >= 2 && R.chance(0.4)) {
-    const u = R.chance(0.5) ? 0.2 : 0.8;
-    const [x, z] = frontAt(p, u, 0.6);
-    H.put('cy-fire-escape', r3(x), p.baseY, r3(z), face, { params: { h: r3(top - p.baseY) } }, 0.05);
-    n++;
+  // V7 (Cyber 7, 3): escada de incêndio ANDÁVEL em prédio alto (3+ andares): da calçada até a altura do telhado
+  // (footprint.top do próprio telhado da construção), com patamares e corrimão de colisão (cyberBlockAssets.js).
+  // Fica na frente (centro a 0,75 m da fachada, 5 m de largura), longe das portas do térreo. put() evita conflitos.
+  if (fl >= 3 && R.chance(0.7) && !globalThis.__cyNoWalk) { // __cyNoWalk: só para o A/B de orçamento
+    const roofEnt = (p.res?.entities || []).find(e => e.roof && e.footprint && Number.isFinite(e.footprint.top));
+    const along = (p.side === 'S' || p.side === 'N') ? w : d;
+    if (roofEnt && along >= 7) {
+      const Hh = roofEnt.footprint.top - p.baseY;
+      const half = 2.5 / along; // a escada tem 5 m; o centro fica dentro da fachada
+      const sn = p.side === 'S' || p.side === 'N';
+      const line = sn ? (p.side === 'S' ? r.z1 : r.z0) : (p.side === 'E' ? r.x1 : r.x0); // a fachada desta face
+      // porta térrea NESTA fachada (perto da linha da face) a menos de 3,4 m do centro da escada: não cabe
+      const doorClear = (x, z) => (p.res?.entities || []).every(e => {
+        if (e.kind !== 'door' || !Array.isArray(e.a) || !Array.isArray(e.b) || (e.level | 0) !== 0) return true;
+        const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
+        if (Math.abs((sn ? mz : mx) - line) > 1.0) return true;
+        return Math.abs((sn ? mx : mz) - (sn ? x : z)) > 3.4;
+      });
+      for (let t = 0; t < 4; t++) { // até 4 posições ao longo da fachada
+        const u = R.range(half + 0.03, 1 - half - 0.03);
+        const [x, z] = frontAt(p, u, 0.75);
+        if (!doorClear(x, z)) continue;
+        // Cyber 8: a escada (1,5 m de profundidade fora da fachada) não pode encostar em outro prédio: a parede dele
+        // ficaria a menos de raio + 0,25 m do patamar. Sem folga, a escada não entra (outra posição ou nenhuma).
+        if (H.fits && !H.fits('cy-fire-escape', r3(x), r3(z), face, 0.2)) continue; // corpo a 0,95 do centro da parede de fora + 0,25
+        if (H.put('cy-fire-escape', r3(x), p.baseY, r3(z), face, { params: { H: r3(Hh) } }, 0.05)) { n++; break; }
+      }
+    }
   }
   return n;
 }

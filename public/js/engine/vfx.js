@@ -315,6 +315,22 @@ function toColor(c, fallback) {
 const v3 = (a, fb = [0, 0, 0]) => new THREE.Vector3().fromArray(Array.isArray(a) ? a : fb);
 const hdr = (col, k) => col.clone().multiplyScalar(k);
 
+// guerra (item 45): materiais do rastro de tiro por cor (hex), criados uma vez. Mesmo programa para todas as cores
+// (MeshBasic aditivo), então o custo de uma cor nova é só o material; o rastro nunca muda a opacidade daqui.
+const _tracerMats = new Map();
+function tracerMats(c) {
+  const key = c.getHexString();
+  let m = _tracerMats.get(key);
+  if (!m) {
+    m = {
+      coreMat: new THREE.MeshBasicMaterial({ color: hdr(c, 12), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+      glowMat: new THREE.MeshBasicMaterial({ color: hdr(c, 1.5), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
+    };
+    _tracerMats.set(key, m);
+  }
+  return m;
+}
+
 let _nextId = 1;
 
 /**
@@ -1062,8 +1078,8 @@ const RECIPES = {
     const len = Math.min(2.5, dist);
     const travel = dist / speed;
     const c = toColor(o.color, '#ffe9a8');
-    const coreMat = new THREE.MeshBasicMaterial({ color: hdr(c, 12), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const glowMat = new THREE.MeshBasicMaterial({ color: hdr(c, 1.5), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+    // guerra (item 45): um par de materiais por cor, criado uma vez e compartilhado (antes eram 2 por tiro)
+    const { coreMat, glowMat } = tracerMats(c);
     const group = new THREE.Group();
     const core = new THREE.Mesh(this._cylGeo, coreMat), glow = new THREE.Mesh(this._cylGeo, glowMat);
     core.renderOrder = glow.renderOrder = 12;
@@ -1087,7 +1103,7 @@ const RECIPES = {
         glow.scale.set(0.04 * fx.scale, l, 0.04 * fx.scale);
       },
       done: () => this.time - t0 > travel + len / speed + 0.02,
-      dispose: () => { group.removeFromParent(); coreMat.dispose(); glowMat.dispose(); },
+      dispose: () => { group.removeFromParent(); },
     });
   },
 

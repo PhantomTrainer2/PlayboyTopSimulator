@@ -7,10 +7,13 @@
 // Limite: é teleporte, não caminhada (a física de escada não é exercida aqui). pass = (a) e (b) e (c).
 import { mainEval, joinAsGM } from '../lib.mjs';
 import { P_HELPERS } from './v5p_lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 
 export default async ({ page, base }) => {
   await joinAsGM(page, base);
   await mainEval(page, P_HELPERS);
+  // K6: Q=media|alta|ultra aplica o preset (antes este teste ignorava Q e sempre rodava no padrão)
+  if (process.env.Q) await mainEval(page, `const R = await import('/js/engine/renderer.js'); window.vtt.engine.applyGraphics({ ...window.vtt.engine.settings, ...R.QUALITY_PRESETS[${JSON.stringify(process.env.Q)}], preset: ${JSON.stringify(process.env.Q)} }); return 1;`, 30000);
   const setup = await mainEval(page, `
     const f = window.__f, app = window.vtt, st = app.store;
     await f.clear();
@@ -34,10 +37,13 @@ export default async ({ page, base }) => {
       el2: e2 ? { x: e2.position[0], y: e2.position[1], z: e2.position[2] } : null, lod: app.cityLod.stats };
   `, 300000);
   if (!setup.ok) return { pass: false, e: String(setup.e).slice(0, 800) };
+  // K6: a 1ª visita a andar só é medida depois do assentamento (como o jogador, após o overlay); NOWAIT=1 = antigo
+  const wait = await settleWarm(page);
   const S = setup.r;
   const jump = (label, x, y, z) => mainEval(page, `
     const app = window.vtt, st = app.store, sm = app.scenes, tid = ${JSON.stringify(setup.r.tid)};
     const R = app.engine.renderer, info = R.info;
+    const p0 = R.info.programs.length; // K6: programas novos por passo (causa do pico)
     const fr = []; let last = performance.now();
     const off = app.engine.on('rendered', () => { const n = performance.now(); fr.push(n - last); last = n; });
     await st.updateEntity(tid, { position: [${x}, ${y}, ${z}] });
@@ -48,7 +54,7 @@ export default async ({ page, base }) => {
     const attached = slabs.some(q => sm.view(q.id)?.root?.parent);
     const ylast = v?.displayPos?.y ?? null;
     return { label: ${JSON.stringify(label)}, yStored: e.position[1], yShown: ylast, attachedFloorView: attached, floorsAtLevel: slabs.length,
-      worst: Math.max(...fr.slice(1)), lod: app.cityLod.stats };
+      worst: Math.max(...fr.slice(1)), newPrograms: R.info.programs.length - p0, lod: app.cityLod.stats };
   `, 60000).then(r => r.r);
   const a = await jump('andar 1 (patamar)', S.s1.x, S.s1.y + 0.02, S.s1.z);
   const b = await jump('andar 2 (piso)', S.s2.x, S.s2.y + 0.02, S.s2.z);
@@ -60,5 +66,5 @@ export default async ({ page, base }) => {
   const rows = [a, b, c, back, a2, b2];
   const stays = r => r.yShown != null && Math.abs(r.yShown - r.yStored) < 0.3;
   const ok = stays(a) && a.attachedFloorView && stays(b) && b.attachedFloorView && stays(c) && c.attachedFloorView && rows.every(r => r.worst < 100);
-  return { pass: !!ok, setup: S, rows, note: 'teleporte, não caminhada; sem jogador real (token criado pelo mestre)' };
+  return { pass: !!ok, wait, setup: S, rows, note: 'teleporte, não caminhada; sem jogador real (token criado pelo mestre)' };
 };

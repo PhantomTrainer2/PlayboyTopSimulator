@@ -23,5 +23,8 @@ FURNITURE['capsule-pod'] = { kind: 'locker', hide: true };
 // V8 (Tóquio vivo): corvos (sem colisão), bicicletas fundidas, tampa de bueiro, pachinko (6 máquinas), santuário, trem (2 vagões)
 registerFootprints({
   crows: [0.9, 0.3, 0, 'Corvos no fio', 'none'], 'bike-rack': [2.2, 1.2, 0, 'Bicicletas estacionadas'], manhole: [0.85, 0.85, 0, 'Tampa de bueiro', 'none'],
-  'pachinko-row': [5.4, 1.1, 0, 'Fileira de pachinko'], hokora: [1.3, 1.2, 0, 'Santuário de beira de rua'], 'train-jp': [12, 2.9, 0, 'Trem parado'],
+  'pachinko-row': [5.4, 1.1, 0, 'Fileira de pachinko'], hokora: [1.3, 1.2, 0, 'Santuário de beira de rua'], 'train-jp': [12, 2.9, 0, 'Trem', 'none'],
+  // V8 (Tóquio vivo, passo 4): estação com plataforma, trilho, guarda-corpo e catraca (ids sem colisor fixo: o colisor vem da malha)
+  'platform-jp': [16, 2.5, 0, 'Plataforma de estação', 'none'], 'track-jp': [16, 2.0, 0, 'Trilho', 'none'], 'guard-jp': [16, 0.1, 0, 'Guarda-corpo da plataforma'],
+  'turnstile-jp': [0.5, 0.6, 0, 'Catraca de metrô'],
 });

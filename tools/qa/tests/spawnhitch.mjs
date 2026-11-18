@@ -2,6 +2,7 @@
 // (1) o 1º carro da sessão, (2) um 2º carro igual, (3) uma montaria, (4) uma boate de luzes? não — só objetos soltos.
 // Mede o pior quadro e os programas de shader novos em cada criação. Q=ultra para o preset ultra.
 import { mainEval, joinAsGM } from '../lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 import { routeSwap } from './v6d_lib.mjs';
 export default async ({ page, base, outDir }) => {
   // V7 (V4, 3): NOFUSE=1 serve o carro sem a fusão de peças estáticas (A/B na mesma rodada)
@@ -16,6 +17,8 @@ export default async ({ page, base, outDir }) => {
     ${process.env.Q ? `const R = await import('/js/engine/renderer.js'); app.engine.applyGraphics({ ...app.engine.settings, ...R.QUALITY_PRESETS[${JSON.stringify(process.env.Q)}], preset: ${JSON.stringify(process.env.Q)} });` : ''}
     await new Promise(r => setTimeout(r, 8000));
     return { programs: app.engine.renderer.info.programs.length };`, 120000)).r;
+  // K6: espera o assentamento real (overlay "Preparando gráficos" some) antes do 1º passo medido; NOWAIT=1 = modo antigo
+  out.wait = await settleWarm(page);
   const spawn = (label, make) => mainEval(page, `
     const app = window.vtt, st = app.store;
     const G = await import('/js/engine/generators.js');

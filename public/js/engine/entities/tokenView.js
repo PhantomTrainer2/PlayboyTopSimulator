@@ -46,6 +46,35 @@ const ANIM_FALLBACK = {
   attack_slash: ['attack'], attack_thrust: ['attack'], attack_overhead: ['attack'], shoot: ['attack'], punch: ['attack'], slap: ['punch', 'attack'],
   grab: ['attack'], throw: ['attack'], carry_shoulder: ['carry', 'walk'], carry_back: ['carry', 'walk'], carry: ['walk'], cast: ['attack'], ride: ['sit'], drive: ['sit'],
 };
+// V7 (Z): ordem em que os clipes de um modelo 3D são ligados aos estados (morte antes de tudo: 'Death' não pode virar
+// 'eat' nem 'idle')
+const MODEL_STATE_ORDER = ['death', 'dead', 'idle', 'walk', 'run', 'crouch', 'crouch_walk', 'jump', 'fall', 'land', 'sit', 'sit_floor', 'lie', 'sleep',
+  'attack', 'attack_slash', 'attack_thrust', 'attack_overhead', 'shoot', 'punch', 'slap', 'grab', 'throw', 'hold', 'carry', 'carry_shoulder', 'carry_back',
+  'drink', 'eat', 'swim', 'ride', 'drive', 'hurt', 'dodge', 'cheer', 'talk', 'wave', 'cast'];
+const DEATH_CLIP = /death|die|dead|morr|morto/i;
+/**
+ * V7 (Z): liga os clipes do modelo aos estados do token. Cada clipe serve a um estado só; passadas: nome exato,
+ * nome que começa uma palavra ('Walk_01', 'Armature|Walk'), pistas em inglês/português. Sem clipe de parado, o
+ * primeiro clipe livre que não é de morte. Sem clipes, devolve {} (o token usa o balanço procedural).
+ */
+export function mapModelClips(animations) {
+  const out = {}, used = new Set();
+  const low = c => String(c.name || '').toLowerCase();
+  const take = (state, test) => {
+    if (out[state]) return;
+    const c = animations.find(x => !used.has(x) && test(low(x)));
+    if (c) { out[state] = c; used.add(c); }
+  };
+  // nomes mais longos primeiro ('crouch_walk' antes de 'walk', para 'Crouch_Walk' não virar 'walk')
+  const byLen = [...MODEL_STATE_ORDER].sort((a, b) => b.length - a.length);
+  for (const s of MODEL_STATE_ORDER) take(s, n => n === s);
+  for (const s of byLen) { const re = new RegExp('(^|[^a-z])' + s.replace(/_/g, '[ _-]?'), 'i'); take(s, n => re.test(n)); }
+  // pistas também só no começo de uma palavra ('Position' não é 'sit'; 'Death' não é 'eat')
+  for (const s of byLen) if (CLIP_HINTS[s]) { const re = new RegExp('(^|[^a-z])(?:' + CLIP_HINTS[s].source + ')', 'i'); take(s, n => re.test(n)); }
+  take('idle', n => !DEATH_CLIP.test(n));
+  return out;
+}
+
 const _v = new THREE.Vector3();
 /**
  * V7 (4): token LONGE (> 25 m da câmera) e FORA da tela anima a mídia (boneco de papel, folha de animação) a 1/8 dos
@@ -350,11 +379,12 @@ export class TokenView {
     this.seqTextures = null;
   }
 
-  async _buildMedia() {
+  /** `forced`: mídia a montar no lugar da do token (usado pelo retorno ao procedural quando o modelo some). */
+  async _buildMedia(forced = null) {
     const token = (this._buildToken = (this._buildToken || 0) + 1);
     this._disposeMedia();
     const e = this.e;
-    const media = e.media || {};
+    const media = forced || e.media || {};
     const [w, h] = e.size || [1, 1.6];
     if (media.type === 'model' && media.url) {
       const placeholder = this._makePlane(null, w, h);
@@ -362,7 +392,9 @@ export class TokenView {
       try {
         const { scene, animations } = await this.ctx.assets.loadModel(media.url, media.name);
         if (token !== this._buildToken) return;
-        // V7 (Z): pré-compila os materiais do modelo antes de mostrá-lo (sem travada no 1º quadro)
+        // V7 (Z): sombras ligadas ANTES do aquecimento (warmObject só compila as variantes de sombra das malhas
+        // com castShadow); depois pré-compila os materiais, para o 1º quadro não compilar nada
+        scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.entityId = e.id; } });
         try { await this.ctx.warmObject?.(scene); } catch { /* segue sem aquecer */ }
         if (token !== this._buildToken) return;
         this.body.remove(placeholder);
@@ -374,18 +406,14 @@ export class TokenView {
         const s = (media.modelScale || (h / mh));
         scene.scale.multiplyScalar(s);
         scene.position.y = -box.min.y * s;
-        scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.entityId = e.id; } });
         this.model = scene;
         this._modelY0 = scene.position.y; this._modelBob = h * 0.03; // V7 (Z): balanço procedural sem clipes
+        // V7 (Z): tombar (sem clipe de morte): quanto o modelo deitado precisa subir para não afundar no chão
+        this._tiltLift = Math.max(0, -box.min.z * s);
         this.body.add(scene);
         if (animations.length) {
           this.mixer = new THREE.AnimationMixer(scene);
-          for (const name of ANIM_NAMES) {
-            const clip = animations.find(c => c.name.toLowerCase() === name) || animations.find(c => c.name.toLowerCase().includes(name)) ||
-              (CLIP_HINTS[name] ? animations.find(c => CLIP_HINTS[name].test(c.name)) : null) ||
-              (name === 'idle' ? animations[0] : null);
-            if (clip) this.actions[name] = this.mixer.clipAction(clip);
-          }
+          for (const [state, clip] of Object.entries(mapModelClips(animations))) this.actions[state] = this.mixer.clipAction(clip);
           this.actions.idle?.play();
           this.mixer.addEventListener('finished', () => this._onAnimFinished());
         }
@@ -393,6 +421,12 @@ export class TokenView {
         this.ctx.onMediaReady?.(this);
       } catch (err) {
         console.warn('[token] modelo falhou', err);
+        // V7 (Z): modelo que não carrega (removido da mesa ou arquivo sumido) volta ao procedural, sem bloco cinza
+        this.body.remove(placeholder); placeholder.geometry.dispose(); placeholder.material.dispose();
+        if (this.model) { this.body.remove(this.model); this.model = null; }
+        if (token !== this._buildToken) return;
+        const fb = media.fallback?.type === 'doll' ? media.fallback : { type: 'doll', recipe: {} };
+        return this._buildMedia(fb);
       }
       return;
     }
@@ -666,6 +700,23 @@ export class TokenView {
     }
   }
 
+  /**
+   * V7 (Z): pose do modelo 3D. Morto sem clipe de morte: tomba para trás por rotação suave (com clipe de morte, o
+   * próprio clipe deita o modelo). Andando sem clipe de andar: balanço leve. Parado: fica no chão.
+   */
+  _tickModelPose(dt, t, want, dead) {
+    const m = this.model;
+    const lying = dead && !this.actions.death;
+    const target = lying ? -Math.PI / 2 : 0;
+    m.rotation.x += (target - m.rotation.x) * Math.min(1, dt * 5);
+    if (Math.abs(target - m.rotation.x) < 1e-3) m.rotation.x = target;
+    const tilt = Math.min(1, Math.abs(m.rotation.x) / (Math.PI / 2));
+    const walking = !lying && (want === 'walk' || want === 'run');
+    const hasLoco = !!(this.actions.walk || this.actions.run);
+    const bob = walking && !hasLoco ? Math.abs(Math.sin(t * (want === 'run' ? 14 : 9))) * (this._modelBob || 0) : 0;
+    m.position.y = (this._modelY0 || 0) + (this._tiltLift || 0) * tilt + bob;
+  }
+
   _tickAnimation(dt, t) {
     const moving = this.dragging || t - this.lastMoveTime < 0.35 || this.fall;
     const dead = this.ctx.isDead(this.e);
@@ -683,6 +734,7 @@ export class TokenView {
         this._crossTo(want);
       }
       this.mixer.update(dt);
+      if (this.model) this._tickModelPose(dt, t, want, dead); // depois do mixer: a pose de tombar/balanço vence o clipe
       return;
     }
     if (this.custom) {
@@ -690,12 +742,7 @@ export class TokenView {
       this.animTime += dt;
       return;
     }
-    // V7 (Z): modelo sem clipes: balanço leve ao andar (o modelo parado fica no chão)
-    if (this.model) {
-      const moving2 = want === 'walk' || want === 'run';
-      this.model.position.y = (this._modelY0 || 0) + (moving2 ? Math.abs(Math.sin(t * (want === 'run' ? 14 : 9))) * (this._modelBob || 0) : 0);
-      return;
-    }
+    if (this.model) { this._tickModelPose(dt, t, want, dead); return; }
     const m = this.e.media || {};
     if (m.type !== 'spritesheet' && m.type !== 'sequence') return;
     if (want !== this.animState) {

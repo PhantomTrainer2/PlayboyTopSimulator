@@ -135,3 +135,8 @@ Ao entrar numa mesa ou trocar a qualidade gráfica, o jogo pode mostrar **"Prepa
 - Em ⚙️ Ajustes → Gráficos: **"Pré-compilar gráficos ao entrar"** (ligado por padrão). Desligado, nada é preparado antes: os shaders são montados na hora do uso, e o primeiro uso pode travar.
 - Trocar só o brilho, a exposição ou o campo de visão não mostra o aviso.
 - Em máquinas sem GPU de verdade, o tempo do aviso é maior (a compilação roda na CPU). Nos nossos testes, a troca para "Ultra" ficou entre 18 e 22 s, então pode ser que o teto de 20 s seja atingido.
+
+## K4 (aquecimento, GPU real)
+- 1º token de imagem: 0 programas em ultra; 1 programa em alta e média (~0,8–1,2 s de quadro). Origem: composer (`ScenePass.render`), ainda não corrigida.
+- 1º token GLB: 0 programas, pior quadro 76 ms (antes: 1 programa, 0,85–1,6 s), por causa do remendo de molhado/tingimento no prewarm do modelo.
+- Overlay: ultra bate o teto de 20 s; média ~8,9 s; alta 2,5–18 s (variável). Meta ultra (≤20 s) quase atingida sem o teto; alta e média variam entre rodadas.

@@ -634,6 +634,19 @@ T('cinema-lobby', { label: 'Saguão do cinema', hub: true, floor: { modern: 'mar
   const { F } = ctx;
   // só o balcão (bilheteria e bomboniere): móveis extras no saguão bloqueavam as portas do andar (validate)
   counterWithClerk(ctx, 'shop-counter', 'snacks', { name: 'Bilheteria e Bomboniere', role: 'cashier' });
+  // V8 (Shopping 7): fila da bilheteria — 5 a 8 pessoas em pé, uma atrás da outra, numa coluna livre do saguão
+  // (cada lugar só entra se couber sem tocar no balcão nem nas portas: F.fits/F.reserve, como a praça de alimentação)
+  if (ctx.modern) {
+    const { R } = ctx, li = F.inner, want = 5 + R.int(0, 3), x = li.x0 + (li.x1 - li.x0) * 0.42;
+    let made = 0;
+    for (let z = li.z1 - 1.0; made < want && z > li.z0 + 0.6; z -= 0.8) {
+      const box = { x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 };
+      if (!F.fits(box)) continue;
+      F.reserve(box);
+      npc(ctx, x, z, Math.PI / 2, 'Cliente ' + R.pick(['Bruna', 'Caio', 'Dora', 'Enzo', 'Fátima', 'Hélio', 'Iris', 'Jonas']), 'customer');
+      made++;
+    }
+  }
 } });
 T('gym-hall', { label: 'Academia', floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
   const { F, rect, R } = ctx, cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
@@ -694,7 +707,12 @@ T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { mode
   }
   wallMany(F, ['potted-plant', 'trash-can', 'vending-machine', 'potted-plant'], 4);
   // V7 (W2h, 3): faxineiro na praça (colete laranja, o mesmo uniforme do repositor)
-  if (ctx.modern) npc(ctx, i.x0 + 1.0, i.z1 - 1.0, 0, 'Faxineiro ' + R.pick(['Edna', 'Gilson', 'Rosa']), 'restocker');
+  // V8 (Shopping 7): o faxineiro empurra o carrinho de limpeza (caixa de carga) e usa o uniforme próprio ('cleaner');
+  // um só no shopping (só na praça do térreo: a do 2º andar não recebe)
+  if (ctx.modern && !(F.room?.level > 0)) {
+    npc(ctx, i.x0 + 1.0, i.z1 - 1.0, 0, 'Faxineiro ' + R.pick(['Edna', 'Gilson', 'Rosa']), 'cleaner');
+    F.place('box-cart', i.x0 + 1.0, i.z1 - 2.0, 0, {});
+  }
   return made;
 } });
 
@@ -708,8 +726,30 @@ T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { mode
 function mallRoofPark(B, R, G) {
   const { NF, x0, x1, z0, z1, vx0, vx1, vz0, vz1, lw0, rw1, zh0, zh1, ex, ez, holeSide } = G;
   const T = NF * FLOOR_H + 0.78, lvl = NF;
-  const slab = (xa, xb, za, zb) => B.prop('floor', (xa + xb) / 2, T, (za + zb) / 2, 0, { name: 'Piso da cobertura', collider: 'none', level: lvl, surface: 'stone', params: { w: r3(xb - xa), d: r3(zb - za), thickness: 0.06, material: 'asphalt' } });
+  // V8 (Shopping 5): a escada da cobertura sobe POR BAIXO da laje (a rampa vai do andar de baixo até T). O poço da laje
+  // é a faixa cx±0,7 × [zh0−0,55 ; zh1+0,55] (o lance inteiro, do pouso de cima ao de baixo): sem ele a laje ficava por
+  // cima da rampa e o token atravessava. Até agora só o telhado (prop 'roof') era cortado.
+  const onRight = holeSide(NF - 1) === 'L', cx = onRight ? (vx1 + rw1) / 2 : (lw0 + vx0) / 2;
+  const well = [cx - 0.7, cx + 0.7, zh0 - 0.55, zh1 + 0.55];
+  const cutWell = ([xa, xb, za, zb]) => {
+    const [ax0, ax1, az0, az1] = well;
+    const ox0 = Math.max(xa, ax0), ox1 = Math.min(xb, ax1), oz0 = Math.max(za, az0), oz1 = Math.min(zb, az1);
+    if (ox0 >= ox1 || oz0 >= oz1) return [[xa, xb, za, zb]];
+    return [[xa, ox0, za, zb], [ox1, xb, za, zb], [ox0, ox1, za, oz0], [ox0, ox1, oz1, zb]].filter(([a, b, c, d]) => b - a > 0.05 && d - c > 0.05);
+  };
+  const wc = (well[2] + well[3]) / 2; // centro do poço em z
+  const slab = (xa, xb, za, zb) => {
+    const ps = cutWell([xa, xb, za, zb]);
+    const cutIt = ps.length !== 1 || ps[0][0] !== xa || ps[0][1] !== xb || ps[0][2] !== za || ps[0][3] !== zb;
+    for (const [a, b, c, d] of ps) {
+      B.prop('floor', (a + b) / 2, T, (c + d) / 2, 0, { name: 'Piso da cobertura', collider: 'none', level: lvl, surface: 'stone', params: { w: r3(b - a), d: r3(d - c), thickness: 0.06, material: 'asphalt' } });
+      // retalho do lado do poço (sem objeto, o validador acusa cômodo vazio): um vaso na ponta longe do poço
+      if (cutIt && (b - a) * (d - c) >= 2.5) B.item('potted-plant', (a + b) / 2, T, (c + d) / 2 > wc ? d - 1.0 : c + 1.0, 0, { collider: 'box', level: lvl });
+    }
+  };
   slab(vx1, x1, z0, z1); slab(x0, vx0, z0, z1); slab(vx0, vx1, z0, vz0); slab(vx0, vx1, vz1, z1);
+  // faixas do átrio (frente e trás): um vaso em cada uma (sem objeto, o validador acusa cômodo vazio)
+  for (const zc of [(z0 + vz0) / 2, (vz1 + z1) / 2]) B.item('potted-plant', (vx0 + vx1) / 2, T, zc, 0, { collider: 'box', level: lvl });
   // mureta: beirada externa (4 lados) e beirada do átrio (4 lados do vão)
   const rail = (x, z, rot, len) => B.prop('fence', x, T, z, rot, { name: 'Mureta da cobertura', level: lvl, surface: 'wood', params: { length: r3(len), height: 1.0, style: 'iron' } });
   rail(x0 + 0.25, (z0 + z1) / 2, Math.PI / 2, z1 - z0); rail(x1 - 0.25, (z0 + z1) / 2, Math.PI / 2, z1 - z0);
@@ -719,9 +759,20 @@ function mallRoofPark(B, R, G) {
   // elevador: a cabine da cobertura fica na mesma x/z das outras (o servidor leva o token pelo group/level)
   B.prop('pack:elevator-cabin', ex, T, ez, 0, { name: 'Elevador (cobertura)', collider: 'none', level: lvl, extra: { elevator: { group: 'mall', level: NF, roof: true }, interact: { state: 'closed' } } });
   // escada da cobertura: no corredor do lado oposto ao vão do último andar (lá o piso do andar de cima é contínuo)
-  const onRight = holeSide(NF - 1) === 'L', cx = onRight ? (vx1 + rw1) / 2 : (lw0 + vx0) / 2;
   const y0 = (NF - 1) * FLOOR_H, len = 6, zS = zh1;
   B.prop('stairs', cx, y0, zS, Math.PI, { name: 'Escada da cobertura', collider: 'box', level: NF - 1, surface: 'stone', params: { w: 1.2, length: len, height: r3(T - y0), steps: 14, material: 'concrete', rail: true }, extra: { stairs: { fromLevel: NF - 1, toLevel: NF, bottom: B.V(cx, y0, zS + 0.55), top: B.V(cx, T, zS - len - 0.55) } } });
+  // telhado (prop único, local): corta um poço de 1,4 m em volta do lance (x = cx, z de zh0−0,7 a zh1+0,7)
+  const roofI = B.ents.findIndex(e => e.kind === 'prop' && e.primitive === 'roof' && e.level === NF);
+  if (roofI >= 0) {
+    const rf = B.ents[roofI], rw = rf.params.w / 2, rd = rf.params.d / 2;
+    B.ents.splice(roofI, 1);
+    const ax0 = cx - 0.7, ax1 = cx + 0.7, az0 = zh0 - 0.7, az1 = zh1 + 0.7;
+    for (const [xa, xb, za, zb] of [[-rw, ax0, -rd, rd], [ax1, rw, -rd, rd], [ax0, ax1, -rd, az0], [ax0, ax1, az1, rd]]) {
+      if (xb - xa < 0.05 || zb - za < 0.05) continue;
+      const p = B.prop('roof', (xa + xb) / 2, NF * FLOOR_H, (za + zb) / 2, 0, { name: rf.name, collider: 'none', level: NF, surface: rf.surface, params: { ...rf.params, w: r3(xb - xa), d: r3(zb - za), overhang: 0 }, extra: { roof: true, roofHidden: false } });
+      p.footprint = rf.footprint;
+    }
+  }
   // guarita na frente da escada, com um segurança (atrás do balcão, de frente para a entrada)
   const zb = zh0 - 3.5;
   B.prop('pack:mall-booth', cx, T, zb, 0, { name: 'Guarita do estacionamento', level: lvl, collider: 'box' });
@@ -735,7 +786,10 @@ function mallRoofPark(B, R, G) {
   for (const i of R.shuffle(Array.from({ length: n }, (_, k) => k)).slice(0, count)) {
     let v = pickCar(R); if (v.kind === 'motorcycle') v = { kind: 'sedan', color: v.color };
     // groupId: o carro sai do desenho junto com a cobertura (cityLod); quando sai do prédio, a reconstrução do índice o tira do grupo
-    const car = B.vehicle(v.kind, XC, T + 0.02, (i - (n - 1) / 2) * pitch, Math.PI / 2, { name: 'Carro estacionado', level: lvl, ...(v.color ? { color: v.color } : {}) });
+    const car = B.vehicle(v.kind, XC, T + 0.02, (i - (n - 1) / 2) * pitch, Math.PI / 2, { name: 'Carro estacionado', ...(v.color ? { color: v.color } : {}) });
+    // sem `level` numérico: levelOf (engine/levels.js) deriva o andar da altura. Com level=NF fixo, o carro que sai da
+    // cobertura continuava no andar de cima (o validador e a visão usam o level).
+    delete car.level;
     if (B.groupId) car.groupId = B.groupId;
   }
 }
@@ -784,10 +838,14 @@ function genMall(o, R) {
       const left = side === 'L', xa = left ? lw0 : vx1, xb = left ? vx0 : rw1;
       if (L === 0 || holeSide(L) !== side) { rooms.push({ x0: xa, x1: xb, z0, z1, type: 'mall-walk' }); return; }
       const sx0 = left ? xa : xb - 2.4, sx1 = left ? xa + 2.4 : xb;   // faixa junto da loja
+      // V7 (Z, pendência 1): o vão (sem piso) é um cômodo próprio entre a faixa e o corredor da frente. Sem ele, a
+      // borda do corredor de trás ficava como parede em z = zh0 e a linha livre bloqueava o último passo da rampa.
+      const hx0 = left ? sx1 : vx1, hx1 = left ? vx0 : sx0;
       const a = rooms.length; rooms.push({ x0: xa, x1: xb, z0, z1: zh0, type: 'mall-walk' });
       const s = rooms.length; rooms.push({ x0: sx0, x1: sx1, z0: zh0, z1: zh1, type: 'mall-walk' });
+      const h = rooms.length; rooms.push({ x0: hx0, x1: hx1, z0: zh0, z1: zh1, type: 'mall-hole' });
       rooms.push({ x0: xa, x1: xb, z0: zh1, z1, type: 'mall-walk' });
-      open.push([a, s]); // arco, sem parede: o pouso da escada fica livre (validate)
+      open.push([a, s], [a, h], [s, h]); // arcos, sem parede: o pouso da escada e o topo da rampa ficam livres (validate)
     };
     walk('L');
     walk('R');
@@ -834,6 +892,24 @@ function genMall(o, R) {
       fence((vx0 + vx1) / 2, vz0 - 0.08, 0, vx1 - vx0);
       fence((vx0 + vx1) / 2, vz1 + 0.08, 0, vx1 - vx0);
     }
+    // V7 (Z, pendência 1): a sala do vão fecha o lado do átrio com parede. A linha livre da mão do token bate nela e a
+    // esteira para no meio da descida. O trecho da parede do átrio que fica em frente ao vão é cortado (a abertura é
+    // a de antes); o resto da parede do átrio não muda.
+    for (let L = 1; L < NF; L++) {
+      const xe = holeSide(L) === 'L' ? vx0 : vx1;
+      const pa = B.P(xe, z0), pb = B.P(xe, z1), same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.02;
+      for (const w of B.ents.filter(e => e.kind === 'wall' && e.level === L && ((same(e.a, pa) && same(e.b, pb)) || (same(e.a, pb) && same(e.b, pa))))) {
+        // V8 (Shopping 5): remoção NO MESMO array (B.remove reatribui B.ents; o assemble devolve o array original, então a
+        // parede antiga ficava e tudo o que vinha depois — cobertura, laje, escada da cobertura — se perdia)
+        B.ents.splice(B.ents.indexOf(w), 1);
+        const o = { bottom: w.bottom - B.baseY, thickness: w.thickness, height: w.height, material: w.material, color: w.color, level: L, name: w.name };
+        B.wall([xe, z0], [xe, zh0], o);
+        B.wall([xe, zh1], [xe, z1], o);
+      }
+    }
+    // V8 (Shopping 7): seguranças de pé no corredor da frente, no 1º andar e no último (uniforme de segurança; o corredor
+    // da frente é livre: a guarda-corpo do átrio fica a ~3,5 m e a escada rolante do outro lado)
+    for (const L of [...new Set([1, NF - 1])]) npc({ B, L, by: L * FLOOR_H, R, modern: true }, 0, (vz1 + z1) / 2, Math.PI, 'Segurança ' + R.pick(['Ari', 'Bento', 'Cida', 'Diego']), 'security');
     // V7 (W2l, item 33): cobertura com estacionamento (médio e grande)
     if (NF >= 3) mallRoofPark(B, R, { NF, x0, x1, z0, z1, vx0, vx1, vz0, vz1, lw0, rw1, zh0, zh1, ex, ez, holeSide });
   };

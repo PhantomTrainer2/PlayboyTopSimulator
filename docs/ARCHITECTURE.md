@@ -113,6 +113,15 @@ hidden:false (camada do mestre), locked:false, ownerIds:[] }`. Específicos por 
   data: { ... livre, definido pelo sistema ... }, effects: [ { id, conditionId, label, icon, rounds, origin } ] }
 ```
 
+## Persistência das salas (`server/rooms.js`)
+
+- Arquivo: `data/rooms/<id>.json` com o `JSON.stringify` da sala inteira (formato inalterado; o `id` dentro do JSON tem que ser o nome do arquivo).
+- Quando: `scheduleSave(room)` marca a sala como alterada. A gravação vem 3 s depois da última alteração (`SAVE_DEBOUNCE_MS`), com teto de 15 s desde a primeira alteração ainda não gravada (`SAVE_MAX_WAIT_MS`), para edição contínua nunca ficar sem gravar.
+- Como: o texto sai em pedaços que cedem o event loop a cada ~4 ms (`walkChunked`); o arquivo é escrito com `fs/promises` em `<id>.json.<seq>.tmp` e renomeado (atômico). Uma gravação por sala por vez; a ordem `seq` impede que gravação antiga sobrescreva a nova.
+- Sem perda: SIGINT/SIGTERM esperam a gravação em curso e gravam o pendente (`flushAllAsync`); a última pessoa que sai da sala grava na hora (`saveRoomIfDirty`); 'exit' tem `flushAll` síncrono. SIGKILL perde no máximo a janela do teto (15 s).
+- `saveRoomNow` (síncrono) continua para criar/importar sala; `room.save` (botão 💾) dispara a gravação assíncrona (um pedido durante outra gravação sai logo depois dela).
+- Medidas: `saveStats` (maior trecho síncrono do salvamento, nº de gravações). Testes: `tools/qa/tests/v7z_save*.mjs`.
+
 ## Protocolo WebSocket (JSON)
 
 Toda mensagem: `{ t: 'tipo', ...payload, rid? }`. Se o cliente enviar `rid`, o servidor
@@ -436,6 +445,19 @@ começa com `server/` ou `tools/`.
 - `app.glory.check`: checagem de finalização antes do dano (`engine/actionMode.js`).
 - `ctx.staticLots?.()` e `ctx.instancing?.()` em `propView.js` e `structureViews.js`: avisam quando uma malha entra ou sai do lote.
 - `settings.staticLots` e `settings.instancing` (Ajustes → Gráficos, ver `ui/panels/settingsPanel.js`). A atmosfera cyberpunk tem painel próprio do mestre ("🌃 Atmosfera cyberpunk (mestre)") em `mods/cyberAtmos.js`.
+
+### Servidor: varreduras por mensagem (V7 Z)
+
+- Nenhum handler de jogo varre todas as entidades da sala a cada mensagem. Para achar tokens use
+  `api.invLink.tokensIn(scene.entities)` (tokens da cena, na ordem da varredura) ou `api.invLink.tokensOf(room, actorId)`
+  (tokens de um personagem, todas as cenas). O índice (`server/mods/invlink.js`) é conferido a cada consulta e refeito
+  quando muda a estrutura; criar token ou trocar o personagem de um token chama `api.invLink.markTokens(room)`.
+- A migração do inventário de mesas antigas roda ao abrir a sala (`roomOpenHooks` em `handlers.js`, antes do welcome),
+  não na primeira mensagem de jogo. Custo medido: ~75 a 170 ms na entrada da primeira pessoa (sala de 16,5 mil entidades), uma vez por processo.
+- Medição e critério: `tools/qa/tests/v7z_hot_bench.mjs` (sala sintética de 16,5 mil entidades, servidor real, Node) e
+  `tools/qa/tests/v7z_hot_equiv.mjs` (equivalência do índice com a varredura original). Números em `agents.md`.
+- Ainda varrem a sala a cada tick (1 Hz ou 10 Hz, não por mensagem): bathroom, items, swim, needs, temperature,
+  wildfire, firewater, destruction e o relógio de tráfego (garantia de 2 s em cyberTraffic).
 
 ### Pendências técnicas da V7
 
