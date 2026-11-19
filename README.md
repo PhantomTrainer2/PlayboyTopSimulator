@@ -2668,6 +2668,52 @@ agrupamento; a causa ficou em aberto.
 - **Veículos estacionados** não mudaram: são cerca de 14% a 16% do desenho numa visão de rua ou geral, e
   não há como reduzi-los sem mexer na aparência ou no dano dos carros. Fica para depois, em separado.
 
+#### Desempenho, quarta etapa (cyberpunk: interiores e portas de fachada)
+
+- **Interiores de prédio já saíam do desenho longe da câmera; continuam saindo.** Medido de novo: com a câmera de fora e
+  a mais de 26 m, nenhuma parede, porta ou piso interno de prédio aparece desenhado. Na vista de meia altura, o que
+  ainda é desenhado é fachada (paredes externas), porta de entrada e rua. Dentro do prédio os interiores voltam.
+- **Portas de entrada (fachada) somem na vista aérea (câmera acima de 40 m) e longe (mais de 60 m no chão).** Voltam ao
+  descer ou aproximar. Fachadas, telhados e tokens não mudam.
+- **Lote de construções (Ajustes → Gráficos → "Agrupar construções", ainda desligado por padrão):** ao ligar, o lote
+  desenhava de novo paredes de interior que o corte de andar tinha escondido. Corrigido: só entra no lote parede
+  presente na cena e não escondida. Com o lote ligado, a cena cyberpunk cai cerca de 22% no topo e na meia altura.
+- **Números (cyberpunk grande, semente 4, qualidade alta; chamadas de desenho por quadro inteiro):**
+
+| Configuração | topo | meia | rua |
+|---|---|---|---|
+| Antes (padrão) | 2.773 | 2.567 | 409 |
+| Depois (padrão, com corte de portas) | 2.420 | 2.240 | 414 |
+| Antes com lote ligado (corrigido) | 2.134 | 1.959 | 380 |
+| Depois com lote ligado e corte de portas | 1.794 | 1.641 | 382 |
+
+- **Meta NÃO atingida:** o objetivo era 1.580 no topo e 950 na meia altura. O que sobra é fachada (paredes externas),
+  ruas (pisos sem prédio), tokens e telhados, que ficam visíveis por regra. Para chegar perto seria preciso fundir as
+  ruas e as fachadas de forma mais agressiva ou mexer em sombra, o que muda a aparência.
+- **Outros temas (corte de portas, padrão, mesma sessão):** cidade moderna 2.260 → 1.920 no topo (−15%); Tóquio
+  2.410 → 2.043 (−15%); cidade medieval 3.262 → 2.965 (−9%); vila 1.234 → 974 (−21%). Na rua, −3% a −10%.
+- Para testar o antes/depois na mesma sessão existe a opção de sessão `app.settings.cityLodDoors` (padrão ligado).
+- **Ainda não feito:** ligar o lote de construções por padrão (precisa de medição com máquina livre e da espera de
+  montagem, que hoje derruba o lote na sessão se passar de 500 ms); fundir as ruas e os veículos da vista aérea.
+
+#### Preparando gráficos (nota ao usuário)
+
+Ao entrar numa mesa ou trocar a qualidade gráfica, o jogo pode mostrar **"Preparando gráficos… N%"**. É o aquecimento dos shaders (os programas que a placa de vídeo precisa montar antes de desenhar): feito antes de você agir, para que o primeiro token, o primeiro andar ou o primeiro golpe não travem depois.
+
+- O aviso some quando termina, ou depois de 20 s (aí o jogo libera e continua preparando em segundo plano).
+- Botão **Pular** no próprio aviso.
+- Em ⚙️ Ajustes → Gráficos: **"Pré-compilar gráficos ao entrar"** (ligado por padrão). Desligado, nada é preparado antes: os shaders são montados na hora do uso, e o primeiro uso pode travar.
+- Trocar só o brilho, a exposição ou o campo de visão não mostra o aviso.
+- Em máquinas sem GPU de verdade, o tempo do aviso é maior (a compilação roda na CPU). Nos nossos testes, a troca para "Ultra" ficou entre 18 e 22 s, então pode ser que o teto de 20 s seja atingido.
+
+#### K4 (aquecimento, GPU real)
+- 1º token de imagem: 0 programas em ultra; 1 programa em alta e média (~0,8–1,2 s de quadro). Origem: composer, ainda não corrigida.
+- 1º token GLB: 0 programas, pior quadro 76 ms (antes: 1 programa, 0,85–1,6 s), por causa do remendo de molhado/tingimento no prewarm do modelo.
+- Overlay: ultra bate o teto de 20 s; média ~8,9 s; alta 2,5–18 s (variável). Meta ultra (≤20 s) quase atingida sem o teto; alta e média variam entre etapas.
+
+#### Medições de hitch com aquecimento assentado
+Pior quadro e programas novos depois que o aquecimento de shaders assenta (uma execução por preset). Primeiro token: 20 ms e 0 (alta), 19 ms e 0 (media). Lanterna 1ª vez: 15 ms e 2 (alta), 11 ms e 0 (media). Carro farol 1ª vez: 17 ms e 0 (alta), 13 ms e 0 (media). Pisos na troca de andar: 35 ms e 0 (alta), 21 ms e 0 (media). Primeiro golpe com tinta: 22 ms e 0 (alta), 25 ms e 0 (media). Todos dentro do critério (≤3 programas novos e pior quadro <100 ms).
+
 ### 🐛 Correções: mapa por imagem, telhado, ponte, água e tokens que sumiam
 
 #### Mapas, personagens, telhado, ponte, água e terror
@@ -2767,14 +2813,80 @@ franja de lado, barba por fazer leve, jaleco sobre camisa social; Patrick Jane c
 três peças; Sherlock com cabelo escuro cacheado, sobretudo de gola levantada e cachecol azul; Lucifer de terno de três
 peças preto; e os assassinos com capuz de bico, sobrecasaca com acabamento, faixa e braçadeiras.
 
-#### Rostos dos personagens
+#### Rostos dos personagens (Anime / Toon)
 
-O que mudou:
-- Os olhos agora têm formas mais diferentes entre si: grandes (estilo anime), estreitos, encapuzados e cansados (a pálpebra cobre parte da íris), puxados com cílio longo, caídos.
-- As sobrancelhas têm formas mais distintas: grossa, fina, arqueada, reta e anguladas.
-- Lábios cheios e de coração aparecem com cor mais forte.
+##### O que mudou
+- **Personagens novos** saem com rostos mais diferentes entre si: formato do rosto (9 formatos, incluindo pera e em V),
+  olhos (10 formatos, do grande ao cansado, com tamanho e distância entre eles mais variados), sobrancelhas
+  (12 estilos, com 3 novos: preocupadas, afiadas e marcantes), nariz (8 formatos, com comprimento e largura mais
+  visíveis), boca (8 formatos, com 2 novos: beicinho e sorriso largo com dentes).
+- **Marcas que aparecem no token pequeno**: covinhas, queixo furado, olheiras, rugas e pintas/cicatrizes no rosto.
+- **Sorteio por raça**: elfo tende a rosto em V e olhos puxados, anão a maxilar largo e sobrancelha cerrada,
+  halfling a rosto redondo e sorriso largo, draconato a rosto alongado e sobrancelha afiada, tiferino a rosto em
+  coração e olhos caídos. A preferência é só um empurrão: a maioria dos sorteios continua variada.
+- **Expressões (V9, personagens novos)**: as seis expressões fortes e o deboche ganharam desenho próprio, para se reconhecer no tamanho do token (128 px):
+  - **Feliz**: olhos fechados em arco (^ ^), bochechas coradas, boca aberta em D com dentes e língua.
+  - **Triste**: olhos grandes e úmidos com brilho, lágrima em cada olho, sobrancelhas de dentro para cima, boca pequena com cantos para baixo, rosto um pouco mais frio.
+  - **Com raiva**: sobrancelha grossa em V encostando nos olhos, olhos apertados com a íris no alto, boca em retângulo com dentes cerrados, veia na têmpora, rosto avermelhado.
+  - **Surpresa**: sobrancelhas altas e arqueadas, olhos arregalados com íris pequena, boca em O.
+  - **Assustada**: sobrancelhas altas e de dentro para cima, olhos arregalados com íris pequena, boca larga e tensa com dentes, gotas de suor, rosto pálido.
+  - **Nojo**: olhos semicerrados, vincos no nariz, lábio de cima erguido com dentes e língua para fora, rosto esverdeado.
+  - **Deboche (sorriso torto)**: um canto da boca bem alto, uma sobrancelha arqueada e a outra baixa, um olho semicerrado.
+  - As demais (neutra, serena, dor, sono etc.) seguem o desenho de antes, com as mesmas opções. Fichas antigas (fv 1) não mudam.
+  assustada, nojo) ficaram mais marcadas no rosto de personagens novos.
+- **Personagem morto** fica com os olhos fechados (antes ficava uma fenda clara).
 
-Ainda não tem nesta versão: mais formas de boca, sobrancelha escolhida pelo tipo de rosto, expressões mais exageradas, detalhes de pele (sardas, covinhas, rugas) e ajuste dos narizes de perfil.
+##### Como usar
+- **Criador > aba Rosto**: o botão **🎲 Sortear rosto** troca só o rosto (formato, olhos, sobrancelhas, nariz, boca,
+  marcas). Corpo, roupa, cabelo e cores ficam como estão. Os controles abaixo continuam livres.
+- **Menu do token (botão direito) > Expressão do rosto…**: escolha a expressão na hora. "Padrão (da ficha)" volta à
+  expressão da ficha. Morto e dormindo continuam automáticos.
+- Falar mexe a boca e dano mostra dor, como antes.
+
+##### Fichas antigas
+Fichas e personagens salvos antes desta versão **continuam com o mesmo rosto**. Para ganhar os rostos novos, abra o
+criador e use **🎲 Sortear rosto** (ou crie um personagem novo).
+
+##### Limitações
+- No tamanho do token (128 px), feliz, com raiva, surpresa e nojo se leem à primeira vista. Triste, assustada e deboche dependem das marcas (lágrima, suor, cor do rosto, canto da boca) e são mais fracas no tamanho real.
+- O cabelo que cai sobre a testa ou a têmpora esconde a sobrancelha, a veia e o suor. Nesses penteados a expressão fica mais fraca.
+- A cabeça não se abaixa na tristeza: isso é postura do corpo (animação), não do rosto.
+- A grade de teste das expressões é `tools/qa/tests/v7face8_grid.mjs` (critério visual: olhar as 8 imagens).
+
+##### Criador: miniaturas dos presets
+- As 32 miniaturas da aba Rosto (96 px) usam uma referência neutra por sexo:
+  pele fixa, camiseta cinza, sem acessórios e cabelo raspado (masculino) ou penteado para trás (feminino). Só o rosto varia.
+- O recorte é de busto (cabeça e ombros) com giro de ¾ suave, para o rosto ficar em primeiro plano.
+- Olhar: `tools/qa/tests/v7face9_thumbs.mjs` gera as folhas `thumbs-{masc,fem}-96x2.png` e `thumbs-{masc,fem}-256.png`.
+- Limitação: em alguns presets (Redondo, Bobo, Doce) o olho ainda passa da silhueta em ¾, e o maxilar largo de Rude,
+  Triângulo largo e Bruto deixa abas estranhas. Isso é do desenho da cabeça, não do criador.
+
+##### Cabelo e chapéus em fv 2
+- `paint/hair.js`: afro em fv 2 tem calota mais justa (0,12) e massa atrás menor (0,70 × 0,60 da largura). fv 1 é igual.
+- `paint/club.js` (faixa de LED) sobe 0,06 em fv 2; `paint/health.js` (touca cirúrgica) encaixa com calota mais justa em fv 2.
+- Ainda aberto: a borda reta da calota de afro (R6, R12) ainda lembra boina; o capacete tático sobre
+  cabelo ainda aparece como boina (R25); a touca cirúrgica ainda não cobre o cabelo longo por baixo.
+- Compatibilidade fv 1: `tests/v7z_face_compat.mjs` agora inclui `paint/hair.js`, `paint/club.js` e `paint/health.js`.
+
+##### Rostos 11a (ajuste de ¾ e maxilar)
+- Em ¾, o olho de trás fica dentro da silhueta (recorte por dentro do contorno e olho puxado para dentro conforme o giro). Só fichas novas (fv 2).
+- A mandíbula das formas angulosas (Triângulo largo, Bruto, Durão, Rude) tem quinas arredondadas: a aba deixou de ser chapada. Os presets mantêm a mesma identidade.
+
+##### Rostos 11b (chapéus em fv 2)
+- Os 36 chapéus do catálogo foram olhados com 8 penteados em frente, ¾, perfil e costas. Em fv 2 eles assentam na cabeça maior. Ajustados: elmo de cavaleiro (calota que segue o crânio), elmos abertos (descem até a nuca), panamá e quepe (copa e aba seguem o crânio), touca cirúrgica (calota desce atrás da orelha), capacete de guerra (calota mais alta).
+- Fichas antigas (fv 1) não mudam.
+- Limitação: o halo do afro ainda aparece acima de alguns capacetes e da touca. Vem do volume do cabelo, não do chapéu.
+
+##### Cabelos 3 (fechamento do cabelo em fv 2)
+- Dez penteados ficaram mais limpos em fv 2 (personagens novos): longos ondulados e cacheados, chanel ondulado, longo repicado, cacheado curto, undercut com franja longa, coque, messy, textured e topete penteado.
+- Longos e chanel: a aba que caía sobre a testa diminuiu em ¾ e de perfil.
+- Cacheado curto: a borda da calota virou massa de cachos com lóbulos irregulares. Ainda parece um pouco boina de ¾.
+- Undercut com franja longa: laterais mais raspadas e um moicano curto no topo, em vez da calota chapada.
+- Coque: topo redondo, sem a forma de pires.
+- Topete penteado: o talo na nuca saiu.
+- Messy e textured: a emenda entre testa e orelha no perfil ficou suave.
+- Fichas antigas (fv 1) não mudam.
+- Limitações que continuam: a faixa reta da testa em calvície e entradas (balding, receding_short) ainda lembra viseira; a barba que aparece em alguns cabelos vem do rosto e não do cabelo; o halo do afro sob capacetes ficou pequeno e não foi alterado.
 
 #### Cabelos mais bonitos e mais opções
 
@@ -2954,6 +3066,90 @@ pernas (e a altura, pela base escolhida). Depois dá para mexer nos controles pa
 - Na vista de cima, o mapa cyberpunk grande agora desenha cerca de 2.200 peças por quadro (antes ~3.100). A cidade moderna grande desenha cerca de 1.900 na mesma conta, então o cyberpunk ainda pesa mais de cima. Na rua, ele já desenha menos que a cidade.
 - Ainda não mudou: criação do mapa (demora mais que a cidade), bairros mais distintos, becos e poças agrupadas.
 
+##### Carros andando pelas ruas
+- **Carros de verdade na cidade**: no mapa Cyberpunk, carros andam pelas ruas nas faixas, respeitam mão única em algumas
+  ruas estreitas e usam duas faixas por sentido nas avenidas.
+- **Semáforo e prioridade**: cruzamentos grandes têm semáforo (troca a cada 12 s); nos menores, quem chega primeiro passa
+  primeiro. Um carro não entra no cruzamento se a rua de saída estiver cheia.
+- **Batem em tudo que está na frente**: param atrás de outro carro, de carro estacionado, de um carro de jogador e antes de
+  paredes. Uma parede que atravessa a rua faz os carros pararem antes dela.
+- **Pessoas bloqueiam a rua**: um token parado na faixa faz o carro parar antes, sem dano.
+- **Atropelamento** (ainda não verificado nos testes): a intenção é que uma pessoa que surja logo à frente de um carro rápido
+  leve dano (o mesmo dano de batida da mesa) e o carro pare por alguns segundos.
+- **Carros voando**: poucos carros passam em altura, acima dos prédios. São só visuais: param se houver alguém voando
+  na mesma altura à frente deles.
+
+###### Como usar (mestre)
+- ⚙️ Ajustes > **🌃 Atmosfera cyberpunk (mestre)** > **Tráfego de carros nas ruas**: liga e desliga. Vem ligado.
+- **Densidade** (logo abaixo): padrão 25%, com até 40 carros no chão e 6 voadores. Em 100% a cidade fica bem movimentada.
+- O tráfego só aparece no mapa Cyberpunk gerado depois desta versão (ele guarda o desenho das ruas no mapa). Mapas
+  Cyberpunk antigos e outros temas não têm carros.
+
+###### Limitações
+- Carros de tráfego não podem ser assumidos pelos jogadores (não dá para entrar num carro do tráfego).
+- Os carros andam só nas ruas: prédios e paredes bloqueiam, mas o tráfego não sabe desviar de objetos pequenos de rua (lixeiras, bancos, postes).
+- Carros do tráfego não reagem a pessoas que correm para a rua de propósito: só param ou batem.
+- A quantidade de carros é o que a densidade pede; em mapas enormes eles ficam concentrados perto das ruas principais.
+
+##### Bairros nas bordas (Cyber 6a, parcial)
+- **Prédios de região nas bordas**: docas, industrial, favela e ruínas agora têm prédios próprios (paredes na cor do bairro,
+  telhado plano e uma faixa de neon voltada para a rua). Antes, as bordas quase não tinham prédio com cor de bairro.
+- **Lojas de borda**: oficina mecânica, mercado negro e loja de armas vão para as quadras mais externas.
+- **Torres de borda sem torre central**: a quadra vazia da borda não ganha mais a torre no meio; o espaço vira prédio de região e lotes.
+- **Cor da torre por bairro**: as torres do centro e do anel do meio usam a cor de fachada e o neon do seu bairro.
+
+###### Limitações da atmosfera
+- Os prédios de borda NÃO têm interior (são cascas); não dá para entrar neles.
+- Moradores dentro de prédios: já existem 24 (moradores e crianças em apartamentos e casas, sentados nos móveis).
+  Não foram acrescentados novos; os 48 NPCs de rua são vendedores e fregueses de barraca, que não foram tirados da rua.
+- Custo: mapa grande ~+3% de entidades; na vista de cima ~+5% de chamadas de desenho (acima da meta de 3%), na meia altura e na rua ~+1%.
+
+##### Cyber 7 (parcial): becos, passarelas e escada de incêndio andável
+- **Becos estreitos (2,2 m)**: em quadras grandes (≥ 18 m), 1 beco por quadra quando há um vão livre de rua a rua.
+  Piso escuro próprio, lixeira encostada na parede (sobram 1,6 m livres), neon, vapor, fios, gato e ratos (sem colisão).
+  Não são arestas de tráfego: os carros não entram neles.
+- **Passarelas elevadas**: 4 por mapa (grande e médio), tabuleiro a 5,4 m sobre a rua (acima dos carros), escada sólida
+  de 12 degraus de 0,45 m em cada ponta, fora da pista, com corrimão de colisão e filete de neon. Não ficam sobre o trecho
+  mais longo (monotrilho) e ficam a ≥ 10 m de cruzamentos. Os pilares são as próprias escadas, na calçada.
+- **Escada de incêndio andável**: prédios com 3+ andares. Sobe da calçada até o telhado em lances zigue-zague (degraus de
+  0,45 m), com patamares e corrimão de colisão. O patamar do topo avança 1,2 m sobre o telhado, porque o raio do motor não
+  acerta a malha do telhado (ver limitações).
+- **Fachadas**: a pele cyber-facade agora tem colisão 'none' (antes, a caixa padrão de 0,8 m bloqueava a calçada).
+- Verificado no Node (semente 4/6/9, grande e média): validador 0 erros; entidades +2,3% a +3,4% (grande); distritos ok.
+- Verificado no navegador: passarela 1 e 2 (sobe a escada,
+  cruza o tabuleiro a 5,465 m, desce; por baixo, no chão, nada bloqueia); beco de ponta a ponta sem bloqueio;
+  escada de incêndio 2: sobe todos os lances e chega ao patamar do topo (18,84 m) sem bloqueio.
+
+##### Limitações (Cyber 7)
+- **Escada de incêndio 1 (semente 4)**: o passeio bloqueia num patamar intermediário, encostado na parede externa do prédio
+  (causa não isolada; suspeita: folga entre a faixa do lance e a face da parede). Ainda NÃO resolvido.
+- **Telhado**: o raio do motor (surfaceHeightAt) não acerta a malha do telhado de prédio gerado, então andar sobre o telhado
+  em si não funciona; por isso o patamar do topo tem laje própria.
+- **Ordem do piso e do telhado**: a escada depende da visão de telhados (cityLod ligada oculta o telhado de prédio longe da
+  câmera). O teste desliga a LOD.
+- **Não medido**: custo de desenho (v7ub_attr, 3 repetições) antes/depois. Os testes de regressão listados em Cyber 7
+  (v5p_validate com semente 4/9, v6e_themes, v7u_atmos, v7z_traffic no navegador, smoke, etc.) NÃO foram rodados; só os de Node (districts, people, traffic_sim) e o walk novo.
+- Carros do tráfego: passarelas não estão no grafo de ruas (não bloqueiam carros); a passagem "por baixo" foi testada
+  com um token no chão, não com carros.
+
+##### Cyber 8 — orçamento e becos/escadas (atualização)
+- **Orçamento (mapa, sem tráfego, cyberpunk grande, qualidade alta, sementes 4/6/9, média)**: entidades +3,7% contra o
+  commit af8b62f (meta até +4%); draw calls na vista de cima +0,4% e na de meia altura −3,5% (meta até +3%); na rua −5,7%.
+  Números por semente em `agents.md` (seção "Cyber 8/9").
+- **O que saiu para caber no orçamento**: menos prédios nas bordas (chance de 45% para 20% por quadra); o emissor de
+  fumaça e os fios de energia do beco; um rato por beco (antes 1 a 2); peças de borda com chance de 35% para 20%; o piso
+  escuro do beco agora faz parte do piso da quadra (mesma peça, cor própria). Os becos, as passarelas e as escadas
+  de incêndio continuam andáveis.
+- **Escadas de incêndio**: a chance de uma escada em prédio alto subiu de 70% para 85%, para que o mapa tenha pelo menos
+  uma escada andável nas sementes 4, 6 e 9 (com menos prédios de borda, a semente 4 e a 9 ficavam sem escada).
+- **Tráfego**: carros não somem mais no fim de uma rua sem saída quando há outro caminho; o dano de atropelamento
+  informa qual carro bateu.
+- **Limitação**: as draw calls mudam de uma execução para outra, porque os modelos de carros estacionados são sorteados
+  com o mesmo gerador do mapa (qualquer mudança no sorteio troca os modelos). As entidades são estáveis; as chamadas
+  têm uns ±100 de variação por semente.
+- **Carros do tráfego** entram na conta de draw calls quando o tráfego está ligado (uns 110 a 120 desenhos na vista de cima
+  na semente 4). A medição de orçamento é feita com o tráfego desligado.
+
 #### Gente com implantes no cyberpunk
 
 ##### O que mudou
@@ -3090,6 +3286,40 @@ pernas (e a altura, pela base escolhida). Depois dá para mexer nos controles pa
 - Tóquio ainda tem bem mais desenhos que uma cidade moderna no topo da tela (cerca de duas vezes). Na vista de meia altura já está perto da cidade moderna. Por isso ramen-ya com clientes, pachinko, estação com catraca, vapor, bicicletas extras, corvos e gente nova ficaram para depois.
 - Em alguns computadores, o agrupamento de construções pode se desligar sozinho durante a sessão (com aviso na tela). Quando isso acontece, o mapa segue normal, só que com mais desenhos.
 
+**Passagem Z (cavaleiro e pegadas)**
+- **Cavaleiro sentado**: o viajante a cavalo agora aparece sentado na sela, com boneco pintado e pose de montaria (pernas
+  dobradas, mãos à frente). Antes aparecia como disco com inicial sobre o dorso. O viajante de pé na estrada também tem boneco.
+- **Montarias**: a montaria do viajante pode ser cavalo, mula ou camelo (cavalo mais comum).
+- **Desmontar e remontar**: o jogador desmonta e remonta pelo jeito normal de veículos.
+- **Pegadas**: quem anda sobre neve, lama, areia, terra molhada ou poça de sangue deixa pegadas. Somem sozinhas depois de
+  60 s (20 a 120 s em Ajustes → 👣 Pegadas). Liga e desliga também fica em Ajustes. Até 120 pegadas por cena.
+
+- **Japão feudal (inverno)**: novo tipo de mapa, a mesma vila com neve acumulada no chão e nos telhados e luz fria. Aí as pegadas
+  na neve aparecem ao andar.
+
+**Ainda não tem**
+- Mapa de deserto: não existe no gerador. As pegadas de areia funcionam em qualquer mapa com piso de areia.
+- Pegadas em chão seco de terra e de grama: não aparecem (só em chão molhado, lama, neve, areia e sangue).
+
+**Tóquio 3 (estação, pachinko, lámen e gente nova)**
+- **Estação com trem**: em todo mapa médio e grande de Tóquio há uma estação com catraca (duas, no saguão). Atrás do prédio
+  fica o pátio: plataforma com guarda-corpo (o trilho é protegido, ninguém entra nele), trilho e um trem de dois vagões que
+  anda de um lado ao outro da plataforma (vai, para, volta, para; ciclo de 14 s). Quatro pessoas esperam na plataforma
+  (dois executivos e uma turista). Se as quadras da estação não tiverem espaço atrás, o gerador põe uma estação nova
+  no lugar de um parque ou de uma quadra vazia.
+- **Pachinko**: prédio próprio com letreiro neon rosa (パチンコ / PACHINKO), uma ou duas fileiras de máquinas acesas dentro e
+  banquetas com jogadores sentados. Em mapas médios e grandes há sempre um salão (se faltar, o gerador põe um).
+- **Lámen**: o balcão tem cozinheiro atrás, banquetas e clientes sentados comendo (antes era um salão com mesas baixas).
+- **Gente nova**: executivos de terno; turistas; um idoso e uma turista em frente ao santuário de beira de rua; harajuku
+  parados nas esquinas, de roupa colorida; um entregador de jaqueta laranja parado na calçada.
+- **Trilho e guarda-corpo** só ficam dentro do pátio da estação (não atravessam a cidade).
+
+**Ainda não tem**
+- O trem só anda no próprio pátio: não passa pela cidade nem aparece em mapas pequenos.
+- O balcão do lámen não vende pelo cardápio (o salão de restaurante que havia antes tinha garçom e menu).
+- Gente nova não tem falas próprias: fica parada ou conversa como os outros moradores.
+- Os programas de sombra e de luz continuam os mesmos: o trem e o letreiro não projetam sombra.
+
 ### 🏰 Vilas e cidades medievais
 
 #### Vilas e cidades medievais com morros e colinas
@@ -3134,8 +3364,8 @@ pernas (e a altura, pela base escolhida). Depois dá para mexer nos controles pa
 
 ##### Fosso, caverna e luz da vila
 - **Fosso com água**: a cidade medieval pode ter um fosso em volta da muralha, com pontes de pedra nos portões e onde as
-  estradas de fora cruzam. No gerador, em **Fosso**: Automático (padrão, só cidade grande), Ligado ou Desligado. Nada
-  nasce dentro da água; o terreno sob o fosso fica nivelado.
+  estradas de fora cruzam. No gerador, em **Fosso**: Desligado (padrão desde a V8-Y), Automático (só cidade grande e
+  com qualidade alta/ultra) ou Ligado. Nada nasce dentro da água; o terreno sob o fosso fica nivelado.
 - **Caverna**: no morro fora da muralha há uma **boca de caverna** de pedra. Quando a cidade é gerada (opção **Caverna
   ligada (ATP)**, ligada por padrão), a caverna é criada numa cena nova. Quem entra na área da boca cai na caverna; a
   saída da caverna leva de volta à cidade (são duas áreas de teleporte, ATP).
@@ -3143,6 +3373,31 @@ pernas (e a altura, pela base escolhida). Depois dá para mexer nos controles pa
 
 Limitações: a caverna é uma cena separada (não é escavada no morro); o fosso ainda não tem ponte levadiça; mapas
 gerados antes desta versão não têm fosso nem caverna.
+
+##### Atualização: galinhas, torre no platô, caverna no lugar
+- **Fazendas voltam com o fosso**: com o fosso ligado (cidade grande), o anel do fosso tirava as três fazendas do mapa
+  (nenhuma nascia, portanto nenhuma galinha). Agora, se o primeiro raio da fazenda está bloqueado, o gerador tenta raios
+  fixos mais afastados (sem sorteio extra, então o resto da cidade não sai do lugar). Galinhas: 0 → 10 a 15 por cidade grande.
+- **Torre entrável no platô do castelo**: a torre de canto do castelo sobe ao nível do platô do castelo (não há degrau entre os
+  dois). Torres isoladas ganham margem plana de 2,5 m, para que a grade do terreno não misture a borda com a encosta.
+- **Caverna**: a boca e as pedras da entrada estavam com a altura do chão somada duas vezes (a boca flutuava 2,5 m; a "Pedra do
+  topo" ficava 3,6–6 m no ar). Agora assentam no terreno. A boca fica com o centro no chão e o dobro da altura (2,7 m aparecem).
+- Limitação: alguns prédios encostados (casa com loja, loja com casa) ainda passam de 0,15 m de desvio no piso, porque os
+  platôs se sobrepõem na borda; é preciso espaçar esses prédios no posicionamento. Também há torre da muralha que pode
+  encostar numa loja. A "Boca da caverna" lê como um monólito escuro na encosta, não como uma escavação.
+
+##### Atualização: prédios sem sobreposição, entrada de caverna com arco
+- **Prédios e torres sem sobreposição**: a folga mínima entre pegadas de prédios passou a 1,8 m, as torres da muralha ficam
+  reservadas (nada nasce sobre elas) e a parede é cortada pela pegada real da torre (antes 0,4–0,6 m entravam na torre).
+- **Platôs**: o referencial de cada prédio usava o ângulo com o sinal trocado; a caixa do platô sobrava e vizinhos
+  ficavam com alturas misturadas. Corrigido em `build/medievalRelief.js`.
+  Desvio do piso sob os prédios: até 0,58 m → ≤ 0,05 m nas 72 combinações do verificador.
+- **Caverna**: a boca fica num morro (topo plano de ~11 m, 2,6 m acima do entorno) com arco de pedra (dois pés-direitos
+  de parede e lintel), abertura escura recuada, pedras de desmoronamento e uma tocha presa no pé-direito. A ATP fica dentro
+  da abertura. A estrutura é um grupo `caverna-…` (não entra na conta de objetos de rua).
+- Limitações: o morro é aterrado no relevo (não é uma escavação na encosta); a tocha tem uma luz real, do mesmo tipo das
+  tochas de portão. A caminhada até a boca foi confirmada andando com a tecla W. A altura
+  real do morro não foi medida de forma confiável.
 
 #### Torres entráveis com conteúdo
 
@@ -3275,16 +3530,29 @@ gerados antes desta versão não têm fosso nem caverna.
 - **Cinema com 3 a 4 salas.** Fica no último andar: o grande tem 4 salas, com tela e poltronas em fileiras.
 - **Banheiro em cada andar.** Antes só havia um, no térreo.
 - **Mapa e informações.** Um quiosque com letreiro "MAPA E INFORMAÇÕES" no saguão de entrada.
-- **Academia no segundo andar.**
-- **Escadas rolantes.** Sobem entre os andares pelo vão do átrio (ainda sem animação de movimento).
+- **Academia no segundo andar.** Duas esteiras, com alguém correndo em cada uma.
+- **Elevador.** Cada andar tem uma cabine, no corredor da ala direita, na mesma posição. Para usar: chegue perto da
+  cabine (até 2,6 m) com o seu token, clique com o botão direito na cabine e escolha o andar ("Ir ao 2º andar"). A
+  porta abre e fecha e o token aparece na cabine do outro andar. Não funciona se o token estiver num veículo, montaria
+  ou móvel, nem para token que você não controla (o mestre pode usar qualquer um).
+- **Escada rolante animada e que carrega personagens.** Os degraus andam para cima e a escada leva quem está em cima
+  dela: um personagem parado na escada sobe sozinho até o andar de cima, no ritmo dos degraus (0,45 m/s, uns 14 s).
+  Se o jogador anda, o que ele caminha soma ao que a escada leva (subindo, sobe mais rápido; descendo, desce mais
+  devagar). Quando você solta o token, o que a escada levou durante o arrasto entra aos poucos (0,5 m/s), sem salto. Enquanto você arrasta o próprio token na escada, ela não mexe nele; ao soltar, ele segue. Não leva quem está
+  caído, dormindo, morto, em veículo ou montaria, nem quem está em combate. Um personagem sem dono (do mestre) também
+  é levado. No topo, o personagem chega ao andar de cima (a parede que parava a subida foi cortada: o
+  corte da parede do vão nunca tinha funcionado). Cada escada é desenhada em uma só malha, o que deixa a cena mais leve.
+- **Estacionamento na cobertura (shopping médio e grande).** Um piso de cobertura com mureta, uma guarita com segurança,
+  uma fileira de vagas numeradas e carros parados nas vagas. A escada da cobertura sobe por baixo da laje até o topo (o
+  poço da laje fica aberto só sobre o lance). Pelo elevador, a cabine da cobertura aparece como "Ir à cobertura
+  (estacionamento)". Um carro que desce ao chão volta ao andar térreo.
 - **Mais leve dentro do prédio.** Quando você está dentro de um shopping (ou de outro prédio de vários andares), só o
   andar em que você está e os vizinhos de cima e de baixo são desenhados. Além disso, no mesmo andar, o que está a
   mais de 24 m de você também some. Os demais andares somem até você sair do prédio.
 
-**Ainda não tem:** estacionamento, elevadores, escadas rolantes animadas, vestiário na academia, shopping de 90×70 m,
-shopping dentro das cidades grandes, loja âncora (supermercado ou loja de departamento), praça infantil, bancos e
-fontes em mais lugares, e pessoas fazendo atividades específicas além de comprar, atender, cozinhar e comer.
-O shopping grande ainda pesa um pouco mais que uma cidade média quando você está dentro dele (cerca de 10% a mais).
+- **Pessoas no shopping.** Dois seguranças de pé no corredor da frente (1º e último andar), um faxineiro com carrinho de limpeza na praça de alimentação do térreo e uma fila de 5 a 8 pessoas na bilheteria do cinema.
+
+**Ainda não tem:** shopping de 90×70 m, shopping médio como lote na cidade, shopping dentro das cidades grandes, loja âncora (supermercado ou loja de departamento), praça infantil, vestiário na academia, treino com halteres e famílias.
 
 #### Boate maior, com mais gente e equipamento de DJ
 
@@ -3380,19 +3648,32 @@ colégio americano; o estilo medieval continua com o layout antigo.
   laboratório e necrotério. Andares de cima com UTI, enfermarias, quartos, posto de enfermagem, centro cirúrgico escuro
   (só o foco sobre a mesa), consultórios e administração. Telhado moderno com heliponto.
 - **Gente no hospital:** recepcionista atendendo, fila e pessoas sentadas na sala de espera (vendo TV, lendo, com a mão
-  na cabeça), médicos examinando e anotando, enfermeiras no posto e nas enfermarias, cirurgiões e anestesista em volta da
-  mesa, técnico de raio-X, legista, faxineiro empurrando o carrinho, segurança na entrada e pacientes em cadeira de rodas.
-- **Uniformes de saúde (modernos):** jaleco de médico, scrub de cirurgia e de enfermagem, touca cirúrgica, máscara,
-  estetoscópio, avental de paciente, curativo na cabeça e jaqueta de paramédico. Aparecem nos bonecos com cada função.
+  na cabeça), família em pé conversando perto da porta, médicos examinando e anotando, enfermeiras no posto e nas
+  enfermarias, cirurgiões e anestesista em volta da mesa, técnico de raio-X, legista, faxineiro empurrando o carrinho,
+  segurança na entrada e pacientes em cadeira de rodas.
+- **Pacientes deitados:** aparecem deitados nos leitos do pronto-socorro, da UTI, das enfermarias e na mesa de cirurgia,
+  com o soro ao lado. Também na maca do corredor e na mesa do tomógrafo.
+- **Ambulância:** a van branca fica na lateral do pronto-socorro, na entrada da ambulância (coberta). Dois paramédicos de
+  uniforme laranja ficam ao lado dela, de frente para a entrada. Dá para dirigir a van.
+- **Heliponto:** no telhado, com um paramédico de guarda.
+- **Uniformes de saúde (modernos):** jaleco de médico (com estetoscópio no pescoço), scrub de cirurgia e de
+  enfermagem, touca cirúrgica, máscara, avental de paciente, curativo na cabeça de alguns pacientes, jaqueta de
+  paramédico, avental de chumbo no raio-X e óculos no laboratório.
+- **Desempenho:** o hospital grande por dentro ficou mais leve que uma cidade média. A maioria das luzes de teto agora
+  brilha sem ser luz de verdade: só o pronto-socorro, a UTI e a recepção têm luz de verdade. Isso deixa o jogo mais
+  rápido em hospitais grandes. Os andares ainda aparecem pelo corte padrão do jogo (andar de cima e de baixo).
+
+##### Como usar
+
+- As pessoas do hospital são personagens (NPCs) normais e podem ser selecionadas e movidas.
 
 ##### Ainda não feito
 
-- **Pacientes deitados em leitos e macas não aparecem deitados**: o nome aparece, mas o corpo não é desenhado sobre a cama.
-  É o próximo passo.
-- **Tipoia, gesso e luvas** não foram pintados.
-- **Desempenho:** dentro do hospital grande, o custo em desenhos ainda é maior que o da cidade média. Não foram feitos
-  instanciamento de leitos e bancos nem LOD por andar.
-- **Ambulância:** é uma van que pode ser dirigida, não uma ambulância estática travada.
+- **Tipoia e gesso** não foram pintados.
+- **Curativo e travesseiro:** no paciente deitado, o travesseiro da cabeceira do leito cobre parte da cabeça (o curativo
+  pode não aparecer de todos os ângulos).
+- **Ambulância e pronto-socorro:** não há regra no sistema que deite um personagem por pouca vida (PV baixo). Hoje só o
+  PV zerado vira morto. Por isso os pacientes da ambulância são de cena, sem regra de PV.
 
 ### 🚗 Veículos e montarias
 
@@ -3456,6 +3737,34 @@ colégio americano; o estilo medieval continua com o layout antigo.
 - Modelos de carro são preparados logo que a cena carrega, então o primeiro carro que você coloca na mesa tem muito menos travada. Ainda pode haver uma pequena pausa de 2 a 4 tipos de pintura do corpo.
 - O motorista cabe na cabine: a folga sob o teto é de cerca de 2 cm com a cabeça.
 
+---
+
+##### Manutenção, mecânicos e garagens
+
+**Você mexe no motor com minigames.** Abra o motor do carro (menu do veículo → "Inspecionar motor") e, com um dos seus tokens a até 2,5 m do carro, clique em uma peça:
+- 🎮 abre um minigame curto (5 a 12 s) na tela: arraste a chave até os parafusos e segure (reparar ou trocar peça); acerte a faixa verde do medidor (trocar óleo, ajustar freio); repita a sequência de setas (recarregar bateria); clique nas sujeiras (limpar filtro).
+- 🎲 faz um teste de perícia da ficha no lugar do minigame (d20 contra uma dificuldade).
+- Quem ganha ou perde é o servidor: o jogo não aceita resultado que chegue rápido demais ou fora do prazo. Se o serviço der certo, o item usado (peça de reposição ou óleo) sai do inventário do token; se der errado, nada é gasto.
+- A peça volta com um estado que depende da qualidade do serviço. O chat conta o que foi feito.
+- Precisa de capô aberto e de nenhuma parede entre o token e o carro.
+
+**O mestre controla.** No painel "Ajustes do mestre" do motor: desligar os minigames (a manutenção passa a ser só perícia), dificuldade (0,5 fácil a 2 difícil) e a duração da oficina (100% = tempo cheio; menos = mais rápido). O mestre também pode aplicar qualquer conserto direto, como antes.
+
+**Diagnóstico.** O painel do motor mostra a quilometragem do carro, os códigos de falha em linguagem simples e a previsão de troca da peça que mais desgasta (km até 35%).
+
+**Mecânicos.** Um mecânico (NPC de camisa azul, calça cargo e boné) fica nas oficinas. Com o carro a até 6 m dele e o seu token a até 3 m, o painel do motor lista os serviços e o preço. O preço sai da ficha do personagem (se a ficha tiver dinheiro) e o carro fica na oficina por um tempo; depois o serviço fica pronto sozinho.
+
+**Oficinas.** Em 🏠 aparecem duas novidades:
+- **Oficina mecânica**: porta de garagem, elevador de carro, armários de ferramenta, caixas empilhadas e dois mecânicos.
+- **Garagem cyberpunk**: mecânicos de visual cyberpunk, holograma de diagnóstico, neon e céu noturno.
+
+**Ainda não está pronto.**
+- A oficina ainda não mostra um carro em reparo dentro do galpão (o elevador fica vazio).
+- As oficinas ainda não aparecem como lotes nas cidades geradas (só em 🏠).
+- Peças de reposição ainda não são vendidas em lojas: entram pelo mestre (inventário) ou vêm no conserto pago.
+- A perícia usa o primeiro valor da ficha com nome de mecânica, consertos, tecnologia ou ofício (o nome muda de sistema para sistema; não há tabela por sistema ainda).
+- Os cenários com minigame não têm sons próprios.
+
 #### 🐎 Montarias com corpo de verdade
 Todas as montarias (cavalo, mula, camelo, lobo gigante, urso de guerra, elefante e o elefante psíquico de guerra) foram
 remodeladas sem pesar mais no jogo:
@@ -3480,3 +3789,86 @@ remodeladas sem pesar mais no jogo:
 
 Desempenho: o mesmo número de desenhos e materiais por montaria; de perto, entre −4% e +28% de triângulos (a maioria até
 +11%), e a versão vista de longe ficou mais leve.
+
+### ⚔️ Guerra futurista genérica
+
+#### Guerra futurista: personagens e campo de guerra
+
+**O que mudou**
+- **Personagens de guerra genérica.** Novo visual de soldado, sargento, atirador, pesado, médica de campo, oficial e inimigo bestial. Peças: armadura de placas, colete de campo, ombreiras grandes, capacete com viseira (com faixa de posto no oficial), mochila de energia com células de luz e capa. Tudo original, sem nomes, símbolos ou facções registrados.
+- **Armas novas.** Fuzil de plasma, espada de energia e lança-granadas. Usam as poses de mira e de ataque que já existem.
+- **Campo de guerra (tipo de mapa).** Aparece no gerador como "Campo de guerra", em três tamanhos (pequeno, médio, grande). Tem crateras, duas trincheiras com muretas de concreto, barricadas, cavalos de frisa, torres de vigia, tendas de comando e enfermaria, veículos parados, fogueiras com fumaça e tropas em guarda. Os inimigos bestiais estão do lado sul.
+
+**Como usar**
+- Gerador de mapas: escolha "Campo de guerra" e o tamanho.
+- Criador de personagem: o sorteio aleatório aceita a época "Guerra futurista". Os conjuntos de guerra estão na lista de roupas.
+
+**Tanque de guerra (Guerra 3)**
+- Catálogo: `veh:war-tank` ("Tanque de guerra"). Dirige como carro (2 assentos: motorista e artilheiro), casco e torre em 2 malhas (624 triângulos). A torre gira só de forma cosmética (parada, varre devagar; em marcha, alinha com o casco).
+
+**Armas de guerra (Guerra 3)**
+- Fuzil de plasma, espada de energia e lança-granadas estão no arsenal de combate. Dano, munição e animação conferidos em `v7z_war_weapons`.
+- Lança-granadas: tinha dano zero porque não havia entrada em `ORDNANCE`; agora explode ao bater (raio 4,5 m, dano 36 no centro, cai com a distância).
+- O Glory Kill reconhece as três: fuzil de plasma e lança-granadas como "arma longa", espada de energia como "espada".
+
+**Limitações**
+- Os soldados ficam em guarda. Não há animação de tiro em loop.
+- Mecânica de tiro do fuzil de plasma: o rastro usa materiais compartilhados por cor (antes criava 2 materiais por tiro).
+- Pico de compilação de shaders em cenas novas continua existindo; não é específico da guerra.
+
+### 🧊 Modelo 3D pronto (GLB) para personagens
+
+#### Modelo 3D pronto (GLB) para personagens
+
+Além do personagem procedural (o padrão, que continua igual), o mestre pode usar um **modelo 3D pronto** de
+um arquivo `.glb`. O modelo aparece no token, anda, gira para a direção do movimento,
+pode ser selecionado e arrastado como qualquer outro token, projeta sombra e chega a todos os jogadores.
+
+##### Como usar
+
+1. Abra o criador de personagens (ou o botão direito do token ➜ **Trocar por modelo 3D**, ou do chão ➜
+   **Novo personagem com modelo 3D aqui**).
+2. No criador, **Aparência** tem duas opções: **🧍 Procedural** (o boneco 2.5D, o padrão) e **📦 Modelo 3D pronto**.
+3. Em **Modelo 3D pronto**, escolha um modelo da lista da mesa e clique em **Usar este modelo**: ele vai para o
+   token escolhido, para a ficha, ou cria um token novo. Para voltar ao boneco, escolha **Procedural** e clique em
+   **Aplicar**.
+4. Mestre: **📦 Importar / gerenciar** abre a janela **Modelos 3D da mesa**, onde se importa um `.glb` (botão
+   **📦 Importar modelo (.glb)**) e se remove modelos (🗑).
+5. Ao remover um modelo, os tokens e fichas que o usavam **voltam ao boneco procedural** (para todos os jogadores).
+
+##### Regras
+
+- **Formatos:** `.glb` e `.vrm`. Arquivos `.gltf` com arquivos separados (texturas ou dados em outros arquivos)
+  não são aceitos: o arquivo precisa estar inteiro dentro de um só `.glb`.
+- **Tamanho:** até **25 MB** por arquivo. Até **10 modelos por mesa**.
+- **Triângulos:** acima de **100 mil** o mestre recebe um aviso (pode pesar em PCs mais fracos). Acima de
+  **300 mil** o arquivo é recusado.
+- **Ajustes automáticos:** câmeras e luzes que vêm no arquivo são removidas; texturas maiores que 2048 px são
+  reduzidas para 2048 px; o modelo é centralizado e apoiado no chão; a altura do token é a estatura do modelo
+  (se as unidades forem estranhas, o token usa 1,75 m).
+- **Animações:** os clipes são ligados aos estados do token pelo nome (sem diferenciar maiúsculas):
+  - **morte**: ao morrer, o token toca esse clipe e deita;
+  - **parado**, **andar**, **correr**,
+    **atacar**, **sentar**, e os demais estados da lista de animações do token (agachar, pular,
+    falar, lançar etc.); um clipe serve a um estado só, e "Position" não vira "sentar", nem "Death" vira "comer".
+  - **Sem clipe de morte**, o token **tomba** para trás por uma rotação suave, até ficar deitado.
+  - **Sem clipe de andar**, o token faz um balanço leve ao andar. **Sem clipes**, o balanço vale para tudo.
+- **Jogadores:** só o mestre importa e remove. Jogadores podem usar os modelos **da própria mesa** nos próprios
+  personagens: um modelo de outra mesa é recusado, mesmo que o jogador tenha o endereço do arquivo.
+
+##### Arquivos e links
+
+- Cada modelo é um arquivo na pasta de arquivos do servidor, com nome pelo conteúdo (hash). O link do arquivo é **público**, como o dos demais arquivos da mesa (imagens, sons, mapas): quem não tem a
+  mesa não tem como descobrir o endereço, porque o nome é o hash do conteúdo. Não há link por jogador.
+- Quando o mestre remove um modelo, o arquivo só é apagado do disco se **nenhuma mesa** do servidor o usa mais
+  (o mesmo arquivo pode estar em outra mesa).
+
+##### Limitações conhecidas
+
+- Na primeira vez que um modelo aparece em cada computador, há uma pausa até os efeitos visuais dele ficarem
+  prontos. A importação já pré-prepara o modelo, mas em computadores sem placa de vídeo essa pausa ainda pode ser
+  de alguns segundos.
+- Modelos com recursos que a conversão não preserva (materiais muito específicos) podem aparecer um pouco diferentes
+  do arquivo original. Os testes foram feitos com modelos de teste gerados pelo projeto, não com modelos de terceiros.
+- Não há teste com VRM real nem com modelo de terceiros. Os testes de animação usam os GLBs de teste (`figure.glb`,
+  `figure_noclip.glb`).

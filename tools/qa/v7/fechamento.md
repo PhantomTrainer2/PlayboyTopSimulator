@@ -268,3 +268,28 @@ Observação: o teto de 20 s é atingido nas duas versões. Os números "antes" 
 **Pass:false da sonda K3 (GLPROBE)**: a sonda antiga chamava `getError()` após cada chamada de programa; o custo fez as etapas `live` e `lod` do v5t_city não concluírem (`out.live` indefinido), não um erro GL. Sonda leve (K4) não muda o resultado do teste.
 Testes rodados: k3_tokframes (ultra, alta), k4_tplprobe (ultra, alta), k3_origin (ultra, média, alta), v7z_glb_perf (GPU), v7z_warm (GPU), v5t_city (com a sonda leve, 5 rodadas; sem GLPROBE). **Não rodados nesta passagem**: tokenhitch, hitch, spawnhitch, v7x2fix_hitch, v7z_hosp_floors, v7z_glory_blood, v7s_blood, v6b_finish, smoke, v6b_token2d, v5k_gait, v7e2_creator, v6e_themes, v7u3_bars, v6b_horse.
 Arquivos novos: `tools/qa/tests/k4_tplprobe.mjs`, `tools/qa/tests/k4_delprobe.mjs`. Saídas: `tools/qa/out/k4/`. Sem commit.
+
+## K7 (retomada da regressão V5 a V7, triagem e medições) — porta 3470 / baseline 3480
+
+**Regressão**: 122 testes do `v5v_creative` ao `v6e_lineup` (sem `v6c_areas`, falha preexistente): 111 pass, 8 FALHOU, 2 erro-script, 1 sem-pass. Linhas em `tools/qa/out/final/RESUMO.txt`.
+
+**Triagem** (cada falha rodada na árvore atual e no baseline `af8b62f`, exportado com `git archive` numa pasta do scratchpad):
+- **Preexistentes** (falham igual no baseline): `v5c_time`, `v5e_signs`, `v5f_gen`, `v5i_books`, `v5l_ink`, `v5v_creative`, `v5w_sound`, `v5t2_puzzle`, `v6a_ice`, `v6e_feudal`, `v6f_geo`, `v7c2_sheet`, `v7c2b_sheet`, `v7p4_guard`, `v7u3_sound`.
+- **Só falhavam na árvore atual: o teste contra o comportamento atual (código do jogo sem mudança)**:
+  - `v5u_dnd`: o seletor `.cc2 button.primary` pegava o toggle "🧍 Procedural" (o modo ativo usa `primary`, o mesmo marcador que o `v7z_glb_anim` exige), não o Salvar. Trocado por `.cc2-actions button.primary`. A Tiferino também falhava pelo localizador com regex ("Can't query n-th element"): trocado por clique por texto exato, com espera da grade.
+  - `v5l_hitch`: o teste media logo após o setup, antes de o aquecimento de fundo (K7) assentar. Sem esperar, a 1ª luz da lanterna cria 22 programas novos e o pior quadro é 22 ms, com o aquecimento ainda pendente (o assentamento levou 13,2 s no alta). Agora chama `settleWarm`. Passa no alta e no media.
+  - `v7r_move`: o overlay "Preparando gráficos" (K3/K7) aparece logo depois do login (`warmOverlayBefore=true`) e bloqueia o primeiro arrasto por cerca de 4 s; o chase ficou sem movimento em duas rodadas. Agora espera o `settleWarm` antes do chase, como o jogador. Passa; o destino final (9,738) é igual ao do baseline.
+  - Esses três são comportamento do aquecimento progressivo (K3/K7) que o teste não esperava. Nenhum código do jogo foi alterado para eles.
+- Tentativa descartada: mudar a classe do toggle do Modelo 3D quebrava `v7z_glb_anim` (`pickerOk` usa `primary` como estado ativo). Revertido; `public/js/mods/glbimport.js` sem diff contra o HEAD.
+
+**Medições** (settle antes de medir; uma execução por preset, não média; hitch = ≤3 programas novos e pior quadro <100 ms):
+
+| Medida | Alta: pior quadro / programas novos | Media: pior quadro / programas novos |
+|---|---|---|
+| Primeiro token (tokenhitch) | 20 ms / 0 | 19 ms / 0 |
+| Lanterna, 1ª vez (v5l) | 15 ms / 2 | 11 ms / 0 |
+| Carro, farol 1ª vez (v5l) | 17 ms / 0 | 13 ms / 0 |
+| Pisos, troca de andar (v7z_hosp_floors, 6 passos) | 35 ms / 0 | 21 ms / 0 |
+| Primeiro golpe com tinta (v5l) | 22 ms / 0 | 25 ms / 0 |
+
+Tempo de assentamento medido por `settleWarm`: 13,2 s (alta) e 3,1 s (media) no hitch da lanterna; 2,1 s no token; 18,1 s e 14,2 s no teste de pisos. Todos os critérios de hitch atendidos.

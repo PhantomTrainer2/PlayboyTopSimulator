@@ -140,3 +140,6 @@ Ao entrar numa mesa ou trocar a qualidade gráfica, o jogo pode mostrar **"Prepa
 - 1º token de imagem: 0 programas em ultra; 1 programa em alta e média (~0,8–1,2 s de quadro). Origem: composer (`ScenePass.render`), ainda não corrigida.
 - 1º token GLB: 0 programas, pior quadro 76 ms (antes: 1 programa, 0,85–1,6 s), por causa do remendo de molhado/tingimento no prewarm do modelo.
 - Overlay: ultra bate o teto de 20 s; média ~8,9 s; alta 2,5–18 s (variável). Meta ultra (≤20 s) quase atingida sem o teto; alta e média variam entre rodadas.
+
+## Medições de hitch com aquecimento assentado
+Pior quadro e programas novos depois que o aquecimento de shaders assenta (uma execução por preset). Primeiro token: 20 ms e 0 (alta), 19 ms e 0 (media). Lanterna 1ª vez: 15 ms e 2 (alta), 11 ms e 0 (media). Carro farol 1ª vez: 17 ms e 0 (alta), 13 ms e 0 (media). Pisos na troca de andar: 35 ms e 0 (alta), 21 ms e 0 (media). Primeiro golpe com tinta: 22 ms e 0 (alta), 25 ms e 0 (media). Todos dentro do critério (≤3 programas novos e pior quadro <100 ms).

@@ -10,8 +10,7 @@ medições completas: `tools/qa/v7/agents.md`. Pedidos originais numerados: `too
   easter eggs, montarias). Desempenho, terror, telhado, ponte, água, inventário único, dinheiro, fichas privadas,
   menus do mestre, porta-malas com carga, relevo das vilas, torres entráveis, fosso e caverna, estátuas, escola,
   igreja, boate e a maior parte das lojas e da comida estão no jogo.
-- **Feito em parte:** 15 pedidos. Os principais são a cidade cyberpunk (faltam carros em movimento, becos e
-  passarelas), o hospital (faltam pacientes deitados), o shopping (faltam estacionamento e elevadores), a parte
+- **Feito em parte:** 15 pedidos. Os principais são a cidade cyberpunk (faltam metrô, moradores nos andares baixos e carros voadores completos), o hospital (faltam pacientes deitados), o shopping (faltam estacionamento e elevadores), a parte
   de motor e manutenção (faltam minigames de dados e mecânicos), os rostos e corpos dos personagens e as animações
   de ataque (glory kill).
 - **Não feito:** 2 pedidos. Item 26 (carros andando pela cidade cyberpunk) e item 45 (Warhammer 40K). Os dois
@@ -27,7 +26,7 @@ medições completas: `tools/qa/v7/agents.md`. Pedidos originais numerados: `too
 |---|---|---|---|
 | 0 | Executável ou programa Python, mais leve | ✅ | Não foi reescrito em Python: o 3D já roda na placa de vídeo pelo WebGL, e um programa Python não seria mais leve. Em vez disso: `PlayboyTop Simulator.exe` (raiz; código em `tools/launcher/Launcher.cs`, compilado por `tools/launcher/build.ps1`) prepara o Node, liga o servidor, abre o navegador e, com o cloudflared, cria o link de convite. `Guia de uso.txt` na raiz. |
 | 1 | Lanterna na cabeça; mira em 3ª pessoa que segue o mouse (tecla Y) | ✅ | Lanterna agora sai da mão do personagem. Tecla Y liga a câmera de mira (estilo jogo de terror), com tronco, braço e cabeça virando para a mira. Ajustes em ⚙️ → 🎯. Falta: teste dedicado de tiro da jogadora com a lanterna acesa. |
-| 2 | Cyberpunk colorido, cheio, com gente com implantes, prédios com gente e carros | ⚠️ | Feitos: fachadas com janelas acesas e letreiros, neon, torres, horizonte poluído, chuva ácida, relâmpagos, monotrilho, névoa por zona, sons; 17 tipos de morador com implantes nas ruas e lojas. Faltam: moradores nos andares dos prédios baixos, becos e passarelas andáveis, metrô, carros em movimento (item 26), quadras vazias no topo do mapa. Custo ainda acima da cidade moderna (ver tabela de desempenho). |
+| 2 | Cyberpunk colorido, cheio, com gente com implantes, prédios com gente e carros | ⚠️ | Feitos: fachadas com janelas acesas e letreiros, neon, torres, horizonte poluído, chuva ácida, relâmpagos, monotrilho, névoa por zona, sons; 17 tipos de morador com implantes nas ruas e lojas. Faltam: moradores nos andares dos prédios baixos, metrô, carros voadores completos (hoje poucos e só visuais), quadras vazias no topo do mapa. Becos, passarelas e tráfego de carros estão feitos (Cyber 8/9). Custo ainda acima da cidade moderna (ver tabela de desempenho). |
 | 3 | Monstros espalhados; monstros de verdade; enforcados como tokens; corpos com física | ✅ | Monstros de verdade (tokens com ficha) nos lugares de terror; enforcados são tokens com corda e balanço; corpos com ragdoll (decapitados, deitados em mesa ou maca); mestre prende o corpo (🪢). Balanço não é salvo: ao recarregar, o corpo volta ao repouso. |
 | 4 | FPS cai para 10 ao mover o token; otimizar tudo | ✅ | Causa: a névoa de guerra e as luzes eram recalculadas a cada passo. Agora só o que mudou é recalculado. Medido (ver tabela de desempenho). Os números são do computador de testes; no seu PC a proporção deve ser parecida. |
 | 5 | Mapa inteiro cai para 20 FPS quando um jogador anda; Visão do Grupo trava | ✅ | Mesma causa do item 4. Visão do Grupo com a jogadora andando: de 13 para 56 FPS (medido). |
@@ -51,7 +50,7 @@ medições completas: `tools/qa/v7/agents.md`. Pedidos originais numerados: `too
 | 23 | Tokens somem ao correr no mapa de terror | ✅ | Quem sai da casa deixa de ser "interior escondido"; o token seguido ou de jogador nunca fica escondido. |
 | 24 | Estátuas modeladas de verdade | ✅ | 16 tipos (guerreiro, rei, anjo, mago, Buda, samurai, esfinge…), cada um com rosto, membros e pedestal com placa; materiais de mármore, pedra, bronze, ouro e gelo. Aparecem nas praças de cidades e vilas. Não foram colocadas em igrejas, castelos, cemitérios nem no Japão. |
 | 25 | Escola com ginásio, laboratórios e salas, como colégio americano | ✅ | Escola de dois andares em três tamanhos: entrada com troféus, corredor central largo sem armário no meio, secretaria, laboratórios, ginásio, auditório, biblioteca, cantina, ônibus escolar. Limitação: alunos e professores não se movem; escola pequena e grande sem revisão final. |
-| 26 | Carros se movendo e percorrendo a cidade cyberpunk; cidade cyberpunk maior | ❌ | Carros andando exigem simulação no servidor (grafo de ruas, rotas, semáforos). Não feito. Feito como ajuste de desempenho: carros estacionados a mais de 150 m não são desenhados. Tamanho: o mapa grande existe, com mais quadras; ele ainda pesa mais que a cidade moderna. |
+| 26 | Carros se movendo e percorrendo a cidade cyberpunk; cidade cyberpunk maior | ⚠️ | Tráfego feito no servidor (Cyber 8/9): carros seguem as ruas, param atrás do carro da frente, em paredes, veículos parados e tokens, respeitam semáforo e prioridade nos cruzamentos e batem em tokens (dano). Faltam os carros voadores completos (hoje poucos e só visuais). Feito também como ajuste de desempenho: carros estacionados a mais de 150 m não são desenhados. Tamanho: o mapa grande existe, com mais quadras; ele ainda pesa mais que a cidade moderna. |
 | 27 | Pegar produtos das prateleiras com nome e formato | ✅ | Botão direito, duplo clique ou E numa gôndola ou prateleira → 🛒 Pegar produtos. Produto vai para a mochila com nome, peso, preço e forma 3D. Pagar no caixa; sair sem pagar fica marcado 🧾 e o mestre vê. |
 | 28 | Supermercado dividido em seções; maior | ⚠️ | Corredores numerados com seções: bebidas, mercearia, snacks, adega, higiene, farmácia, congelados, hortifrúti, padaria, pet shop, eletrônicos, brinquedos, cama e banho, utilidades. Caixas com fila, padaria, açougue, farmácia e repositor. Faltam conferir padaria, pet e eletrônicos em todas as sementes e confirmar o tamanho maior pedido. |
 | 29 | Açougue melhor, com cortes diferentes por carne | ✅ | Balcão com bifes, costela, linguiça, frango inteiro e carne moída, com etiquetas de preço; câmara fria com carcaças e presuntos; moedor e cepo de corte. Os cortes são peças simples, não modelagem fina por tipo. |
@@ -126,8 +125,8 @@ Observações:
 ## Limitações conhecidas e pendências
 
 **Cidade cyberpunk (item 2 e 26)**
-- Carros andando, tráfego e carros voadores: não feitos. Exigem simulação de ruas no servidor.
-- Becos estreitos, passarelas andáveis, metrô e moradores nos andares dos prédios baixos: não feitos.
+- Carros voadores: poucos e só visuais (corredores acima dos prédios), sem colisão. O tráfego de ruas roda no servidor (Cyber 8/9); os carros de tráfego entram na conta de draw calls quando ligado.
+- Metrô e moradores nos andares dos prédios baixos: não feitos. Becos, passarelas e escadas de incêndio já são andáveis (Cyber 8/9).
 - Quadras vazias escuras no topo do mapa e bairros pouco diferentes entre si.
 - O mapa grande ainda desenha mais que a cidade moderna grande na vista de cima; a criação do mapa demora mais.
 
@@ -163,7 +162,7 @@ Observações:
 - Animações de ataque no nível de Space Marines, Resident Evil e God of War: não feitas.
 - Tiro da jogadora com a lanterna acesa sem teste dedicado.
 
-**Warhammer (item 45)** e **carros andando (item 26)**: não feitos.
+**Warhammer (item 45)**: feito só como visual genérico, sem nomes ou marca. **Carros andando (item 26)**: tráfego feito no servidor (Cyber 8/9); faltam os carros voadores completos.
 
 **Testes.** Cada pacote tem seus testes em `tools/qa/tests/v7*`. Nem todos os testes finais (smoke completo,
 `hitch` e `spawnhitch` em todas as rodadas) foram rodados em todos os pacotes; o que falta está listado em
@@ -171,8 +170,7 @@ Observações:
 
 ## Decisões que ficam com o dono
 
-1. **Carros andando (item 26).** Exige simulação de ruas no servidor. Aceitar tráfego simples (carros em trajeto fixo
-   sem colisão) ou esperar uma versão completa?
+1. **Carros voadores completos (item 26).** O tráfego de ruas já roda no servidor (Cyber 8/9). Os carros voadores são poucos e só visuais; quer uma versão que colida?
 2. **Warhammer 40K (item 45).** Os nomes e o visual de Warhammer são marcas e obras protegidas. Usar algo genérico
    (fuzileiros espaciais, alienígenas e máquinas com nomes próprios) ou algo com a marca? Isso muda o trabalho e o
    risco.
@@ -190,3 +188,24 @@ Observações:
 8. **Rascunho de Tóquio.** O rascunho dizia que o agrupamento de construções vem ligado nos níveis média, alta e ultra.
    O código diz o contrário (predefinições com `staticLots: false`). O README da V7 foi corrigido para "desligado por
    padrão"; confira se é isso mesmo que você quer.
+
+## Cyber 8/9 e fechamento da regressão (retomada)
+
+**Cidade cyberpunk (itens 2 e 26)**
+- **Tráfego no servidor** (`server/mods/cyberTraffic.js`): carros seguem as ruas e o carro da frente, param em paredes, veículos parados, carros dos jogadores e tokens na faixa; semáforo nos cruzamentos grandes e prioridade nos pequenos; carro preso some após 25 s. Batida em token acima de 3 m/s causa dano e o carro para por 2 s (um golpe a cada 2 s por token).
+- **Becos, passarelas e escadas de incêndio andáveis**: a chance de escada em prédio alto subiu de 70% para 85% para que as sementes 4, 6 e 9 tenham escada andável.
+- **Orçamento**: +3,7% de entidades contra `af8b62f` (meta até +4%); draw calls na vista de cima +0,4% e na de meia altura −3,5% (meta até +3%), com o tráfego desligado (`TRAFFIC=0`). Números por semente em `tools/qa/v7/agents.md` (seção "Cyber 8/9").
+- **Padrões**: `staticLots` vem desligado nas predefinições de qualidade (`staticLots: false`); o instanciamento só liga com `settings.instancing === true` (ver o item 8 em Decisões que ficam com o dono).
+
+**Personagens e itens**
+- **Modelo 3D (GLB)**: importação é só do mestre; jogadores usam os modelos da própria mesa.
+- **Guerra genérica**: visual de soldado, sargento, atirador, pesado, médica, oficial e inimigo bestial, sem nomes ou marcas de Warhammer.
+
+**Regressão V5 a V7 (medida em 2026-11-19, porta 3470, baseline `af8b62f` na porta 3480)**
+- 122 testes rodados do `v5v_creative` ao `v6e_lineup` (o `v6c_areas` ficou de fora, falha preexistente): 111 pass, 8 FALHOU, 2 erro-script, 1 sem-pass.
+- Triagem: 15 falhas são **preexistentes** (também falham no baseline). Três casos que só falhavam na árvore atual (`v5u_dnd`, `v5l_hitch`, `v7r_move`) eram o teste contra o comportamento atual do aquecimento progressivo (K3/K7), que o teste não esperava: no `v5l_hitch`, a 1ª luz da lanterna tinha 22 programas novos sem esperar o aquecimento de fundo (que levou 13,2 s para assentar no alta); no `v7r_move`, o overlay "Preparando gráficos" cobria a entrada cerca de 4 s depois do login e bloqueava o primeiro arrasto; no `v5u_dnd`, o seletor de Salvar pegava o toggle "Procedural". Depois do ajuste de teste, passam sem mudança no código do jogo. Detalhes em `tools/qa/v7/fechamento.md` (K7).
+
+**Falhas conhecidas (preexistentes, iguais no baseline)**
+- `v5c_time` (erro-script), `v5v_creative` (erro-script), `v6f_geo` (erro-script).
+- `v5e_signs`, `v5f_gen`, `v5i_books`, `v5l_ink`, `v5w_sound`, `v5t2_puzzle`, `v6a_ice`, `v6e_feudal`, `v7c2_sheet`, `v7c2b_sheet`, `v7u3_sound` (FALHOU nos dois).
+- `v7p4_guard` (sem-pass nos dois).

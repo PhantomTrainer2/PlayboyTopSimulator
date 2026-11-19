@@ -44,6 +44,7 @@ export default async ({ page, base, msgs }) => {
       const top = L.landings[L.landings.length - 1];
       pts.push(W((top.x0 + top.x1) / 2, -1.4)); lab.push('topo');
       let x = pts[0][0], z = pts[0][1];
+      { const _tv = app.scenes.view(tokenId); if (_tv?.displayPos) _tv.displayPos.set(x, 6, z); }
       let y = app.scenes.surfaceHeightAt(x, z, 6, tokenId);
       const steps = []; let nb = 0, firstBlock = null;
       const near = (nx, nz) => (app.scenes.segments || []).filter(sg => { const ax = sg.a[0], az = sg.a[1], bx = sg.b[0], bz = sg.b[1]; const L2d = (bx - ax) ** 2 + (bz - az) ** 2 || 1; const t = Math.max(0, Math.min(1, ((nx - ax) * (bx - ax) + (nz - az) * (bz - az)) / L2d)); return Math.hypot(ax + t * (bx - ax) - nx, az + t * (bz - az) - nz) < 0.5; })
@@ -53,6 +54,7 @@ export default async ({ page, base, msgs }) => {
         const k = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.12));
         for (let q = 0; q < k; q++) {
           const nx = x + (tx - x) / (k - q), nz = z + (tz - z) / (k - q);
+          { const _tv = app.scenes.view(tokenId); if (_tv?.displayPos) _tv.displayPos.set(x, y, z); } // Cyber 8: o gancho de altura (levels.js) usa a posição do token: sincroniza com o andarilho
           const yg = app.scenes.surfaceHeightAt(nx, nz, y + 0.6, tokenId);
           if (!dropHits && yg < y - 0.6) { const THREE = await import("three"); const rc = new THREE.Raycaster(new THREE.Vector3(nx, y + 0.6, nz), new THREE.Vector3(0, -1, 0), 0, y + 10.6); const surf = app.scenes.surfaces(tokenId, [nx, nz]); const hs = rc.intersectObjects(surf, true).slice(0, 8); dropHits = { at: L2(nx, nz), yFrom: +y.toFixed(2), yGround: +yg.toFixed(2), nSurf: surf.length, hitsFull: rc.intersectObjects(app.scenes.surfaces(tokenId), true).slice(0, 6).map(h => ({ y: +h.point.y.toFixed(2), parent: h.object.parent?.name || null, ud: h.object.userData?.entityId ?? null, prim: (app.views ? null : null) })), hits: hs.map(h => ({ y: +h.point.y.toFixed(2), obj: h.object.name || h.object.type, parent: h.object.parent?.name || null, ud: h.object.userData?.entityId ?? null, vis: h.object.visible })) }; }
           const cc = app.physics.constrain(tk, [x, y, z], [nx, yg, nz]);

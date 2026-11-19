@@ -221,7 +221,9 @@ def('cy-fire-escape', {
   build: p => {
     const L = escapeLayout(p.H); const g = grp();
     CM(g, feKey(L), (add, k) => {
-      for (const t of L.treads) k.box(t.x1 - t.x0 + 0.02, 0.12, 0.4, '#3a3d44', (t.x0 + t.x1) / 2, t.y - 0.12, t.z);
+      // Cyber 8: largura em módulo. Nos lances que descem em x (x1 < x0) a largura era negativa e o "+0,02" de sobreposição
+      // virava um vão de 0,02 m entre degraus: o token caía no vão (x = 0,65 no lance de topo da escada de 18,75 m).
+      for (const t of L.treads) k.box(Math.abs(t.x1 - t.x0) + 0.02, 0.12, 0.4, '#3a3d44', (t.x0 + t.x1) / 2, t.y - 0.12, t.z);
       for (let li = 0; li < L.landings.length; li++) {
         const l = L.landings[li], xc = (l.x0 + l.x1) / 2;
         // o patamar do topo avança 1,2 m sobre o telhado (o raio da engine não acerta a malha do telhado; esta laje é a superfície)
@@ -230,7 +232,7 @@ def('cy-fire-escape', {
         if (li < L.landings.length - 1) k.box(1.2, 1.0, 0.04, '#2b2e35', xc, l.y + 0.5, FE_LAND_Z0); // guarda-corpo da borda da parede
         for (const z of [FE_LAND_Z0 + 0.04, FE_LAND_Z1 - 0.1]) k.box(0.08, l.y, 0.08, '#2a2d33', xc + 0.5, 0, z);
       }
-      for (const r of L.rails) k.box(r.x1 - r.x0, 1.0, 0.04, '#2b2e35', (r.x0 + r.x1) / 2, r.y, FE_RAIL);
+      for (const r of L.rails) k.box(Math.abs(r.x1 - r.x0), 1.0, 0.04, '#2b2e35', (r.x0 + r.x1) / 2, r.y, FE_RAIL);
     }, 0.8, 0.5);
     return g;
   },

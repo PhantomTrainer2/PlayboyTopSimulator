@@ -39,6 +39,14 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
   3. Com o cloudflared instalado, alguns segundos depois a janela preta mostra
      um quadro "🎲 Mesa online!" com um link  https://....trycloudflare.com
   4. DEIXE A JANELA PRETA ABERTA enquanto jogam. Fechar a janela = desligar a mesa.
+     Antes de desligar, a mesa salva todas as salas (espere a janela sumir;
+     pode levar alguns segundos).
+
+  Se a porta 3000 já estiver em uso por outro programa, a janela mostra a
+  mensagem "A porta 3000 já está em uso". Nesse caso, abra pelo Prompt de
+  Comando, dentro da pasta do projeto, escolhendo outra porta (ex.: 3001):
+         "PlayboyTop Simulator.exe" --port 3001
+  O endereço da mesa passa a ser http://localhost:3001.
 
   (Alternativa sem o .exe: dois cliques em "iniciar.bat", ou "npm start" num
    terminal, e "npm run share" em outro terminal para o link de internet.)
@@ -112,7 +120,7 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
   • Tela cheia do jogo: botão ⛶ (ou F11). Nela o Ctrl+W não fecha a aba sem
     querer. Para sair da tela cheia, SEGURE a tecla Esc.
   • Todos os atalhos podem ser trocados em ⚙️ Ajustes → Atalhos.
-  • Jogo pesado? ⚙️ Ajustes → Gráficos → escolha "médio" ou "baixo".
+  • Jogo pesado? ⚙️ Ajustes → 🖥️ Gráficos → Qualidade: escolha "Média" ou "Baixa".
 
 
 --------------------------------------------------------------------------
@@ -126,11 +134,41 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
       – espere 10 segundos depois que o link aparece e tente de novo.
   • O jogador na mesma casa não entra pelo link "Rede local": libere o
     programa no Firewall do Windows (rede privada) ou use o link de internet.
-  • "A porta 3000 está em uso": já tem uma mesa aberta (feche a outra janela
-    preta) ou outro programa usa essa porta.
+  • "A porta 3000 já está em uso por outro programa": feche o outro programa
+    ou abra a mesa em outra porta (veja o passo 2, "Porta diferente").
+    Se a mesa já estiver aberta nesta máquina, o programa usa a que está aberta.
   • Microfone não funciona para o jogador: use o link de internet (https),
     permita o microfone no cadeado ao lado do endereço do navegador.
   • Onde ficam as mesas salvas: pasta "data" do projeto. Faça cópia (backup)
     dessa pasta de vez em quando.
+
+
+--------------------------------------------------------------------------
+  8) AJUSTES E RECURSOS EXTRAS
+--------------------------------------------------------------------------
+
+  Em ⚙️ Ajustes → 🖥️ Gráficos (cada um no seu computador):
+  • Qualidade: Baixa, Média, Alta ou Ultra. Em PC mais fraco, use Média ou Baixa.
+  • Pré-compilar gráficos ao entrar: vem ligado. Mostra "Preparando gráficos…"
+    ao abrir a cena, para o jogo não travar depois. Desligue só se preferir
+    entrar mais rápido (o primeiro movimento ou golpe pode travar um pouco).
+  • Agrupar objetos repetidos: vem desligado. Junta objetos iguais (cercas,
+    árvores, postes) para o jogo ficar mais leve, sem mudar a aparência.
+  • Agrupar construções (experimental): vem desligado. Deixe desligado se não
+    tiver certeza; pode pesar ao acender a lanterna pela primeira vez.
+
+  Mestre, em ⚙️ Ajustes → 🌃 Atmosfera cyberpunk:
+  • Em mapas de cidade cyberpunk, "Tráfego de carros nas ruas" liga ou desliga
+    os carros andando, e a "Densidade" define quantos aparecem.
+
+  Mapas e personagens de guerra:
+  • Gerador de mapas: o tipo "Campo de guerra" (pequeno, médio ou grande).
+  • Criador de personagem: a época "Guerra futurista" sorteia roupas de guerra.
+
+  Modelo 3D pronto (.glb) para personagens:
+  • Só o MESTRE pode importar um arquivo .glb (até 25 MB), pelo botão
+    "📦 Importar / gerenciar" do criador de personagem.
+  • Os jogadores só escolhem os modelos que o mestre já importou.
+  • Se um modelo for removido, os personagens que o usavam voltam ao boneco normal.
 
 ==========================================================================

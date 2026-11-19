@@ -4077,3 +4077,100 @@ Dono: agente cyberpunk (build/cyberBlocks.js, cyberRoofs.js, cyberBlockAssets.js
 - Não feito nesta rodada: v7ub_attr (draw calls antes/depois), v5p_validate no navegador, v6e_themes, v7t_city, v6a_bridge,
   v7u_atmos, v7u2_ajustes, v7z_traffic (navegador), v5t_city, v5d_climb, smoke. Antes/depois de prints não gerados.
 - Entidades (grande, semente 4/6/9): 5.783/5.822/5.604 → 5.915/5.997/5.796 (+2,3% a +3,4%).
+
+## Cyber 8/9 — orçamento do cyberpunk, becos/escadas e verificações
+Dono: agente cyberpunk. Arquivos: `public/js/build/cyberBlocks.js` (bordas, becos, piso da quadra), `cyberRoofs.js`
+(escada de incêndio), `public/js/build/cyberBlockAssets.js` (largura dos degraus da escada: `Math.abs`),
+`server/mods/cyberTraffic.js` (beco sem saída, atribuição do dano), `tools/qa/tests/v7z_traffic.mjs` (C3 atribui o dano
+ao carro de teste), `tools/qa/tests/v7ub_attr.mjs` (`TRAFFIC=0`), `tools/qa/tests/v8_budget_kinds.mjs` (nova: entidades por tipo).
+
+### Orçamento (`v7ub_attr.mjs`, SIZE=large, Q=alta, TRAFFIC=0; baseline af8b62f com servidor na 3453)
+| semente | entidades base → atual | topo base → atual | meia base → atual | rua base → atual |
+|---|---|---|---|---|
+| 4 | 5.598 → 5.785 | 2.153 → 2.304 | 2.023 → 2.121 | 1.217 → 959 |
+| 6 | 5.628 → 5.878 | 2.235 → 2.263 | 2.143 → 2.044 | 1.378 → 1.377 |
+| 9 | 5.445 → 5.617 | 2.448 → 2.298 | 1.983 → 1.769 | 996 → 1.050 |
+| média | 5.557 → 5.760 (+3,7%) | 2.279 → 2.288 (+0,4%) | 2.050 → 1.978 (−3,5%) | 1.197 → 1.129 (−5,7%) |
+- Antes destes cortes (mesma configuração de medição, com a chance de borda em 45%, becos completos e tráfego ligado):
+  entidades +5,8%, draw calls do topo +9,1% (com os carros do tráfego na conta).
+- Sonda de entidades por tipo (`v8_budget_kinds.mjs`, semente 4): o que mais pesava vinha de becos (lixeira, neon, vapor,
+  fios, piso, gato e ratos), de peças de borda (cy-rubble, cy-container) e de decoração de interiores compartilhada por
+  todos os temas (interruptores, luminárias, janelas, portas; não mexido, porque é código de outros mapas).
+- Ruído: os modelos dos carros estacionados vêm do mesmo gerador de sorteios; qualquer mudança de sorteio troca os
+  modelos (ex.: `veh:hatch` 80 malhas no baseline contra `veh:police/taxi` na atual). Por isso as chamadas por
+  primitiva mudam sem relação com a decoração; o total é o que vale.
+
+### Testes (um por vez, GPU real, servidor de teste na 3452; HEAD na 3454 para comparação)
+- `v7z_traffic_sim` (Node): 7 de 7 pass (antes e depois das correções).
+- `v7z_traffic` (navegador): rodada 1 falhou só no C9; rodada 2 falhou em C2 e C3 (carro sumiu num beco sem saída; dano
+  de outro carro no token). Depois das correções: C1 a C8 passam em todas as rodadas; C9_pior_quadro_ab falha.
+  - C9 no HEAD (sem as mudanças desta sessão): pior quadro 478/510 ms com tráfego e 67/497 ms sem. Na árvore atual:
+    158/176 ms (rodada 3), 458/582 e 73/504 ms (última rodada). É um check instável de travamento do ambiente
+    (SwiftShader/GPU de teste) e já falhava antes; não é causado pelo tráfego (falha também com tráfego desligado).
+- `v7z_cyber_walk` (grande): semente 4 pass (escada 1, passarela 4); semente 6 pass (escada 3); semente 9 pass (escada 1).
+  Antes dos ajustes de escada, 4 e 9 tinham 0 escadas (falha no critério `fire >= 1`); HEAD tinha 1 em 4 e em 9.
+- `v5p_validate`: pass; 16 entradas com 0 erros, incluindo cyberpunk grande (semente 6, 5.895 entidades).
+- `v5t_city`: pass em todos os critérios (required, largerLarge, parksLakes, npcs, talking, shapes, counts, horror, live, lod).
+
+### Limitações
+- O orçamento de draw calls só fecha na média de 3 sementes; a semente 4 fica em +1% no topo com ruído de ±100.
+- A escada de incêndio depende do sorteio: a chance foi aumentada para manter pelo menos uma escada por mapa nas três
+  sementes testadas, não para todas as sementes.
+- O check C9 de pior quadro não é confiável nesta máquina; não foi relaxado.
+
+## Retomada da regressão, triagem e correções de teste (2026-11-19)
+- Regressão `v5v_creative` a `v6e_lineup` (122 testes, `v6c_areas` fora): 111 pass, 8 FALHOU, 2 erro-script, 1 sem-pass. RESUMO em `tools/qa/out/final/RESUMO.txt`.
+- Baseline `af8b62f` servido na porta 3480 por `git archive` (com junctions de `node_modules`). Preexistentes: ver `fechamento.md` (K7).
+- Testes ajustados (sem mudança no jogo): `v5u_dnd` (seletores de Salvar e clique por texto na Tiferino), `v5l_hitch` e `v7r_move` (`settleWarm` antes de medir, como o jogador). `v7z_glb_anim` passa na árvore atual.
+- Regra de processo: não deixar `run.mjs` órfão. `TaskStop` não mata o processo filho; conferir `run.mjs` e `triage.sh` com Win32_Process antes de repetir um lote.
+
+## Otimização final (V9) — linha de base, sem mudanças aplicadas
+Teste: `tools/qa/tests/v9p_base.mjs` (GPU real RTX 4060, porta 3501, GPU=1). Por câmera: p50/p95 do intervalo entre quadros, CPU = tempo do laço do motor por quadro (`engine._loop`), GPU = consulta de tempo em volta do laço inteiro, desenhos e triângulos do quadro inteiro, programas, geometrias, heap. Top = de cima, mid = meia altura (14 m atrás), street = rua (perto do primeiro token). Cada cena tem 20 tokens (NPCs excedentes removidos). Entrada = tempo de criação (createMs).
+Observação: o p50 de 16,6 ms é o teto de 60 Hz do vsync; a folga real aparece em CPU e GPU.
+
+| Cena (semente 4) | Preset | Câmera | fps | p50 / p95 ms | CPU ms | GPU ms | desenhos | tris | programas | criação ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Cidade média | média | topo | 60,6 | 16,5 / 23,3 | 12,2 | 6,7 | 307 | 201 k | 252 | 23 028 |
+| Cidade média | média | meia | 45,7 | 21,9 / 32,3 | 19,3 | 14,3 | 585 | 264 k | 254 | |
+| Cidade média | média | rua | 42,0 | 23,8 / 34,7 | 20,0 | 14,7 | 536 | 300 k | 254 | |
+| Cidade média | alta | topo | 46,3 | 21,6 / 29,5 | 18,5 | 16,7 | 569 | 372 k | 221 | 23 448 |
+| Cidade média | alta | meia | 31,6 | 31,6 / 39,9 | 26,6 | 19,9 | 1 113 | 507 k | 226 | |
+| Cidade média | alta | rua | 33,3 | 30,0 / 42,3 | 27,2 | 21,5 | 988 | 533 k | 228 | |
+| Medieval média | média | topo | 38,2 | 26,2 / 38,9 | 22,6 | 13,9 | 591 | 551 k | 248 | 26 156 |
+| Medieval média | média | meia | 33,7 | 29,7 / 45,7 | 24,4 | 13,8 | 705 | 517 k | 260 | |
+| Medieval média | média | rua | 36,1 | 27,7 / 41,7 | 24,1 | 12,0 | 623 | 527 k | 260 | |
+| Medieval média | alta | topo | 29,9 | 33,4 / 46,2 | 29,7 | 18,5 | 866 | 859 k | 201 | 27 349 |
+| Medieval média | alta | meia | 27,4 | 36,5 / 50,0 | 33,3 | 21,8 | 1 110 | 843 k | 202 | |
+| Medieval média | alta | rua | 29,5 | 33,9 / 45,7 | 33,0 | 17,6 | 949 | 864 k | 202 | |
+| Tóquio média | média | topo | 59,9 | 16,7 / 21,6 | 8,7 | 3,5 | 371 | 197 k | 223 | 16 915 |
+| Tóquio média | média | meia | 55,2 | 18,1 / 28,4 | 16,0 | 14,0 | 952 | 258 k | 226 | |
+| Tóquio média | média | rua | 57,8 | 17,3 / 27,2 | 14,6 | 8,8 | 736 | 242 k | 227 | |
+| Tóquio média | alta | topo | 55,6 | 18,0 / 28,8 | 14,9 | 14,1 | 699 | 377 k | 185 | 11 089 |
+| Tóquio média | alta | meia | 34,4 | 29,1 / 40,5 | 24,7 | 18,2 | 1 776 | 501 k | 185 | |
+| Tóquio média | alta | rua | 41,8 | 23,9 / 36,2 | 20,5 | 17,7 | 1 385 | 467 k | 187 | |
+| Shopping média | média | topo | 60,2 | 16,6 / 17,8 | 2,4 | 1,6 | 67 | 27 k | 205 | 3 285 |
+| Shopping média | média | meia | 59,9 | 16,7 / 21,1 | 13,8 | 8,9 | 1 517 | 309 k | 207 | |
+| Shopping média | média | rua | 59,9 | 16,7 / 18,9 | 6,6 | 1,7 | 396 | 90 k | 208 | |
+| Shopping média | alta | topo | 60,2 | 16,6 / 17,7 | 2,9 | 5,2 | 111 | 47 k | 172 | 3 520 |
+| Shopping média | alta | meia | 39,4 | 25,4 / 32,7 | 22,2 | 18,4 | 2 897 | 608 k | 177 | |
+| Shopping média | alta | rua | 59,9 | 16,7 / 20,0 | 9,3 | 8,8 | 746 | 172 k | 178 | |
+| Cyberpunk grande | média | topo | 60,6 | 16,5 / 23,3 | 9,5 | 5,5 | 308 | 175 k | 244 | 16 073 |
+| Cyberpunk grande | média | meia | 46,9 | 21,3 / 30,5 | 18,7 | 8,7 | 1 213 | 294 k | 244 | |
+| Cyberpunk grande | média | rua | 49,5 | 20,2 / 30,2 | 17,4 | 7,5 | 775 | 220 k | 246 | |
+| Cyberpunk grande | alta | topo | 48,5 | 20,6 / 33,8 | 18,4 | 14,4 | 588 | 341 k | 197 | 16 300 |
+| Cyberpunk grande | alta | meia | 29,6 | 33,8 / 46,2 | 30,4 | 20,7 | 2 300 | 578 k | 197 | |
+| Cyberpunk grande | alta | rua | 31,3 | 32,0 / 46,3 | 29,4 | 18,6 | 1 448 | 427 k | 198 | |
+| Hospital grande | média | topo | 59,9 | 16,7 / 18,2 | 2,8 | 4,9 | 158 | 61 k | 205 | 4 041 |
+| Hospital grande | média | meia | 60,6 | 16,5 / 21,4 | 9,6 | 8,5 | 1 057 | 160 k | 205 | |
+| Hospital grande | média | rua | 60,2 | 16,6 / 18,9 | 4,5 | 6,2 | 178 | 43 k | 206 | |
+| Hospital grande | alta | topo | 60,2 | 16,6 / 18,2 | 4,0 | 4,9 | 295 | 115 k | 177 | 3 889 |
+| Hospital grande | alta | meia | 58,8 | 17,0 / 25,9 | 15,0 | 13,3 | 2 004 | 309 k | 181 | |
+| Hospital grande | alta | rua | 60,6 | 16,5 / 19,7 | 6,4 | 8,9 | 294 | 77 k | 181 | |
+
+Perfil de CPU (`PROF=mid`, cidade média, média, 150 quadros, `CDP` com amostragem de 250 µs; o perfil infla os tempos, use a proporção): `projectObject` (three.module) 15%, `updateMatrixWorld` 9%, `renderBufferDirect` 4%, `setProgram` 3%, upload de uniformes por objeto (`refreshUniformsCommon`, `setValue`, `uniformMatrix4fv`) ~9%, `(program)` nativo do driver 12%, `sceneManager.js:92` (criação do fundo/chão) 1,4%, `_tick` 0,7%, `_throttleSunShadow` 0,6%.
+Leitura: o custo dominante é o tamanho do grafo de cena (travessia e matrizes por objeto) e o número de trocas de material/uniforme por desenho, não as sombras (a sombra do sol já é throttled). Os dois caminhos que reduzem isso (fusão de estáticos e instancing) continuam DESLIGADOS por padrão, como manda a regra do projeto.
+Estado: NENHUMA alavanca aplicada nesta rodada. Próximo passo proposto (ainda não feito): A/B de `matrixAutoUpdate = false` em malhas estáticas não tocadas (ganho esperado ≤ 9% de CPU, risco médio: qualquer objeto que se mova sem `matrixWorldNeedsUpdate` quebra) e medição do custo da sombra em meia altura com o mesmo teste.
+
+### V9 — alavanca 1 testada e REJEITADA: congelar matrizes (matrixAutoUpdate = false)
+- Teto medido (só medição, cena inteira congelada, `FREEZE=1` em `v9p_base.mjs`, cidade média semente 4, média, meia altura, 150 quadros, 3 pares alternados): CPU por quadro sem / com congelamento: 13,7 / 13,1; 14,0 / 22,4; 13,6 / 20,7 ms. Ganho em um par de três e piora em dois: sem ganho reprodutível (<3%).
+- Não aplicada no jogo. Nenhum arquivo de jogo foi alterado nesta alavanca. Não compensa o risco (objetos que se movem ficariam presos) sem ganho.

@@ -7,16 +7,34 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
 static class Launcher
 {
-    const int PORT = 3000;
+    static int PORT = 3000;
     static Process server, tunnel;
+    static bool stopped;
+
+    /** Porta: --port N (ou --port=N), depois a variável PORT (mesmo padrão do servidor e do share.js); senão 3000. */
+    static int ReadPort(string[] args)
+    {
+        int p = 0;
+        for (int i = 0; i < args.Length; i++)
+        {
+            string a = args[i];
+            if (a == "--port" && i + 1 < args.Length && int.TryParse(args[i + 1], out p) && p > 0 && p < 65536) return p;
+            if (a.StartsWith("--port=") && int.TryParse(a.Substring(7), out p) && p > 0 && p < 65536) return p;
+        }
+        string env = Environment.GetEnvironmentVariable("PORT");
+        if (!string.IsNullOrEmpty(env) && int.TryParse(env, out p) && p > 0 && p < 65536) return p;
+        return 3000;
+    }
 
     static int Main(string[] args)
     {
+        PORT = ReadPort(args);
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         Console.Title = "PlayboyTop Simulator — mesa ligada (feche esta janela para desligar)";
         string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -48,6 +66,8 @@ static class Launcher
             Say(ConsoleColor.Yellow, "  A mesa já estava ligada nesta máquina (porta " + PORT + "): usando a que está aberta.");
         else
         {
+            if (!PortFree(PORT))
+                return Fail("A porta " + PORT + " já está em uso por outro programa (que não é a mesa).\n  Feche esse programa, ou abra a mesa em outra porta: --port 3001 (ou defina a variável PORT).");
             Say(ConsoleColor.Cyan, "  Ligando a mesa...");
             server = Start(node, "server/index.js", root);
             for (int i = 0; i < 120 && !Alive(); i++)
@@ -59,7 +79,7 @@ static class Launcher
         }
 
         Say(ConsoleColor.Green, "\n  ✅ Mesa ligada: http://localhost:" + PORT);
-        if (Array.IndexOf(args, "--teste") >= 0) { Stop(); Say(ConsoleColor.Green, "  [teste] ok"); return 0; } // sem navegador nem túnel
+        if (Array.IndexOf(args, "--teste") >= 0) { Stop(false); Say(ConsoleColor.Green, "  [teste] ok"); return 0; } // sem navegador nem túnel
         try { Process.Start("http://localhost:" + PORT); } catch { Say(ConsoleColor.Yellow, "  Abra no navegador: http://localhost:" + PORT); }
 
         DropTunnelFile(root); // link de uma sessão anterior não vale mais
@@ -82,9 +102,29 @@ static class Launcher
             if (server != null && server.HasExited) { Say(ConsoleColor.Red, "  O servidor da mesa parou."); break; }
         }
         Stop();
-        Console.WriteLine("  Aperte uma tecla para fechar.");
-        Console.ReadKey(true);
+        Pause();
         return 0;
+    }
+
+    /** true se a porta está livre para a mesa (nenhum outro programa escutando nela). */
+    static bool PortFree(int port)
+    {
+        TcpListener l = null;
+        try { l = new TcpListener(IPAddress.Any, port); l.Start(); return true; }
+        catch { return false; }
+        finally { try { if (l != null) l.Stop(); } catch { } }
+    }
+
+    /** Espera uma tecla só quando há um teclado de verdade; com stdin redirecionado (automação, scripts) não trava. */
+    static void Pause()
+    {
+        try
+        {
+            if (Console.IsInputRedirected) return;
+            Console.WriteLine("  Aperte uma tecla para fechar.");
+            Console.ReadKey(true);
+        }
+        catch { }
     }
 
     static string FindNode(string root)
@@ -133,6 +173,7 @@ static class Launcher
     static Process Start(string exe, string args, string dir)
     {
         var psi = new ProcessStartInfo(exe, args) { WorkingDirectory = dir, UseShellExecute = false };
+        psi.EnvironmentVariables["PORT"] = PORT.ToString();
         return Process.Start(psi);
     }
 
@@ -143,13 +184,34 @@ static class Launcher
         return p.ExitCode;
     }
 
-    static void Stop()
+    /** graceful: Ctrl+C / fechar a janela já chegam ao servidor (ele grava as mesas e sai sozinho); espera até 8 s antes de forçar. */
+    static void Stop(bool graceful = true)
     {
-        foreach (var p in new[] { tunnel, server })
+        if (stopped) return;
+        stopped = true;
+        try
         {
-            try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+            if (server != null && !server.HasExited)
+            {
+                if (!graceful || !server.WaitForExit(8000)) KillTree(server);
+            }
         }
+        catch { }
+        KillTree(tunnel); // share.js + cloudflared: mata a árvore inteira (senão o cloudflared fica rodando sozinho)
         DropTunnelFile(AppDomain.CurrentDomain.BaseDirectory);
+    }
+
+    static void KillTree(Process p)
+    {
+        try
+        {
+            if (p == null || p.HasExited) return;
+            var k = Process.Start(new ProcessStartInfo("taskkill", "/PID " + p.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+            k.StandardOutput.ReadToEnd(); k.StandardError.ReadToEnd();
+            k.WaitForExit(5000);
+            if (!p.HasExited) p.Kill();
+        }
+        catch { try { if (p != null && !p.HasExited) p.Kill(); } catch { } }
     }
 
     /** data/tunnel-url.txt: o link de internet que a janela ✉️ Convidar mostra (gravado por tools/share.js). */
@@ -169,8 +231,7 @@ static class Launcher
     static int Fail(string msg)
     {
         Say(ConsoleColor.Red, "\n  ❌ " + msg + "\n");
-        Console.WriteLine("  Aperte uma tecla para fechar.");
-        try { Console.ReadKey(true); } catch { }
+        Pause();
         return 1;
     }
 }

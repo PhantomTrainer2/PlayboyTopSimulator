@@ -41,7 +41,7 @@ const NOT_OBSTACLE = /^veh:(gas-station|fuel-pump|jerrycan|ramp)$/;
 export function register(api) {
   const { handlers, isGM, broadcast, send } = api;
   const sims = new WeakMap();   // room → estado da simulação
-  const stats = { ticks: 0, sumMs: 0, maxMs: 0, lastMs: 0, cars: 0, frames: 0, scanSum: 0, scanN: 0, scanMax: 0, stepSum: 0, stepN: 0, stepMax: 0 };
+  const stats = { ticks: 0, sumMs: 0, maxMs: 0, lastMs: 0, cars: 0, frames: 0, scanSum: 0, scanN: 0, scanMax: 0, stepSum: 0, stepN: 0, stepMax: 0, dead: 0, hits: 0 };
 
   const cfgOf = room => room.state.settings?.cyberAtmos || {};
   const onOf = room => cfgOf(room).traffic !== false;
@@ -141,7 +141,11 @@ export function register(api) {
     const outs = g.out[node];
     if (!outs.length) return -1;
     const fwd = outs.filter(e => g.et[e] !== from);
-    const pool = fwd.length ? fwd : outs;
+    let pool = fwd.length ? fwd : outs;
+    // Cyber 8: rua de mão única sem saída (nó de chegada sem arestas de saída) faz o carro sumir no fim dela. Se houver
+    // outra saída que continue, escolhe essa; só entra na sem saída quando não há alternativa.
+    const live = pool.filter(e => g.out[g.et[e]].length > 0);
+    if (live.length) pool = live;
     return pool[Math.floor(Math.random() * pool.length)];
   }
   function spawnCar(st, g, room) {
@@ -279,7 +283,7 @@ export function register(api) {
       while (c.s >= g.el[c.e] && guard++ < 3) {
         const from = c.e;
         const nd = c.next;
-        if (nd < 0) { c.gone = true; break; }
+        if (nd < 0) { c.gone = true; stats.dead++; break; }
         c.s -= g.el[from];
         c.e = nd;
         c.next = nextEdge(g, g.et[nd], from);
@@ -375,7 +379,7 @@ export function register(api) {
         if (now - last < 2000) continue;
         st.hitCd.set(h.id, now);
         const amount = Math.round(h.v * 1.5);
-        if (amount > 0) list.push({ id: h.id, amount, type: 'contundente' });
+        if (amount > 0) { list.push({ id: h.id, amount, type: 'contundente', by: h.car }); stats.hits++; }
         const car = st.cars.find(c => c.id === h.car); if (car) { car.v = 0; car.stunT = 2; }
       }
       if (list.length) hurt(room, st.sid, st.sc, list, null);
@@ -436,6 +440,6 @@ export function register(api) {
   // ------------------------------------------------------------ medição (mestre)
   handlers['traffic.stats'] = (client, room) => {
     if (!isGM(client)) throw new Error('Apenas o mestre');
-    return { ticks: stats.ticks, avgMs: stats.ticks ? Math.round(stats.sumMs / stats.ticks * 1000) / 1000 : 0, maxMs: Math.round(stats.maxMs * 1000) / 1000, lastMs: Math.round(stats.lastMs * 1000) / 1000, frames: stats.frames, cars: stats.cars, scanAvgMs: stats.scanN ? Math.round(stats.scanSum / stats.scanN * 1000) / 1000 : 0, scanMaxMs: Math.round(stats.scanMax * 1000) / 1000, stepAvgMs: stats.stepN ? Math.round(stats.stepSum / stats.stepN * 1000) / 1000 : 0, stepMaxMs: Math.round(stats.stepMax * 1000) / 1000, target: carTarget(room), flyTarget: flyTarget(room) };
+    return { ticks: stats.ticks, avgMs: stats.ticks ? Math.round(stats.sumMs / stats.ticks * 1000) / 1000 : 0, maxMs: Math.round(stats.maxMs * 1000) / 1000, lastMs: Math.round(stats.lastMs * 1000) / 1000, frames: stats.frames, cars: stats.cars, scanAvgMs: stats.scanN ? Math.round(stats.scanSum / stats.scanN * 1000) / 1000 : 0, scanMaxMs: Math.round(stats.scanMax * 1000) / 1000, stepAvgMs: stats.stepN ? Math.round(stats.stepSum / stats.stepN * 1000) / 1000 : 0, stepMaxMs: Math.round(stats.stepMax * 1000) / 1000, target: carTarget(room), flyTarget: flyTarget(room), dead: stats.dead, hits: stats.hits };
   };
 }

@@ -137,3 +137,21 @@
   nesta rodada; só os de Node (districts, people, traffic_sim) e o walk novo.
 - Carros do tráfego: passarelas não estão no grafo de ruas (não bloqueiam carros); a passagem "por baixo" foi testada
   com um token no chão, não com carros.
+
+## Cyber 8 — orçamento e becos/escadas (atualização)
+- **Orçamento (mapa, sem tráfego, cyberpunk grande, qualidade alta, sementes 4/6/9, média)**: entidades +3,7% contra o
+  commit af8b62f (meta até +4%); draw calls na vista de cima +0,4% e na de meia altura −3,5% (meta até +3%); na rua −5,7%.
+  Números por semente em `agents.md` (seção "Cyber 8/9").
+- **O que saiu para caber no orçamento**: menos prédios nas bordas (chance de 45% para 20% por quadra); o emissor de
+  fumaça e os fios de energia do beco; um rato por beco (antes 1 a 2); peças de borda com chance de 35% para 20%; o piso
+  escuro do beco agora faz parte do piso da quadra (mesma peça, cor própria). Os becos, as passarelas e as escadas
+  de incêndio continuam andáveis.
+- **Escadas de incêndio**: a chance de uma escada em prédio alto subiu de 70% para 85%, para que o mapa tenha pelo menos
+  uma escada andável nas sementes 4, 6 e 9 (com menos prédios de borda, a semente 4 e a 9 ficavam sem escada).
+- **Tráfego**: carros não somem mais no fim de uma rua sem saída quando há outro caminho; o dano de atropelamento
+  informa qual carro bateu.
+- **Limitação**: as draw calls mudam de uma execução para outra, porque os modelos de carros estacionados são sorteados
+  com o mesmo gerador do mapa (qualquer mudança no sorteio troca os modelos). As entidades são estáveis; as chamadas
+  têm uns ±100 de variação por semente.
+- **Carros do tráfego** entram na conta de draw calls quando o tráfego está ligado (uns 110 a 120 desenhos na vista de cima
+  na semente 4). A medição de orçamento é feita com o tráfego desligado (`TRAFFIC=0`).

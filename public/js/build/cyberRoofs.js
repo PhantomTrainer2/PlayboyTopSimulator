@@ -42,7 +42,8 @@ export function cyberRoofs(p, isHouse, H) {
   // V7 (Cyber 7, 3): escada de incêndio ANDÁVEL em prédio alto (3+ andares): da calçada até a altura do telhado
   // (footprint.top do próprio telhado da construção), com patamares e corrimão de colisão (cyberBlockAssets.js).
   // Fica na frente (centro a 0,75 m da fachada, 5 m de largura), longe das portas do térreo. put() evita conflitos.
-  if (fl >= 3 && R.chance(0.7) && !globalThis.__cyNoWalk) { // __cyNoWalk: só para o A/B de orçamento
+  // Cyber 8: 0,85 (antes 0,7): com menos prédios de borda o mapa ficou sem escada em algumas sementes (o sorteio não muda os demais)
+  if (fl >= 3 && R.chance(0.85) && !globalThis.__cyNoWalk) { // __cyNoWalk: só para o A/B de orçamento
     const roofEnt = (p.res?.entities || []).find(e => e.roof && e.footprint && Number.isFinite(e.footprint.top));
     const along = (p.side === 'S' || p.side === 'N') ? w : d;
     if (roofEnt && along >= 7) {

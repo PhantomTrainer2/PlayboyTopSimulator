@@ -18,7 +18,8 @@ const PAGE_LIB = `
   const t = window.__t, app = t.app, st = app.store;
   const R = window.__tr || (window.__tr = {});
   R.hurts = R.hurts || [];
-  if (!R.hooked) { R.hooked = true; app.socket.on('destr.hurt', m => { for (const h of m.list || []) R.hurts.push({ id: h.id, amount: h.amount, sceneId: m.sceneId, at: performance.now() }); }); }
+  // by: id numérico do carro que bateu (o servidor manda 'tr<n>'); só para atribuir o dano a um carro no C3
+  if (!R.hooked) { R.hooked = true; app.socket.on('destr.hurt', m => { for (const h of m.list || []) R.hurts.push({ id: h.id, amount: h.amount, by: (h.by || '').slice(2) | 0, sceneId: m.sceneId, at: performance.now() }); }); }
   R.frames = R.frames || {};
   if (!R.fhooked) { R.fhooked = true; app.socket.on('traffic.frame', m => { R.frames[m.sceneId] = (R.frames[m.sceneId] || 0) + 1; }); }
   R.rows = () => app.trafficCyber.rows;
@@ -126,7 +127,10 @@ export default async ({ page, base, outDir, msgs }) => {
       const c = R.ground().find(([id]) => id === cid); if (c) { const d = Math.hypot(c[1].x - tok.position[0], c[1].z - tok.position[2]); if (d < minTok) minTok = d; }
       await R.sleep(150);
     }
-    const hurtA = R.hurts.slice(hurtsBefore).filter(h => h.id === tok.id).length;
+    // C3 mede o dano do CARRO de teste no token (h.by === cid). Dano de OUTRO carro que cruzou a rua no mesmo
+    // intervalo é comportamento correto (o token está na pista) e fica registrado à parte em otherHurts.
+    const hurtA = R.hurts.slice(hurtsBefore).filter(h => h.id === tok.id && h.by === cid).length;
+    const otherHurts = R.hurts.slice(hurtsBefore).filter(h => h.id === tok.id && h.by !== cid).length;
     const carFound = !!R.ground().find(([id]) => id === cid);
     // C4: outro carro andando; token aparece 3 m à frente do centro dele
     // escolhe um carro ANDANDO (>= 5 m/s no quadro do servidor): um carro parado num semáforo não bate
@@ -146,7 +150,7 @@ export default async ({ page, base, outDir, msgs }) => {
     await R.sleep(1200);
     const after4 = R.snap().get(mid);
     return {
-      c3: { car: cid, minTok: +minTok.toFixed(2), hurts: hurtA, carFound },
+      c3: { car: cid, minTok: +minTok.toFixed(2), hurts: hurtA, otherHurts, carFound },
       c4: { car: mid, moving: !!cur0, hurt: hit ? hit.amount : 0, stoppedAfter: after4 && atHit ? +R.dist(atHit, after4).toFixed(2) : -1 },
       cleanup: [tok.id, tok2.id],
     };

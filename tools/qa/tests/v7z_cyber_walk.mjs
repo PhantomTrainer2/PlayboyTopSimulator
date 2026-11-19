@@ -34,6 +34,7 @@ export default async ({ page, base, msgs }) => {
     // anda passo a passo (0,12 m por passo) como o movimento do jogo: chão (raio no ponto) + colisão (constrain)
     const walk = (pts, fromY = 6) => {
       let x = pts[0][0], z = pts[0][1];
+      { const _tv = app.scenes.view(tokenId); if (_tv?.displayPos) _tv.displayPos.set(x, fromY === undefined ? 6 : fromY, z); }
       let y = app.scenes.surfaceHeightAt(x, z, fromY, tokenId);
       const st = { y0: y, blocked: 0, tooHigh: 0, tooLow: 0, maxY: y, steps: 0, first: [x, y, z], blk: [] };
       for (let i = 1; i < pts.length; i++) {
@@ -41,6 +42,7 @@ export default async ({ page, base, msgs }) => {
         const k = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.12));
         for (let s = 0; s < k; s++) {
           const nx = x + (tx - x) / (k - s), nz = z + (tz - z) / (k - s);
+          { const _tv = app.scenes.view(tokenId); if (_tv?.displayPos) _tv.displayPos.set(x, y, z); } // Cyber 8: o gancho de altura (levels.js) usa a posição do token: sincroniza com o andarilho
           const yg = app.scenes.surfaceHeightAt(nx, nz, y + 0.6, tokenId);
           const c = app.physics.constrain(tk, [x, y, z], [nx, yg, nz]);
           if (c.blocked) {

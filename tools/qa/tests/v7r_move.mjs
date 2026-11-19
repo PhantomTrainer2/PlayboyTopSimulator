@@ -3,6 +3,7 @@
 // a jogadora não move (arrastar, console, carregar) o que não é dela.
 // Prints: v7r-move-chase.png (no meio da corrida).
 import { mainEval, joinAsGM, joinAsPlayer } from '../lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 
 export default async ({ page, browser, base, outDir, msgs }) => {
   globalThis.__outDir = outDir;
@@ -48,6 +49,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   }
 
   await topView('pl');
+  // o aquecimento de shaders (overlay "Preparando gráficos") bloqueia a entrada até assentar: espera como o jogador
+  out.warmOverlayBefore = await P.page.evaluate(() => !!document.querySelector('.warm-overlay')).catch(() => null);
+  out.settleBefore = await settleWarm(P.page);
   out.chase = await mouseDrag(P.page, `${outDir}/v7r-move-chase.png`, ana, [9, 0, 0], [150, 600, 1200, 2600]);
   await P.page.waitForTimeout(600);
   out.chaseFinal = await gm(`const e = st.entity(${J(ana)}); return e.position;`);

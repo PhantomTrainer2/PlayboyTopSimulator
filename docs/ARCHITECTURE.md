@@ -465,3 +465,10 @@ começa com `server/` ou `tools/`.
   `tools/qa/v7/assemble_readme.py`, que troca só a seção da V7 e preserva V5 e V6.
 - Carros em movimento (item 26) exigem grafo de ruas e simulação no servidor; ainda não existe.
 - Warhammer (item 45): não iniciado.
+
+### Cyber 8/9 (fechamento da expansão V7)
+- **Tráfego no servidor** (`server/mods/cyberTraffic.js`): simulação autoritativa a 10 Hz; o servidor envia `traffic.frame` e não guarda o estado em `room.state`.
+- **Becos, passarelas e escadas de incêndio** (`public/js/build/cyberBlocks.js`, `cyberRoofs.js`, `cyberBlockAssets.js`): andáveis; a chance de escada em prédio alto é de 85% (antes 70%).
+- **Orçamento**: +3,7% de entidades contra `af8b62f` (`tools/qa/v7/agents.md`, seção "Cyber 8/9").
+- **Padrões de desempenho**: `staticLots` vem desligado nas predefinições (`staticLots: false`); o instanciamento só liga com `settings.instancing === true`.
+- **GLB**: importação de modelo 3D é só do mestre (`public/js/mods/glbimport.js`).

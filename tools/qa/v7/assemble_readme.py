@@ -25,6 +25,8 @@ ORDER = [
     ('🏬 Shopping e boate', ['malls', 'club']),
     ('🏫 Escola, igreja e hospital', ['school', 'health']),
     ('🚗 Veículos e montarias', ['vehicles', 'mounts']),
+    ('⚔️ Guerra futurista genérica', ['war']),
+    ('🧊 Modelo 3D pronto (GLB) para personagens', ['import3d']),
 ]
 
 EXE = ('#### Dois cliques e a mesa abre\n\n'

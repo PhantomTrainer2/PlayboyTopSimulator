@@ -42,7 +42,7 @@ function reserveAlley(b, ctx) {
 function alleyDecor(al, ctx, H, floorY) {
   const { r, zAxis, G } = al;
   const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, len = zAxis ? r.z1 - r.z0 : r.x1 - r.x0;
-  H.item('cy-floors', r3(cx), floorY, r3(cz), 0, { name: 'Beco', params: { r: [0, 0, r3(r.x1 - r.x0), r3(r.z1 - r.z0)], c: '#17181e', t: 0.06 }, collider: 'none' });
+  // o piso escuro do beco não é mais uma entidade própria: entra no pacote de piso da quadra (cor 1 da paleta, ver cyberFillBlock)
   // lixeira encostada na parede, junto da entrada (0,6 m: sobram 1,6 m livres)
   if (zAxis) H.item('trash-can', r3(r.x0 + 0.3), floorY, r3(r.z0 + 0.6), 0, {});
   else H.item('trash-can', r3(r.x0 + 0.6), floorY, r3(r.z0 + 0.3), 0, {});
@@ -52,11 +52,11 @@ function alleyDecor(al, ctx, H, floorY) {
   else H.item('neon-anim', r3(cx + len * 0.2), floorY, r3(r.z0 + 0.04), 0, { params: { text: nt, color: nc, mode: 'flicker', w: 1.6, y: 3.2 } });
   const vx = zAxis ? r.x1 - 0.4 : cx - len * 0.25, vz = zAxis ? cz - len * 0.25 : r.z1 - 0.4;
   H.item('steam-vent', r3(vx), floorY, r3(vz), 0, {});
-  ctx.ents.push(createEntity('emitter', { name: 'Vapor do beco', effect: 'smoke', position: [r3(vx), 0.1, r3(vz)], size: [0.6, 2.2, 0.6], intensity: 0.3, color: '#b8b8c8', level: 0 }));
-  H.item('power-wires', r3(cx), 0.06, r3(cz), zAxis ? 0 : Math.PI / 2, { params: { l: ALLEY_W + 0.4, sag: 0.3, n: 2, y: 6.2, color: '#0a0a0a' } });
+  // Cyber 8 (orçamento): o emissor de fumaça do beco saiu (um por beco; o vapor fica no 'steam-vent' acima)
+  // Cyber 8 (orçamento): os fios de energia do beco saíram (eram 1 entidade por beco, ~26 no mapa grande)
   // gato e ratos (sem colisão), na faixa livre do meio do beco
   if (G.chance(0.5)) H.item('cy-cat', r3(zAxis ? r.x0 + 1.5 : cx + len * 0.15), floorY, r3(zAxis ? cz - len * 0.2 : r.z0 + 1.5), zAxis ? Math.PI / 2 : 0, { params: { seed: G.int(0, 2) } });
-  for (let k = 0; k < G.int(1, 2); k++) H.item('cy-rat', r3(zAxis ? r.x0 + 1.3 + G.range(0, 0.6) : cx + len * 0.3 * (k ? -1 : 1)), floorY, r3(zAxis ? cz + len * 0.3 * (k ? -1 : 1) : r.z0 + 1.3 + G.range(0, 0.6)), G.range(0, 6.28), {});
+  for (let k = 0; k < G.int(1, 1); k++) H.item('cy-rat', r3(zAxis ? r.x0 + 1.3 + G.range(0, 0.6) : cx + len * 0.3 * (k ? -1 : 1)), floorY, r3(zAxis ? cz + len * 0.3 * (k ? -1 : 1) : r.z0 + 1.3 + G.range(0, 0.6)), G.range(0, 6.28), {});
 }
 
 // V7 (Cyber 7, 2): passarelas elevadas sobre as ruas (2 a 4 por mapa). Tabuleiro a 5,4 m; cada ponta tem escada sólida
@@ -199,7 +199,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   const alley = globalThis.__cyNoAlley ? null : reserveAlley(b, ctx); // __cyNoAlley: só para o A/B
   if (alley) alleyDecor(alley, ctx, H, floorY);
   // (0) V7 (Z, item 2 bairros): prédio de região nas bordas (casca com a cor do bairro, telhado e fachada de neon)
-  if (!globalThis.__cyNoEdge && EDGE.has(region) && H.district && R.chance(0.45)) { // __cyNoEdge: só para o A/B de desempenho
+  if (!globalThis.__cyNoEdge && EDGE.has(region) && H.district && R.chance(0.2)) { // __cyNoEdge: só para o A/B de desempenho
     const D = H.district(region);
     const w = R.range(8, 11), d = R.range(7, 10);
     for (let t = 0; t < 14; t++) {
@@ -258,14 +258,17 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   // V7 (U-bairros, rodada 3): todos os retângulos da quadra viram UMA entidade `pack:cy-floors` (malha única com cor
   // por vértice, primitiva em build/cyberBlockAssets.js), centrada na quadra; r = [x, z, largura, profundidade] a partir do centro.
   // Antes: uma entidade `floor` por retângulo (~200 por mapa). Sem colisão (collider none), como o piso antigo.
+  // Cyber 8 (orçamento): linhas de 6 valores [x, z, largura, profundidade, topo, cor] com paleta ['cor da quadra', 'cor do beco'].
   const bx = (I.x0 + I.x1) / 2, bz = (I.z0 + I.z1) / 2, flat = [];
+  const ALLEY_C = '#17181e';
+  if (alley) { const ar = alley.r; flat.push(r3(ar.x0 - bx), r3(ar.z0 - bz), r3(ar.x1 - ar.x0), r3(ar.z1 - ar.z0), 0, 1); }
   for (const r of runs) {
     used.push(r); nF++;
-    flat.push(r3(r.x0 - bx), r3(r.z0 - bz), r3(r.x1 - r.x0), r3(r.z1 - r.z0));
+    flat.push(r3(r.x0 - bx), r3(r.z0 - bz), r3(r.x1 - r.x0), r3(r.z1 - r.z0), 0, 0);
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
-    if (R.chance(0.35) && r.x1 - r.x0 > 2.2 && r.z1 - r.z0 > 2.2) { H.item(left.part, r3(cx), floorY, r3(cz), R.range(0, 6.28), {}); nP++; }
+    if (R.chance(0.2) && r.x1 - r.x0 > 2.2 && r.z1 - r.z0 > 2.2) { H.item(left.part, r3(cx), floorY, r3(cz), R.range(0, 6.28), {}); nP++; }
   }
-  if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, c: left.col, t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
+  if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, cs: [left.col, ALLEY_C], t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
   const rep = { region, lots: nL, floors: nF, parts: nP, alley: alley ? 1 : 0, cover: Math.round(lotCover(b) * 1000) / 1000 };
   ctx.report?.push({ type: b.type || 'livre', region, dist: r3(b.dist), ...rep });
   return rep;

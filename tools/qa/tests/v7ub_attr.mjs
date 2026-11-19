@@ -9,6 +9,8 @@ export default async ({ page, base, outDir, msgs }) => {
   await mainEval(page, T_HELPERS);
   const SIZE = process.env.SIZE || 'large', SEED = +(process.env.SEED || 4), Q = process.env.Q || 'alta', TAG = process.env.TAG || 'x';
   const TYPE = process.env.TYPE || 'cyberpunk';
+  // TRAFFIC=0: mede o mapa sem o tráfego de carros (o baseline af8b62f não tem tráfego; os carros variam por execução)
+  if (process.env.TRAFFIC === '0') await mainEval(page, `await window.__t.app.socket.request('room.settings', { changes: { 'cyberAtmos.traffic': false } }, 20000); return 1;`, 60000);
   await mainEval(page, `await window.__t.quality('${Q}'); ${process.env.LOTS === "1" ? "window.vtt.engine.applyGraphics({ staticLots: true, instancing: true });" : ""} await import('/js/build/themes.js'); try { await import('/js/build/themeCity.js'); } catch (err) {} return 1;`, 60000);
   // A/B de orçamento: NOWALK=1 desliga becos, passarelas e escadas de incêndio (flags temporárias do gerador)
   if (process.env.NOWALK === '1') await mainEval(page, 'window.__cyNoWalk = true; window.__cyNoAlley = true; return 1;', 60000);

@@ -23,11 +23,13 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const [race, sub] = races[i];
     await mainEval(page, `window.vtt.openCharacterCreator({ position: [${-5 + i * 2}, 0, 2] }); return 1;`);
     await page.waitForSelector('.dnd-race-grid button', { timeout: 15000 });
-    await page.locator('.dnd-race-grid button', { hasText: new RegExp('^' + race.replace(/[()]/g, '\\$&') + '$') }).first().click();
-    if (sub) await page.locator(`.cc2 button.chip:text-is("${sub}")`).first().click();
+    // clique por texto exato no DOM: o localizador com regex falhava com "Tiferino (Tiefling)" (parênteses)
+    await page.waitForTimeout(1200); // a grade pode ainda estar montando quando o primeiro botão aparece
+    await page.evaluate((t) => { const b = [...document.querySelectorAll('.dnd-race-grid button')].find(x => x.textContent.trim() === t); if (!b) throw new Error('raça ausente: ' + t); b.click(); }, race);
+    if (sub) await page.evaluate((t) => { const b = [...document.querySelectorAll('.cc2 button.chip')].find(x => x.textContent.trim() === t); if (!b) throw new Error('sub-raça ausente: ' + t); b.click(); }, sub);
     await page.waitForTimeout(400);
     if (i === 0) await page.screenshot({ path: `${outDir}/u_creator_race.png` });
-    await page.locator('.cc2 button.primary').first().click();
+    await page.locator('.cc2-actions button.primary').first().click(); // o Salvar fica em .cc2-actions (o seletor de Aparência também usa .primary)
     await page.waitForFunction(() => !document.querySelector('.cc2'), undefined, { timeout: 30000 });
     made.push(race);
   }
@@ -63,7 +65,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await pp.waitForTimeout(600);
   const sumTxt = await pp.locator('.dnd-sum').first().innerText();
   await pp.screenshot({ path: `${outDir}/u_creator_equip_player.png` });
-  await pp.locator('.cc2 button.primary').first().click();
+  await pp.locator('.cc2-actions button.primary').first().click(); // Salvar (o toggle Aparência também usa .primary)
   await pp.waitForFunction(() => !document.querySelector('.cc2'), undefined, { timeout: 30000 });
   await pp.waitForTimeout(1500);
   const pl = await mainEval(pp, `

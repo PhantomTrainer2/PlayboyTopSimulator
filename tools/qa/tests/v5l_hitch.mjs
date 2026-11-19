@@ -2,6 +2,7 @@
 // Trava ao acender lanterna no meio do jogo? Noite, vila pequena, token com lanterna desligada; mede o pior quadro
 // e os programas de shader antes/depois de ligar (e de novo depois de desligar/religar). Preset: alta (padrão) ou Q=ultra.
 import { mainEval, joinAsGM } from '../lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 export default async ({ page, base, outDir }) => {
   await joinAsGM(page, base);
   const out = {};
@@ -22,6 +23,8 @@ export default async ({ page, base, outDir }) => {
     for (let i = 0; i < 150; i++) { const v = app.scenes.view(window.__car); if (v && v.root.children.length && v.root.visible) break; await new Promise(r => setTimeout(r, 200)); }
     await new Promise(r => setTimeout(r, 8000));
     return { programs: app.engine.renderer.info.programs.length, settings: { dof: app.engine.settings?.dof, volumetric: app.engine.settings?.volumetric, lightBeams: app.engine.settings?.lightBeams } };`, 120000)).r;
+  // K6/K7: espera o aquecimento assentar antes de medir (o jogador só age depois do overlay sumir)
+  out.settle = await settleWarm(page);
   const measure = (label, action) => mainEval(page, `
     const app = window.vtt, st = app.store;
     const p0 = app.engine.renderer.info.programs.length;
