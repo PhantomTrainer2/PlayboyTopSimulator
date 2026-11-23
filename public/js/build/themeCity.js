@@ -22,8 +22,9 @@ import './cyberTowers.js'; // V7 (U, 2): arranha-céu barato (uma malha por pré
 import { buildCyberGraph } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
-import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, stationYard } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
-import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
+import { cyberLotGarage } from './garage.js'; // V8 (w2E2): oficina cyber de lote, versão enxuta ('cy-garage' abaixo)
+import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, stationYard, mergeTokyoProps } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
+import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways, stationsAfter, mergeFx } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
 
 // ------------------------------------------------------------------ nomes
@@ -162,6 +163,8 @@ const EXTRA = {
   'cy-arcade': { label: 'Fliperama', icon: '🕹️', dims: [[12, 12]], make: o => mixedShop({ ...o, W: 12, D: 12, floors: 1, front: 'arcade', back: ['stockroom', 'restroom'], entranceType: 'auto', material: 'concrete' }) },
   'cy-noodle': { label: 'Noodles 24h', icon: '🍜', dims: [[10.5, 10.5]], make: o => mixedShop({ ...o, W: 10.5, D: 10.5, floors: makeRng(`f-${o.seed}`).int(1, 2), front: 'dining', back: ['pro-kitchen', 'restroom'], culture: 'japanese', entranceType: 'rollup', material: 'concrete' }) },
   'cy-konbini': { label: 'Konbini 24/7', icon: '🏪', dims: [[10.5, 10.5]], make: o => mixedShop({ ...o, W: 10.5, D: 10.5, floors: makeRng(`f-${o.seed}`).int(1, 3), front: 'konbini', back: ['stockroom', 'restroom'], entranceType: 'auto', material: 'metal' }) },
+  // V8 (w2E2): garagem cyberpunk no lote (14 m, tamanho 'small' fixo: o lote é 14 m e a construção sai do mesmo número)
+  'cy-garage': { label: 'Garagem cyber', icon: '🔧', dims: [[14, 14]], make: o => cyberLotGarage({ ...o, size: 'small', place: { origin: o.origin, rotation: o.rotation, baseY: o.baseY ?? 0, theme: 'cyber' } }, makeRng(`cg-${o.seed}`)) },
 };
 for (const [kind, d] of Object.entries(EXTRA)) {
   EXTRA_BUILDINGS[kind] = o => {
@@ -183,8 +186,12 @@ const AUTO_TOKYO = {
 const AUTO_CYBER = {
   'cy-bar': [1, 3, 4], 'cy-ripper': [1, 2, 2], 'cy-capsule': [1, 1, 2], 'cy-arcade': [1, 1, 2], 'cy-noodle': [1, 2, 3], 'cy-konbini': [1, 2, 3],
   nightclub: [0, 1, 1], hospital: [0, 1, 1], pharmacy: [1, 1, 1], shop: [1, 3, 4], apartment: [2, 3, 5], market: [0, 1, 1], park: [1, 1, 2],
+  'cy-garage': [0, 1, 1], // V8 (w2E2): oficina cyber ligada ao gerador; 1 por cidade média/grande (custo de desenhos por lote: ver tools/qa/v8w2E2)
 };
 Object.assign(AUTO_CYBER, CYBER_SHOP_AUTO); // V7 (U, 3)
+// V8 (w2E2): a oficina de lote ('cy-garage', com elevador e mecânicos) entra no lugar da loja 'cy-workshop' (mesmo papel,
+// mesmo orçamento): +1% de entidades não cabia com as duas. Medido: ver tools/qa/v8w2E2 (5 sementes, Δ entidades ≤ +0,4%).
+AUTO_CYBER['cy-workshop'] = [0, 0, 0];
 AUTO_TABLES['japan-modern'] = AUTO_TOKYO; AUTO_TABLES.cyberpunk = AUTO_CYBER;
 export const TOKYO_COUNTS = Object.keys(AUTO_TOKYO).map(id => [id, CITY_KINDS[id].label, CITY_KINDS[id].icon]);
 export const CYBER_COUNTS = Object.keys(AUTO_CYBER).map(id => [id, id === 'park' ? 'Mercados noturnos' : id === 'apartment' ? 'Megablocos' : CITY_KINDS[id].label, id === 'park' ? '🏮' : CITY_KINDS[id].icon]);
@@ -369,6 +376,14 @@ function tokyoPark(b, ctx) {
 }
 
 // ------------------------------------------------------------------ CYBERPUNK: camada de rua, mercado noturno, torres
+/** Ganchos de telhado/escada de um prédio (cyberRoofs). fireOf marca os prédios com escada de incêndio colocada. */
+function roofHooks(ctx, built, p, fireOf) {
+  return {
+    item: (id, x, y, z, rot, o) => item(ctx.ents, id, x, y, z, rot, o),
+    put: (id, x, y, z, rot, o, pad) => { const e = put(ctx, id, x, y, z, rot, o, pad); if (e && id === 'cy-fire-escape') fireOf.add(p); return e; },
+    fits: (id, x, z, rot, pad) => globalThis.__cyNoWalk || !built.some(q => q !== p && q.rect && overlap(itemBox(id, x, z, rot, pad), q.rect)),
+  };
+}
 function cyberStreet(ctx) {
   const { ents, R, F, segs, built, total } = ctx;
   occupyProps(ctx);
@@ -377,6 +392,7 @@ function cyberStreet(ctx) {
   const cross = crossings(segs);
   // neon nas fachadas (acima da porta e na quina), ar-condicionado
   const maxD = cyMaxDist(ctx);
+  const fireOf = new Set(); // Cyber 9: prédios que receberam escada de incêndio
   for (const p of built) {
     const K = CITY_KINDS[p.it.kind];
     const face = FACE[p.side];
@@ -400,11 +416,23 @@ function cyberStreet(ctx) {
     if (R.chance(0.4)) { const [tx, tz] = facadeAt(p, R.chance(0.5) ? 0.02 : 0.98, 0.9); put(ctx, R.pick(['dumpster', 'trash-bags', 'plastic-crate']), tx, p.baseY, tz, face, {}, 0.05); }
     // V7 (U, 1 e 3): telhados (caixa d'água, antena, parabólica, horta, letreiro, heliponto) e escada de incêndio
     // Cyber 8: fits() = a caixa do item não encosta em outro prédio (a escada de incêndio ficava entre dois prédios a ~1,5 m)
-    if (!K.house || K.house === 'apartment') cyberRoofs(p, !!K.house, {
-      item: (id, x, y, z, rot, o) => item(ents, id, x, y, z, rot, o),
-      put: (id, x, y, z, rot, o, pad) => put(ctx, id, x, y, z, rot, o, pad),
-      fits: (id, x, z, rot, pad) => globalThis.__cyNoWalk || !built.some(q => q !== p && q.rect && overlap(itemBox(id, x, z, rot, pad), q.rect)),
-    });
+    if (!K.house || K.house === 'apartment') cyberRoofs(p, !!K.house, roofHooks(ctx, built, p, fireOf));
+  }
+  // Cyber 9: garantia por construção: mapa grande/médio tem pelo menos 2 escadas de incêndio. Se o sorteio de cada
+  // prédio não deu, a escada vai para os prédios mais altos (maior telhado primeiro; ordem fixa do mapa), sem sorteio.
+  const want = { medium: 2, large: 2 }[ctx.o?.size] ?? 0;
+  if (want && !globalThis.__cyNoWalk && fireOf.size < want) {
+    const topOf = p => p.res?.entities?.find(e => e.roof && e.footprint && Number.isFinite(e.footprint.top))?.footprint.top ?? 0;
+    const cand = built.filter(p => !fireOf.has(p) && p.rect && p.res && (!CITY_KINDS[p.it.kind].house || CITY_KINDS[p.it.kind].house === 'apartment'))
+      .sort((a, b) => topOf(b) - topOf(a));
+    for (const p of cand) {
+      if (fireOf.size >= want) break;
+      // a face do prédio tenta a própria primeiro e depois as outras (cópia rasa só com o lado trocado; o hook usa o prédio real)
+      for (const side of [p.side, 'S', 'N', 'E', 'W']) {
+        if (fireOf.has(p)) break;
+        cyberRoofs({ ...p, side }, !!CITY_KINDS[p.it.kind].house, roofHooks(ctx, built, p, fireOf), { fireOnly: true, force: true });
+      }
+    }
   }
   // hologramas nas esquinas, vapor e poças nas ruas, drones no alto, fios atravessando
   cross.forEach((c, k) => {
@@ -593,6 +621,8 @@ function genTokyoV6(o, R) {
   s.weather = { type: night && R.chance(0.4) ? 'rain' : 'none', intensity: 0.4, ...(night ? { wetGround: 0.6 } : {}) };
   s.background = { color: '#2e3034' };
   res.entities.push(createEntity('note', { name: 'Entrada', title: R.pick(['Shimokitazawa', 'Kōenji', 'Yanaka', 'Sangenjaya', 'Nakano']), text: 'Ruas estreitas, fios cruzando o céu, konbini aberto 24 h e o zumbido das máquinas de bebidas.', icon: '🗼', position: [0, 0, r3(s.bounds.minZ + s.bounds.size - 30)], hidden: false, level: 0 }));
+  // V8 (B, item 4): gatos, sacos e fios sem colisor viram conjuntos fundidos por célula (menos entidades e desenhos)
+  res.entities = mergeTokyoProps(res.entities);
   return res;
 }
 function genCyberV6(o, R) {
@@ -602,6 +632,8 @@ function genCyberV6(o, R) {
   const s = res.scene;
   s.name = 'Cyberpunk';
   // V7 (item 26): grafo de ruas para o tráfego de carros (scene.traffic; sem aleatoriedade, o mapa não muda)
+  // W2-D: estações do metrô depois de todo o mapa (não muda o que já foi sorteado)
+  res.entities.push(...stationsAfter(res.entities, res.roadSegs, o.seed, { small: 0, medium: 1, large: 2 }[o.size] ?? 1));
   s.traffic = buildCyberGraph(res.roadSegs); delete res.roadSegs;
   // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom com limiar baixo (néon sem luz branca)
   s.environment = { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
@@ -612,7 +644,7 @@ function genCyberV6(o, R) {
   s.background = { color: '#14121a' };
   res.entities.push(createEntity('note', { name: 'Entrada', title: R.pick(['Distrito 9', 'Kabukichō 2088', 'Setor Néon', 'Baixa Night City']), text: 'Chuva ácida, neon refletindo nas poças, hologramas nas esquinas e drones vigiando de cima.', icon: '🌃', position: [0, 0, r3(s.bounds.minZ + s.bounds.size - 30)], hidden: false, level: 0 }));
   // V7 (Z, item 2): pisos soltos viram malhas por célula de 60 m (depois de tudo que mexe nas entidades)
-  res.entities = mergePuddles(mergeLooseFloors(res.entities));
+  res.entities = mergePuddles(mergeLooseFloors(mergeFx(res.entities)));
   return res;
 }
 

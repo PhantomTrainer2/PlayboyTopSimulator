@@ -79,6 +79,18 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
         if (!clash) { mg = cand; break; }
       }
     }
+    // V8-W2 C2: torre entrável: o platô é o retângulo da PEGADA INTEIRA (telhado) + 1 m, alinhado aos eixos. Com o
+    // retângulo das paredes, um canto do hall ficava ~5 m abaixo do piso (o token não subia ao pé da escada).
+    const fpE = /^torre-/.test(id) ? ents.find(e => e.groupId === id && e.footprint) : null;
+    if (fpE) {
+      const f = fpE.footprint, fb = { x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ };
+      const box = { x0: fb.x0 - 1, x1: fb.x1 + 1, z0: fb.z0 - 1, z1: fb.z1 + 1 };
+      const pr = rel.probe(box, 0);
+      const py = towerY !== null ? towerY : r3(pr.mean);
+      padY.set(id, py);
+      rel.addPad(box, py, Math.max(2.5, (pr.hi - pr.lo) * 1.2), true, 0, fb);
+      continue;
+    }
     const box = { x0: x0 - mg, x1: x1 + mg, z0: z0 - mg, z1: z1 + mg };
     const pr = rel.probe(box, phi);
     const py = towerY !== null ? towerY : r3(pr.mean);
@@ -115,8 +127,16 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
     if (e.primitive === 'pack:battlement') base = baseOfWall(x, z);
     else if (e.primitive === 'pack:castle-tower') { const h = rel.probe({ x0: x - 2.6, x1: x + 2.6, z0: z - 2.6, z1: z + 2.6 }); base = h.lo; }
     else base = null;
+    // V8-W2 C2: peças de dentro de um prédio (piso, escada, móveis, telhado) usam o platô do prédio, como as paredes;
+    // senão o piso do andar térreo ficava no terreno e a escada (com extra.stairs) saía do degrau real
+    if ((base === null || base === undefined) && e.groupId && padY.has(e.groupId)) base = padY.get(e.groupId);
     if (base === null || base === undefined) base = rel.at(x, z);
     e.position[1] = r3(base + y);
+    if (e.stairs) { // pontas da escada em coordenadas de mundo: acompanham a altura nova
+      const dy = base; // a geração põe a escada com base de prédio em y = 0
+      if (Array.isArray(e.stairs.bottom)) e.stairs.bottom[1] = r3(e.stairs.bottom[1] + dy);
+      if (Array.isArray(e.stairs.top)) e.stairs.top[1] = r3(e.stairs.top[1] + dy);
+    }
   }
 
   // ---- terreno: tiles de altura (o splat vem das ops do terreno)

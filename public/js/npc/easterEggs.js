@@ -41,14 +41,18 @@ export function eggRecipe(id, C) {
   const L = ch.look || {};
   const base = C.DEFAULT_RECIPE ? JSON.parse(JSON.stringify(C.DEFAULT_RECIPE)) : {};
   const preset = C.BASE_PRESETS?.[ch.base] || {};
+  // V8 G5: rosto por preset de FACE_PRESETS (fv 2) — traços do preset; L.face sobrepõe (cor, expressão, maquiagem).
+  // Receitas antigas (fv 1, já salvas nas mesas) não passam por aqui: ficam como estão.
+  const FP = (C.FACE_PRESETS || []).find(p => p.id === L.face?.preset);
+  const fromPreset = FP ? { fv: 2, preset: FP.id, shape: FP.shape, eyes: FP.eyes, brows: FP.brows, nose: FP.nose, mouth: FP.mouth, jaw: FP.jaw, chin: FP.chin, cheekbones: FP.cheekbones, hw: FP.hw, fh: FP.fh, eyeSize: FP.eyeSize, eyeSpacing: FP.eyeSpacing, browThick: FP.browThick, noseSize: FP.noseSize, noseWidth: FP.noseWidth, mouthWidth: FP.mouthWidth, lips: FP.lips, freckles: FP.freckles ?? 0 } : {};
   const r = {
     ...base, v: 2, name: ch.name, seed: 1000 + Object.keys(EGG_CHARS).indexOf(id) * 37, base: ch.base,
     body: { ...(base.body || {}), ...(preset.body || {}), ...(L.body || {}) },
-    face: { ...(base.face || {}), ...(preset.face || {}), ...(L.face || {}) },
+    face: { ...(base.face || {}), ...(preset.face || {}), ...fromPreset, ...(L.face || {}) },
     hair: { ...(base.hair || {}), facial: 'none', highlight: '', ...(L.hair || {}) },
     clothes: { ...(base.clothes || {}), ...(L.clothes || {}) },
     acc: { ...(base.acc || {}), neck: { id: 'none' }, ...(L.acc || {}) },
-    marks: L.marks || [], weapons: L.weapons || [],
+    marks: [...new Set([...(FP?.marks || []), ...(L.marks || [])])], weapons: L.weapons || [],
   };
   const out = C.normalize ? C.normalize(r) : r;
   _rec.set(id, out);
@@ -241,7 +245,7 @@ export async function eggsForGenerated(app, ents, { sceneId = null, quiet = fals
     let dollTokenSize = null;
     try { ({ dollTokenSize } = await import('../characters/dollMedia.js')); } catch { /* sem boneco: só nome e marca */ }
     const existing = sceneId ? Object.values(st.state?.scenes?.[sceneId]?.entities || {}) : [];
-    const stats = applyEasterEggs(ents, { settings: st.state?.settings, existing, C: { normalize: C.normalize, DEFAULT_RECIPE: C.DEFAULT_RECIPE, BASE_PRESETS: C.BASE_PRESETS, dollTokenSize } });
+    const stats = applyEasterEggs(ents, { settings: st.state?.settings, existing, C: { normalize: C.normalize, DEFAULT_RECIPE: C.DEFAULT_RECIPE, BASE_PRESETS: C.BASE_PRESETS, FACE_PRESETS: C.FACE_PRESETS, dollTokenSize } });
     if (stats.chars.length && !quiet && st.isGM) app.toast?.(`🎭 Personagem especial no mapa: ${stats.chars.map(id => EGG_CHARS[id].name).join(', ')}`, 'info', 7000);
     return stats;
   } catch (err) { console.warn('[easter eggs]', err); return null; }

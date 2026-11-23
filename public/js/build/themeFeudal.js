@@ -270,6 +270,22 @@ function genFeudalV6(o, R) {
     item(ents, 'flower-field', x, 0, z, R.range(0, 6.28), { collider: 'none', params: { seed: R.int(1, 99), r: rr } });
     k++;
   }
+  // V8 (B2, item 1): cobertura de solo com clareiras de flores (higanbana, cosmos, nanohana, lavanda). Stream próprio
+  // (RF), para não mudar o sorteio de R; o terreno desenha (engine/terrain.js). Não ocupa `used` nem cria entidades.
+  {
+    const RF = makeRng(`${o.seed}-flores`);
+    const PATCH_COLORS = [['#ff2a1a', '#ff4d1f'], ['#ff5fa2', '#ffffff', '#ff8fc0'], ['#ffe000', '#fff13a'], ['#8f5cff', '#b07bff']];
+    const nPatch = Math.max(4, Math.round(size * size / 1500)), patches = [];
+    for (let t = 0; patches.length < nPatch && t < 300; t++) {
+      const x = RF.range(-half + 8, half - 8), z = RF.range(-half + 8, half - 8), rr = RF.range(3.5, 6);
+      if (roadDist(x, z) < rr + 2) continue;
+      if (!free({ x0: x - rr - 1, x1: x + rr + 1, z0: z - rr - 1, z1: z + rr + 1 })) continue;
+      patches.push({ x: r3(x), z: r3(z), r: r3(rr), colors: PATCH_COLORS[patches.length % PATCH_COLORS.length] });
+    }
+    // queda perto da câmera (engine/mods nature.js): pétalas de sakura e folhas de momiji (vermelho) e ginkgo (amarelo)
+    const fall = { rate: 2, items: [{ k: 'petal', c: ['#f8c3d6', '#f4a6c2', '#ffd6e4'] }, { k: 'leaf', c: ['#c8432a', '#e0782c'] }, { k: 'leaf', c: ['#e8c23a', '#f2d45a'] }] };
+    ents[0].grass = { ...ents[0].grass, flowerPatches: patches, fall };
+  }
   // ---- santuário: honden, pagode, jardim zen, torii com lanternas, monge, miko e fiéis
   const shrine = jpHouse(o, { origin: [0, shrineZ], rotation: 0, seed: `${o.seed}-santuario`, W: 7.5, D: 6, kind: 'shrine' });
   ents.push(...shrine.entities); used.push({ x0: -6, x1: 6, z0: shrineZ - 5, z1: shrineZ + 4.5 });
@@ -434,12 +450,12 @@ function genFeudalV6(o, R) {
     const x = R.range(-half + 2, half - 2), z = R.range(-half + 2, half - 2);
     if (roadDist(x, z) < 3.4) continue;
     // V7 (bloco 1): mais espécies japonesas (momiji, niwaki, touceira, ginkgo, sugi) além de sakura, bambu e pinheiro
-    const r = R.next(), id = r < 0.26 ? 'sakura' : r < 0.36 ? 'momiji' : r < 0.44 ? 'niwaki' : r < 0.52 ? 'bamboo-clump' : r < 0.58 ? 'ginkgo' : r < 0.66 ? 'bamboo' : r < 0.8 ? 'sugi' : 'pine';
+    const r = R.next(), id = r < 0.26 ? 'sakura' : r < 0.36 ? 'momiji' : r < 0.44 ? 'niwaki' : r < 0.52 ? 'bamboo-clump' : r < 0.58 ? 'ginkgo' : r < 0.66 ? 'bamboo' : r < 0.8 ? 'sugi' : r < 0.9 ? 'matsu' : 'pine';
     const box = { x0: x - 1.3, x1: x + 1.3, z0: z - 1.3, z1: z + 1.3 };
     if (!free(box)) continue;
     used.push(box);
     if (id === 'pine') tree(ents, R, x, z, 'pine', o.season, { h: R.range(5, 9) });
-    else item(ents, id, x, 0, z, R.range(0, 6.28), { collider: ['sakura', 'momiji', 'niwaki', 'ginkgo', 'sugi'].includes(id) ? 'markers' : 'none', params: { seed: R.int(1, 99) } });
+    else item(ents, id, x, 0, z, R.range(0, 6.28), { collider: ['sakura', 'momiji', 'niwaki', 'ginkgo', 'sugi', 'matsu'].includes(id) ? 'markers' : 'none', params: { seed: R.int(1, 99) } });
     k++;
   }
   // V7 (bloco 1): pétalas caindo sobre a vila (emissor de partículas já existente, efeito 'petals')

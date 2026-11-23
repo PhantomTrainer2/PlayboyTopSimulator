@@ -236,6 +236,42 @@ H('hosp-doctor', { label: 'Consultório', leaf: true, floor: { modern: 'parquet'
   else wallMany(F, ['table-long', 'bookshelf-old', 'shelf-potions', 'chair-wood']);
 } });
 
+// V8 (W2 D1): mais tipos de sala. Maternidade (leito de parto e berços), pediatria (berços e caixas de brinquedos) e
+// banco de sangue (geladeiras, cadeiras de doação). Entram trocando um cômodo de cada andar (ROW), sem aumentar a conta.
+H('hosp-maternity', { label: 'Maternidade', leaf: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
+  const { F, modern } = ctx;
+  const i = F.inner;
+  if (modern) {
+    // dois leitos de parto (cada um com soro) e berços nas paredes laterais
+    for (const b of bays(F, 'hospital-bed', 2)) F.place('iv-stand', b.x + 0.7, b.z + 0.6, 0, {});
+    for (let k = 0; k < 2; k++) if (!F.wallItem('hosp-crib', { sides: ['left', 'right'] })) break;
+    wallMany(F, ['medical-cabinet', 'potted-plant', 'heart-monitor'], 3);
+    sign(F, (i.x0 + i.x1) / 2, i.z0 + 0.04, 0, 'MATERNIDADE', '#ffffff', '#d6497a');
+  } else wallMany(F, ['bed-medieval', 'chest-drawers-old', 'candelabra'], 3);
+} });
+
+H('hosp-pediatric', { label: 'Pediatria', leaf: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish(ctx) {
+  const { F, modern } = ctx;
+  const i = F.inner;
+  if (modern) {
+    bays(F, 'hosp-crib', 2);
+    bays(F, 'hospital-bed', 1); // leito de criança internada (o paciente deitado, como nas outras enfermarias)
+    wallMany(F, ['hosp-toybox', 'hosp-toybox', 'potted-plant'], 3);
+    F.wallItem('chair-modern', { sides: ['back', 'front'] });
+    sign(F, (i.x0 + i.x1) / 2, i.z0 + 0.04, 0, 'PEDIATRIA', '#ffffff', '#2a9d8f');
+  } else wallMany(F, ['bed-medieval', 'bench-wood', 'candelabra'], 3);
+} });
+
+H('hosp-bloodbank', { label: 'Banco de sangue', leaf: true, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
+  const { F, modern } = ctx;
+  const i = F.inner;
+  if (modern) {
+    wallMany(F, ['fridge', 'fridge', 'hosp-lab-bench', 'commercial-sink'], 3);
+    F.grid('chair-modern', { x0: i.x0 + 1.0, x1: i.x1 - 1.0, z0: i.z0 + 3.0, z1: i.z1 - 1.2, rot: 0, gapX: 1.2, gapZ: 1.2, max: 4 });
+    sign(F, (i.x0 + i.x1) / 2, i.z0 + 0.04, 0, 'BANCO DE SANGUE', '#ffffff', '#8e1d22');
+  } else wallMany(F, ['barrel-wine', 'shelf-potions', 'candelabra'], 3);
+} });
+
 // ------------------------------------------------------------------ pessoas (V7 W2j, 30)
 // Cada pessoa é um NPC (token) com o papel (npc.role), o uniforme do papel (healthMedia, só moderno) e um clip fixo
 // (clinic.anim, lido por mods/clinicPeople.js). Deitados: pose 'lie' no leito (furniture.mode 'lie'); sentados: pose 'sit'
@@ -251,12 +287,22 @@ const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 const inFront = (rec, d) => ({ x: rec.x + Math.sin(rec.rot) * d, z: rec.z + Math.cos(rec.rot) * d });
 /** Ponto ao lado de um item (d > 0 para a direita do item, d < 0 para a esquerda). */
 const side = (rec, d) => ({ x: rec.x + Math.cos(rec.rot) * d, z: rec.z - Math.sin(rec.rot) * d });
+/** V8 (W2 D6): posto de pé atrás de um item encostado na parede caía FORA da sala (sem piso: NPC no ar, queda de 6 m).
+ *  Usa o lado preferido (d) se ficar dentro da sala (margem 0.3 m); senão o lado oposto. */
+const roomSpot = (ctx, rec, d) => {
+  const p = inFront(rec, d), i = ctx.F?.inner;
+  if (!i || (p.x >= i.x0 + 0.3 && p.x <= i.x1 - 0.3 && p.z >= i.z0 + 0.3 && p.z <= i.z1 - 0.3)) return p;
+  return inFront(rec, -d);
+};
 const pickN = (ctx, list) => list[Math.floor(ctx.R.next() * list.length)];
 const nm = (ctx, role) => `${TITLE[role] || ''} ${pickN(ctx, NAMES)}`.trim();
 
 /** NPC do hospital (mesma montagem do npc() de establishments.js, com pose, mobília e clip fixo). */
 function clinicNpc(ctx, x, z, rot, role, { anim = null, pose = null, furniture = null, lift = 0 } = {}) {
   const { B, L, by, R } = ctx;
+  // V8 (W2 D6): pé fora da sala = NPC sem piso (queda). Prende dentro da sala com 0,3 m de margem (sem sorteio extra)
+  const i = ctx.F?.inner;
+  if (i) { x = Math.min(Math.max(x, i.x0 + 0.3), i.x1 - 0.3); z = Math.min(Math.max(z, i.z0 + 0.3), i.z1 - 0.3); }
   const [X, Z] = B.P(x, z);
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
@@ -289,13 +335,18 @@ function outdoorNpc(B, R, x, z, rot, role, anim = null, y = null, level = 0) {
   }));
 }
 /** Deitado no leito/maca/mesa `rec` (h = altura da superfície), de cabeça para a cabeceira. */
-function lyingOn(ctx, rec, role, h = 0.55) {
+function lyingOn(ctx, rec, role, h = 0.55, sheet = false) {
   const dir = [r3(-Math.sin(rec.rot)), r3(-Math.cos(rec.rot))];
   // V7 (W2j): a posição fica na BASE do móvel. O pacote B (actions/poses.js) já sobe o corpo deitado por furniture.h
   // (lift = fur.h); somar h aqui na posição deixava o paciente 0,6 m acima do colchão.
   // A altura h é o tampo real do móvel (mesma tabela de actions/furniture.js SPEC): abaixo dela o corpo fica dentro do colchão.
   const top = LIE_TOP[rec.id] ?? h;
-  return clinicNpc(ctx, rec.x, rec.z, rec.rot, role, { pose: 'lie', lift: 0, furniture: { id: fid(rec), slot: 0, mode: 'lie', h: top, dir, tilt: 0.12 } });
+  // V8 (W2 D1): o corpo deitado ficava com as costas dentro do colchão (QA: só as pernas e os braços apareciam);
+  // nos leitos e macas ele sobe 0,1 m (o colchão tem espessura), e o lençol fica por cima do tronco
+  const lift = top + (rec.id && rec.id !== 'operating-table' ? 0.1 : 0);
+  // V8 (W2 D1): lençol branco cobrindo o paciente (do peito aos pés), só no moderno e só nos leitos marcados
+  if (sheet && ctx.modern && rec.id) ctx.F.deco('hosp-sheet', rec.x + Math.sin(rec.rot) * 0.3, rec.z + Math.cos(rec.rot) * 0.3, rec.rot, { y: top + 0.02 });
+  return clinicNpc(ctx, rec.x, rec.z, rec.rot, role, { pose: 'lie', lift: 0, furniture: { id: fid(rec), slot: 0, mode: 'lie', h: lift, dir, tilt: 0.12 } });
 }
 /** Altura do tampo (m) dos leitos, macas e mesas de cirurgia (= SPEC de actions/furniture.js). */
 const LIE_TOP = { 'hospital-bed': 0.75, 'bed-medieval': 0.72, stretcher: 0.88, 'operating-table': 0.92 };
@@ -344,7 +395,7 @@ PEOPLE['hosp-er'] = ctx => {
   const { F, modern } = ctx;
   const bs = beds(F);
   bs.forEach((b, k) => {
-    lyingOn(ctx, b, 'patient', 0.6);
+    lyingOn(ctx, b, 'patient', 0.6, true);
     if (!modern) return;
     if (k === 0) { const p = side(b, 0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, b.x, b.z), 'doctor', 'clin_exam'); }
     if (k === 1) { const p = side(b, -0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, b.x, b.z), 'nurse', 'clin_exam'); }
@@ -378,7 +429,7 @@ PEOPLE['hosp-morgue'] = ctx => {
 PEOPLE['hosp-icu'] = ctx => {
   const { F, modern } = ctx;
   beds(F).forEach((b, k) => {
-    lyingOn(ctx, b, 'patient', 0.6);
+    lyingOn(ctx, b, 'patient', 0.6, true);
     if (modern && k < 3) { const p = side(b, k % 2 ? 0.9 : -0.9); standing(ctx, p.x, p.z, faceTo(p.x, p.z, b.x, b.z), 'nurse', 'clin_exam'); }
   });
 };
@@ -405,7 +456,7 @@ PEOPLE['hosp-nurses'] = ctx => {
   const desk = its(F, 'reception-desk')[0];
   if (!desk) return;
   // posto: uma enfermeira digitando no computador e outra anotando (de frente para o balcão)
-  const a = inFront(desk, -0.9), b = side(desk, 0.9);
+  const a = roomSpot(ctx, desk, -0.9), b = side(desk, 0.9);
   standing(ctx, a.x, a.z, faceTo(a.x, a.z, desk.x, desk.z), 'nurse', 'clin_type');
   standing(ctx, b.x, b.z, faceTo(b.x, b.z, desk.x, desk.z), 'nurse', 'clin_write');
 };
@@ -418,7 +469,7 @@ PEOPLE['hosp-or'] = ctx => {
   if (!t) return;
   lyingOn(ctx, t, 'patient', 0.9);
   for (const d of [0.85, -0.85]) { const p = side(t, d); standing(ctx, p.x, p.z, faceTo(p.x, p.z, t.x, t.z), 'surgeon', 'clin_operate'); }
-  const h = inFront(t, -1.0); standing(ctx, h.x, h.z, faceTo(h.x, h.z, t.x, t.z), 'anesthetist', 'clin_exam');
+  const h = roomSpot(ctx, t, -1.0); standing(ctx, h.x, h.z, faceTo(h.x, h.z, t.x, t.z), 'anesthetist', 'clin_exam');
   const f = inFront(t, 1.0); standing(ctx, f.x, f.z, faceTo(f.x, f.z, t.x, t.z), 'nurse', 'clin_write');
 };
 
@@ -426,7 +477,7 @@ PEOPLE['hosp-prep'] = ctx => {
   const { F, modern } = ctx;
   if (!modern) return;
   const sink = its(F, 'commercial-sink')[0];
-  if (sink) { const p = inFront(sink, -0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, sink.x, sink.z), 'nurse', 'svc_scrub'); }
+  if (sink) { const p = roomSpot(ctx, sink, -0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, sink.x, sink.z), 'nurse', 'svc_scrub'); }
 };
 
 PEOPLE['hosp-lounge'] = ctx => {
@@ -439,13 +490,13 @@ PEOPLE['hosp-admin'] = ctx => {
   const { F, modern } = ctx;
   if (!modern) return;
   const desk = its(F, 'desk-office')[0];
-  if (desk) { const p = inFront(desk, -0.8); standing(ctx, p.x, p.z, faceTo(p.x, p.z, desk.x, desk.z), 'receptionist', 'clin_type'); }
+  if (desk) { const p = roomSpot(ctx, desk, -0.8); standing(ctx, p.x, p.z, faceTo(p.x, p.z, desk.x, desk.z), 'receptionist', 'clin_type'); }
 };
 
 PEOPLE['hosp-doctor'] = ctx => {
   const { F, modern } = ctx;
   const desk = its(F, 'desk-office')[0];
-  if (desk) { const p = inFront(desk, -0.8); standing(ctx, p.x, p.z, faceTo(p.x, p.z, desk.x, desk.z), 'doctor', 'clin_write'); }
+  if (desk) { const p = roomSpot(ctx, desk, -0.8); standing(ctx, p.x, p.z, faceTo(p.x, p.z, desk.x, desk.z), 'doctor', 'clin_write'); }
   if (!modern) return;
   const st = its(F, 'stretcher')[0];
   if (st) {
@@ -454,12 +505,43 @@ PEOPLE['hosp-doctor'] = ctx => {
   }
 };
 
+PEOPLE['hosp-maternity'] = ctx => {
+  const { F, modern } = ctx;
+  const bs = beds(F);
+  bs.forEach(b => lyingOn(ctx, b, 'patient', 0.6));
+  if (!modern) return;
+  const c = its(F, 'hosp-crib')[0];
+  if (c) { const p = inFront(c, 0.95); standing(ctx, p.x, p.z, faceTo(p.x, p.z, c.x, c.z), 'nurse', 'clin_exam'); }
+  const b = bs[0];
+  if (b) { const p = side(b, 0.9); standing(ctx, p.x, p.z, faceTo(p.x, p.z, b.x, b.z), 'nurse', 'clin_write'); }
+};
+
+PEOPLE['hosp-pediatric'] = ctx => {
+  const { F, modern } = ctx;
+  if (!modern) return;
+  const bb = its(F, 'hospital-bed')[0];
+  if (bb) lyingOn(ctx, bb, 'patient', 0.6);
+  const c = its(F, 'hosp-crib')[0];
+  if (c) { const p = inFront(c, 0.95); standing(ctx, p.x, p.z, faceTo(p.x, p.z, c.x, c.z), 'nurse', 'clin_exam'); }
+  const ch = its(F, 'chair-modern')[0];
+  if (ch) seatedOn(ctx, ch, 'visitor', 'clin_wait');
+};
+
+PEOPLE['hosp-bloodbank'] = ctx => {
+  const { F, modern } = ctx;
+  const seats = its(F, modern ? 'chair-modern' : 'bench-wood');
+  seats.slice(0, 3).forEach((s, k) => seatedOn(ctx, s, 'patient', ['clin_wait', 'clin_tv', 'clin_wait'][k]));
+  if (!modern) return;
+  const bench = its(F, 'hosp-lab-bench')[0];
+  if (bench) { const p = inFront(bench, 0.95); standing(ctx, p.x, p.z, faceTo(p.x, p.z, bench.x, bench.z), 'lab', 'clin_write'); }
+};
+
 // ------------------------------------------------------------------ andares e plantas
 const ROW = {
   // térreo: recepção (hub) e pronto-socorro na ponta da ambulância (direita); fundos: farmácia, lab, necrotério, banheiro
   ground: { front: [['hosp-lobby', 1.45], ['hosp-imaging', 0.85], ['hosp-er', 1.0]], back: [['pharmacy', 1], ['hosp-lab', 1], ['hosp-morgue', 0.7], ['restroom', 0.45]] },
-  icu: { front: [['hosp-icu', 1.1], ['hosp-ward', 1], ['hosp-ward', 1]], back: [['hosp-room', 1], ['hosp-room', 1], ['hosp-nurses', 0.8], ['restroom', 0.45]] },
-  surgery: { front: [['hosp-or', 1], ['hosp-or', 1], ['hosp-prep', 0.6]], back: [['hosp-doctor', 1], ['hosp-doctor', 1], ['hosp-lounge', 1], ['restroom', 0.45]] },
+  icu: { front: [['hosp-icu', 1.1], ['hosp-ward', 1], ['hosp-ward', 1]], back: [['hosp-room', 1], ['hosp-pediatric', 1], ['hosp-nurses', 0.8], ['restroom', 0.45]] },
+  surgery: { front: [['hosp-or', 1], ['hosp-or', 1], ['hosp-maternity', 0.6]], back: [['hosp-doctor', 1], ['hosp-doctor', 1], ['hosp-bloodbank', 1], ['restroom', 0.45]] },
   top: { front: [['hosp-imaging', 1.2], ['stockroom', 0.8], ['hosp-admin', 1]], back: [['hosp-admin', 1], ['hosp-doctor', 1], ['restroom', 0.45]] },
   smallTop: { front: [['hosp-or', 1], ['hosp-ward', 1], ['hosp-prep', 0.6]], back: [['hosp-doctor', 1], ['hosp-room', 1], ['restroom', 0.45]] },
 };
@@ -518,6 +600,21 @@ export function hospitalPlan(o) {
     // (van: 5,2 m no eixo de z e 1,98 m de largura, centro em x1 + 1,3 → ocupa x1 + 0,31 a x1 + 2,29: a gente fica do lado de fora)
     outdoorNpc(B, R, x1 + 3.4, zE - 1.2, -Math.PI / 2, 'paramedic', 'clin_exam');
     outdoorNpc(B, R, x1 + 3.4, zE + 1.2, -Math.PI / 2, 'paramedic', null);
+    // V8 (W2 D1): maca fora da van, atrás da porta da ambulância, com paciente deitado e lençol (cabeça para a van)
+    const stX = x1 + 1.3, stZ = zE + 3.9;
+    const st = B.item('stretcher', stX, 0.03, stZ, 0, { level: 0, collider: 'none' });
+    if (st) {
+      st.id ||= uid('hfur');
+      B.item('hosp-sheet', stX, 0.03 + 0.98 + 0.02, stZ + 0.3, 0, { level: 0, collider: 'none' });
+      const seed = R ? Math.floor(R.next() * 1e9) : 4242;
+      const name = 'Paciente ' + NAMES[seed % NAMES.length];
+      const media = healthMedia('patient', seed, name);
+      B.push(createEntity('token', {
+        name, position: [r3(stX), r3(B.baseY + 0.02), r3(stZ)], facing: r3(Math.atan2(-B.c, -B.s)), disposition: 'neutral', level: 0, groupId: B.groupId,
+        npc: { role: 'patient', seed }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, pose: 'lie',
+        furniture: { id: st.id, slot: 0, mode: 'lie', h: 0.98, dir: [0, -1], tilt: 0.12 }, clinic: { anim: null }, ...(media ? { media } : {}),
+      }));
+    }
     // heliponto: um paramédico de guarda no telhado (nível do telhado, sem corte: está no último andar)
     B.item('hosp-helipad', (hx + x1) / 2, nf * FLOOR_H + 0.77, z0 + D * 0.25, 0, { level: nf, collider: 'none' });
     outdoorNpc(B, R, (hx + x1) / 2 + 1.6, z0 + D * 0.25, Math.PI / 2, 'paramedic', null, nf * FLOOR_H + 0.79, nf);

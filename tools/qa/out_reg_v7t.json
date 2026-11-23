@@ -1,0 +1,141 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "SIZE": "medium",
+  "SEED": 7,
+  "SILENT": "fog",
+  "shots": [
+   "top",
+   "street",
+   "in_hx-police",
+   "out_hx-police",
+   "in_hx-funeral",
+   "out_hx-funeral",
+   "in_hx-motel",
+   "out_hx-motel",
+   "in_hx-diner",
+   "out_hx-diner"
+  ],
+  "gen": {
+   "ok": true,
+   "r": {
+    "name": "Cidade fantasma (névoa)",
+    "weather": "ash",
+    "types": {
+     "residential": 6,
+     "commercial": 5,
+     "lot": 1,
+     "crypt": 1,
+     "park": 1,
+     "cemetery": 1
+    },
+    "blocks": 15,
+    "talkMoods": [
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim",
+     "grim"
+    ],
+    "pleasantTalk": 0,
+    "bldKinds": {
+     "hospital": 1,
+     "supermarket": 1,
+     "school": 1,
+     "church": 1,
+     "library": 1,
+     "hx-police": 1,
+     "mansion": 4,
+     "hx-funeral": 1,
+     "hx-motel": 1,
+     "market": 1,
+     "restaurant": 1,
+     "hx-diner": 1,
+     "house-large": 4,
+     "apartment": 1,
+     "butcher": 1,
+     "pharmacy": 1,
+     "shop": 2,
+     "house-small": 6
+    },
+    "hx": [
+     {
+      "kind": "hx-police",
+      "x": -9,
+      "z": -34.15,
+      "gid": "hx-police-mwnu50yd001ayxmd"
+     },
+     {
+      "kind": "hx-funeral",
+      "x": -65.25,
+      "z": 16.1,
+      "gid": "hx-funeral-mwnu50yl001vqesf"
+     },
+     {
+      "kind": "hx-motel",
+      "x": -44.25,
+      "z": 19.85,
+      "gid": "hx-motel-mwnu50yp0020ly1a"
+     },
+     {
+      "kind": "hx-diner",
+      "x": -65.25,
+      "z": -32.65,
+      "gid": "hx-diner-mwnu50yx002h7j2a"
+     }
+    ],
+    "horror": {
+     "scenes": 4,
+     "monsters": 4,
+     "corpses": 4,
+     "hanged": 4,
+     "notes": 10,
+     "toppled": 29,
+     "papers": 47,
+     "people": {
+      "acts": 53,
+      "corpses": 14,
+      "grim": 29
+     }
+    },
+    "n": 6311
+   }
+  },
+  "errors": [],
+  "checks": {
+   "noEmptyLot": true,
+   "noCheerfulNPC": true,
+   "horrorBuildings": true,
+   "noErrors": true
+  },
+  "pass": true
+ },
+ "console": []
+}

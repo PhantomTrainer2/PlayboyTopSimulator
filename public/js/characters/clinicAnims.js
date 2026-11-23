@@ -87,4 +87,43 @@ export function clinicAnims(A, K) {
       armR: { pitch: 0.9 - 0.2 * k, roll: 0.15, elbow: 1.5 - 0.4 * k, twist: -0.3, wrist: 0.1, hand: 'grip', curl: 0.5 },
       armL: { pitch: 0.9 - 0.2 * k, roll: 0.15, elbow: 1.5 - 0.4 * k, twist: -0.3, wrist: 0.1, hand: 'grip', curl: 0.5 } });
   }, face: () => ({ expr: 'pain', mouth: 0.1 }) };
+
+  // ------------------------------------------------------------------ V8 (W2 D1): escola (em pé e sentados)
+  // abrir o armário: braço direito alcança a porta (a cada passo a mão sobe e desce), livros no peito com o esquerdo
+  A.sch_locker = { frames: 30, fps: 6, loop: true, ik: true, pose: t => {
+    const s = sin(t * TAU), k = Math.max(0, s);
+    return stand({ spine: { pitch: 0.1, yaw: 0.12 }, head: { pitch: 0.08, yaw: 0.2 * s },
+      armR: { pitch: 1.2 + 0.12 * k, roll: 0.2, elbow: 0.7 + 0.5 * k, twist: -0.2, wrist: 0.2 * s, hand: 'relax', curl: 0.3 },
+      armL: { pitch: 1.0, roll: 0.3, elbow: 1.9, twist: -0.4, hand: 'grip', curl: 0.6 } });
+  }, face: () => ({ expr: 'focus' }) };
+  // experimento na bancada: as duas mãos sobre o tampo, pipeta (pequenos movimentos) e cabeça baixa olhando o tubo
+  A.sch_lab = { frames: 30, fps: 8, loop: true, ik: true, pose: t => {
+    const ph = t * TAU, s = sin(ph * 2), c = cos(ph);
+    return stand({ spine: { pitch: 0.3 }, head: { pitch: 0.4, yaw: 0.05 * c },
+      armR: { pitch: 1.2, roll: 0.1, elbow: 1.5, twist: -0.3, wrist: 0.35 * s, hand: 'pinch', curl: 0.5 },
+      armL: { pitch: 1.1, roll: 0.15, elbow: 1.4, twist: -0.3, wrist: -0.2 * c, hand: 'grip', curl: 0.45 } });
+  }, face: t => ({ expr: 'focus', blink: blinkAt(t, [0.6], 0.05) }) };
+  // professor na lousa: braço estendido para o quadro, a mão aponta e o corpo se vira para a turma de vez em quando
+  A.sch_point = { frames: 36, fps: 6, loop: true, ik: true, pose: t => {
+    const s = sin(t * TAU);
+    return stand({ spine: { pitch: 0.05, yaw: 0.1 * s }, head: { pitch: 0.05, yaw: 0.25 * s },
+      armR: { pitch: 1.45 + 0.05 * s, roll: 0.05, elbow: 0.15, twist: -0.1, hand: 'flat', curl: 0.1 },
+      armL: { pitch: 0.4, roll: 0.25, elbow: 1.3, twist: -0.3, hand: 'relax', curl: 0.3 } });
+  }, face: () => ({ expr: 'focus' }) };
+  // educação física: pular e bater palma (braços sobem e descem), o corpo salta de leve
+  A.sch_pe = { frames: 24, fps: 10, loop: true, ik: true, pose: t => {
+    const ph = t * TAU, k = Math.max(0, sin(ph)), b = 0.03 * k;
+    return stand({ root: { y: b }, spine: { pitch: 0.06 }, head: { pitch: -0.05 },
+      armR: { pitch: 0.4 + 2.2 * k, roll: 0.5 * k, elbow: 0.3, twist: -0.2, hand: 'relax', curl: 0.2 },
+      armL: { pitch: 0.4 + 2.2 * k, roll: -0.5 * k, elbow: 0.3, twist: 0.2, hand: 'relax', curl: 0.2 } });
+  }, face: () => ({ expr: 'happy' }) };
+
+  // ------------------------------------------------------------------ V8 (W2 D1): sentado, rezando (fiéis da igreja)
+  // mãos juntas à frente do peito, cabeça baixa; o mesmo assento do clin_wait
+  A.clin_pray = { frames: 40, fps: 4, loop: true, seat: 'hip', chair: true, pose: t => {
+    const s = sin(t * TAU);
+    return seated({ spine: { pitch: 0.16 }, head: { pitch: 0.4, yaw: 0.04 * s }, breath: (s + 1) / 2,
+      armR: { pitch: 1.1, roll: -0.25, elbow: 1.9, twist: 0.4, wrist: 0.2, hand: 'grip', curl: 0.4 },
+      armL: { pitch: 1.1, roll: 0.25, elbow: 1.9, twist: -0.4, wrist: 0.2, hand: 'grip', curl: 0.4 } });
+  }, face: t => ({ expr: 'focus', blink: blinkAt(t, [0.9], 0.08) }) };
 }

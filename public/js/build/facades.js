@@ -25,6 +25,16 @@ export const FACADES = {
   hospital: { material: 'plaster', sign: { bg: '#ffffff', color: '#e63946' }, awning: { colors: ['#ffffff', '#e63946'], depth: 1.8, n: 12, span: 0.8 }, landmark: 'wheelchairs' },
   // V7 (W2g, 25): escola americana — tijolo, toldo azul-marinho e dourado, letreiro dourado e mastro com bandeira na calçada
   school: { material: 'brick', sign: { bg: '#1d3557', color: '#ffd23f' }, awning: { colors: ['#1d3557', '#ffd23f'], depth: 1.4, n: 10, span: 0.7 }, landmark: 'flag' },
+  // V8 (W2 D6): fachadas FUNDIDAS (fused: true): uma entidade 'facade-awning' (toldo + vitrine + placa com símbolo) no
+  // lugar do letreiro padrão. Sem marco na calçada (cada marco era mais uma entidade). Paleta e símbolo por tipo.
+  library: { fused: true, symbol: '📚', frame: '#2f3b2f', glass: '#cfe3d8', sign: { bg: '#2f3b2f', color: '#f2e2b8' }, awning: { colors: ['#2f4a3a', '#e9dcc0'], depth: 1.3, n: 10, span: 0.8 } },
+  'shop-clothes': { fused: true, symbol: '👗', frame: '#2b2f36', glass: '#f7d6e6', sign: { bg: '#1d1f22', color: '#ff006e' }, awning: { colors: ['#ff006e', '#ffffff'], depth: 1.4, n: 10, span: 0.85 } },
+  'shop-weapons': { fused: true, symbol: '⚔️', frame: '#1a1a1a', glass: '#a9b4c0', sign: { bg: '#1b1b1b', color: '#e63946' }, awning: { colors: ['#2b2f36', '#8a8f96'], depth: 1.3, n: 8, span: 0.85 } },
+  'shop-accessories': { fused: true, symbol: '💍', frame: '#1a1430', glass: '#e6e0ff', sign: { bg: '#1a1430', color: '#c9a227' }, awning: { colors: ['#1a1430', '#c9a227'], depth: 1.2, n: 10, span: 0.8 } },
+  'shop-barber': { fused: true, symbol: '✂️', frame: '#0f2e4a', glass: '#d7ecff', sign: { bg: '#0f2e4a', color: '#ffffff' }, awning: { colors: ['#3a86ff', '#ffffff'], depth: 1.3, n: 12, span: 0.8 } },
+  'shop-general': { fused: true, symbol: '🛒', frame: '#2d5a27', glass: '#e3f1d5', sign: { bg: '#2d5a27', color: '#f4f1ea' }, awning: { colors: ['#90be6d', '#f4f1ea'], depth: 1.4, n: 8, span: 0.85 } },
+  // oficina mecânica (modo moderno): faixas de obra amarelo e preto, letreiro amarelo
+  garage: { fused: true, symbol: '🔧', frame: '#222831', glass: '#c4ccd6', sign: { bg: '#222831', color: '#ffd23f' }, awning: { colors: ['#ffd23f', '#222831'], depth: 1.5, n: 12, span: 0.9 } },
 };
 
 /** Especificação da fachada do tipo (ou null). */
@@ -38,12 +48,18 @@ export function applyFacade(B, kind, { W, D, text = '', signColor = null, y = nu
   const f = facadeOf(kind);
   if (!f) return false;
   const a = f.awning, span = Math.min(W - 0.6, Math.max(2.2, W * a.span));
+  if (f.fused) { // V8 (W2 D6): uma entidade só (toldo + vitrine + placa), origem no piso, na frente do volume
+    B.item('facade-awning', 0, 0, D / 2, 0, { collider: 'none', params: { w: r2(span), d: a.depth, n: a.n, ay: a.y ?? 2.45, colors: a.colors, frame: f.frame, glass: f.glass, text: String(text).toUpperCase().slice(0, 18), symbol: f.symbol || '', color: signColor || f.sign.color, bg: f.sign.bg } });
+    return true;
+  }
   const ay = a.y ?? 2.45;
   // toldo: encostado na parede, acima da porta/vitrines (a lona cai para fora)
   B.item('awning-stripes', 0, ay, D / 2 + 0.01, 0, { collider: 'none', params: { w: r2(span), d: a.depth, n: a.n, colors: a.colors } });
   // letreiro: cor e fundo do tipo (texto em maiúsculas, cortado para caber)
   const s = f.sign;
-  B.item('store-sign', 0, y ?? (ay + 0.55), D / 2 + 0.17, 0, { collider: 'none', params: { text: String(text).toUpperCase().slice(0, 18), color: signColor || s.color, bg: s.bg } });
+  // V8 W2 D7: o store-sign tem o centro em 2,45 m do ponto de origem; a placa deve ficar logo acima do toldo (centro ≈ ay + 0,3).
+  // Antes, y = ay + 0,55 punha o centro a ~5,4 m do chão (≈2,7 m acima do toldo).
+  B.item('store-sign', 0, y ?? (ay - 2.15), D / 2 + 0.17, 0, { collider: 'none', params: { text: String(text).toUpperCase().slice(0, 18), color: signColor || s.color, bg: s.bg } });
   // marco de longe
   switch (f.landmark) {
     case 'crates':

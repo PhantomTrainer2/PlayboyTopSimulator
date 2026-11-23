@@ -15,6 +15,7 @@ import { autoCounts } from '../build/city.js'; // V5 (T1): cidades/vilas inteira
 import '../build/themes.js'; // registra Japão feudal, Tóquio e cyberpunk
 import '../build/themeCity.js'; // V6 (25): Tóquio, cyberpunk e Japão feudal no padrão das cidades/vilas (por cima dos de themes.js)
 import '../build/themeWar.js'; // V7 (45): campo de guerra futurista genérico (tipo de mapa "Campo de guerra")
+import '../build/warMaps.js'; // V8 W2 (H): variantes de guerra (cidade em ruínas, planeta industrial, deserto com fortaleza)
 import '../build/assetsAsia.js';
 import '../build/assetsCyber.js';
 import '../build/cyberBlockAssets.js'; // V7 (U, 1-2): contêiner, horta, caixa d'água, chaminé, casa empilhada, telhados

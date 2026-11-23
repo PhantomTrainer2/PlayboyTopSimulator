@@ -217,6 +217,9 @@ export const ORDNANCE = {
   lancafoguetes: { radius: 4, power: 30, fuse: 0, rocket: 46, pellets: 1 },
   // guerra (item 45): lança-granadas de 40 mm; explode ao bater (sem pavio), como o lança-foguetes
   lanca_granadas: { radius: 4.5, power: 36, fuse: 0, rocket: 46 },
+  // V8 W2 (H): canhão de plasma pesado (projétil que explode ao bater) e lança-chamas (área de fogo curta)
+  plasma_pesado: { radius: 3.5, power: 44, fuse: 0, rocket: 40 },
+  lanca_chamas: { radius: 1.2, power: 8, fuse: 0, fire: 3.2 },
 };
 /** Parâmetros de explosão de uma definição de arma (modelo pronto + ajustes do mestre). */
 export function blastOf(def) {

@@ -44,7 +44,7 @@ export function install(app) {
     for (const e of ents) {
       if (!e.groupId || !e.roof || !e.footprint) continue;
       const f = e.footprint;
-      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, ids: [], toks: [], hidden: false, span: 1 });
+      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, ids: [], toks: [], hidden: false, span: 1, occl: !!e.lodOcclude, occlLevel: e.level ?? 0 });
     }
     // retângulo justo pelas paredes externas (o contorno do telhado tem beiral)
     for (const e of ents) {
@@ -148,7 +148,7 @@ export function install(app) {
   }
   // V7 (W2d): aplica o estado (escondido ou não) de cada parte do grupo; só mexe onde difere do atual (sem custo
   // quando nada mudou). Escondido = grupo longe OU andar fora do corte. Devolve quantas partes saíram pelo andar.
-  function syncGroup(g, show, ref, cx, cz) {
+  function syncGroup(g, show, ref, cx, cz, roofLevel = null) {
     const ents = st.scene?.entities || {};
     let cut = 0;
     const one = (id, tok) => {
@@ -157,7 +157,9 @@ export function install(app) {
       const e = ents[id];
       const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(levelOf(e, tok ? v.displayPos?.y : null) - ref) > g.span || farFrom(e, v, tok, cx, cz));
       if (byFloor) cut++;
-      const want = !show || byFloor;
+      // V8 W2 D7: com o telhado cobrindo (roofLevel), o que está abaixo do nível do telhado sai; a cobertura fica
+      const byRoof = roofLevel != null && !!e && levelOf(e, tok ? v.displayPos?.y : null) < roofLevel;
+      const want = !show || byFloor || byRoof;
       const stale = !want ? false : DETACH.has(e?.kind) ? !!v.root.parent : v._lodContent !== (v.content || v.mesh || null);
       if (!!v._lodHidden !== want || stale) setView(v, want);
       if (tok) v._lodSleep = want;
@@ -213,12 +215,17 @@ export function install(app) {
         show = Math.hypot(dx, dy, dz) < S.near;
       }
       if (!show) for (const p of pts) if (p.x > g.x0 - 0.5 && p.x < g.x1 + 0.5 && p.z > g.z0 - 0.5 && p.z < g.z1 + 0.5) { show = true; break; }
+      // V8 W2 D7: shopping (telhado com lodOcclude): com a câmera acima do telhado, o que está ABAIXO do telhado (interior)
+      // fica coberto e sai do desenho; o que está na cobertura (carros, guarda-corpo, cabine) continua. Token em foco
+      // dentro do prédio mantém o interior todo (roofCut = false).
+      let roofCut = !!(S.on && g.occl && show && cp.y > g.y1 + 0.5);
+      if (roofCut) for (const p of pts) if (p.x > g.x0 - 0.5 && p.x < g.x1 + 0.5 && p.z > g.z0 - 0.5 && p.z < g.z1 + 0.5) { roofCut = false; break; }
       // V7 (W2d): o corte por andar muda só quando o andar de referência muda; grupo escondido/cortado é conferido
       // a cada tick (objeto refeito enquanto escondido volta a sumir)
       const ref = show && g.multi ? floorRef(g, cp, pts) : null;
-      const key = !show ? 'h' : ref == null ? 's' : 'f' + ref;
+      const key = !show ? 'h' : roofCut ? 'r' : ref == null ? 's' : 'f' + ref;
       // V7 (W2e): com a câmera dentro, refaz a cada passada (o corte por distância acompanha a câmera; 3×/s)
-      if (key !== g.key || key !== 's') { g.key = key; hf += syncGroup(g, show, ref, ref != null ? cp.x : null, ref != null ? cp.z : null); }
+      if (key !== g.key || key !== 's') { g.key = key; hf += syncGroup(g, show, ref, ref != null ? cp.x : null, ref != null ? cp.z : null, roofCut ? g.occlLevel : null); }
       if (g.hidden) { hg++; hv += g.ids.length + g.toks.length; }
     }
     // V7 (U-perf): carros estacionados a mais de 150 m (no chão) saem do grafo (sem desenho e sem sombra)

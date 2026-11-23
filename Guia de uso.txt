@@ -165,6 +165,11 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
   • Gerador de mapas: o tipo "Campo de guerra" (pequeno, médio ou grande).
   • Criador de personagem: a época "Guerra futurista" sorteia roupas de guerra.
 
+  Rostos novos (anime) nos NPCs gerados:
+  • Vem ligado. Só o MESTRE muda isso, nas configurações da mesa (⚙️ Ajustes).
+    Desligado, os NPCs gerados novos usam o rosto clássico. Fichas e mapas
+    já salvos não mudam.
+
   Modelo 3D pronto (.glb) para personagens:
   • Só o MESTRE pode importar um arquivo .glb (até 25 MB), pelo botão
     "📦 Importar / gerenciar" do criador de personagem.

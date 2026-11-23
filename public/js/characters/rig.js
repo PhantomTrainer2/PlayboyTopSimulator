@@ -155,8 +155,10 @@ export function ik2(v, a, b) {
  */
 export function solve(D, P) {
   const root = P.root || {};
-  const sp = P.spine || {};
-  const hd = P.head || {};
+  // W2 G3: idoso (age > 0,8) curva a coluna para a frente e baixa a cabeça; receitas com age ≤ 0,75 não mudam
+  const stoop = D.age > 0.8 ? clamp((D.age - 0.8) / 0.2, 0, 1) : 0;
+  const sp = stoop ? { ...(P.spine || {}), pitch: (P.spine?.pitch || 0) + 0.3 * stoop } : (P.spine || {});
+  const hd = stoop ? { ...(P.head || {}), pitch: (P.head?.pitch || 0) + 0.14 * stoop } : (P.head || {});
   const P0 = [root.x || 0, D.hipY + (root.y || 0), root.z || 0];
   const Rp = rotYPR(root.yaw || 0, root.pitch || 0, -(root.roll || 0));
   const J = { Rp, P0 };

@@ -3,6 +3,7 @@
 // Exceção conhecida e intencional: a expressão 'dead' (olhos fechados) e 'smirk' (nova), que ficam fora.
 // Passa se todos os hashes baterem. node run.mjs http://localhost:3473 tests/v7z_face_compat.mjs out/v7face
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mainEval } from '../lib.mjs';
 
 const SNAP = 'C:/Users/gallo/AppData/Local/Temp/claude/1743d0ecca51ceab/c20f0c80-939d-4975-866a-9fcfff95f8f0/scratchpad/face_before';
@@ -64,6 +65,16 @@ async function hashes(page, base) {
 }
 
 export default async ({ page, base, ctx }) => {
+  // V8 QA (determinismo): renderFrame cria o canvas com contexto acelerado (GPU/SwiftShader); a leitura de pixels varia
+  // de uma página para outra (mesmo código, mesma receita) em ~1-2% dos ids, sem relação com a pintura. Aqui os DOIS lados
+  // (antes e depois) usam o contexto de CPU (willReadFrequently): a comparação passa a ser determinística.
+  // Se o trecho do index.js mudar, cpuAnchorOk fica false e o teste NÃO passa (não compara sem o ajuste).
+  const IDX = fileURLToPath(new URL('../../../public/js/characters/index.js', import.meta.url));
+  const A = "const ctx = c.getContext('2d');";
+  const idxBody = readFileSync(IDX, 'utf8');
+  const cpuAnchorOk = idxBody.split(A).length === 2;
+  const cpuBody = idxBody.replace(A, "const ctx = c.getContext('2d', { willReadFrequently: true });");
+  await ctx.route('**/js/characters/index.js', rt => rt.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: cpuBody }));
   for (const f of FILES) {
     const body = readFileSync(`${SNAP}/${f}`, 'utf8');
     await ctx.route(`**/js/${f}`, rt => rt.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body }));
@@ -74,5 +85,5 @@ export default async ({ page, base, ctx }) => {
   const key = x => x.split('|').slice(0, 3).join('|'), hv = x => x.split('|')[3];
   const mb = new Map(before.map(x => [key(x), hv(x)])), ma = new Map(after.map(x => [key(x), hv(x)]));
   const bad = [...mb.keys()].filter(k => mb.get(k) !== ma.get(k)).map(k => k + ' snap=' + mb.get(k) + ' now=' + ma.get(k));
-  return { pass: mb.size > 100 && bad.length === 0 && mb.size === ma.size, total: mb.size, totalNow: ma.size, mismatches: bad.length, examples: bad.slice(0, 10) };
+  return { pass: cpuAnchorOk && mb.size > 100 && bad.length === 0 && mb.size === ma.size, cpuAnchorOk, total: mb.size, totalNow: ma.size, mismatches: bad.length, examples: bad.slice(0, 10) };
 };

@@ -1,0 +1,39 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "file": "out/v8w2_H/reg/z-chars-reg.png",
+  "cost": {
+   "ok": true,
+   "w": 864,
+   "h": 2226,
+   "cost448": [
+    55.7,
+    28.6,
+    28.7
+   ],
+   "e2_448": [
+    27.9,
+    19.8,
+    38.7
+   ],
+   "per": {
+    "soldier": 34.3,
+    "sergeant": 37.7,
+    "sniper": 60.4,
+    "heavy": 33.9,
+    "medic": 33.4,
+    "officer": 24.9,
+    "beast": 111.1
+   }
+  },
+  "errors": [],
+  "pass": true
+ },
+ "console": [
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o",
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o"
+ ]
+}

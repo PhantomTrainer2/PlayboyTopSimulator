@@ -8,6 +8,7 @@ import { drawCyberFace, drawCyberTorso } from './cyber.js'; // V7 (U-gente)
 import { levelEdges, torsoSurf, lerp3, hull, armSamples as armSamplesFn, tubeFrom as tubeFromFn } from './body.js';
 import { paintCloth, metalSheen } from './clothes.js';
 import { WEAPON_INFO } from '../catalog.js';
+import { HAND_PROPS, paintHandProp } from './handProps.js'; // V8 W2 G6: objetos na mão (copo, bandeja, ferramenta...)
 import { drawFairyWings } from './race.js';
 import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
 import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
@@ -1072,6 +1073,7 @@ function drawProp(S, A, prop, grip) {
   const up = S.pr.dir(app(A.Rw, [0, 0, 1]));
   const ang = Math.atan2(up.y, up.x) + Math.PI / 2;
   ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
+  if (HAND_PROPS[prop]) { paintHandProp(ctx, prop, S.px); ctx.restore(); return; } // V8 W2 G6: objetos novos (handProps.js)
   if (prop === 'cup') { polyFill(S, [{ x: -0.016, y: -0.03 }, { x: 0.016, y: -0.03 }, { x: 0.013, y: 0.012 }, { x: -0.013, y: 0.012 }], '#e8e2d6', 'silk'); ctx.fillStyle = '#5a2a14'; ctx.beginPath(); ctx.ellipse(0, -0.03, 0.016, 0.004, 0, 0, Math.PI * 2); ctx.fill(); }
   else if (prop === 'food') { ctx.fillStyle = '#c87a3a'; ctx.beginPath(); ctx.ellipse(0, -0.012, 0.024, 0.016, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = rgba('#fff2c0', 0.5); ctx.beginPath(); ctx.ellipse(-0.006, -0.018, 0.01, 0.005, 0.3, 0, Math.PI * 2); ctx.fill(); }
   else if (prop === 'grenade') {

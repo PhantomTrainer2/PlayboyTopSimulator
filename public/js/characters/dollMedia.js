@@ -13,6 +13,7 @@ import { hashStr } from './paint/util.js';
 import { horrorAnimFor } from './horrorAnims.js'; // V5 (W, 115): animações do monstro de terror
 import { airSignals } from './airSignals.js'; // V7 (14): rampa/ponte/degrau não é pulo
 import { applyAimPose, flashlightHand } from './aimPose.js'; // V7 (1): mira/olhar e lanterna na mão (objeto 3D)
+import { heldPose, heldFor } from './paint/handProps.js'; // V8 W2 G6: objeto na mão (copo, bandeja, vassoura...)
 import { attackAnimFor, hurtAnimFor } from './combatAnims.js'; // V7 (44): golpe por arma, reação pelo lado
 import { weaponCategory } from '../gore/config.js';
 
@@ -327,7 +328,9 @@ export class DollController {
     if (def.loop && def.speed && this.app.aim?.backOf?.(view.e.id)) frame = def.frames - 1 - frame;
     // V7 (1): mira/olhar (tronco, cabeça, braço) — código só quando há mira; entra na chave do quadro
     const aimC = this.app.aim?.codeFor?.(view, this) || '';
-    const flags = aimC ? this.flags + '|' + aimC : this.flags;
+    // V8 W2 G6: objeto na mão (estado do token ou gesto de serviço); entra na chave do quadro (aparência)
+    const heldId = this._heldFor(view.e, this.curAnim);
+    const flags = (aimC ? this.flags + '|' + aimC : this.flags) + (heldId ? '|K' + heldId : '');
     // direção relativa câmera × para onde o token olha
     camera.getWorldPosition(_v);
     const f = view.e.facing || 0;
@@ -352,9 +355,9 @@ export class DollController {
     // quadro
     // quadro atual (V5, 32: a arma fica na mão pintada — handLocal)
     const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false, aim: '' });
-    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip; HF.aim = aimC;
+    HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip; HF.aim = aimC; HF.held = heldId;
     const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, flags);
-    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC };
+    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId };
     const fullKey = key + (flip ? '|f' : '');
     if (fullKey !== this.drawnKey) {
       let e = this.svc.get(key);
@@ -375,6 +378,12 @@ export class DollController {
     if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
   }
 
+  /** V8 W2 G6: item na mão deste quadro ('' se não há; sem arma nem lanterna na mão, como no painter). */
+  _heldFor(e, anim) {
+    if (this.armed || this.flash === 'hl' || this.flash === 'hr') return '';
+    return heldFor(anim, e) || '';
+  }
+
   /**
    * Mão do quadro pintado agora (V5, 32), no plano do token em unidades do corpo: { p (palma), grip (eixo do polegar),
    * bone (punho → dedos), units, ground } — x = direita da tela, y = cima, z = para a câmera. null se ainda não pintou.
@@ -382,13 +391,15 @@ export class DollController {
   handLocal(side = 'R') {
     const H = this._hf;
     if (!H || !this.prep || !ANIMS[H.anim]) return null;
-    const ck = H.anim + '|' + H.frame + '|' + side + '|' + (H.aim || '') + '|' + this.flash;
+    const ck = H.anim + '|' + H.frame + '|' + side + '|' + (H.aim || '') + '|' + this.flash + '|' + (H.held || '');
     this._handCache ||= new Map();
     let J = this._handCache.get(ck);
     if (!J) {
       const fd = frameData(H.anim, H.frame, { armed: this.armed, D: this.prep.D }), pose = fd.pose;
       // mesma pose do quadro pintado: lanterna (braço à frente nas locomoções, painter.js) e mira (V7)
       if (((this.flash === 'hl' && side === 'L') || (this.flash === 'hr' && side === 'R')) && FLASH_LOCO.has(fd.name)) { const k2 = side === 'L' ? 'armL' : 'armR'; pose[k2] = { ...pose[k2], pitch: fd.name === 'run' ? 1.05 : 1.32, roll: 0.06, elbow: fd.name === 'run' ? 0.6 : 0.22, twist: -0.25, wrist: -0.05 }; }
+      // V8 W2 G6: mesma regra do painter.js (objeto na mão só sem arma, sem lanterna na mão e sem item próprio)
+      if (H.held && (!fd.def?.prop || fd.def.prop === 'item') && !this.armed && this.flash !== 'hl' && this.flash !== 'hr') heldPose(pose, H.held, fd.name);
       if (H.aim) applyAimPose(pose, H.aim);
       const S = solve(this.prep.D, pose)[side === 'L' ? 'armL' : 'armR'];
       J = { W: S.W, T: S.T, Rw: S.Rw };

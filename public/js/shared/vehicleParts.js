@@ -201,7 +201,14 @@ export const MAINT = {
   battery: { label: 'Recarregar bateria', icon: '🔋', kinds: ['battery'], item: null, base: 60, dur: 10, game: 'sequence' },
   brakes: { label: 'Ajustar freio', icon: '🛑', kinds: ['brakes'], item: null, base: 60, dur: 8, game: 'gauge' },
   filter: { label: 'Limpar filtro', icon: '🧽', kinds: ['airfilter', 'oilfilter'], item: null, base: 55, dur: 6, game: 'specks' },
+  // V8 (E): serviços de peça específica. item 'spare' = peça de reposição do mesmo tipo (data.partKind); item 'coolant' = galão.
+  plugs: { label: 'Trocar velas', icon: '⚡', kinds: ['plugs'], item: 'spare', base: 75, dur: 9, game: 'bolt' },
+  belt: { label: 'Trocar correia', icon: '⛓️', kinds: ['belt', 'chain'], item: 'spare', base: 75, dur: 12, game: 'bolt' },
+  tire: { label: 'Trocar pneu', icon: '🛞', kinds: ['tire'], item: 'spare', base: 70, dur: 10, game: 'bolt' },
+  coolant: { label: 'Completar arrefecimento', icon: '💧', kinds: ['coolant'], item: 'coolant', base: 70, dur: 7, game: 'gauge' },
 };
+/** Peças de reposição da biblioteca (public/js/items/library.js): partKind → rótulo. */
+export const SPARE_PARTS = Object.fromEntries(['oil', 'plugs', 'belt', 'chain', 'tire', 'brakes', 'battery', 'airfilter', 'oilfilter', 'coolant', 'radiator', 'shock', 'alt', 'fan'].map(k => [k, PART_KINDS[k]?.label || k]));
 /** Peça de reposição: pode ser trocada ou reparada com essa peça (sem o estado de fábrica). */
 export const MAINT_ACTION_IDS = Object.keys(MAINT);
 

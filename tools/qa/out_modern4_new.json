@@ -1,0 +1,100 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "cfg": {
+   "MAP": "japan-modern",
+   "SIZE": "medium",
+   "SEED": 4,
+   "Q": "media",
+   "NPCS": 20,
+   "TAG": "new"
+  },
+  "scene": {
+   "createMs": 32417,
+   "viewsMs": 32417,
+   "genMs": 352,
+   "n": 3821,
+   "tokens": 20,
+   "center": [
+    -29.581850000000003,
+    -5.290450000000002
+   ],
+   "first": [
+    -29.73,
+    0.08,
+    -7.375
+   ],
+   "bounds": 242.5,
+   "longFrames": 131,
+   "worstFrame": 1414
+  },
+  "cams": {
+   "top": {
+    "fps": 40.8,
+    "p50": 24.5,
+    "p95": 39.3,
+    "worst": 49.1,
+    "cpu50": 23.5,
+    "cpu95": 37.6,
+    "gpu50": 10.6,
+    "gpu95": 22.18,
+    "calls": 396,
+    "tris": 202505,
+    "programs": 228,
+    "geometries": 1035,
+    "textures": 252,
+    "heapMB": 254,
+    "frames": 181
+   },
+   "mid": {
+    "fps": 24,
+    "p50": 41.6,
+    "p95": 64.8,
+    "worst": 80.9,
+    "cpu50": 40.3,
+    "cpu95": 64.2,
+    "gpu50": 16.4,
+    "gpu95": 36.26,
+    "calls": 961,
+    "tris": 261987,
+    "programs": 228,
+    "geometries": 1194,
+    "textures": 252,
+    "heapMB": 281,
+    "frames": 182
+   },
+   "street": {
+    "fps": 21.7,
+    "p50": 46,
+    "p95": 79.9,
+    "worst": 145.2,
+    "cpu50": 44.2,
+    "cpu95": 77.4,
+    "gpu50": 19.29,
+    "gpu95": 39.55,
+    "calls": 750,
+    "tris": 245466,
+    "programs": 228,
+    "geometries": 1417,
+    "textures": 255,
+    "heapMB": 231,
+    "frames": 180
+   }
+  },
+  "prof": {},
+  "meta": {
+   "q": "media",
+   "ents": 3663,
+   "shadows": true,
+   "pixelRatio": 1,
+   "dpr": 1,
+   "vw": 1600,
+   "vh": 900
+  },
+  "errors": []
+ },
+ "console": []
+}

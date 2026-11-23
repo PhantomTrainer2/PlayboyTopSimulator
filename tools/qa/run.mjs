@@ -8,6 +8,29 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(path.join(here, 'package.json'))('patchright');
 const [base, scriptPath, outDir = path.join(here, 'out')] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
+// Limite de recursos: só UM teste de navegador por vez em todo o computador (vários agentes rodam em paralelo).
+// Trava por pasta (tools/qa/out/.browser.lock) com o pid do dono; trava de processo morto é retomada. QA_NOLOCK=1 desliga.
+import { mkdirSync as _mk, writeFileSync as _wf, readFileSync as _rf, rmSync as _rm, existsSync as _ex } from 'node:fs';
+const lockDir = path.join(here, 'out', '.browser.lock');
+async function takeLock() {
+  if (process.env.QA_NOLOCK === '1') return;
+  mkdirSync(path.join(here, 'out'), { recursive: true });
+  const t0 = Date.now(); let warned = false;
+  for (;;) {
+    try { _mk(lockDir); _wf(path.join(lockDir, 'pid'), String(process.pid)); break; }
+    catch {
+      let alive = false;
+      try { const pid = Number(_rf(path.join(lockDir, 'pid'), 'utf8')); if (pid) { process.kill(pid, 0); alive = true; } } catch { }
+      let old = false; try { old = Date.now() - (await import('node:fs')).statSync(lockDir).mtimeMs > 40 * 60 * 1000; } catch { }
+      if (!alive || old) { try { _rm(lockDir, { recursive: true, force: true }); } catch { } continue; }
+      if (!warned) { console.error('[run] aguardando a vez (outro teste de navegador está rodando; limite de recursos)...'); warned = true; }
+      await new Promise(r => setTimeout(r, 2000 + Math.random() * 2000));
+    }
+  }
+  const free = () => { try { if (_rf(path.join(lockDir, 'pid'), 'utf8') === String(process.pid)) _rm(lockDir, { recursive: true, force: true }); } catch { } };
+  process.on('exit', free); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { free(); process.exit(1); });
+}
+await takeLock();
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

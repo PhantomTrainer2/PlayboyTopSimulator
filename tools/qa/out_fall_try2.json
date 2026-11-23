@@ -1,0 +1,30 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "n": 866,
+  "on": {
+   "label": "fall-on",
+   "calls": 510.7,
+   "particlesMax": 34,
+   "particlesAvg": 32.8,
+   "programs": 226,
+   "ents": 823,
+   "noLeaves": false
+  },
+  "off": {
+   "label": "fall-off",
+   "calls": 504.9,
+   "particlesMax": 1,
+   "particlesAvg": 0.3,
+   "programs": 226,
+   "ents": 823,
+   "noLeaves": true
+  }
+ },
+ "console": [
+  "[error] The AudioContext encountered an error from the audio device or the WebAudio renderer."
+ ]
+}

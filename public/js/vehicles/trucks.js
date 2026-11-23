@@ -41,10 +41,13 @@ export function buildTruck(kind = 'box', p = {}) {
   const pm = (parent, g, m, ...at) => { const o = P(parent, g, m, ...at); if (m === paint) parts.paintMeshes.push(o); return o; };
   const K = n => `trk:${kind}:${L}:${W}:` + n; // chave do cache de geometria (cada caminhão tem medidas próprias)
 
+  // V8 (E): capô = frente da cabine (bloco sólido com a grade e o logo). Sem rotação: some ao abrir e o motor diesel aparece.
+  const hood = part(root, 'hood');
+  parts.hood = hood;
   // ---------------- cabine (oca)
-  pm(body, extrude(K('cabF'), [[zD1, y0], [zF - 0.06, y0], [zF - 0.01, y0 + 0.2], [zF + 0.02, yB], [zD1, yB]], -hw, hw, { bevel: 0.05 }), paint);
+  pm(hood, extrude(K('cabF'), [[zD1, y0], [zF - 0.06, y0], [zF - 0.01, y0 + 0.2], [zF + 0.02, yB], [zD1, yB]], -hw, hw, { bevel: 0.05 }), paint);
   pm(body, extrude(K('cabR'), [[zC, y0], [zD0, y0], [zD0, yB], [zC, yB]], -hw, hw, { bevel: 0.05 }), paint);
-  P(body, box(W - 0.12, 0.06, zD1 - zD0 + 0.04), M.fabric('#262626'), 0, yFl, (zD0 + zD1) / 2);
+  P(hood, box(W - 0.12, 0.06, zD1 - zD0 + 0.04), M.fabric('#262626'), 0, yFl, (zD0 + zD1) / 2); // V8 (E): tapete no capô: some ao abrir (o motor fica sob ele)
   pm(body, extrude(K('cabRW'), [[zC, yB - 0.02], [zC + 0.1, yB - 0.02], [zC + 0.1, yR - 0.06], [zC, yR - 0.1]], -hw, hw, { bevel: 0.03 }), paint);
   for (const s of [1, -1]) pm(body, extrude(K('cabQ') + s, [[zC + 0.08, yB - 0.02], [zD0, yB - 0.02], [zD0, yR - 0.06], [zC + 0.08, yR - 0.06]], s > 0 ? hw - 0.06 : -hw, s > 0 ? hw : -hw + 0.06, { bevel: 0.02 }), paint);
   pm(body, rbox(W, 0.14, D + 0.06, 0.07), paint, 0, yR - 0.02, zF - D / 2 - 0.02);
@@ -61,9 +64,9 @@ export function buildTruck(kind = 'box', p = {}) {
   P(body, rbox(W - 0.14, 0.05, 0.05, 0.02), M.rubber(), 0, yR - 0.14, wsZ(yR - 0.14) + 0.01);
   P(body, rbox(W - 0.1, 0.06, 0.32, 0.02), M.plastic('#2a2b2f'), 0, yR + 0.02, zF + 0.1, 0.12, 0, 0); // quebra-sol
   // frente: grade, logotipo, para-choque, faróis
-  P(body, rbox(W - 0.5, 0.48, 0.05, 0.02), dark, 0, 1.55, zF + 0.035);
-  for (let i = 0; i < 5; i++) P(body, box(W - 0.56, 0.025, 0.02), M.plastic('#3a3b3f'), 0, 1.36 + i * 0.09, zF + 0.065).castShadow = false;
-  P(body, plane(0.7, 0.16), M.tex('trk-logo', textTex('trk-logo', 'VTT', { color: '#e8e8e8', font: 'bold 96px sans-serif', w: 256, h: 64 }), { transparent: true }), 0, 1.86, zF + 0.04);
+  P(hood, rbox(W - 0.5, 0.48, 0.05, 0.02), dark, 0, 1.55, zF + 0.035);
+  for (let i = 0; i < 5; i++) P(hood, box(W - 0.56, 0.025, 0.02), M.plastic('#3a3b3f'), 0, 1.36 + i * 0.09, zF + 0.065).castShadow = false;
+  P(hood, plane(0.7, 0.16), M.tex('trk-logo', textTex('trk-logo', 'VTT', { color: '#e8e8e8', font: 'bold 96px sans-serif', w: 256, h: 64 }), { transparent: true }), 0, 1.86, zF + 0.04);
   P(body, rbox(W + 0.02, 0.36, 0.32, 0.06), M.plastic('#55585e'), 0, 0.66, zF + 0.04);
   P(body, rbox(W - 0.4, 0.06, 0.12, 0.02), trim, 0, 0.47, zF + 0.1);
   const head = part(root, 'lamp-head');
@@ -253,6 +256,9 @@ export function buildTruck(kind = 'box', p = {}) {
     type: 'car', truck: true, body: kind, seats,
     doorLabels: ['porta do motorista', 'porta do carona'],
     trunkLabel: kind === 'box' ? 'portas do baú' : kind === 'dump' ? 'caçamba' : 'tampa da carroceria',
+    // V8 (E): motor diesel de caminhão sob a cabine (capô 'hideOnly': a frente da cabine some ao abrir)
+    // interior (painel e bancos) fica entre a câmera e o motor: some com a visão aberta (corte da cabine)
+    engineBay: { key: 'trk', engine: 'diesel', zc: zF - 0.6, yb: 0.95, hw, batX: hw - 0.45, batZ: zF - 0.8, batBase: 0.95, hideOnly: true, hide: ['interior'], camZ: 1.3 },
     size: [W, kind === 'box' ? 3.5 : yR + 0.1, L],
     wheelbase: S.wb, wheelR: S.r,
     headlight: [0, 0.75, zF + 0.25], lightRange: 46, lightPower: 110,

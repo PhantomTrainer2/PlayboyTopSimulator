@@ -11,6 +11,7 @@ import {
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { randomRecipe, applyOutfit, normalize } from '../characters/catalog.js';
+import { warOrderSetId } from '../characters/warOrders.js'; // V8 W2 (H): conjuntos das ordens de guerra
 import './campAssets.js';   // torre de vigia, tendas, monte de saque
 import './castleAssets.js'; // ameias, tenda de feira, alvos de treino
 import './assetsFire.js';   // fogueira e fogo de barril
@@ -34,15 +35,18 @@ const NAMES = {
 const _recipes = new Map();
 const tokenSizeOf = r => { const H = r3(r.body.height * 1.25); return [r3(H * 0.72), H]; };
 /** Receita do boneco para um papel de guerra (pool pequeno por papel/sexo: iguais compartilham o quadro pintado). */
-export function warRoleRecipe(role, fem, k = 0) {
-  const key = `${role}|${fem ? 'f' : 'm'}|${k % 3}`;
+export function warRoleRecipe(role, fem, k = 0, order = null) {
+  const key = `${role}|${fem ? 'f' : 'm'}|${k % 3}${order ? '|' + order : ''}`;
   let r = _recipes.get(key);
   if (r) return r;
   const seed = 9100 + key.length * 977 + (k % 3) * 131 + (fem ? 17 : 0) + role.charCodeAt(0) * 7;
   r = JSON.parse(JSON.stringify(randomRecipe(seed, { era: 'guerra', base: fem ? 'fem' : 'masc' })));
-  const set = WAR_ROLE_SET[role];
+  // V8 W2 (H): ordem (warOrders.js) troca o conjunto do papel; sem ordem, o conjunto padrão de sempre (inalterado)
+  const orderRole = { soldier: 'soldier', sergeant: 'sergeant', heavy: 'heavy', officer: 'officer', sniper: 'soldier' }[role];
+  const set = order && orderRole ? warOrderSetId(order, orderRole) : WAR_ROLE_SET[role];
   if (set) r = applyOutfit(r, set, { extras: true });
   r = JSON.parse(JSON.stringify(r));
+  if (order === 'corrompida') r.feat = { ...(r.feat || {}), glow: '#b04dff' }; // V8 W2 (H): dissidência com brilho violeta nos olhos/placas
   r.name = '';
   if (role === 'beast') {
     // inimigo bestial: pele esverdeada, chifres pequenos, presas grandes, placas na pele e brilho nos olhos (só pintura)

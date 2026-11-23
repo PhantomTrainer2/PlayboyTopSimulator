@@ -73,7 +73,7 @@ export function renderSettingsPanel(app, el) {
     for (const s of app.settingsSections || []) { if (s.gm && !st.isGM) continue; const box = h('details.mod-settings', h('summary', s.title)); try { s.render(box); } catch (err) { console.warn(err); } el.append(box); }
     if (st.isGM) {
       const s = st.state.settings;
-      const room = { name: st.state.name, allowPlayerUploads: s.allowPlayerUploads !== false, allowPlayerActors: s.allowPlayerActors !== false, allowPlayerTokens: s.allowPlayerTokens !== false, playersApplyDamage: s.playersApplyDamage !== false, playersApplyEffects: s.playersApplyEffects !== false, playerCustomize: s.playerCustomize !== false, playersFullUI: s.playersFullUI === true, playerPassword: '' };
+      const room = { name: st.state.name, allowPlayerUploads: s.allowPlayerUploads !== false, allowPlayerActors: s.allowPlayerActors !== false, allowPlayerTokens: s.allowPlayerTokens !== false, playersApplyDamage: s.playersApplyDamage !== false, playersApplyEffects: s.playersApplyEffects !== false, playerCustomize: s.playerCustomize !== false, playersFullUI: s.playersFullUI === true, faceV3Npc: s.faceV3Npc !== false, playerPassword: '' };
       const rform = buildForm(room, [
         { path: 'name', label: 'Nome da mesa' },
         { path: 'allowPlayerUploads', label: 'Jogadores podem enviar arquivos', type: 'checkbox' },
@@ -82,6 +82,7 @@ export function renderSettingsPanel(app, el) {
         { path: 'playersApplyDamage', label: 'Jogadores aplicam dano/cura em alvos', type: 'checkbox' },
         { path: 'playersApplyEffects', label: 'Jogadores aplicam condições em alvos', type: 'checkbox' },
         { path: 'playerCustomize', label: 'Jogadores podem personalizar seus tokens (imagem, personagem, tamanho)', type: 'checkbox' },
+        { path: 'faceV3Npc', label: 'Rostos novos (anime) nos NPCs gerados', type: 'checkbox', hint: 'Desligado: NPCs gerados novos usam o rosto clássico (fv 2). Fichas e mapas salvos não mudam' },
         { path: 'playerPassword', label: 'Nova senha da mesa (vazio = sem senha)' },
       ], (path, value) => {
         if (path === 'name') app.socket.request('room.settings', { name: value });

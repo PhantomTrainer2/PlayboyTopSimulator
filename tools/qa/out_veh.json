@@ -1,0 +1,100 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "progsStart": 97,
+  "progsEnd": 126,
+  "newProgsAfterTank": 0,
+  "rows": [
+   {
+    "id": "veh:war-tank",
+    "label": "Tanque de guerra",
+    "meshes": 2,
+    "tris": 624,
+    "materials": 1,
+    "seats": 2,
+    "type": "car",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 29,
+    "sizeOk": true
+   },
+   {
+    "id": "veh:war-walker",
+    "label": "Andador de guerra",
+    "meshes": 5,
+    "tris": 184,
+    "materials": 1,
+    "seats": 1,
+    "type": "car",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 0,
+    "sizeOk": true
+   },
+   {
+    "id": "veh:war-colossus",
+    "label": "Colosso andante",
+    "meshes": 5,
+    "tris": 184,
+    "materials": 1,
+    "seats": 2,
+    "type": "car",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 0,
+    "sizeOk": true
+   },
+   {
+    "id": "veh:war-artillery",
+    "label": "Canhão de cerco",
+    "meshes": 2,
+    "tris": 288,
+    "materials": 1,
+    "seats": 2,
+    "type": "car",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 0,
+    "sizeOk": true
+   },
+   {
+    "id": "veh:war-transport",
+    "label": "Transporte blindado",
+    "meshes": 1,
+    "tris": 316,
+    "materials": 1,
+    "seats": 4,
+    "type": "car",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 0,
+    "sizeOk": true
+   },
+   {
+    "id": "veh:war-fighter",
+    "label": "Caça de baixo custo",
+    "meshes": 1,
+    "tris": 148,
+    "materials": 1,
+    "seats": 1,
+    "type": "plane",
+    "animOk": true,
+    "animErr": "",
+    "warmErr": "",
+    "progsNew": 0,
+    "sizeOk": true
+   }
+  ],
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

@@ -193,6 +193,50 @@ def('hosp-crash-cart', {
   },
 });
 
+/** V8 (W2 D1): lençol branco sobre o paciente deitado (leito/maca): cobre do peito aos pés, com a barra azul no pé. Origem: centro do lençol, na altura do tampo. */
+def('hosp-sheet', {
+  label: 'Lençol hospitalar', category: 'Hospital', icon: '🛏️', collider: 'none', defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'pp-hospsheet', (a, k) => {
+      k.box(0.84, 0.03, 1.1, '#f4f7fa', 0, 0.015, 0);
+      k.box(0.86, 0.034, 0.1, '#7fb1d1', 0, 0.017, 0.5);
+    }, 0.5, 0.1);
+    return g;
+  },
+});
+
+/** V8 (W2 D1): berço hospitalar (pediatria e maternidade): grades laterais e colchão. Origem: no chão, frente +Z. */
+def('hosp-crib', {
+  label: 'Berço hospitalar', category: 'Hospital', icon: '🍼', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'pp-hospcrib', (a, k) => {
+      k.box(0.7, 0.08, 1.2, '#f4f1ea', 0, 0.42, 0);
+      for (const x of [-0.36, 0.36]) k.box(0.04, 0.5, 1.2, '#9ecbe6', x, 0.7, 0);
+      for (const z of [-0.6, 0.6]) k.box(0.7, 0.5, 0.04, '#9ecbe6', 0, 0.7, z);
+      for (const [x, z] of [[-0.3, -0.5], [0.3, -0.5], [-0.3, 0.5], [0.3, 0.5]]) k.box(0.05, 0.4, 0.05, '#c9ced6', x, 0.2, z);
+      k.box(0.12, 0.12, 0.02, '#fbe38e', 0.2, 0.55, 0.61);
+    }, 0.5, 0.2);
+    return g;
+  },
+});
+
+/** V8 (W2 D1): caixa de brinquedos colorida (pediatria). Origem: no chão, encosto na parede. */
+def('hosp-toybox', {
+  label: 'Caixa de brinquedos', category: 'Hospital', icon: '🧸', collider: 'box', defaults: {},
+  build: () => {
+    const g = grp();
+    CM(g, 'pp-hosptoybox', (a, k) => {
+      k.box(0.8, 0.45, 0.5, '#f4a261', 0, 0.225, 0);
+      k.box(0.82, 0.05, 0.52, '#2a9d8f', 0, 0.47, 0);
+      k.box(0.2, 0.2, 0.2, '#e63946', -0.2, 0.6, 0.05);
+      k.box(0.2, 0.2, 0.2, '#ffd23f', 0.15, 0.6, -0.05);
+    }, 0.4, 0.2);
+    return g;
+  },
+});
+
 export const HOSP_FOOTPRINTS = {
   'hosp-tv': [1.2, 0.1, 0, 'TV de sala de espera', 'none'], 'hosp-ventilator': [0.5, 0.42, 1.0, 'Respirador (UTI)'],
   'hosp-ct': [1.9, 2.3, 1.6, 'Tomógrafo'], 'hosp-xray-arm': [0.6, 1.1, 1.8, 'Raio-X (braço em C)'],
@@ -200,4 +244,5 @@ export const HOSP_FOOTPRINTS = {
   'hosp-elevator': [1.9, 1.6, 2.3, 'Elevador'], 'hosp-canopy': [2.6, 5.4, 3.2, 'Cobertura da ambulância', 'none'],
   'hosp-helipad': [7.2, 7.2, 0, 'Heliponto', 'none'], 'hosp-spot-cone': [0.8, 0.8, 0, 'Feixe do foco', 'none'],
   'hosp-crash-cart': [0.56, 0.46, 1.0, 'Carrinho de emergência'],
+  'hosp-sheet': [0.84, 1.1, 0, 'Lençol hospitalar', 'none'], 'hosp-crib': [0.7, 1.2, 0.6, 'Berço hospitalar', 'box'], 'hosp-toybox': [0.8, 0.5, 0.5, 'Caixa de brinquedos', 'box'],
 };

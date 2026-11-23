@@ -1,0 +1,28 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "n": 866,
+  "on": {
+   "label": "fall-on",
+   "calls": 121.9,
+   "particlesMax": 37,
+   "particlesAvg": 35.4,
+   "programs": 217,
+   "ents": 823,
+   "noLeaves": false
+  },
+  "off": {
+   "label": "fall-off",
+   "calls": 122.1,
+   "particlesMax": 1,
+   "particlesAvg": 1,
+   "programs": 227,
+   "ents": 823,
+   "noLeaves": true
+  }
+ },
+ "console": []
+}

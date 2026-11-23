@@ -14,10 +14,11 @@ const STAFF = {
   cook: ['svc_grill'],
   butcher: ['svc_chop'],
   cashier: ['svc_cashier'],
+  librarian: ['svc_cashier'], // V8 (D2): bibliotecária atrás do catálogo (mudança mínima e aditiva, fora do escopo D2)
   vendor: ['svc_cashier', 'svc_serve'], // V7 (W2c, 16): feirante atrás da barraca (balcão e entrega)
   pharmacist: ['svc_cashier'],
   restocker: ['svc_restock'], // V7 (W1e, 3): repositor com caixas (ciclo de pegar e prateleira)
-  cleaner: ['svc_wipe'], // V8 (Shopping 7): faxineiro passando pano (o mesmo gesto do garçom que limpa a mesa)
+  cleaner: ['svc_sweep'], // V8 (Shopping 7) / V8 W2 G6: faxineiro varrendo com a vassoura (antes: passando pano)
   mechanic: ['svc_repair', 'svc_repair', 'svc_inspect'], // V7 (X3, 42): mecânico apertando peças e olhando o motor
 };
 

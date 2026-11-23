@@ -17,10 +17,14 @@ export function airSignals(app, v, vy, speed, dt, mem, up = 1.0, down = 1.5, sta
   if (onSt) { mem.up = mem.down = 0; return mem; }
   const known = app.tokenAirborne ? app.tokenAirborne(v) : null;
   if (known === false) { mem.up = mem.down = 0; return mem; }
-  const upLim = known ? up : Math.max(up, 0.55 * speed);
-  const downLim = known ? down : Math.max(down, 0.55 * speed + 0.5);
-  mem.up = vy > upLim ? (mem.up || 0) + dt : 0;
-  mem.down = vy < -downLim ? (mem.down || 0) + dt : 0;
+  // V8-W2 F: subida de rampa/ponte é um declive — vertical proporcional à velocidade horizontal (tan ~ 0,3–0,6). Um pulo
+  // a andar sobe bem mais que isso (vy ≈ 3 m/s com ~2 m/s no chão), então o piso de 0,9 × velocidade não o esconde.
+  const incline = speed > 0.5 ? 0.9 * speed : 0;
+  const upLim = Math.max(known ? up : Math.max(up, 0.55 * speed), incline);
+  const downLim = Math.max(known ? down : Math.max(down, 0.55 * speed + 0.5), incline);
+  // histerese: um quadro de degrau (tábua) não zera o contador; ele só some devagar (sinal sustentado é que conta)
+  mem.up = vy > upLim ? (mem.up || 0) + dt : Math.max(0, (mem.up || 0) - dt * 2);
+  mem.down = vy < -downLim ? (mem.down || 0) + dt : Math.max(0, (mem.down || 0) - dt * 2);
   const need = known ? 0 : 0.1;
   mem.rising = mem.up > need;
   mem.falling = mem.down > need;

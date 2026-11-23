@@ -25,7 +25,7 @@ const EYES = {
   tired:      { s: [0.5, -0.12, 0.38, -0.2, 1], fam: 0.96, ir: 0.9,  cov: 0.38, flick: 0 },
 };
 // V7 Z: fv 2 = olhos mais separados ou mais juntos (a receita antiga usa a faixa estreita de antes)
-export const toonEyeX = f => (f.fv === 2 ? 0.37 + f.eyeSpacing * 0.2 : 0.42 + (f.eyeSpacing - 0.5) * 0.12);
+export const toonEyeX = f => (f.fv === 2 ? 0.34 + f.eyeSpacing * 0.28 :0.42 + (f.eyeSpacing - 0.5) * 0.12);
 const EYE_Y = -0.035;
 
 /** Pele: sombra em 2 tons (lado oposto à luz e embaixo da mandíbula), brilho macio, blush. Dentro do recorte da cabeça. */
@@ -40,8 +40,14 @@ export function shadeToonHead(S, HC) {
   const sideSh = Math.sign(HC.ax?.x || 1) > 0 ? 1 : -1;
   const xa = sideSh > 0 ? xl : xr, xb = sideSh > 0 ? xr : xl;
   const gs = ctx.createLinearGradient(xa, 0, xb, 0);
-  gs.addColorStop(0, rgba(TOON.skinShade, 0)); gs.addColorStop(0.5, rgba(TOON.skinShade, 0));
-  gs.addColorStop(0.78, rgba(TOON.skinShade, 0.22)); gs.addColorStop(1, rgba(TOON.skinShade, 0.5));
+  // V8 G7: sombra em 2 tons com borda mais nítida (cel): claro até 0,62, degrau suave, tom de sombra no lado escuro
+  if (HC.f.fv === 2) {
+    gs.addColorStop(0, rgba(TOON.skinShade, 0)); gs.addColorStop(0.6, rgba(TOON.skinShade, 0));
+    gs.addColorStop(0.64, rgba(TOON.skinShade, 0.26)); gs.addColorStop(0.9, rgba(TOON.skinShade, 0.4)); gs.addColorStop(1, rgba(TOON.skinShade, 0.56));
+  } else {
+    gs.addColorStop(0, rgba(TOON.skinShade, 0)); gs.addColorStop(0.5, rgba(TOON.skinShade, 0));
+    gs.addColorStop(0.78, rgba(TOON.skinShade, 0.22)); gs.addColorStop(1, rgba(TOON.skinShade, 0.5));
+  }
   ctx.save();
   ctx.globalCompositeOperation = 'multiply';
   ctx.beginPath();
@@ -320,11 +326,15 @@ function toonEye(S, HC, side, f, E, ov = null) {
   const afx = Math.abs(fxs);
   if (afx < 0.12) return;
   const fem = S.D.fem;
-  const EF = EYES[f.eyes] || EYES.almond;
+  let EF = EYES[f.eyes] || EYES.almond;
+  // V8 G (fv 2): olhos fechados/estreitos ganham íris maior e menos pálpebra por cima, para ler como olho no token (antes viravam fenda)
+  if (f.fv === 2 && EF.s[0] < 0.62) EF = { ...EF, ir: EF.ir * 1.22, cov: EF.cov * 0.6 };
   const shp = EF.s;
   // V7 (C3a4): tamanho por família (grande de anime, redondo, estreito/pequeno de ponto) e tamanho da íris
+  // V8 G7 (fv 2): olho proporcional (largura ~20% da cabeça, íris não se tocam); a família grande não passa de 1,12
   const famW = EF.fam;
-  const ew = HC.W / 2 * 0.25 * (f.fv === 2 ? 0.8 + 0.72 * f.eyeSize : 0.86 + 0.28 * f.eyeSize) * famW * (1 + 0.06 * fem) * (S.D.age > 0.7 ? 0.95 : 1) * (f.fv === 2 ? 1.2 : 1) * (ov?.ew || 1); // V7 Z: fv 2 = tamanho bem mais variado; V7 Z2: +20% de olho (leitura no token)
+  // V8 H (fv 2): meia-largura do olho limitada a 20% da meia-largura da cabeça (largura total <= 40% da meia, ~20% da cabeça)
+  const ew = f.fv === 2 ? Math.min(HC.W / 2 * 0.2, HC.W / 2 * 0.25 * (0.7 + 0.95 * f.eyeSize) * famW * (1 + 0.06 * fem) * (S.D.age > 0.7 ? 0.95 : 1) * 0.84) * (ov?.ew || 1) : HC.W / 2 * 0.25 * (0.86 + 0.28 * f.eyeSize) * famW * (1 + 0.06 * fem) * (S.D.age > 0.7 ? 0.95 : 1) * (ov?.ew || 1); // V7 Z: fv 2 = tamanho bem mais variado; V7 Z2: +20% de olho (leitura no token)
   const patched = (S.r.acc.mask.id === 'eyepatch_r' && side < 0) || (S.r.acc.mask.id === 'eyepatch_l' && side > 0);
   const outSign = Math.sign(fxs) || 1;
   featureFrame(S, HC, p, afx, outSign);
@@ -397,7 +407,8 @@ function toonEye(S, HC, side, f, E, ov = null) {
       // brilhos (grande no alto, pequeno embaixo, do mesmo lado da tela nos dois olhos)
       if (!E.dead) {
         ctx.fillStyle = 'rgba(255,255,255,0.96)';
-        ctx.beginPath(); ctx.ellipse(ix - sL * rx * 0.34, iy - ry * 0.36, Math.max(S.px * 0.8, rx * 0.3), Math.max(S.px * 0.7, ry * 0.24), -0.45 * sL, 0, Math.PI * 2); ctx.fill();
+        const bigK = f.fv === 2 ? 1.22 : 1; // V8 G4 (fv 2): brilho principal um pouco maior (olho de anime)
+        ctx.beginPath(); ctx.ellipse(ix - sL * rx * 0.34, iy - ry * 0.36, Math.max(S.px * 0.8, rx * 0.3 * bigK), Math.max(S.px * 0.7, ry * 0.24 * bigK), -0.45 * sL, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.7)';
         ctx.beginPath(); ctx.arc(ix + sL * rx * 0.36, iy + ry * 0.36, Math.max(S.px * 0.5, rx * 0.12), 0, Math.PI * 2); ctx.fill();
       }
@@ -463,7 +474,8 @@ function toonBrow(S, side, f, E, ew, shp, sexH, lw, bov = null) {
   // V7 face4 (fv 2): expressão nas sobrancelhas — raiva = V grosso e baixo; surpresa = arco alto; medo = cantos internos para cima
   const v2 = f.fv === 2;
   const angry = v2 && (E.inner || 0) < -0.3 ? 1 : 0, surp = v2 && (E.brows || 0) > 0.5 && (E.inner || 0) < 0.6 ? 1 : 0, fear = v2 && (E.inner || 0) > 0.6 && (E.brows || 0) > 0.3 ? 1 : 0;
-  const thick = (V2_BROW_THICK[style] ?? (style === 'thick' || style === 'bushy' ? 1.9 : style === 'thin' ? 0.42 : style === 'straight' ? 1.25 : 1)) * (0.75 + 0.5 * f.browThick) * (1.22 - 0.4 * fem) * (1 + 0.55 * angry) * (bov?.thick ?? 1);
+  // V8 G7 (fv 2): sobrancelha mais fina e em arco (antes grossa e colada nos olhos)
+  const thick = (V2_BROW_THICK[style] ?? (style === 'thick' || style === 'bushy' ? 1.9 : style === 'thin' ? 0.42 : style === 'straight' ? 1.25 : 1)) * (0.75 + 0.5 * f.browThick) * (1.22 - 0.4 * fem) * (v2 ? 0.9 : 1) * (1 + 0.55 * angry) * (bov?.thick ?? 1);
   const arch = (V2_BROW_ARCH[style] ?? (style === 'arched' ? 0.46 : style === 'straight' ? 0 : style === 'angled' ? 0.22 : 0.12)) * ew + surp * 0.6 * ew + (bov?.arch || 0) * ew; // V7 face5: arco alto da surpresa (era 0,32)
   const asym = (E.browAsym || 0) * (side > 0 ? 1 : -0.2);
   const lift = (-((E.brows || 0) * 0.32 + asym * 0.25) + (bov?.lift || 0)) * ew;
@@ -590,7 +602,7 @@ function toonMouth(S, HC, f, E) {
       ctx.beginPath(); ctx.moveTo(L.x, L.y); ctx.quadraticCurveTo(mL.x, mL.y, C.x, C.y); ctx.quadraticCurveTo(mR.x, mR.y, R.x, R.y); ctx.quadraticCurveTo(Lb.x + (R.x - L.x) * 0.35, Lb.y, Lb.x, Lb.y); ctx.quadraticCurveTo(Lb.x - (R.x - L.x) * 0.35, Lb.y, L.x, L.y); ctx.fill();
       ctx.fillStyle = rgba(shade(lc, -0.2), lipC ? 0.9 : 0.4);
       ctx.beginPath(); ctx.moveTo(L.x, L.y); ctx.quadraticCurveTo(lerp(L.x, pkL.x, 0.6), pkL.y, pkL.x, pkL.y); ctx.quadraticCurveTo(lerp(pkL.x, Lt.x, 0.5), Lt.y, Lt.x, Lt.y + HC.H * 0.006); ctx.quadraticCurveTo(lerp(Lt.x, pkR.x, 0.5), Lt.y, pkR.x, pkR.y); ctx.quadraticCurveTo(lerp(pkR.x, R.x, 0.4), pkR.y, R.x, R.y); ctx.quadraticCurveTo(mR.x, mR.y, C.x, C.y); ctx.quadraticCurveTo(mL.x, mL.y, L.x, L.y); ctx.fill();
-      ctx.fillStyle = rgba('#ffffff', 0.3 * vis); ctx.beginPath(); ctx.ellipse(lerp(C.x, Lb.x, 0.5) - HC.W * 0.03, lerp(C.y, Lb.y, 0.5), HC.W * 0.04, HC.H * 0.008, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = rgba('#ffffff', (S.r.face.fv === 2 ? 0.42 : 0.3) * vis); ctx.beginPath(); ctx.ellipse(lerp(C.x, Lb.x, 0.5) - HC.W * 0.03, lerp(C.y, Lb.y, 0.5), HC.W * 0.04, HC.H * 0.008, 0, 0, Math.PI * 2); ctx.fill();
     } else {
       // lábio de baixo sugerido (sombra curta)
       const a = HC.surf(-mw * 0.32, my - 0.045, z), b = HC.surf(mw * 0.32, my - 0.045, z), c = HC.surf(0, my - 0.055, z + 0.01);
@@ -648,7 +660,7 @@ function toonAge(S, HC, E) {
 }
 
 // ---------------------------------------------------------------- barba/bigode (formas chapadas com sombra em 2 tons)
-function toonFacialHair(S, HC) {
+export function toonFacialHair(S, HC) {
   const { ctx } = S;
   const kind = S.r.hair.facial;
   if (!kind || kind === 'none' || HC.cos < -0.4) return;
@@ -686,7 +698,14 @@ function toonFacialHair(S, HC) {
     for (const p of bottom.L.slice().reverse()) ctx.lineTo(p.x, p.y);
     ctx.closePath();
     const sa = kind === 'stubble_light' ? 0.15 : 0.26;
-    ctx.fillStyle = rgba(tone, sa); ctx.fill();
+    if (HC.f.fv === 2) {
+      // V8 G7 (fv 2): a barba por fazer some aos poucos a partir da bochecha (antes a borda reta de cima formava uma faixa)
+      const t0 = HC.surf(0, -0.02, 0.02), t1 = HC.surf(0, -0.36, 0.02);
+      const sg = ctx.createLinearGradient(0, t0.y, 0, t1.y);
+      sg.addColorStop(0, rgba(tone, 0)); sg.addColorStop(0.45, rgba(tone, sa * 0.35)); sg.addColorStop(1, rgba(tone, sa));
+      ctx.fillStyle = sg;
+    } else ctx.fillStyle = rgba(tone, sa);
+    ctx.fill();
     const mu = [HC.surf(-0.34, -0.28, 0.05), HC.surf(0, -0.225, 0.08), HC.surf(0.34, -0.28, 0.05), HC.surf(0, -0.27, 0.08)];
     ctx.beginPath(); roundedPoly(ctx, mu, true); ctx.fillStyle = rgba(tone, sa * 0.92); ctx.fill();
     ctx.restore();

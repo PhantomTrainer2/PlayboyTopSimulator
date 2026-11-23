@@ -25,6 +25,7 @@ import { BURN_U, BURN_GLSL } from './burn.js';
 import { patchHoleShader, holeDepthMaterial, holeAtCPU, waterCoverAt } from './waterHoles.js';
 import { noPointShadow } from './optimize.js';
 import { h as el } from '../ui/dom.js';
+import { vcol } from '../build/kit3d.js'; // V8 (B2): material de cor por vértice já usado pelas flores de campo (mesmo programa)
 
 const TILE = 32;
 const BASE_H = 0.2;           // altura normalizada do "chão" (y ≈ 0)
@@ -559,6 +560,7 @@ export class TerrainView {
     this._ngInit();
     const n = Math.max(1, Math.ceil(this.size / CHUNK));
     this.chunkSize = this.size / n; this.chunksPerSide = n;
+    this._buildFlowerPatches(this.grassCfg.flowerPatches); // V8 (B2): clareiras de flores (só se o mapa mandar)
     if (!this.grassCfg.enabled || !(this.grassCfg.density > 0)) return;
     const terr = { heightTex: this.heightTex, splatTex: this.splatTex, tMin: this.tMin, tSize: this.tSize, hRange: this.hRange, hOffset: this.hOffset };
     const gc = this.grassCfg;
@@ -569,6 +571,85 @@ export class TerrainView {
     // blocos perto do foco já na construção (o resto entra aos poucos no tick)
     const cam = this.ctx?.engine?.camera?.position;
     if (cam) this._grassScan(cam, 64);
+  }
+
+  // ---------------------------------------------------------------- manchas de flores no solo (V8 B2)
+  /** Clareiras de flores no chão. list = [{ x, z, r, colors: [hex] }] (vem de grass.flowerPatches; ausente = nada).
+   *  Uma malha só para todas as manchas (1 desenho): leque colorido no chão (de cima, vira mancha) + flores com caule
+   *  e cabeça (de perto). Cor por vértice, material MeshStandard igual ao das flores de campo (mesmo programa).
+   *  Só onde há grama (máscara > 50 %, camada de grama, sem água, buraco ou área sem grama). */
+  _buildFlowerPatches(list) {
+    this._disposeFlowerPatches();
+    if (!Array.isArray(list) || !list.length) return;
+    const pos = [], col = [], nor = [];
+    const GRASS = new THREE.Color(this.grassCfg?.color || '#4c7a31'), STEM = new THREE.Color('#3d6b2a');
+    const V = (q, c) => [q[0], q[1], q[2], c.r, c.g, c.b];
+    const emit = v => { pos.push(v[0], v[1], v[2]); col.push(v[3], v[4], v[5]); nor.push(0, 1, 0); };
+    // triângulos nos dois sentidos: a malha aparece de qualquer lado sem material de face dupla
+    const tri = (a, b, c) => { emit(a); emit(b); emit(c); emit(a); emit(c); emit(b); };
+    const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+    for (const p of list) {
+      const cx = +p.x, cz = +p.z, R0 = Math.min(9, Math.max(2, +p.r || 5));
+      if (!this._flowerSpotOk(cx, cz)) continue; // centro sem grama (estrada, água, casa): pula a mancha inteira
+      const cols = (p.colors?.length ? p.colors : ['#ff2a1a']).map(h => new THREE.Color(h));
+      const at = (rr, a, y0) => { const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr; return [x, (this.surfaceHeightAt(x, z) ?? 0) + y0, z]; };
+      // leque em 3 anéis: miolo na cor-base da mancha, anel médio com a cor do setor misturada com grama, borda = grama
+      // (cores graduais: sem listras de setor fortes)
+      const SEG = 16, r1 = R0 * 0.4, r2 = R0 * 0.75, base = cols[0];
+      for (let s = 0; s < SEG; s++) {
+        const a0 = s / SEG * Math.PI * 2, a1 = (s + 1) / SEG * Math.PI * 2;
+        const cm = new THREE.Color().copy(cols[s % cols.length]).lerp(GRASS, 0.35);
+        const p0 = at(0, 0, 0.035), q1a = at(r1, a0, 0.035), q1b = at(r1, a1, 0.035), q2a = at(r2, a0, 0.035), q2b = at(r2, a1, 0.035), q3a = at(R0, a0, 0.035), q3b = at(R0, a1, 0.035);
+        tri(V(p0, base), V(q1a, base), V(q1b, base));
+        quad(V(q1a, base), V(q2a, cm), V(q2b, cm), V(q1b, base));
+        quad(V(q2a, cm), V(q3a, GRASS), V(q3b, GRASS), V(q2b, cm));
+      }
+      // flores: caule fino + cabeça (losango visto de cima) + faixa vertical (visto de lado); posições deterministas
+      let sd = (Math.floor(cx * 97 + cz * 31) >>> 0) % 2147483646 + 1;
+      const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const nF = Math.min(70, Math.round(R0 * R0 * 1.6));
+      for (let k = 0, t = 0; k < nF && t < nF * 4; t++) {
+        const d = Math.sqrt(rnd()) * R0 * 0.92, b = rnd() * Math.PI * 2;
+        const x = cx + Math.cos(b) * d, z = cz + Math.sin(b) * d;
+        if (!this._flowerSpotOk(x, z)) continue;
+        k++;
+        const y0 = this.surfaceHeightAt(x, z) ?? 0;
+        const hgt = 0.26 + rnd() * 0.16, yaw = rnd() * Math.PI, fc = cols[(rnd() * cols.length) | 0];
+        const hx = Math.cos(yaw) * 0.012, hz = Math.sin(yaw) * 0.012;
+        quad(V([x - hx, y0, z - hz], STEM), V([x + hx, y0, z + hz], STEM), V([x + hx, y0 + hgt, z + hz], STEM), V([x - hx, y0 + hgt, z - hz], STEM));
+        const hy = y0 + hgt + 0.02, hr = 0.05 + rnd() * 0.02, ex = Math.cos(yaw + Math.PI / 2) * hr, ez = Math.sin(yaw + Math.PI / 2) * hr;
+        quad(V([x - hr, hy, z], fc), V([x, hy, z - hr], fc), V([x + hr, hy, z], fc), V([x, hy, z + hr], fc));
+        quad(V([x - ex, hy - hr * 0.7, z - ez], fc), V([x + ex, hy - hr * 0.7, z + ez], fc), V([x + ex, hy + hr * 0.7, z + ez], fc), V([x - ex, hy + hr * 0.7, z - ez], fc));
+      }
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, vcol(0.9, 0)); // compartilhado: não é descartado com a malha
+    mesh.name = 'flowerPatches'; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noAO = true;
+    this.patchMesh = mesh;
+    this.root.add(mesh);
+  }
+
+  /** Ponto onde cabe flor: grama na máscara (não cortada), camada de grama, fora de água, buraco e áreas sem grama. */
+  _flowerSpotOk(x, z) {
+    const st = this.step, R = this.res;
+    const si = clampN(Math.round((x - this.minX) / st), 0, R - 1) + clampN(Math.round((z - this.minZ) / st), 0, R - 1) * R;
+    if (this.gmask[si] / G_DEF < 0.5) return false;
+    if (this._layerWeightAt(x, z, 0) < 0.5) return false;
+    if (this._ng?.length && this._ng.some(q => noGrassHit(q, x, z))) return false;
+    const gy = this.surfaceHeightAt(x, z) ?? 0;
+    return !holeAtCPU(x, z, gy) && !waterCoverAt(x, z, gy);
+  }
+
+  _disposeFlowerPatches() {
+    if (!this.patchMesh) return;
+    this.patchMesh.removeFromParent();
+    this.patchMesh.geometry.dispose();
+    this.patchMesh = null;
   }
 
   /** Bloco de grama ativo (malha do estoque ou nova) e preenchido. */
@@ -664,6 +745,7 @@ export class TerrainView {
     const prev = this.grassCfg || {};
     const next = { ...prev, ...gs };
     const rebuild = next.enabled !== prev.enabled || next.density !== prev.density || (next.flowers > 0) !== (prev.flowers > 0);
+    if (!rebuild && next.flowerPatches !== prev.flowerPatches) this._buildFlowerPatches(next.flowerPatches); // V8 (B2)
     if (rebuild || !this.grassMat) { this._buildGrass(next); return; }
     this.grassCfg = next;
     const look = { color: next.color, height: next.height, wind: next.wind, variance: next.colorVariance, width: next.width, flowerColors: next.flowerColors };
@@ -1078,6 +1160,7 @@ export class TerrainView {
 
   // ---------------------------------------------------------------- descarte
   _disposeGrass() {
+    this._disposeFlowerPatches();
     for (const ch of this.gch?.values() || []) { ch.mesh.removeFromParent(); ch.mesh.geometry.dispose(); if (ch.flower) { ch.flower.removeFromParent(); ch.flower.geometry.dispose(); } }
     for (const p of this._gPool || []) { p.mesh.geometry.dispose(); p.flower?.geometry.dispose(); }
     this.gch = new Map();

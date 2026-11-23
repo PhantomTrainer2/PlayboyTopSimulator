@@ -63,9 +63,9 @@ function alleyDecor(al, ctx, H, floorY) {
 // (12 degraus de 0,45 m) na calçada, a 1,5 m além da borda da rua; as escadas e os pilares ficam fora da pista.
 // Ficam fora do trecho mais longo (o monotrilho passa lá) e ≥ 10 m de cruzamentos. Ocupação: ctx.occ + quadras.
 // Pura (sem three): roda no Node; usa RNG próprio ('walkway-'+semente), não mexe no RNG do mapa.
-export function planWalkways(ctx, { segs, blocks, built, max = 4, seedKey = 'map' }) {
-  const G = makeRng('walkway-' + seedKey);
-  const WP = { w: 2, h: 5.4, setback: 1.5, S: 4.8 };
+export function planWalkways(ctx, { segs, blocks, built, max = 4, seedKey = 'map', w = 2, key = 'walkway-', S = 4.8 }) {
+  const G = makeRng(key + seedKey); // W2-D: estações usam outra semente (não mexe no RNG das passarelas)
+  const WP = { w, h: 5.4, setback: 1.5, S };
   const roads = (segs || []).filter(s => s && !s.river && s.b - s.a > 40);
   const longest = roads.filter(s => s.w > 12).sort((p, q) => (q.b - q.a) - (p.b - p.a))[0];
   const blockers = [...built.map(p => p.rect).filter(Boolean), ...blocks.flatMap(b => b.used || []), ...(ctx.occ || [])];
@@ -101,7 +101,9 @@ export function planWalkways(ctx, { segs, blocks, built, max = 4, seedKey = 'map
  */
 export function walkPlanFor(ctx, args) {
   // __cyNoWalk: A/B de orçamento (sem passarelas, escadas e barracas reservadas); não muda o RNG do mapa
-  if (!ctx.__walk) ctx.__walk = globalThis.__cyNoWalk ? [] : planWalkways(ctx, args);
+  if (!ctx.__walk) {
+    ctx.__walk = globalThis.__cyNoWalk ? [] : planWalkways(ctx, args);
+  }
   return ctx.__walk;
 }
 /** Reserva, em cada quadra que o vão da passarela toca, a caixa dela (para o preenchimento não ocupar a escada). */
@@ -160,6 +162,8 @@ const REGIONS = ['corp', 'neon', 'docks', 'industrial', 'favela', 'ruins'];
 const EDGE = new Set(['docks', 'industrial', 'favela', 'ruins']);
 const FACE_ROT = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 };
 
+const FX_COLS = ['#00e5ff', '#ff2fb0', '#ffd23f', '#ff8a1f', '#b6ff00', '#2bffb8'];
+const FX_SUB = { corp: [0, 5], neon: [1, 2], docks: [3, 2], industrial: [3], favela: [4, 2], ruins: [3, 1] };
 /** Região do bloco: centro = corporativo; anel do meio = neon; borda = um dos quatro setores (docas, industrial, favela, ruínas). */
 export function cyberRegion(b, maxDist) {
   const rel = b.dist / Math.max(1, maxDist);
@@ -269,7 +273,104 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
     if (R.chance(0.2) && r.x1 - r.x0 > 2.2 && r.z1 - r.z0 > 2.2) { H.item(left.part, r3(cx), floorY, r3(cz), R.range(0, 6.28), {}); nP++; }
   }
   if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, cs: [left.col, ALLEY_C], t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
+  // (C) W2-C: letreiros emissivos por região, por último (sem tocar a ocupação das fases anteriores)
+  // (A2) W2-C: letreiros emissivos por região (sem luz real). Peça = entidade 'cy-fx-part' (fundida por mergeFx). Ocupa a área.
+  const FX_N = globalThis.__cyNoFx ? 0 : ({ corp: 2, neon: 4, docks: 2, industrial: 1, favela: 2, ruins: 1 }[region] || 1);
+  // paleta compartilhada de 6 cores (cada cor = um material = uma chamada de desenho no mapa todo); cada região usa a sua
+  const fxCol = FX_SUB[region].map(i => FX_COLS[i]);
+  const G = makeRng('fx-' + b.i + ',' + b.j); // W2-C: semente própria (o RNG R do mapa não muda)
+  const mine = [];
+  for (let t = 0, k = 0; t < 30 && k < FX_N; t++) {
+    const w = G.range(1.8, 3.0), h = G.range(0.9, 1.6), turn = G.chance(0.5);
+    const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
+    const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
+    const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
+    if (!clear(r, 0) || mine.some(q => overlap(q, r))) continue;
+    k++; nL++; mine.push(r); // (fica por último: não ocupa nada que as fases anteriores já usaram)
+    const y = G.range(1.6, 2.6);
+    ctx.ents.push(createEntity('prop', { name: 'Letreiro', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: r3(h) }, position: [r3(x), r3(y), r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
+  }
+  // V8 (Cyber 9, item 4): holograma plano (chance 0,5) e faixa de LED rente ao lote (chance 0,7). Vão como peças
+  // 'cy-fx-part' com kind (1 holograma, 2 LED) no mesmo objeto de letreiros: nenhuma entidade nova. Sem luz real.
+  if (!globalThis.__cyNoLed && I.x1 - I.x0 > 4 && I.z1 - I.z0 > 4) {
+    if (G.chance(0.5)) {
+      const w = G.range(1.6, 2.6), h = G.range(1.2, 2.0), turn = G.chance(0.5);
+      const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
+      const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
+      const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
+      if (clear(r, 0) && !mine.some(q => overlap(q, r))) {
+        mine.push(r); nL++;
+        ctx.ents.push(createEntity('prop', { name: 'Holograma', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: r3(h), kind: 1 }, position: [r3(x), r3(G.range(2.6, 3.6)), r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
+      }
+    }
+    if (G.chance(0.7)) {
+      const w = G.range(3, 5), turn = G.chance(0.5);
+      const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
+      const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
+      const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
+      if (clear(r, 0) && !mine.some(q => overlap(q, r))) {
+        mine.push(r); nL++;
+        ctx.ents.push(createEntity('prop', { name: 'Faixa de LED', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: 0.12, kind: 2 }, position: [r3(x), 0.3, r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
+      }
+    }
+  }
   const rep = { region, lots: nL, floors: nF, parts: nP, alley: alley ? 1 : 0, cover: Math.round(lotCover(b) * 1000) / 1000 };
   ctx.report?.push({ type: b.type || 'livre', region, dist: r3(b.dist), ...rep });
   return rep;
+}
+
+/**
+ * W2-C: junta os letreiros emissivos ('cy-fx-part', um por peça) de cada região num só objeto 'pack:cy-blockfx'
+ * (uma entidade por região, geometria fundida por cor). Sem luz real. Chamado em genCyberV6 (themeCity.js).
+ */
+export function mergeFx(ents) {
+  const groups = new Map(), out = [];
+  for (const e of ents) {
+    if (!(e.kind === 'prop' && e.primitive === 'cy-fx-part')) { out.push(e); continue; }
+    const k = 'all'; // uma entidade para o mapa todo: cada cor vira uma malha (6 no máximo)
+    if (!groups.has(k)) groups.set(k, { cs: [], items: [] });
+    const g = groups.get(k);
+    let ci = g.cs.indexOf(e.params.c); if (ci < 0) { ci = g.cs.length; g.cs.push(e.params.c); }
+    g.items.push(r3(e.position[0]), r3(e.position[1]), r3(e.position[2]), r3(e.params.w), r3(e.params.h), r3(e.rotation[1]), ci, e.params.kind | 0); // kind: 0 letreiro, 1 holograma, 2 LED
+  }
+  for (const [region, g] of groups) out.push(createEntity('prop', { name: 'Letreiros', primitive: 'pack:cy-blockfx', params: { items: g.items, cs: g.cs }, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
+  return out;
+}
+
+/**
+ * W2-D: estações do metrô elevado, planejadas DEPOIS de todo o mapa (genCyberV6): não entram na ocupação de nenhuma fase,
+ * então o resto do mapa fica igual (teste A/B: a ocupação extra mudava os carros e objetos sorteados depois).
+ * Estação = plataforma de 4 m sobre a rua (mesma convenção de colisão da passarela), só em avenidas, com folga de
+ * 1 m de objetos e paredes. Usa semente própria. Devolve as entidades cy-station (trem animado no cliente).
+ */
+export function stationsAfter(ents, segs, seedKey, max) {
+  if (!max || globalThis.__cyNoStation) return [];
+  const G = makeRng('station-post-' + seedKey);
+  const S = 4.8, out = [], placed = [];
+  const walls = ents.filter(e => e.kind === 'wall' && Array.isArray(e.a) && Array.isArray(e.b));
+  const objs = ents.filter(e => Array.isArray(e.position) && (e.kind === 'token' || (e.kind === 'prop' && !/floor|puddle|cy-fx|cy-walkway|cy-station/.test(e.primitive || ''))));
+  const roads = (segs || []).filter(s => s && !s.river && s.b - s.a > 40 && s.w >= 8);
+  const hit = (box, pad) => {
+    for (const w of walls) {
+      const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.5));
+      for (let i = 0; i <= n; i++) { const x = w.a[0] + dx * i / n, z = w.a[1] + dz * i / n; if (x > box.x0 - pad && x < box.x1 + pad && z > box.z0 - pad && z < box.z1 + pad) return true; }
+    }
+    for (const o of objs) { const p = o.position; if (p[0] > box.x0 - pad && p[0] < box.x1 + pad && p[2] > box.z0 - pad && p[2] < box.z1 + pad) return true; }
+    return false;
+  };
+  const sorted = roads.slice().sort((p, q) => (q.b - q.a) - (p.b - p.a));
+  for (let t = 0; t < 400 && out.length < max; t++) {
+    const s = sorted[Math.floor(G.range(0, Math.min(sorted.length, 6)))] || sorted[0]; if (!s) break;
+    const along = s.axis === 'x';
+    const u = s.a + 14 + G.range(0, Math.max(1, (s.b - s.a) - 28));
+    const D = s.w + 3, L = D + 2 * S;
+    if (roads.some(q => q.axis !== s.axis && Math.abs(q.c - u) < q.w / 2 + 10 && q.a < s.c + 1 && q.b > s.c - 1)) continue;
+    const box = along ? { x0: u - 2, x1: u + 2, z0: s.c - L / 2, z1: s.c + L / 2 } : { x0: s.c - L / 2, x1: s.c + L / 2, z0: u - 2, z1: u + 2 };
+    if (placed.some(q => q.x0 < box.x1 + 10 && q.x1 > box.x0 - 10 && q.z0 < box.z1 + 10 && q.z1 > box.z0 - 10)) continue;
+    if (hit(box, 1.0)) continue;
+    placed.push(box);
+    const x = along ? u : s.c, z = along ? s.c : u, rot = along ? 0 : Math.PI / 2;
+    out.push(createEntity('prop', { name: 'Estação do metrô', primitive: 'pack:cy-station', params: { h: 5.4, D: r3(D) }, position: [r3(x), 0.065, r3(z)], rotation: [0, r3(rot), 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+  }
+  return out;
 }

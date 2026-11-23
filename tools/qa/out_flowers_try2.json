@@ -1,0 +1,21 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "patches": 8,
+  "p0": [
+   45.123,
+   0.010000011175870904,
+   42.399
+  ],
+  "n": 866,
+  "shots": [
+   "overview",
+   "patch_top",
+   "patch_near"
+  ]
+ },
+ "console": []
+}

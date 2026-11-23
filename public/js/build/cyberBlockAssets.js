@@ -5,7 +5,7 @@
 import { registerPrimitive } from '../engine/primitives.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PI, glow, M, grp, CM, box, cyl, sph, geo, mat, rng } from './kit3d.js';
+import { PI, glow, M, grp, CM, box, cyl, sph, geo, mat, rng, std, part, finishStatic } from './kit3d.js';
 
 const def = (id, d) => registerPrimitive('pack:' + id, { category: 'Cyberpunk', collider: 'box', ...d, label: d.label, icon: d.icon });
 const GLOW = (c, i = 2) => glow(c, i, '#111111');
@@ -330,7 +330,8 @@ def('cy-puddles', {
   build: p => {
     const g = grp(); const r = Array.isArray(p.r) ? p.r : [];
     const pg = geo('cpuddleg', () => { const sh = new THREE.Shape(); const rr0 = rng(3); for (let i = 0; i <= 14; i++) { const a = (i / 14) * PI * 2, rr = 0.5 * (0.7 + rr0() * 0.35); i ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } const sg = new THREE.ShapeGeometry(sh); sg.rotateX(-PI / 2); return sg; });
-    const m = mat('cpuddle', () => new THREE.MeshStandardMaterial({ color: '#0a0d14', roughness: 0.04, metalness: 0.85, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+    // V8 (Cyber 9, item 4): a poça "reflete" o neon com brilho emissivo tingido (sem luz real e sem malha nova)
+    const m = mat('cpuddle', () => new THREE.MeshStandardMaterial({ color: '#0a0d14', roughness: 0.04, metalness: 0.85, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, emissive: globalThis.__cyNoRefl ? '#000000' : '#2a0a33', emissiveIntensity: 1 }));
     const parts = [], q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), mtx = new THREE.Matrix4(), E = new THREE.Euler();
     for (let i = 0; i + 3 < r.length; i += 4) {
       const s = +r[i + 2] || 2;
@@ -343,3 +344,68 @@ def('cy-puddles', {
 });
 
 export const CY_BLOCK_PRIMS = ['cy-container', 'cy-hydro', 'cy-tank', 'cy-chimney', 'cy-pipes', 'cy-crane', 'cy-shack', 'cy-lona', 'cy-rubble', 'cy-shell', 'cy-antenna', 'cy-dish', 'cy-heli', 'cy-fire-escape', 'cy-floors', 'cy-walkway', 'cy-cat', 'cy-rat'];
+
+// W2-D (metrô): estação elevada de 4 m de plataforma, sobre a rua, com escadas sólidas nas duas pontas (mesma convenção
+// de colisão da passarela: tabuleiro andável, escadas e guarda-corpos com segmentos) e um trem que atravessa por cima,
+// animado no cliente (uma malha de carro + um filete; sem luz real). Trem e estação são um Group por estação.
+const ST = { w: 4, h: 5.4, n: 12, t: 0.4 };
+export function stationParams(p) {
+  const h = Math.max(5.2, Math.min(9, +p.h || ST.h)), D = Math.max(10, Math.min(40, +p.D || 16));
+  return { w: ST.w, h, D, n: ST.n, t: ST.t, rise: h / ST.n, S: ST.n * ST.t };
+}
+function stationSegs(e) {
+  const { w, h, D, S } = stationParams(e.params || {});
+  const p = e.position || [0, 0, 0]; const ry = e.rotation?.[1] || 0;
+  const c = Math.cos(ry), s = Math.sin(ry), W = (x, z) => [p[0] + x * c + z * s, p[2] - x * s + z * c];
+  const base = { id: e.id, move: true, vision: false, light: false, sound: false };
+  const out = [];
+  for (const x of [-1, 1]) {
+    const xr = x * (w / 2 - 0.03);
+    out.push({ a: W(xr, -D / 2), b: W(xr, D / 2), bottom: p[1] + h, top: p[1] + h + 1.0, ...base });
+    for (const sg of [-1, 1]) out.push({ a: W(xr, sg * D / 2), b: W(xr, sg * (D / 2 + S)), bottom: p[1], top: p[1] + h + 1.0, ...base });
+  }
+  return out;
+}
+def('cy-station', {
+  label: 'Estação do metrô elevado', icon: '🚇', collider: 'none', surface: 'metal', defaults: { h: 5.4, D: 16 },
+  build: p => {
+    const { w, h, D, n, t, rise } = stationParams(p);
+    const g = grp();
+    CM(g, `cystn|${w}|${h}|${D}`, (add, k) => {
+      k.box(w, 0.25, D, '#3c4048', 0, h - 0.25, 0); // plataforma
+      for (const sg of [-1, 1]) for (let i = 0; i < n - 1; i++) k.box(w, h - (i + 1) * rise, t, '#4a4d55', 0, 0, sg * (D / 2 + (i + 0.5) * t)); // escadas
+      for (const x of [-1, 1]) k.box(0.05, 1.0, D, '#2b2e35', x * (w / 2 - 0.03), h, 0); // guarda-corpo
+      for (const x of [-1, 1]) for (const z of [-D / 2 + 1, D / 2 - 1]) k.box(0.3, h, 0.3, '#20242e', x * (w / 2 - 0.2), h / 2, z); // pilares
+      k.box(0.3, 0.3, D, '#2b2e35', 0, h + 1.3, 0); // viga do trilho elevado
+    }, 0.7, 0.4);
+    for (const x of [-1, 1]) M(g, box(0.06, 0.06, D), GLOW('#00e5ff', 1.6), x * 0.9, h + 1.3, 0); // trilho com filete de neon
+    const L = D + 6, cols = ['#ff2fb0', '#ffd23f'];
+    const tr = part(grp()); g.add(tr);
+    const body = M(tr, box(2.6, 1.4, 5.6), std('#3b4352', 0.5, 0.4), 0, h + 2.2, 0);
+    const win = M(tr, box(2.62, 0.5, 5.2), glow(cols[0], 2.2), 0, h + 2.4, 0);
+    body.castShadow = false; win.castShadow = false;
+    g.userData.animated = true;
+    let t0 = Math.random() * L;
+    const wrap = v => ((v % L) + L) % L - L / 2;
+    return { object: g, tick: dt => { t0 += dt * 4; tr.position.z = wrap(t0); } };
+  },
+  segments: (e) => stationSegs(e),
+});
+// W2-C: letreiros e painéis emissivos de cada região (sem luz real), fundidos por região num só objeto (genCyberV6)
+def('cy-blockfx', {
+  label: 'Letreiros de região (emissivos)', icon: '💡', collider: 'none', defaults: { items: [], cs: [] },
+  build: p => {
+    const g = grp(); const it = p.items || [], cs = p.cs || [];
+    // V8 (Cyber 9, item 4): kind 1 = holograma plano (um material transparente compartilhado, azul-claro);
+    // kind 2 = faixa de LED (mesma cor de letreiro, rente ao lote). Ambos sem luz real.
+    for (let i = 0; i + 8 <= it.length; i += 8) {
+      const [x, y, z, w, h, rot, ci, kind] = it.slice(i, i + 8);
+      const holo = kind === 1;
+      const material = holo
+        ? mat('cy-holo', () => new THREE.MeshStandardMaterial({ color: '#7fe9ff', emissive: '#7fe9ff', emissiveIntensity: 1.2, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }))
+        : GLOW(cs[ci] || '#ff2fb0', 1.8);
+      M(g, geo(`cyfx|${w.toFixed(2)}|${h.toFixed(2)}`, () => new THREE.PlaneGeometry(w, h)), material, x, y, z, 0, rot, 0);
+    }
+    return { object: finishStatic(g) };
+  },
+});

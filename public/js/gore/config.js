@@ -250,6 +250,12 @@ export function weaponCategory(def) {
 const CAT_FINISH = {
   short: {
     kill: [
+      { id: 'sk_wrist', label: 'Corte no pulso e sangria', dur: 3.0, cam: 'close', steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_stab_down', a: 'attack-thrust', who: 'A' }, { t: 0.48, da: 'gkv_gut', a: 'hit', who: 'V' },
+        { t: 0.5, blood: 1.3, cut: 'F', at: 0.5 }, { t: 0.5, snd: 'crack' }, { t: 0.52, hs: 0.06 },
+        { t: 0.9, blood: 1.7, cut: 'U', at: 0.58 }, { t: 0.92, snd: 'gslash' }, { t: 0.93, hs: 0.07 }, { t: 1.3, gush: [1.0, 0.8], at: 0.5 }, { t: 1.32, snd: 'gush' },
+        { t: 1.8, sink: 0.25 }, { t: 2.4, down: true },
+      ] },
       { id: 'sk_gut', label: 'Facadas na barriga', dur: 3.0, cam: 'close', steps: [
         { t: 0, go: 'front' }, { t: 0.2, da: 'gk_grab_stab', a: 'attack-thrust', who: 'A' }, { t: 0.5, da: 'gkv_gut', a: 'hit', who: 'V' },
         { t: 0.55, blood: 1.2, cut: 'F', at: 0.5 }, { t: 0.55, snd: 'crack' }, { t: 0.56, hs: 0.06 },
@@ -274,6 +280,12 @@ const CAT_FINISH = {
   },
   long: {
     kill: [
+      { id: 'lg_draw', label: 'Corte ascendente e estocada', dur: 3.0, cam: 'low', steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_uppercut', a: 'attack-slash', who: 'A' }, { t: 0.45, da: 'stagger', a: 'hit', who: 'V' },
+        { t: 0.45, blood: 1.5, cut: 'L', at: 0.6 }, { t: 0.45, snd: 'gslash' }, { t: 0.47, hs: 0.07 },
+        { t: 1.0, da: 'gk_stab_down', a: 'attack-thrust', who: 'A' }, { t: 1.3, da: 'gkv_impaled', a: 'hit-heavy', who: 'V' },
+        { t: 1.3, blood: 2.1, cut: 'F', at: 0.55 }, { t: 1.31, hs: 0.1 }, { t: 1.31, shake: 0.6 }, { t: 1.33, gush: [1.1, 1.0], at: 0.55 }, { t: 2.4, down: true },
+      ] },
       { id: 'lg_impale', label: 'Empalar e chutar', dur: 3.0, cam: 'low', steps: [
         { t: 0, go: 'front' }, { t: 0.15, da: 'gk_impale', a: 'attack-thrust', who: 'A' },
         { t: 0.4, da: 'gkv_impaled', a: 'hit-heavy', who: 'V' }, { t: 0.4, blood: 2.2, cut: 'F', at: 0.58 }, { t: 0.4, snd: 'crack' }, { t: 0.41, hs: 0.12 }, { t: 0.41, shake: 0.7 }, { t: 0.45, gush: [0.9, 0.9], at: 0.58 },
@@ -294,6 +306,12 @@ const CAT_FINISH = {
   },
   heavy: {
     kill: [
+      { id: 'hv_hammer', label: 'Pisão e martelada na nuca', dur: 3.0, cam: 'low', steps: [
+        { t: 0, go: 'front' }, { t: 0.25, da: 'gk_stomp', a: 'attack-thrust', who: 'A' }, { t: 0.55, da: 'gkv_kneel', a: 'hit-heavy', who: 'V' },
+        { t: 0.55, snd: 'crack' }, { t: 0.57, hs: 0.08 }, { t: 0.6, shake: 0.5 },
+        { t: 1.2, da: 'gk_overhead_big', a: 'attack-overhead', who: 'A' }, { t: 1.6, blood: 2.2, cut: 'D', at: 0.5 }, { t: 1.6, snd: 'gslash' }, { t: 1.62, hs: 0.12 },
+        { t: 1.62, shake: 0.8 }, { t: 1.64, gush: [1.2, 1.2], at: 0.5 }, { t: 2.4, down: true },
+      ] },
       { id: 'hv_cleave', label: 'Chute e machadada', dur: 3.0, cam: 'low', steps: [
         { t: 0, go: 'front' }, { t: 0.2, da: 'atk_kick', a: 'attack-thrust', who: 'A' }, { t: 0.48, da: 'gkv_kneel', a: 'hit-heavy', who: 'V' }, { t: 0.48, snd: 'crack' }, { t: 0.48, hs: 0.06 }, { t: 0.6, sink: 0.15 },
         { t: 1.0, da: 'atk_heavy', a: 'attack-overhead', who: 'A' }, { t: 1.42, blood: 2.4, cut: 'D', at: 0.5 }, { t: 1.42, snd: 'gslash' }, { t: 1.43, hs: 0.14 }, { t: 1.43, shake: 0.9 }, { t: 1.45, gush: [1.4, 1.4], at: 0.5 }, { t: 1.5, snd: 'gush' }, { t: 2.1, down: true },
@@ -312,6 +330,12 @@ const CAT_FINISH = {
   },
   blunt: {
     kill: [
+      { id: 'bl_pommel', label: 'Coronhada e golpe na nuca', dur: 3.0, cam: 'low', steps: [
+        { t: 0, go: 'back' }, { t: 0.2, da: 'gk_buttstroke', a: 'attack-thrust', who: 'A' }, { t: 0.5, da: 'gkv_headshot', a: 'hit-heavy', who: 'V' },
+        { t: 0.5, snd: 'crack' }, { t: 0.52, hs: 0.07 }, { t: 0.55, shake: 0.4 },
+        { t: 1.0, da: 'gk_overhead_big', a: 'attack-overhead', who: 'A' }, { t: 1.35, blood: 1.6, cut: 'R', at: 0.6 }, { t: 1.37, hs: 0.1 }, { t: 1.38, gush: [0.8, 0.8], at: 0.6 },
+        { t: 2.2, down: true },
+      ] },
       { id: 'bl_crush', label: 'Esmagar o crânio', dur: 3.0, cam: 'low', steps: [
         { t: 0, go: 'front' }, { t: 0.15, da: 'atk_blunt', a: 'attack-slash', who: 'A' }, { t: 0.42, da: 'hurt_r', a: 'hit-heavy', who: 'V' }, { t: 0.42, blood: 0.9, cut: 'L', at: 0.86 }, { t: 0.42, snd: 'crack' }, { t: 0.43, hs: 0.07 },
         { t: 0.8, da: 'gkv_kneel', who: 'V' }, { t: 0.85, sink: 0.15 }, { t: 1.0, da: 'atk_blunt_smash', a: 'attack-overhead', who: 'A' }, { t: 1.43, blood: 1.5, cut: 'D', at: 0.5 }, { t: 1.43, snd: 'crack' }, { t: 1.44, hs: 0.08 }, { t: 1.44, shake: 0.5 },
@@ -332,6 +356,12 @@ const CAT_FINISH = {
   },
   spear: {
     kill: [
+      { id: 'sp_skewer', label: 'Estocada dupla e arranque', dur: 3.2, cam: 'low', steps: [
+        { t: 0, go: 'front' }, { t: 0.15, da: 'gk_impale', a: 'attack-thrust', who: 'A' }, { t: 0.4, da: 'gkv_impaled', a: 'hit-heavy', who: 'V' },
+        { t: 0.4, blood: 2.0, cut: 'F', at: 0.58 }, { t: 0.41, hs: 0.1 }, { t: 0.43, gush: [0.9, 0.8], at: 0.58 },
+        { t: 1.0, da: 'gk_stab_down', a: 'attack-thrust', who: 'A' }, { t: 1.2, blood: 1.8, cut: 'F', at: 0.55 }, { t: 1.21, hs: 0.08 }, { t: 1.22, snd: 'gush' },
+        { t: 1.7, sink: 0.2 }, { t: 2.5, down: true },
+      ] },
       { id: 'sp_lift', label: 'Empalar e erguer', dur: 3.4, cam: 'low', steps: [
         { t: 0, go: 'front' }, { t: 0.2, da: 'atk_spear', a: 'attack-thrust', who: 'A' }, { t: 0.41, da: 'gkv_impaled', a: 'hit-heavy', who: 'V' }, { t: 0.41, blood: 2.0, cut: 'F', at: 0.55 }, { t: 0.41, snd: 'crack' }, { t: 0.42, hs: 0.12 }, { t: 0.42, shake: 0.6 },
         { t: 0.8, da: 'gk_lift', who: 'A' }, { t: 1.0, da: 'gkv_lifted', who: 'V' }, { t: 1.0, sink: -0.32 }, { t: 1.1, gush: [1.6, 1.2], at: 0.55 }, { t: 1.2, snd: 'gush' },
@@ -373,6 +403,12 @@ const CAT_FINISH = {
   },
   unarmed: {
     kill: [
+      { id: 'ua_knee', label: 'Joelho, pisão e soco final', dur: 3.0, steps: [
+        { t: 0, go: 'front' }, { t: 0.2, da: 'gk_uppercut_fist', a: 'attack-thrust', who: 'A' }, { t: 0.45, da: 'gkv_kneel', a: 'hit-heavy', who: 'V' },
+        { t: 0.45, blood: 1.4, cut: 'F', at: 0.6 }, { t: 0.46, snd: 'crack' }, { t: 0.48, hs: 0.06 }, { t: 0.5, shake: 0.4 },
+        { t: 1.0, da: 'gk_stomp', a: 'attack-thrust', who: 'A' }, { t: 1.5, blood: 2.0, cut: 'U', at: 0.58 }, { t: 1.52, hs: 0.1 }, { t: 1.53, gush: [1.0, 1.0], at: 0.55 },
+        { t: 2.0, sink: 0.2 }, { t: 2.6, down: true },
+      ] },
       { id: 'ua_combo', label: 'Socos e pisão', dur: 3.2, steps: [
         { t: 0, go: 'front' }, { t: 0.1, da: 'atk_jab_cross', a: 'attack-slash', who: 'A' }, { t: 0.22, da: 'hurt', a: 'hit', who: 'V' }, { t: 0.22, snd: 'crack' }, { t: 0.23, hs: 0.04 },
         { t: 0.36, da: 'hurt_l', who: 'V' }, { t: 0.36, blood: 0.7, cut: 'L', at: 0.88 }, { t: 0.36, snd: 'crack' }, { t: 0.37, hs: 0.06 },
@@ -452,6 +488,13 @@ export function finishList(choice, size, cat = null) {
     if (list?.length) return choice === 'glory' ? [...list, ...(C.decap || [])] : list;
   }
   const F = FINISH[choice]; return F ? (F[size] || F.medium || []) : (GLORY[size] || GLORY.medium);
+}
+/** V8-W2 F: sorteio determinístico da finalização: o mesmo par (alvo, atacante) sempre cai na mesma variante da lista. */
+export function pickVariant(list, targetId, attackerId) {
+  if (!list?.length) return null;
+  let h = 2166136261;
+  for (const c of String(targetId) + '|' + String(attackerId)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return list[(h >>> 0) % list.length];
 }
 /** Variante pelo id: coreografias por arma (V7), finalizações (V6) e glory kills antigos (V5). */
 export function gloryVariant(size, id) {

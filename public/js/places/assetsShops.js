@@ -3,7 +3,7 @@
 // (cone de sorvete, placa de açougue). Cada um é UMA malha fundida com cor por vértice (CM) = 1 desenho.
 // Registrado junto com os demais pacotes de places (mods/places.js → registerPlaces).
 import * as THREE from 'three';
-import { PI, geo, glass, grp, CM, M, mat, plane } from '../build/kit3d.js';
+import { PI, geo, glass, grp, CM, M, mat, plane, ctex } from '../build/kit3d.js';
 import { surfaceMaterial, surfaceInfo } from '../engine/proceduralTextures.js'; // V7 (W1c): piso xadrez da sorveteria
 
 export const SHOP_DEFS = {};
@@ -184,6 +184,52 @@ def('awning-stripes', {
       }
       k.box(w + 0.1, 0.05, 0.1, '#55595f', 0, -0.02, 0.02);
     }, 0.85);
+    return g;
+  },
+});
+
+/**
+ * V8 (W2 D6): fachada FUNDIDA de uma loja: toldo listrado, vitrines (dois painéis com moldura, vão da porta no centro),
+ * moldura e placa com símbolo. Origem: centro da fachada no piso, +z = rua. Uma entidade: a malha de cor por vértice
+ * (toldo, vitrine, moldura) é uma só (CM) e a placa é um plano com textura. Substitui o toldo + letreiro + marco.
+ */
+def('facade-awning', {
+  label: 'Fachada (toldo, vitrine e placa)', category: 'Fachada', icon: '🏷️', collider: 'none',
+  defaults: { w: 6, d: 1.4, n: 10, ay: 2.45, colors: ['#b3261e', '#f4f1ea'], frame: '#2b2f36', glass: '#9fb8c4', text: 'LOJA', symbol: '', color: '#ffffff', bg: '#1d1f22' },
+  build: p => {
+    const g = grp();
+    const w = Math.max(2.2, Number(p.w) || 6), d = Math.max(0.6, Number(p.d) || 1.4), n = Math.max(4, Math.min(16, Number(p.n) || 10));
+    const ay = Number(p.ay) || 2.45;
+    const cols = Array.isArray(p.colors) && p.colors.length >= 2 ? p.colors : ['#b3261e', '#f4f1ea'];
+    const frame = p.frame || '#2b2f36', gl = p.glass || '#9fb8c4', bg = p.bg || '#1d1f22', fg = p.color || '#ffffff';
+    const label = `${p.symbol ? p.symbol + ' ' : ''}${String(p.text || 'LOJA')}`.slice(0, 24);
+    const sw = w / n;
+    const sgW = Math.min(Math.max(2.0, w * 0.8), 3.2), sgH = sgW / 5, yc = ay + 0.6; // placa: 5:1, logo acima do toldo
+    CM(g, `pp-fac${w},${d},${n},${ay},${cols.join('')},${frame},${gl}`, (a, k) => {
+      for (let i = 0; i < n; i++) {
+        const c = cols[i % 2], x = -w / 2 + (i + 0.5) * sw;
+        k.box(sw, 0.03, d, c, x, ay, d / 2, 0, 0.22, 0); // lona inclinada (a ponta de fora desce)
+        k.box(sw, 0.2, 0.02, c, x, ay - 0.2, d); // franja
+      }
+      // vitrines: dois painéis de vidro opaco com moldura, deixando o vão da porta (1,6 m) no centro
+      const vx0 = 0.9, vx1 = w / 2 - 0.2, pw = vx1 - vx0;
+      for (const sg of [-1, 1]) {
+        const cx = sg * (vx0 + vx1) / 2;
+        k.box(pw, 1.9, 0.03, gl, cx, 0.3, 0.01);
+        k.box(pw + 0.08, 0.06, 0.08, frame, cx, 0.22, 0.04);
+        k.box(pw + 0.08, 0.06, 0.08, frame, cx, 2.2, 0.04);
+      }
+      k.box(sgW + 0.1, sgH + 0.1, 0.06, frame, 0, yc - (sgH + 0.1) / 2, 0.2); // moldura da placa
+      k.box(0.06, 0.2, 0.2, frame, -w / 2 + 0.05, ay - 0.2, 0.1); // suporte do toldo (canto)
+    }, 0.85);
+    const tex = ctex(`facetex:${label}:${fg}:${bg}`, 640, 128, (c, tw, th) => {
+      c.fillStyle = bg; c.fillRect(0, 0, tw, th);
+      c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle';
+      let fs = label.length > 12 ? 56 : 76; // reduz a fonte até o texto caber na placa (sem cortar)
+      do { c.font = `bold ${fs}px sans-serif`; fs -= 4; } while (c.measureText(label).width > tw * 0.9 && fs > 20);
+      c.fillText(label, tw / 2, th / 2 + 4);
+    });
+    M(g, plane(sgW, sgH), mat(`facesign:${label}:${fg}:${bg}`, () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.9, roughness: 0.5 })), 0, yc, 0.25);
     return g;
   },
 });

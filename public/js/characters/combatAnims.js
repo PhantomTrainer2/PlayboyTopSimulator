@@ -31,7 +31,7 @@ export function combatAnims(A, K) {
   // espada: diagonal de cima para baixo com passo, todo o corpo gira; acompanhamento depois do impacto
   A.atk_sword = { frames: 14, fps: 22, loop: false, contact: 0.4, ik: true, pose: (t, c) => L(t, [
     [0, { ...S0, ...G1 }],
-    [0.24, { ...S0, root: { yaw: 0.35, y: -0.03 }, spine: { yaw: 0.55, pitch: -0.08, roll: -0.1 }, head: { yaw: -0.3 }, armR: { pitch: 2.2, roll: 1.1, elbow: 1.3, twist: -0.5, hand: 'grip' }, armL: { pitch: 0.8, roll: 0.2, elbow: 1.0, hand: 'open' } }, 'out'],
+    [0.24, { ...S0, root: { yaw: 0.4, y: -0.04 }, spine: { yaw: 0.7, pitch: -0.1, roll: -0.12 }, head: { yaw: -0.35 }, armR: { pitch: 2.6, roll: 1.2, elbow: 1.5, twist: -0.5, hand: 'grip' }, armL: { pitch: 0.8, roll: 0.2, elbow: 1.0, hand: 'open' } }, 'out'],
     [0.4, { feet: LUNGE, root: { yaw: -0.35, y: -0.08, z: 0.05 }, spine: { yaw: -0.6, pitch: 0.2, roll: 0.12 }, head: { yaw: 0.15, pitch: 0.1 }, armR: { pitch: 1.1, roll: -0.6, elbow: 0.12, twist: 0.4, hand: 'grip' }, armL: { pitch: 0.3, roll: 0.7, elbow: 0.4, hand: 'open' }, hairSwing: 0.6, cloth: 1 }, 'in'],
     [0.6, { feet: LUNGE, root: { yaw: -0.45, y: -0.09, z: 0.05 }, spine: { yaw: -0.75, pitch: 0.26, roll: 0.15 }, armR: { pitch: 0.55, roll: -0.9, elbow: 0.25, twist: 0.5, hand: 'grip' }, armL: { pitch: 0.25, roll: 0.6, elbow: 0.5, hand: 'open' } }, 'out'],
     [1, { ...S0, ...G1 }, 'inOut'],
@@ -64,14 +64,14 @@ export function combatAnims(A, K) {
   A.atk_blunt_smash = { frames: 14, fps: 18, loop: false, contact: 0.55, ik: true, pose: (t, c) => L(t, [
     [0, { ...S0, ...G1 }],
     [0.4, { ...S0, spine: { pitch: -0.22, yaw: 0.2 }, head: { pitch: -0.12 }, armR: { pitch: 2.95, roll: 0.3, elbow: 1.7, twist: 0.1, hand: 'grip' }, armL: { pitch: 1.0, roll: 0.3, elbow: 0.6, hand: 'open' }, hairLift: 0.3 }, 'out'],
-    [0.55, { feet: LUNGE, root: { y: -0.12, pitch: 0.1, z: 0.04 }, spine: { pitch: 0.48, yaw: -0.15 }, head: { pitch: 0.2 }, armR: { pitch: 0.9, roll: 0.0, elbow: 0.08, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.4, hand: 'open' }, cloth: 1 }, 'in'],
-    [0.72, { feet: LUNGE, root: { y: -0.13, pitch: 0.12, z: 0.04 }, spine: { pitch: 0.5 }, armR: { pitch: 0.6, elbow: 0.15, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.4, hand: 'open' } }],
+    [0.55, { feet: LUNGE, root: { y: -0.07, pitch: 0.08, z: 0.04 }, spine: { pitch: 0.36, yaw: -0.15 }, head: { pitch: 0.15 }, armR: { pitch: 0.9, roll: 0.0, elbow: 0.08, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.4, hand: 'open' }, cloth: 1 }, 'in'],
+    [0.72, { feet: LUNGE, root: { y: -0.08, pitch: 0.09, z: 0.04 }, spine: { pitch: 0.38 }, armR: { pitch: 0.6, elbow: 0.15, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.4, hand: 'open' } }],
     [1, { ...S0, ...G1 }, 'inOut'],
   ], c), face: rage };
   // lança: recua, avança fundo com as duas mãos
   A.atk_spear = { frames: 14, fps: 20, loop: false, contact: 0.3, ik: true, pose: (t, c) => L(t, [
     [0, { ...S0, armR: { pitch: 0.55, elbow: 1.3, twist: -0.3, hand: 'grip' }, armL: { pitch: 1.05, roll: -0.1, elbow: 0.7, twist: -0.5, hand: 'grip' } }],
-    [0.16, { ...S0, root: { z: -0.04, y: -0.03 }, spine: { yaw: 0.3, pitch: -0.04 }, armR: { pitch: 0.3, elbow: 1.95, twist: -0.3, hand: 'grip' }, armL: { pitch: 0.9, roll: -0.1, elbow: 1.2, twist: -0.5, hand: 'grip' } }, 'out'],
+    [0.16, { ...S0, root: { z: -0.08, y: -0.04 }, spine: { yaw: 0.35, pitch: -0.08 }, armR: { pitch: 0.3, elbow: 1.95, twist: -0.3, hand: 'grip' }, armL: { pitch: 0.9, roll: -0.1, elbow: 1.2, twist: -0.5, hand: 'grip' } }, 'out'],
     [0.3, { feet: DEEP, root: { z: 0.1, y: -0.09 }, spine: { yaw: -0.15, pitch: 0.25 }, head: { pitch: 0.1 }, armR: { pitch: 1.4, elbow: 0.3, twist: -0.1, hand: 'grip' }, armL: { pitch: 1.52, roll: -0.15, elbow: 0.05, twist: -0.3, hand: 'grip' }, cloth: 0.8 }, 'in'],
     [0.55, { feet: DEEP, root: { z: 0.1, y: -0.09 }, spine: { yaw: -0.12, pitch: 0.24 }, armR: { pitch: 1.35, elbow: 0.35, hand: 'grip' }, armL: { pitch: 1.5, roll: -0.15, elbow: 0.1, hand: 'grip' } }],
     [1, { ...S0, armR: { pitch: 0.55, elbow: 1.3, twist: -0.3, hand: 'grip' }, armL: { pitch: 1.05, roll: -0.1, elbow: 0.7, twist: -0.5, hand: 'grip' } }, 'inOut'],

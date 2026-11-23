@@ -590,7 +590,9 @@ export class VehicleManager {
   }
 
   /** V7 (X2): malha do motor sob o capô (show = capô aberto e câmera perto). Troca a geometria quando as peças mudam. */
-  _engineBay(rt, view, meta, e, show) {
+  _engineBay(rt, view, meta, e, show, parts0 = null) {
+    // V8 (E): peças do corpo que escondem o motor (moto: motor V2 de série; lancha: motor de popa) somem com a visão
+    for (const k of meta.engineBay.hide || []) { const o = parts0?.[k]; if (o && o.visible === show) o.visible = !show; }
     if (!show) { if (rt.engMesh) rt.engMesh.visible = false; return; }
     const parts = partsOf(e), bay = meta.engineBay;
     if (!parts || !bay || !view.content) return;
@@ -602,6 +604,12 @@ export class VehicleManager {
     } else if (rt.engKey !== e.vehicle?.parts) {
       rt.engKey = e.vehicle?.parts;
       rt.engMesh.geometry = engineGeometry(bay, bay.engine, parts);
+    }
+    // V8 (w2E2): lancha: o motor de inspeção gira com o leme (mesmo ângulo do motor de popa de série, pivô no espelho)
+    if (bay.hide?.includes('outboard') && parts0?.outboard) {
+      const th = parts0.outboard.rotation.y, p = parts0.outboard.position, c = Math.cos(th), s = Math.sin(th);
+      rt.engMesh.rotation.set(0, th, 0);
+      rt.engMesh.position.set(-p.z * s, 0, p.z - p.z * c); // t = p - R·p (rotação em torno de p, eixo Y)
     }
     rt.engMesh.visible = true;
   }
@@ -847,7 +855,10 @@ export class VehicleManager {
       else if (d.userData.axis === 'x') d.rotation.x = A * (d.userData.angle || 1.2) * (d.userData.dir || 1);
       else d.rotation.y = -s * A * (d.userData.angle || 1.15);
     });
-    if (parts.hood) { rt.hoodA += ((V.hood ? 1 : 0) - rt.hoodA) * Math.min(1, dt * 4); if (rt.hoodA < 0.002 && !V.hood) rt.hoodA = 0; parts.hood.rotation.x = -rt.hoodA * 0.95; }
+    // V8 (E): capô 'hideOnly' (avião, caminhão): a tampa não gira, some ao abrir (o motor aparece no lugar)
+    const hideOnly = !!meta.engineBay?.hideOnly;
+    if (hideOnly) { rt.hoodA = V.hood ? 1 : 0; if (parts.hood) parts.hood.visible = !V.hood; }
+    else if (parts.hood) { rt.hoodA += ((V.hood ? 1 : 0) - rt.hoodA) * Math.min(1, dt * 4); if (rt.hoodA < 0.002 && !V.hood) rt.hoodA = 0; parts.hood.rotation.x = -rt.hoodA * 0.95; }
     if (parts.trunk) {
       const want = V.trunk ? 1 : 0;
       if (want && rt.trunkA < 0.02 && !rt.trunkSnd && near) { rt.trunkSnd = true; this.audio.clip('door-open', parts.trunk.getWorldPosition(_w), { volume: 0.8 }); }
@@ -904,7 +915,7 @@ export class VehicleManager {
     }
     // carga visível
     // V7 (X2): motor sob o capô: a malha só existe com o capô aberto e a câmera perto (LOD); some ao fechar
-    if (meta.engineBay) this._engineBay(rt, view, meta, e, rt.hoodA > 0.02 && near);
+    if (meta.engineBay) this._engineBay(rt, view, meta, e, (meta.engineBay.hideOnly ? !!e.vehicle?.hood : rt.hoodA > 0.02) && near, parts);
     if (rt.cargoDirty && (meta.cargo || meta.trunkCargo) && near) { rt.cargoDirty = false; buildCargo(rt, view, meta, e.inventory?.items || [], this.app.scenes.warmObject ? o => this.app.scenes.warmObject(o) : null); }
     // fumaça do cavalo de pau
     if (rt.extra.donut && dist < 60) { rt.smokeT = (rt.smokeT || 0) - dt; if (rt.smokeT <= 0) { rt.smokeT = 0.1; view.root.localToWorld(_v.set((Math.random() - 0.5) * 0.4, 0.15, meta.rearAxle ?? -(meta.size[2] * 0.3))); this.app.vfx.spawn('smoke', { position: _v.toArray(), duration: 1.4, scale: 0.55, color: '#d8d8d8' }); } }

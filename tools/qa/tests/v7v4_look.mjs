@@ -2,6 +2,8 @@
 // santuário escondido, faixas, semáforo e poça. Cria o mapa japan-modern numa cena nova e tira prints por alvo.
 // TYPE=japan-modern SIZE=medium SEED=4 TAG=a  DAY=1 (senão noite)
 // pass = sem erro de página, pelo menos um beco achado e todos os prints com luz.
+// W2 (atualização): becos contam também os fios FUNDIDOS em 'pack:jp-set' (mergeTokyoProps, V8-B); counts separa
+// alleysLoose / alleysFused para mostrar de onde vêm. A intenção (há becos com fios/postes) não mudou.
 import { mainEval, joinAsGM } from '../lib.mjs';
 import { T_HELPERS } from './v5t_lib.mjs';
 import { look, shot, genMap } from './v5l_lib.mjs';
@@ -27,8 +29,15 @@ export default async ({ page, base, outDir, msgs }) => {
     const E = (globalThis.__qaMap?.entities || []), P = E.filter(e => e.kind === 'prop');
     const pk = id => P.filter(p => p.primitive === 'pack:' + id);
     const B = globalThis.__qaMap.scene.bounds;
+    // V8-B (mergeTokyoProps, tokyoAlleys.js): os fios sem colisor viram itens de 'pack:jp-set' (um conjunto por célula de
+    // 40 m). Item = [id, dx, y, dz, rotY, params] com posição relativa ao centro da célula (= position da entidade).
+    // Aqui os fios fundidos são reconstituídos como se fossem entidades soltas, para contar becos igual antes.
+    const wiresLoose = pk('power-wires');
+    const wiresFused = pk('jp-set').flatMap(j => (j.params?.items || []).filter(it => it[0] === 'power-wires').map(it => ({
+      position: [j.position[0] + it[1], it[2], j.position[2] + it[3]], rotation: [0, it[4] || 0, 0], params: it[5] || {}, fused: true })));
+    const wires = [...wiresLoose, ...wiresFused];
     // becos: fios curtos (≤ 6 m) entre duas paredes; o centro fica no meio do vão
-    const alleys = pk('power-wires').filter(w => (w.params?.l || 99) <= 6).map(w => {
+    const alleys = wires.filter(w => (w.params?.l || 99) <= 6).map(w => {
       const l = w.params.l, r = w.rotation?.[1] || 0, along = Math.abs(Math.sin(r)) > 0.5;
       return { c: along ? [w.position[0] + l / 2, w.position[2]] : [w.position[0], w.position[2] + l / 2], axisX: along, l };
     });
@@ -38,10 +47,11 @@ export default async ({ page, base, outDir, msgs }) => {
     const tl = pk('traffic-light').map(p => [p.position[0], p.position[2]]);
     const pud = pk('puddle').map(p => [p.position[0], p.position[2]]);
     const cats = P.filter(p => /cat-jp|tanuki-stone|kitsune-stone/.test(p.primitive || '')).length;
-    const chochin = pk('chochin').length, wires = pk('power-wires').length;
+    const chochin = pk('chochin').length;
+    const alleysLoose = wiresLoose.filter(w => (w.params?.l || 99) <= 6).length, alleysFused = alleys.length - alleysLoose;
     return { c: [B.minX + B.size / 2, B.minZ + B.size / 2], size: B.size, alleys: alleys.slice(0, 6), alleyN: alleys.length,
       torii, cw: cw.slice(0, 3), tl: tl.slice(0, 2), pud: pud.slice(0, 2),
-      counts: { alleys: alleys.length, torii: torii.length, jpSigns: signs, chochin, wires, cats, crosswalks: cw.length, trafficLights: tl.length, puddles: pud.length } };`, 120000);
+      counts: { alleys: alleys.length, alleysLoose, alleysFused, torii: torii.length, jpSigns: signs, chochin, wires: wires.length, wiresLoose: wiresLoose.length, wiresFused: wiresFused.length, jpSets: pk('jp-set').length, cats, crosswalks: cw.length, trafficLights: tl.length, puddles: pud.length } };`, 120000);
   const r0 = spots.r || {};
   const res = { TYPE, SIZE, SEED, DAY, counts: r0.counts, spots: r0, shots: {} };
   const put = async (name, T, o) => {

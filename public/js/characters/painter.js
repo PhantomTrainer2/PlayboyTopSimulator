@@ -18,6 +18,7 @@ import { skinPattern, hidesHumanNose, hasFeat, drawTail, drawShell, drawHorseBod
 import { horrorPose, horrorPrep } from './paint/horror.js';
 import { HX_ZOOM } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
 import { applyAimPose } from './aimPose.js'; // V7 (1): mira/olhar ("jogo de cintura")
+import { HAND_PROPS, heldPose } from './paint/handProps.js'; // V8 W2 G6: objetos na mão (copo, bandeja, vassoura...)
 import { isToon } from './rig.js'; // V7 (46): estilo Anime/Toon
 import { drawCyberLeg } from './paint/cyber.js'; // V7 (U-gente)
 
@@ -101,6 +102,9 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     const k2 = flash.startsWith('hl') ? 'armL' : 'armR';
     pose[k2] = { ...pose[k2], pitch: fd.name === 'run' ? 1.05 : 1.32, roll: 0.06, elbow: fd.name === 'run' ? 0.6 : 0.22, twist: -0.25, wrist: -0.05, hand: 'grip', curl: 0.75, thumb: 0.8, spread: 0 };
   }
+  // V8 W2 G6: objeto na mão (handProps.js). Só sem arma na mão, sem lanterna na mão e sem item próprio da animação.
+  const held = opts.held && (!fd.def.prop || fd.def.prop === 'item') && !(opts.armed || armedKind(r)) && flash !== 'hl' && flash !== 'hr' && HAND_PROPS[opts.held] ? opts.held : '';
+  if (held) heldPose(pose, held, fd.name);
   // V7 (1): tronco/cabeça/braço para onde o token mira ou olha (código curto, só quando há mira)
   if (opts.aim) applyAimPose(pose, opts.aim);
   if (r.horror) horrorPose(r.horror, pose, fd); // V5 (W): corcunda, arma arrastada
@@ -120,7 +124,7 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     expr: exprParams(fd.face.expr ? null : (opts.expr || r.face.expression || 'neutral'), fd.face),
     gaze: opts.gaze || null,
     rand: () => rs(), randFixed: (s = 0) => rng(seed * 131 + s * 977 + 17),
-    prop: fd.def.prop && !(fd.def.propUntil && fd.t > fd.def.propUntil) ? fd.def.prop : null,
+    prop: held || (fd.def.prop && !(fd.def.propUntil && fd.t > fd.def.propUntil) ? fd.def.prop : null), // V8 W2 G6: 'item' (animação hold) cede ao objeto do token
     noRecipeWeapons: !!opts.noWeapons,
     armedDraw: !!(opts.armed || armedKind(r)) && /attack|shoot|cast/.test(fd.name),
     limbs, flash,
@@ -155,7 +159,7 @@ export function armedKind(r) {
   const w = (r.weapons || []).find(x => x.mount === 'hand');
   if (!w) return null;
   const k = WEAPON_INFO[w.type]?.kind;
-  if (k === 'gun') return ['rifle', 'shotgun', 'smg', 'crossbow', 'heavycrossbow', 'plasma_rifle', 'grenade_launcher'].includes(w.type) ? 'gun2' : 'gun'; // V7 (45): armas de guerra usam pose de dois braços
+  if (k === 'gun') return ['rifle', 'shotgun', 'smg', 'crossbow', 'heavycrossbow', 'plasma_rifle', 'grenade_launcher', 'fuzil_projeteis', 'plasma_pesado', 'lanca_chamas', 'rifle_longo'].includes(w.type) ? 'gun2' : 'gun'; // V7 (45): armas de guerra usam pose de dois braços
   if (k === 'bow') return 'bow';
   if (k === 'pole') return 'pole';
   return 'blade';

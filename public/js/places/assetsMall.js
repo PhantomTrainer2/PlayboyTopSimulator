@@ -69,6 +69,14 @@ def('gym-cluster', {
       k.box(0.12, 0.42, 0.12, '#55595f', 0, 0.2, 1.4);
       k.box(1.1, 0.5, 0.4, '#2d3036', 0, 0.25, -1.3);                 // rack de anilhas
       for (let i = 0; i < 5; i++) k.cyl(0.14, 0.14, 0.06, ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#7f8c8d'][i], -0.4 + i * 0.2, 0.62, -1.3, 10);
+      // V8 (D2): estante de halteres (fica ao lado do banco de supino, no mesmo primitivo: sem entidade nova)
+      k.box(0.5, 0.45, 0.9, '#2d3036', 0.75, 0.22, 1.0);                // estante
+      for (let i = 0; i < 4; i++) {                                     // 4 halteres: barra + duas anilhas, cores por carga
+        const z = 0.6 + i * 0.22, c = ['#c0392b', '#2c3e50', '#7f8c8d', '#e67e22'][i];
+        k.box(0.04, 0.04, 0.3, '#9aa0a6', 0.75, 0.52, z);
+        k.box(0.1, 0.14, 0.14, c, 0.75, 0.52, z - 0.15);
+        k.box(0.1, 0.14, 0.14, c, 0.75, 0.52, z + 0.15);
+      }
     }, 0.6);
     return g;
   },

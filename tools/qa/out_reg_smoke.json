@@ -1,0 +1,22 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "roomId": "rmopOxeCc",
+  "gen": {
+   "n": 706,
+   "ms": 30511,
+   "views": 708
+  },
+  "gmTabs": 35,
+  "menu": 185,
+  "pTabs": 29,
+  "pMic": true,
+  "fps": 43,
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

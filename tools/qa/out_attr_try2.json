@@ -1,0 +1,54 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "g": {
+   "first": [
+    -17.775,
+    0.08,
+    -10.98
+   ],
+   "fam": {
+    "balcao": 1,
+    "banquetas": 2,
+    "cachorro": 1,
+    "npcIzakaya": 3,
+    "idoso": 1
+   },
+   "tokens": 178
+  },
+  "all": {
+   "label": "todos",
+   "calls": 851,
+   "hiddenMeshes": 0
+  },
+  "balcao": {
+   "label": "balcao",
+   "calls": 848,
+   "hiddenMeshes": 5
+  },
+  "banquetas": {
+   "label": "banquetas",
+   "calls": 847,
+   "hiddenMeshes": 8
+  },
+  "cachorro": {
+   "label": "cachorro",
+   "calls": 849,
+   "hiddenMeshes": 5
+  },
+  "npcIzakaya": {
+   "label": "npcIzakaya",
+   "calls": 838,
+   "hiddenMeshes": 28
+  },
+  "idoso": {
+   "label": "idoso",
+   "calls": 847,
+   "hiddenMeshes": 9
+  }
+ },
+ "console": []
+}

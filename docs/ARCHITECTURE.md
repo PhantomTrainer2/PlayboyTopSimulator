@@ -426,6 +426,16 @@ começa com `server/` ou `tools/`.
 | Veículos (itens 41 e 42) | `vehicles/cargo.js` (carga do porta-malas, `mergeStatic`), `shared/vehicleParts.js` (`engineOf`, `partsOf`, `partsEffects`, `wearParts`), `vehicles/engineView.js` (`installEngineView`: `openEngine`, `inspectEngine`, `partAction`), `vehicles/controls.js` ("Inspecionar motor") | Motores: i4, v6, v8, diesel, moto, ev, piston, marine, turbine. Servidor: `veh.part.action` — o mestre troca e repara; jogador só inspeciona perto do seu token. |
 | Personagens (item 46 e easter eggs) | `characters/paint/hair.js` (grisalho, cortes), `characters/paint/clothes.js` (`PATTERNS`, `patternFill`), `characters/catalog.js` (peças, `OUTFIT_SETS`, calçados), `npc/cityFolk.js` (`randomRecipe`), `npc/eggCatalog.js`, `ui/charCreator.js` (aba Corpo: tipo de corpo) | Estilo "Anime / Toon" é o padrão; "Clássico (pintado)" continua disponível. `randomRecipe` escolhe o tipo por hash da semente, sem consumir `rnd()`, então personagens salvos não mudam. |
 | Mapa e personagem por imagem (Bug.jpeg) | `build/imageMap.worker.js`, `build/imageMap.js`, `ui/generatorDialog.js` | Tipo automático (planta de traços ou battlemap colorida), grade da imagem e "fora do desenho" (rocha ou chão). |
+| Tráfego e moradores da cidade cyberpunk (W2-A/A2, Cyber 8/9) | `server/mods/cyberTraffic.js` (simulação autoritativa a 10 Hz; `traffic.frame`; voadores em corredores abaixo de `FLY_CEIL`), `mods/cyberTraffic.js` (render), `mods/cyberResidents.js` (moradores em janelas acesas) | O estado do tráfego não fica em `room.state`. Moradores são figuras só do cliente, sem entidade no servidor (até 12, a menos de 35 m da câmera). |
+| Ponte levadiça (W2-C) | `server/mods/drawbridge.js` (regra autoritativa), `mods/drawbridge.js` (menu do mestre e animação), `build/medievalBridge.js` (primitiva e contorno) | Estado em `interact.type = 'drawbridge'`. Ao mudar, `app.scenes.rebuildSegments` refaz o contorno de colisão. |
+| Guerra futurista genérica (W2-H, item 45) | `characters/warOrders.js` (ordens, variantes, conjuntos de roupa), `build/warCreatures.js` (criaturas pelo pipeline de terror), `vehicles/warVehicles.js` (máquinas, + `vehicles/catalog.js`), `build/warMaps.js` (três mapas) | Nomes e símbolos próprios, sem marca de franquia. `themeWar.genWar` não mudou. |
+| Rostos fv 3 e cabelo anime (W2-G10) | `characters/paint/headV3.js` (`headLevelsV3`, `shadeHeadV3`, `drawFaceV3`), `characters/paint/hairV3.js` (`drawHairV3Back`, `drawHairV3Front`), `characters/catalog.js` (`FACE_PRESETS_V3`) | Ganchos aditivos em `paint/head.js` e `paint/hair.js`, só para `face.fv === 3`. fv 1 e fv 2 não mudam (`v7z_face_compat`). Ajuste da mesa: `faceV3Npc` (padrão ligado). |
+| Objetos na mão (W2-G6) | `characters/paint/handProps.js` (`HAND_PROPS`, `HOLD_POSE`, `heldPose`, `heldFor`, `paintHandProp`) | O token guarda o item em `e.handItem` (id de `HAND_PROPS`), nunca em `e.held`. Pintado no quadro do personagem, sem shader novo. |
+| Marcas de sangue e poças (W2-F) | `destruction/blood.js` (classe `Marks`) | Pool fixo de 160 discos com o material das gotas. Local a este cliente (não sincronizado). |
+| Garçom e barista com bandeja (W2-D5) | `mods/npcWalkers.js` (addon de `tokenView`, só visual), `places/diningSet.js` (primitivo `pack:dining-set`) | Não grava posição em `npc`. O servidor não foi alterado. |
+| Telhados de shopping e corte de interior (W2-D7) | `build/establishments.js` (`genMall` marca `lodOcclude` nos telhados), `mods/cityLod.js` (corte de interior com telhado) | Só telhados marcados. O corte vale quando a câmera está acima do telhado e nenhum token em foco está abaixo dele. |
+| Torres medievais: teto e reserva de terreno (W2-C2/C5, y2) | `build/towers.js` (`TOWER_MAX_FLOORS = 2`), `build/medieval.js` (`buildCastle` e `wallTower` reservam a pegada real em `used`) | A reserva corrige o piso de prédios no nível do terreno. Custo: menos construções em cidades pequenas. |
+| Oficina cyber e ajustes de QA (W2-E2, D2, D6) | `build/cyberGarage.js` (oficina por cidade grande), `places/assetsMall.js` (`gym-cluster`), `build/hospital.js` (`roomSpot`, `clinicNpc`) | Ver `docs/RELATORIO_V7.md`, seção de limitações. |
 
 ### Regras de desempenho da V7
 
@@ -463,8 +473,8 @@ começa com `server/` ou `tools/`.
 
 - `tools/qa/v6/assemble_readme.py` corta o README a partir de "Versão 6": rodá-lo de novo apaga a Versão 7. Use
   `tools/qa/v7/assemble_readme.py`, que troca só a seção da V7 e preserva V5 e V6.
-- Carros em movimento (item 26) exigem grafo de ruas e simulação no servidor; ainda não existe.
-- Warhammer (item 45): não iniciado.
+- Carros em movimento (item 26): feitos no servidor (`server/mods/cyberTraffic.js`, ver Cyber 8/9). Faltam os carros voadores completos.
+- Warhammer (item 45): feito de forma genérica (pacote H, sem nomes de franquia).
 
 ### Cyber 8/9 (fechamento da expansão V7)
 - **Tráfego no servidor** (`server/mods/cyberTraffic.js`): simulação autoritativa a 10 Hz; o servidor envia `traffic.frame` e não guarda o estado em `room.state`.

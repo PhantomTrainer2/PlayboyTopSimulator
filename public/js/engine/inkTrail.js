@@ -8,8 +8,9 @@
 //  - Sem arma visível (classe sem arma, imagem 2D da arma): arco sintético na frente do peito.
 // Nada é criado por golpe (pool); materiais pré-compilados na instalação; nenhum material visível muda de variante.
 import * as THREE from 'three';
+import { ANIMS, resolveAnim } from '../characters/anims.js'; // V8-W2 F: janela de corte pelo contato de cada animação
 
-const MAX_RAW = 48;                       // amostras da lâmina por golpe
+const MAX_RAW = 48;                      // amostras da lâmina por golpe
 const SUB = 4;                            // subdivisões Catmull-Rom entre amostras
 const MAX_V = (MAX_RAW - 1) * SUB + 1;    // pares de vértices da fita
 const POOL = 6;                           // golpes ao mesmo tempo
@@ -18,6 +19,14 @@ const LIFE = 1.1;                        // s até o traço se desfazer (conta d
 const INNER = 0.5;                       // o pincel cobre da fração INNER da lâmina até um pouco além da ponta
 // boneco pintado / PNG: quadros da animação em que a lâmina "corta" (do fim da preparação ao fim do golpe)
 const RIG_WIN = { attack_slash: [3, 7], attack: [3, 7], attack_thrust: [3, 7], attack_overhead: [5, 10] };
+// V8-W2 F: as animações de golpe do jogo (atk_sword, atk_heavy_sweep, atk_spear…) não estavam na lista acima; sem a
+// janela o golpe ficava "preparando" até o fim e a fita nunca recebia amostras. A janela sai do contato da animação.
+function cutWindow(anim) {
+  const def = ANIMS[resolveAnim(anim)];
+  if (!def || !def.frames || def.contact == null) return null;
+  const f = def.frames - 1, c = def.contact;
+  return [Math.max(0, Math.floor((c - 0.2) * f)), Math.min(f, Math.ceil((c + 0.15) * f))];
+}
 
 const NOISE = /* glsl */`
 float inkH(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -334,8 +343,8 @@ export class InkTrails {
     const v = this.app.scenes.view(s.tokenId);
     const ctl = v?.custom?.controller, H = ctl?._hf;
     if (H && ctl.handLocal) {
-      const w = RIG_WIN[H.anim];
-      if (!w) return s.seen ? 2 : 0;
+      const w = RIG_WIN[H.anim] || cutWindow(H.anim);
+      if (!w) return s.seen ? 2 : -1; // animação sem golpe: segue o relógio do golpe
       s.seen = true;
       return H.frame < w[0] ? 0 : H.frame <= w[1] ? 1 : 2;
     }

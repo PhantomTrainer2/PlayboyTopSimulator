@@ -1,0 +1,911 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "SIZE": "medium",
+  "SEED": 4,
+  "Q": "alta",
+  "TAG": "x",
+  "maps": {
+   "city": {
+    "n": 3687,
+    "genMs": 544,
+    "createMs": 42276,
+    "worstFrame": 6342,
+    "bounds": 292,
+    "kinds": {
+     "terrain": 1,
+     "prop": 2466,
+     "wall": 311,
+     "door": 183,
+     "window": 260,
+     "light": 258,
+     "token": 203,
+     "note": 1,
+     "emitter": 1,
+     "water": 3
+    },
+    "buildings": 29,
+    "furnishedGroups": 29,
+    "maxLevel": 5,
+    "doors": 183,
+    "windows": 260,
+    "npcs": 203,
+    "talking": 69,
+    "seated": 56,
+    "shops": 44,
+    "lights": 258,
+    "trees": 52,
+    "signs": 30,
+    "vehicles": 8,
+    "water": 3,
+    "streetFurniture": 70,
+    "city": {
+     "placed": 29,
+     "buildings": 29
+    },
+    "views": {
+     "top": {
+      "frame": 47.9,
+      "frame90": 57,
+      "cpu": 22.1,
+      "gpu": 16.47,
+      "gpu90": 22.11,
+      "calls": 771,
+      "tris": 243600,
+      "programs": 185
+     },
+     "mid": {
+      "frame": 66.2,
+      "frame90": 88.5,
+      "cpu": 29.1,
+      "gpu": 20.76,
+      "gpu90": 30.22,
+      "calls": 759,
+      "tris": 273990,
+      "programs": 185
+     },
+     "street": {
+      "frame": 77,
+      "frame90": 143.5,
+      "cpu": 48.2,
+      "gpu": 37.79,
+      "gpu90": 71.52,
+      "calls": 721,
+      "tris": 402100,
+      "programs": 185
+     }
+    },
+    "additive": {
+     "cam": [
+      22.5,
+      2.1,
+      -25
+     ],
+     "n": 616,
+     "visible": 5,
+     "inView": 0,
+     "samp": [
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       -500,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mats": 616,
+     "near": 15,
+     "nearS": [
+      [
+       10.8,
+       0.11,
+       -29.6,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#eUa0yk2zf < entities < Scene"
+      ],
+      [
+       10.8,
+       0.11,
+       -29.6,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#eUa0yk2zf < entities"
+      ],
+      [
+       10.8,
+       0.98,
+       -29.6,
+       "SphereGeometry",
+       0,
+       "Mesh(H) < Group#eUa0yk2zf < entities < Scene"
+      ],
+      [
+       12.3,
+       0.11,
+       -29.1,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#ew49_RFIV < entities < Scene"
+      ],
+      [
+       12.3,
+       0.11,
+       -29.1,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#ew49_RFIV < entities"
+      ]
+     ],
+     "bloomT": 2.4,
+     "bloomS": 0.32,
+     "fogLight": null,
+     "fogColor": [
+      0.6,
+      0.65,
+      0.7
+     ],
+     "fogDensity": 0.03,
+     "envFog": null,
+     "envBT": null,
+     "envKeys": null
+    }
+   },
+   "village": {
+    "n": 1464,
+    "genMs": 242,
+    "createMs": 8576,
+    "worstFrame": 458,
+    "bounds": 170,
+    "kinds": {
+     "terrain": 1,
+     "prop": 903,
+     "token": 80,
+     "wall": 147,
+     "door": 86,
+     "window": 125,
+     "light": 111,
+     "emitter": 11
+    },
+    "buildings": 18,
+    "furnishedGroups": 18,
+    "maxLevel": 1,
+    "doors": 86,
+    "windows": 125,
+    "npcs": 80,
+    "talking": 50,
+    "seated": 19,
+    "shops": 19,
+    "lights": 111,
+    "trees": 125,
+    "signs": 0,
+    "vehicles": 1,
+    "water": 0,
+    "streetFurniture": 19,
+    "city": {
+     "placed": 18,
+     "buildings": 18
+    },
+    "views": {
+     "top": {
+      "frame": 32.8,
+      "frame90": 50.9,
+      "cpu": 23.2,
+      "gpu": 19.7,
+      "gpu90": 28.2,
+      "calls": 736,
+      "tris": 401325,
+      "programs": 221
+     },
+     "mid": {
+      "frame": 34.7,
+      "frame90": 60.3,
+      "cpu": 24.4,
+      "gpu": 19.86,
+      "gpu90": 34.55,
+      "calls": 745,
+      "tris": 546677,
+      "programs": 221
+     },
+     "street": {
+      "frame": 42.5,
+      "frame90": 61.6,
+      "cpu": 29,
+      "gpu": 24.29,
+      "gpu90": 33.49,
+      "calls": 1137,
+      "tris": 741513,
+      "programs": 221
+     }
+    },
+    "additive": {
+     "cam": [
+      -1,
+      1.8,
+      0
+     ],
+     "n": 265,
+     "visible": 25,
+     "inView": 0,
+     "samp": [
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mats": 265,
+     "near": 43,
+     "nearS": [
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:fire < effect:fire < weather < Scene"
+      ],
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:embers < effect:fire < weather < Scene"
+      ],
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:fire < effect:fire < weather < Scene"
+      ],
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:embers < effect:fire < weather < Scene"
+      ],
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:fire < effect:fire < weather < Scene"
+      ]
+     ],
+     "bloomT": 2.4,
+     "bloomS": 0.32,
+     "fogLight": null,
+     "fogColor": [
+      0.6,
+      0.65,
+      0.7
+     ],
+     "fogDensity": 0.03,
+     "envFog": null,
+     "envBT": null,
+     "envKeys": null
+    }
+   },
+   "japan-feudal": {
+    "n": 866,
+    "genMs": 108,
+    "createMs": 4216,
+    "worstFrame": 371,
+    "bounds": 128,
+    "kinds": {
+     "terrain": 1,
+     "prop": 544,
+     "water": 5,
+     "wall": 84,
+     "door": 42,
+     "window": 66,
+     "light": 47,
+     "token": 63,
+     "emitter": 13,
+     "note": 1
+    },
+    "buildings": 14,
+    "furnishedGroups": 14,
+    "maxLevel": 0,
+    "doors": 42,
+    "windows": 66,
+    "npcs": 63,
+    "talking": 41,
+    "seated": 0,
+    "shops": 12,
+    "lights": 47,
+    "trees": 42,
+    "signs": 13,
+    "vehicles": 1,
+    "water": 5,
+    "streetFurniture": 16,
+    "city": {
+     "placed": 13,
+     "buildings": 13
+    },
+    "views": {
+     "top": {
+      "frame": 32.4,
+      "frame90": 49.4,
+      "cpu": 16.8,
+      "gpu": 14.17,
+      "gpu90": 22.83,
+      "calls": 486,
+      "tris": 455615,
+      "programs": 221
+     },
+     "mid": {
+      "frame": 46.8,
+      "frame90": 68.9,
+      "cpu": 22.1,
+      "gpu": 17.07,
+      "gpu90": 25.44,
+      "calls": 492,
+      "tris": 416692,
+      "programs": 221
+     },
+     "street": {
+      "frame": 36.3,
+      "frame90": 52.5,
+      "cpu": 16.7,
+      "gpu": 7.5,
+      "gpu90": 15.05,
+      "calls": 266,
+      "tris": 275882,
+      "programs": 221
+     }
+    },
+    "additive": {
+     "cam": [
+      -1,
+      1.8,
+      0
+     ],
+     "n": 196,
+     "visible": 7,
+     "inView": 0,
+     "samp": [
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       -500,
+       0,
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mats": 196,
+     "near": 49,
+     "nearS": [
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:fire < effect:fire < weather < Scene"
+      ],
+      [
+       0,
+       0,
+       0,
+       "InstancedBufferGeometry",
+       1,
+       "particles:embers < effect:fire < weather < Scene"
+      ],
+      [
+       1.8,
+       0.04,
+       3.2,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#eeEYyMwMB < entities < Scene"
+      ],
+      [
+       1.8,
+       0.04,
+       3.2,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#eeEYyMwMB < entities"
+      ],
+      [
+       1.8,
+       0.92,
+       3.2,
+       "SphereGeometry",
+       0,
+       "Mesh(H) < Group#eeEYyMwMB < entities < Scene"
+      ]
+     ],
+     "bloomT": 2.4,
+     "bloomS": 0.32,
+     "fogLight": null,
+     "fogColor": [
+      0.815,
+      0.597,
+      0.462
+     ],
+     "fogDensity": 0.006,
+     "envFog": null,
+     "envBT": null,
+     "envKeys": null
+    }
+   },
+   "japan-modern": {
+    "n": 3801,
+    "genMs": 125,
+    "createMs": 16825,
+    "worstFrame": 385,
+    "bounds": 242.5,
+    "kinds": {
+     "terrain": 1,
+     "prop": 2509,
+     "light": 284,
+     "wall": 370,
+     "door": 205,
+     "window": 258,
+     "token": 171,
+     "emitter": 2,
+     "note": 1
+    },
+    "buildings": 30,
+    "furnishedGroups": 30,
+    "maxLevel": 5,
+    "doors": 205,
+    "windows": 258,
+    "npcs": 171,
+    "talking": 41,
+    "seated": 41,
+    "shops": 51,
+    "lights": 284,
+    "trees": 4,
+    "signs": 105,
+    "vehicles": 7,
+    "water": 0,
+    "streetFurniture": 115,
+    "city": {
+     "placed": 29,
+     "buildings": 30
+    },
+    "views": {
+     "top": {
+      "frame": 35.3,
+      "frame90": 59.5,
+      "cpu": 24.3,
+      "gpu": 21.86,
+      "gpu90": 34.13,
+      "calls": 1439,
+      "tris": 418838,
+      "programs": 225
+     },
+     "mid": {
+      "frame": 76.6,
+      "frame90": 119.2,
+      "cpu": 49,
+      "gpu": 40.97,
+      "gpu90": 72.76,
+      "calls": 1326,
+      "tris": 462244,
+      "programs": 225
+     },
+     "street": {
+      "frame": 110.2,
+      "frame90": 251.9,
+      "cpu": 62.4,
+      "gpu": 48.9,
+      "gpu90": 98.24,
+      "calls": 923,
+      "tris": 422957,
+      "programs": 225
+     }
+    },
+    "additive": {
+     "cam": [
+      1.5,
+      2.1,
+      -25
+     ],
+     "n": 519,
+     "visible": 6,
+     "inView": 0,
+     "samp": [
+      [
+       -32.6,
+       4.91,
+       -11.5,
+       0.06,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       -500,
+       0,
+       1,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mats": 519,
+     "near": 9,
+     "nearS": [
+      [
+       11.9,
+       0.11,
+       -16.4,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#ethu2NbqL < entities < Scene"
+      ],
+      [
+       11.9,
+       0.11,
+       -16.4,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#ethu2NbqL < entities"
+      ],
+      [
+       11.9,
+       0.98,
+       -16.4,
+       "SphereGeometry",
+       0,
+       "Mesh(H) < Group#ethu2NbqL < entities < Scene"
+      ],
+      [
+       11.4,
+       0.11,
+       -17.1,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#e68SWSdOZ < entities < Scene"
+      ],
+      [
+       11.4,
+       0.11,
+       -17.1,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#e68SWSdOZ < entities"
+      ]
+     ],
+     "bloomT": 2.4,
+     "bloomS": 0.32,
+     "fogLight": null,
+     "fogColor": [
+      0.025,
+      0.034,
+      0.061
+     ],
+     "fogDensity": 0.008,
+     "envFog": null,
+     "envBT": null,
+     "envKeys": null
+    }
+   },
+   "cyberpunk": {
+    "n": 4004,
+    "genMs": 137,
+    "createMs": 35761,
+    "worstFrame": 2078,
+    "bounds": 359,
+    "kinds": {
+     "terrain": 1,
+     "prop": 2836,
+     "light": 170,
+     "wall": 391,
+     "door": 202,
+     "window": 227,
+     "token": 164,
+     "emitter": 12,
+     "note": 1
+    },
+    "buildings": 29,
+    "furnishedGroups": 27,
+    "maxLevel": 5,
+    "doors": 202,
+    "windows": 227,
+    "npcs": 164,
+    "talking": 53,
+    "seated": 7,
+    "shops": 105,
+    "lights": 170,
+    "trees": 0,
+    "signs": 114,
+    "vehicles": 9,
+    "water": 0,
+    "streetFurniture": 210,
+    "city": {
+     "placed": 27,
+     "buildings": 27
+    },
+    "views": {
+     "top": {
+      "frame": 81.6,
+      "frame90": 152.3,
+      "cpu": 51.7,
+      "gpu": 45.06,
+      "gpu90": 82.45,
+      "calls": 1743,
+      "tris": 329442,
+      "programs": 242
+     },
+     "mid": {
+      "frame": 80.6,
+      "frame90": 122.7,
+      "cpu": 52.5,
+      "gpu": 45.07,
+      "gpu90": 69.76,
+      "calls": 1676,
+      "tris": 373402,
+      "programs": 242
+     },
+     "street": {
+      "frame": 83.9,
+      "frame90": 140.2,
+      "cpu": 49.8,
+      "gpu": 41.14,
+      "gpu90": 62.39,
+      "calls": 1562,
+      "tris": 405892,
+      "programs": 242
+     }
+    },
+    "additive": {
+     "cam": [
+      -1,
+      1.8,
+      0
+     ],
+     "n": 530,
+     "visible": 36,
+     "inView": 0,
+     "samp": [
+      [
+       -109.7,
+       9.54,
+       -137.2,
+       0.9439616781124249,
+       1
+      ],
+      [
+       8.7,
+       10.16,
+       -137.2,
+       0.8705688841624993,
+       1
+      ],
+      [
+       63.7,
+       9.49,
+       -137.2,
+       0.8703172117539575,
+       1
+      ],
+      [
+       115.7,
+       9.37,
+       -137.2,
+       0.8844578353332068,
+       1
+      ],
+      [
+       161.7,
+       9.47,
+       -70.8,
+       0.9694681229857854,
+       1
+      ],
+      [
+       -109.7,
+       8.47,
+       -36.2,
+       0.8700231780288363,
+       1
+      ]
+     ],
+     "opacity": 1,
+     "mats": 530,
+     "near": 36,
+     "nearS": [
+      [
+       -13.1,
+       3.08,
+       6.3,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#ePyE-tPBh < entities < Scene"
+      ],
+      [
+       -13.1,
+       3.08,
+       6.3,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#ePyE-tPBh < entities"
+      ],
+      [
+       -13.1,
+       3.96,
+       6.3,
+       "SphereGeometry",
+       0,
+       "Mesh(H) < Group#ePyE-tPBh < entities < Scene"
+      ],
+      [
+       -9.1,
+       0.11,
+       11.2,
+       "RingGeometry",
+       0,
+       "Mesh(H) < Group#eKRhjHINN < entities < Scene"
+      ],
+      [
+       -9.1,
+       0.11,
+       11.2,
+       "CylinderGeometry",
+       1,
+       "Mesh < Mesh(H) < Group#eKRhjHINN < entities"
+      ]
+     ],
+     "bloomT": 0.85,
+     "bloomS": 0.32,
+     "fogLight": null,
+     "fogColor": [
+      0.026,
+      0.03,
+      0.031
+     ],
+     "fogDensity": 0.009,
+     "envFog": null,
+     "envBT": null,
+     "envKeys": null
+    }
+   }
+  },
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

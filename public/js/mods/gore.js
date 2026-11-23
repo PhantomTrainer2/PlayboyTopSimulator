@@ -24,7 +24,9 @@ export function install(app) {
   if (prevW) app.registerFx('weapon', (fx, meta) => {
     prevW(fx, meta);
     if (fx?.act !== 'impact' || !fx.targetId) return;
-    const until = performance.now() + (fx.impactFrame > 0.6 || fx.style === 'overhead' ? 110 : 65);
+    // V8-W2 F: por família de golpe — estocada é seca (curta), pancada alta/pesada congela mais
+    const ms = fx.style === 'thrust' ? 45 : (fx.impactFrame > 0.6 || fx.style === 'overhead') ? 110 : 65;
+    const until = performance.now() + ms;
     for (const id of [fx.targetId, fx.atk]) { const v = id && app.scenes.view(id); if (v) v._hitStop = Math.max(v._hitStop || 0, until); }
   });
 

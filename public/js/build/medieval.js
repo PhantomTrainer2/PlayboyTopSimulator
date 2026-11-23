@@ -37,6 +37,7 @@ import './castleAssets.js';
 // V7-Y (1): relevo da cidade (morros sob o castelo e os prédios; rio num vale; muralha seguindo o chão)
 import { makeRelief, RELIEF_AMP } from './relief.js';
 import { fitMedievalRelief } from './medievalRelief.js';
+import { drawbridgeEntity } from './medievalBridge.js'; // V8 W2-C (1): ponte levadiça no lugar da ponte fixa do fosso
 import '../shared/gmAreas.js'; // V7-Y (3): tipo 'gmarea' (ATP da entrada da caverna) registrado antes de createEntity
 
 const PI = Math.PI;
@@ -379,8 +380,13 @@ function buildCastle(o, R, ents, ops, P, color) {
   for (const [a, b] of sides) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
     const A = [a[0] + ux * CT, a[1] + uz * CT], Bp = [b[0] - ux * CT, b[1] - uz * CT];
-    B.wall(A, Bp, { height: WH, thickness: WT, material: 'stone', name: 'Muralha do castelo', extra: { indestructible: true } });
-    item(ents, 'battlement', (A[0] + Bp[0]) / 2, WH, (A[1] + Bp[1]) / 2, Math.atan2(-(Bp[1] - A[1]), Bp[0] - A[0]), { params: { length: r3(L - 2 * CT), thick: WT }, collider: 'none' });
+    // V8-W2 C: o lado da frente é cortado pelas duas torres do portão (entráveis, x de ±2,3 a ±9,3): a parede para na face
+    const pieces = [[A, Bp]];
+    for (const [p, q] of pieces) {
+      const pl = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      B.wall(p, q, { height: WH, thickness: WT, material: 'stone', name: 'Muralha do castelo', extra: { indestructible: true } });
+      item(ents, 'battlement', (p[0] + q[0]) / 2, WH, (p[1] + q[1]) / 2, Math.atan2(-(q[1] - p[1]), q[0] - p[0]), { params: { length: r3(pl), thick: WT }, collider: 'none' });
+    }
   }
   const gate = B.door([-2.2, ch], [2.2, ch], { height: 4.2, doorType: 'gate', name: 'Portão do castelo', state: 'open', extra: { indestructible: true } });
   sides.forEach(([a, b], i) => {
@@ -390,7 +396,12 @@ function buildCastle(o, R, ents, ops, P, color) {
     const t = buildTower({ kind: ['vigia', 'mago', 'vigia', 'mago'][i], size: 8, floors: 4, seed: `${o.seed}-castelo-${i}`, origin: [a[0], a[1]], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) });
     ents.push(...t.ents);
   });
-  for (const s of [-1, 1]) tower(ents, s * 5.0, ch + 0.4, 2.3, 9.5, 'merlons', color, 'Torre do portão do castelo');
+  // V8-W2 C2: torres do portão entráveis (8 m, 4 andares, mobiliadas), do lado de FORA da muralha, de frente para o vão
+  // do portão (porta no lado do vão; o vão fica livre entre elas e o portão)
+  for (const s of [-1, 1]) {
+    const t = buildTower({ kind: s < 0 ? 'mago' : 'vigia', size: 7, floors: 3, seed: `${o.seed}-portao-${s < 0 ? 'w' : 'e'}`, origin: [s * 8, ch + 5], facing: -90 * s, banner: color, people: (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) });
+    ents.push(...t.ents);
+  }
   if (lights) for (const s of [-1, 1]) { item(ents, 'torch-wall', s * 2.9, 0.1, ch + 0.72, 0, {}); /* V6 (16): o modelo já sobe 1,55 m */ light(ents, s * 2.9, 2.1, ch + 1.3, { name: 'Tocha do portão do castelo' }); }
   // pátio de pedra e caminho até o torreão
   for (let z = -ch + 3; z <= ch - 2; z += 6) ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[r3(-ch + 3), r3(z)], [r3(ch - 3), r3(z)]], radius: 3.6, strength: 0.85 });
@@ -576,9 +587,12 @@ function genMedievalCity(o, R) {
   const gateSide = k => Math.abs(Math.sin(((k % N) + N) % N * 4 * PI / N)) < 1e-6;
   const hasCorner = v => { if (N > 8 && (gateSide(v) || gateSide(v + 1))) return false; return N <= 8 || ((v % N) + N) % N % 3 === 0; };
   const sideOfWall = k => { const a = V(k - 1), b = V(k), L = Math.hypot(b[0] - a[0], b[1] - a[1]); const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; let nx = -uz, nz = ux; if (((a[0] + b[0]) / 2) * nx + ((a[1] + b[1]) / 2) * nz > 0) { nx = -nx; nz = -nz; } return { a, b, L, ux, uz, nx, nz }; };
-  const wallTower = (x, z, nx, nz, name, big, furn = big) => {
+  const wallTower = (x, z, nx, nz, name, big, furn = true) => { // V8-W2 C2: toda torre da muralha tem mobília (fundida por andar)
     const kind = KINDS_W[wallTk++ % KINDS_W.length];
-    const t = buildTower({ kind, size: big ? 8 : 7, floors: big ? 4 : 2, furnish: furn, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) });
+    // V8-W2 C2 (custo): só os portões da cidade e os do castelo têm 4 andares; as outras torres da muralha têm 2 andares fundidos
+    // (sem baús nem pessoas nas torres pequenas: cada token e cada baú são entidades a mais no desenho; só o portão da cidade)
+    const gate = name === 'Torre do portão';
+    const t = buildTower({ kind, size: big ? 8 : 7, floors: big && name !== 'Torre de canto' ? 4 : 2, furnish: furn, loot: gate, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: gate ? (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) : null });
     ents.push(...t.ents);
     return t;
   };
@@ -645,10 +659,10 @@ function genMedievalCity(o, R) {
         if (lights) for (const s of [-1, 1]) { const tx = gx + ux * s * 3.4 + out[0] * 1.2, tz = gz + uz * s * 3.4 + out[1] * 1.2; item(ents, 'torch-wall', tx - out[0] * 0.28, 0.15, tz - out[1] * 0.28, Math.atan2(out[0], out[1]), {}); /* V6 (16): o modelo já sobe 1,55 m; encostada na muralha (face a 0,9 m) */ light(ents, tx + out[0] * 0.5, 2.2, tz + out[1] * 0.5, { name: 'Tocha do portão' }); }
       }
     }
-    if (sg.tower) { const sp = sg.tower; wallTower(sp.x, sp.z, sp.nx, sp.nz, sp.big ? 'Torre do portão' : 'Torre da muralha', sp.big, sp.big); wallTowerObbs.push(sp.obb); }
+    if (sg.tower) { const sp = sg.tower; wallTower(sp.x, sp.z, sp.nx, sp.nz, sp.big ? 'Torre do portão' : 'Torre da muralha', sp.big); wallTowerObbs.push(sp.obb); }
   }
   // torres de canto (alinhadas ao lanço que sai do vértice)
-  for (const sp of cornerSpecs) { wallTower(sp.x, sp.z, sp.nx, sp.nz, 'Torre de canto', true, false); wallTowerObbs.push(sp.obb); }
+  for (const sp of cornerSpecs) { wallTower(sp.x, sp.z, sp.nx, sp.nz, 'Torre de canto', true); wallTowerObbs.push(sp.obb); }
 
   // ---------------- ruas
   const roads = []; // { pts, half, layer, kind }
@@ -676,7 +690,12 @@ function genMedievalCity(o, R) {
   }
 
   // ---------------- ocupação: retângulos orientados (construções, praças) + ruas + muralha
-  const used = [obb(0, 0, ch * 2 + 4, ch * 2 + 4), ...wallTowerObbs]; // V7-Y8: torres da muralha reservadas (nada nasce sobre elas)
+  // V8-W2 C3: toda torre (castelo e muralha) reserva a PEGADA REAL (footprint, a mesma do platô em medievalRelief) + 0,2 m (com a folga de 1,8 m dos prédios, ~2 m).
+  // Antes só a torre da muralha tinha reserva (8 m) e as torres do portão do castelo não tinham: um prédio nascia a ~0,3 m
+  // da torre e o platô (pegada + 1 m) cobria a borda do prédio (desvio de piso no terreno). Ver tools/qa/v7/w2_v7y2_city.md.
+  const TOWER_RES = 0.2;
+  const towerRes = ents.filter(e => e.footprint && /^torre-/.test(e.groupId || '')).map(e => { const f = e.footprint; return obb((f.minX + f.maxX) / 2, (f.minZ + f.maxZ) / 2, f.maxX - f.minX + 2 * TOWER_RES, f.maxZ - f.minZ + 2 * TOWER_RES, 0); });
+  const used = [obb(0, 0, ch * 2 + 4, ch * 2 + 4), ...wallTowerObbs.map(o => ({ ...o, hw: o.hw + TOWER_RES, hd: o.hd + TOWER_RES })), ...towerRes]; // V7-Y8: torres da muralha reservadas (nada nasce sobre elas)
   const insideWall = (o2, margin) => obbCorners(o2).every(([x, z]) => { for (let k = 0; k < N; k++) { const a = k * 2 * PI / N; if (x * Math.cos(a) + z * Math.sin(a) > ri - margin) return false; } return true; });
   const hitsRoad = (o2, pad = 0.6) => roads.some(rd => { for (let i = 1; i < rd.pts.length; i++) if (segHitsObb(rd.pts[i - 1], rd.pts[i], o2, rd.half + pad)) return true; return false; });
   const isFree = (o2, gap = 1.0) => { const g = { ...o2, hw: o2.hw + gap, hd: o2.hd + gap }; return !used.some(u => obbOverlap(g, u, 0)); };
@@ -719,18 +738,21 @@ function genMedievalCity(o, R) {
   ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[r3(-plaza.w / 2 + 6), r3(plaza.z)], [r3(plaza.w / 2 - 6), r3(plaza.z)]], radius: r3(plaza.d / 2 - 1), strength: 1 });
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[0, ch], [0, rc]], radius: 2.6, strength: 1 }); // portão do castelo → anel
   item(ents, 'garden-fountain', plaza.x - 7.5, 0, plaza.z + 4.6, 0, { name: 'Chafariz da praça' });
-  const tentGoods = [['Frutas e verduras', 'fruit', '🍎'], ['Pães e queijos', 'bread', '🧀'], ['Tecidos', 'cloth', '🧵'], ['Cerâmica', 'pots', '🏺'], ['Ervas e poções', 'fruit', '🌿'], ['Peixe fresco', 'fruit', '🐟']];
+  // V8-W2 C: nove tipos de tenda (cada uma com mostruário e mercadoria próprios); sorteio por cidade
+  const tentGoods = [['Frutas e verduras', 'fruit', '🍎'], ['Pães e queijos', 'bread', '🧀'], ['Tecidos', 'cloth', '🧵'], ['Cerâmica', 'pots', '🏺'], ['Boticário: ervas e poções', 'apoth', '🌿'], ['Peixe fresco', 'fish', '🐟'], ['Açougue e linguiças', 'meat', '🥩'], ['Ferraria', 'smith', '⚒️'], ['Taverna ambulante', 'tavern', '🍺']];
+  const tentKinds = R.shuffle(tentGoods);
   const nTents = [4, 6, 8][si];
   const tentSpots = [[-10.5, -8.5, 0], [5, -9.2, 0], [-5, 9.2, PI], [10.5, 8.5, PI], [-5, -9.2, 0], [10.5, -8.5, 0], [-10.5, 8.5, PI], [5, 9.2, PI]];
   const shoppers = [];
   for (let k = 0; k < nTents; k++) {
     const [dx, dz, rot] = tentSpots[k];
     const x = plaza.x + dx, z = plaza.z + dz;
-    const g = tentGoods[k % tentGoods.length];
+    const g = tentKinds[k % tentKinds.length];
     const tcol = R.pick(['#b3201f', '#2a3f7a', '#1f6b3a', '#c88a1a', '#6b1f5a']);
     const tent = item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${g[0]}`, params: { color: tcol, goods: g[1] }, extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Tenda de ${g[0].toLowerCase()}`, style: 'medieval', items: stallGoods(g[0]) } } } });
     const fx = Math.sin(rot), fz = Math.cos(rot);
-    const v = P.add(x - fx * 0.75, 0, z - fz * 0.75, { role: 'vendor', name: `${P.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), force: true, extra: { shop: tent.interact.shop } });
+    // V8-W2 C: o feirante fica ATRÁS do balcão (balcão em +0,6 m; tampo de 0,2 a 1,0 m), não entre as caixas de trás
+    const v = P.add(x - fx * 0.2, 0, z - fz * 0.2, { role: 'vendor', name: `${P.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), force: true, extra: { shop: tent.interact.shop } });
     const c = R.chance(0.75) ? P.add(x + fx * 1.75, 0, z + fz * 1.75, { role: 'customer', name: `${P.first(R.chance(0.5))} (freguês)` }) : null;
     if (v && c) { P.talk([v, c]); shoppers.push(c); }
   }
@@ -879,7 +901,8 @@ function genMedievalCity(o, R) {
         hit = { x: p1[0] + (p2[0] - p1[0]) * t, z: p1[1] + (p2[1] - p1[1]) * t, ang, sinX: Math.max(0.4, Math.abs(Math.sin(ang - ang2))) };
       }
       if (!hit) continue;
-      ents.push(createEntity('prop', { name: 'Ponte do fosso', primitive: 'water:bridge', position: [r3(hit.x), 0, r3(hit.z)], rotation: [0, r3(-hit.ang), 0], params: { length: r3(Math.max(8, MW / hit.sinX + 4)), width: 4.2, pier: false, rails: true }, collider: 'none', surface: 'wood', locked: true, noCompanions: true }));
+      // V8 W2-C (1): cada entrada do fosso é uma ponte levadiça (abaixada por padrão; o mestre levanta no menu)
+      ents.push(drawbridgeEntity({ x: hit.x, z: hit.z, inward: [-hit.x, -hit.z], gap: MW, inner: MR, width: 4.2 }));
       moatBridges++;
     }
   }
@@ -1193,6 +1216,10 @@ function clearUnder(ops, o2) {
 /** Mercadorias das tendas da feira. */
 function stallGoods(kind) {
   const it = (id, name, icon, price, spawn) => ({ id, name, icon, price, category: 'Feira', ...(spawn ? { spawn } : {}) });
+  if (/Açougue/.test(kind)) return [it('carne', 'Carne de porco (1 kg)', '🥩', 4), it('linguica', 'Linguiça', '🌭', 2), it('toucinho', 'Toucinho defumado', '🥓', 3)];
+  if (/Boticário|poções/.test(kind)) return [it('pocao', 'Poção simples', '🧪', 12), it('erva', 'Erva curativa', '🌿', 5), it('antidoto', 'Antídoto', '⚗️', 15), it('ungüento', 'Unguento de bálsamo', '🫙', 6)];
+  if (/Ferraria/.test(kind)) return [it('espada', 'Espada curta', '🗡️', 25), it('escudo', 'Escudo de madeira', '🛡️', 12), it('elmo', 'Elmo de ferro', '⛑️', 18), it('prego', 'Pregos (20)', '📎', 2)];
+  if (/Taverna/.test(kind)) return [it('cerveja', 'Caneco de cerveja', '🍺', 1), it('vinho', 'Taça de vinho', '🍷', 2), it('sopa', 'Sopa quente', '🍲', 2, 'food-soup')];
   if (/Frutas/.test(kind)) return [it('maca', 'Maçãs (3)', '🍎', 2, 'food-fruit'), it('pao', 'Pão rústico', '🍞', 1, 'food-bread')];
   if (/Pães/.test(kind)) return [it('pao', 'Pão rústico', '🍞', 1, 'food-bread'), it('queijo', 'Queijo', '🧀', 3), it('bolo', 'Bolo de mel', '🍰', 4, 'food-cake')];
   if (/Peixe/.test(kind)) return [it('peixe', 'Peixe fresco', '🐟', 3), it('sopa', 'Sopa de peixe', '🍲', 2, 'food-soup')];

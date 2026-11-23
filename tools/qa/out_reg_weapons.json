@@ -1,0 +1,103 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "categories": [
+   {
+    "w": "tpl:fuzil_plasma",
+    "kind": "firearm",
+    "cat": "rifle",
+    "range": 90,
+    "damageType": "eletrico"
+   },
+   {
+    "w": "tpl:espada_energia",
+    "kind": "melee",
+    "cat": "long",
+    "range": 2,
+    "damageType": "eletrico"
+   },
+   {
+    "w": "tpl:lanca_granadas",
+    "kind": "launcher",
+    "cat": "rifle",
+    "range": 110,
+    "damageType": "explosao"
+   }
+  ],
+  "cases": [
+   {
+    "w": "tpl:fuzil_plasma",
+    "before": {
+     "ammo": 40,
+     "hp": 30
+    },
+    "shots": 1,
+    "last": {
+     "ammo": 39,
+     "hp": 19,
+     "ok": true,
+     "err": null
+    },
+    "anims": [
+     "idle",
+     "shoot_rifle"
+    ],
+    "hpDrop": 11,
+    "ammoUsed": 1
+   },
+   {
+    "w": "tpl:espada_energia",
+    "before": {
+     "ammo": null,
+     "hp": 30
+    },
+    "shots": 1,
+    "last": {
+     "ammo": null,
+     "hp": 27,
+     "ok": true,
+     "err": null
+    },
+    "anims": [
+     "idle",
+     "attack_overhead"
+    ],
+    "hpDrop": 3,
+    "ammoUsed": null
+   },
+   {
+    "w": "tpl:lanca_granadas",
+    "before": {
+     "ammo": 6,
+     "hp": 30
+    },
+    "shots": 1,
+    "last": {
+     "ammo": 5,
+     "hp": -4,
+     "ok": true,
+     "err": null
+    },
+    "anims": [
+     "idle",
+     "shoot_rifle"
+    ],
+    "hpDrop": 34,
+    "ammoUsed": 1
+   }
+  ],
+  "errors": [],
+  "checks": {
+   "categories": true,
+   "damage": true,
+   "ammo": true,
+   "anim": true,
+   "noErrors": true
+  },
+  "pass": true
+ },
+ "console": []
+}

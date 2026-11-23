@@ -42,8 +42,10 @@ export function register(api) {
   const near2 = (a, b, r) => Array.isArray(a) && Array.isArray(b) && dist2(a, b) <= r * r;
   const invItems = (room, sid, tok) => { try { return api.inventory?.get?.(room, sid, tok.id)?.items || []; } catch { return []; } };
   /** Item que a ação exige: óleo (data.partKind 'oil') ou peça de reposição do mesmo tipo de peça. */
-  const needPred = (action, part) => (MAINT[action].item === 'oil' ? it => it.data?.partKind === 'oil' : it => it.data?.partKind === part.kind);
-  const needMsg = (action, part) => (MAINT[action].item === 'oil' ? 'Falta óleo no inventário do token' : `Falta a peça de reposição (${PART_KINDS[part.kind]?.label || part.kind}) no inventário do token`);
+  // V8 (E): item 'oil' / 'coolant' = insumo com data.partKind igual ao nome; 'spare' = peça do mesmo tipo da peça.
+  const insumoOf = action => (MAINT[action].item === 'spare' || !MAINT[action].item ? null : MAINT[action].item);
+  const needPred = (action, part) => { const ins = insumoOf(action); return ins ? it => it.data?.partKind === ins : it => it.data?.partKind === part.kind; };
+  const needMsg = (action, part) => { const ins = insumoOf(action); return ins ? `Falta ${ins === 'oil' ? 'óleo' : 'o insumo de arrefecimento'} no inventário do token` : `Falta a peça de reposição (${PART_KINDS[part.kind]?.label || part.kind}) no inventário do token`; };
 
   /** Jogador: perto, capô aberto e sem parede. O mestre passa livre. */
   function checkReach(client, room, sc, sid, tok, v) {
@@ -85,7 +87,7 @@ export function register(api) {
     const p = parts.find(x => x.id === partId);
     if (!p) throw new Error('Peça não encontrada');
     p.state = maintState(action, p, q);
-    if (action === 'oil' && typeof p.level === 'number') p.level = 100;
+    if ((action === 'oil' || action === 'coolant') && typeof p.level === 'number') p.level = 100;
     p.since = Date.now();
     v.vehicle ||= {};
     v.vehicle.parts = parts;

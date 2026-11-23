@@ -11,7 +11,17 @@ export const ENGINE_LAYOUT = {
   v6: { W: 0.56, D: 0.44, H: 0.22, banks: 2, plugs: 6 },
   v8: { W: 0.6, D: 0.48, H: 0.24, banks: 2, plugs: 8 },
   diesel: { W: 0.64, D: 0.52, H: 0.28, banks: 1, plugs: 6 },
+  // V8 (E): motos (monocilíndrico exposto), avião (monomotor de pistão, boxer simplificado), lancha (motor de popa)
+  moto: { W: 0.3, D: 0.36, H: 0.3, banks: 1, plugs: 1 },
+  piston: { W: 0.5, D: 0.5, H: 0.3, banks: 1, plugs: 6 },
+  marine: { W: 0.36, D: 0.4, H: 0.32, banks: 1, plugs: 3 },
 };
+
+/** V8 (E): completa a geometria do vão (campos ausentes viram valores seguros: sem NaN no raycast nem na mescla). */
+export function normBay(b) {
+  const zc = b.zc ?? 0, yb = b.yb ?? 0.3;
+  return { ...b, zc, yb, hw: b.hw ?? 0.3, radZ: b.radZ ?? zc, radBase: b.radBase ?? yb, radTop: b.radTop ?? yb, batX: b.batX ?? 0, batZ: b.batZ ?? zc, batBase: b.batBase ?? yb };
+}
 /** Altura total ocupada pelo motor (bloco + cabeçotes + coletor), em múltiplos de H. */
 export const ENGINE_TOP = 1.1;
 
@@ -67,7 +77,8 @@ function summarize(parts) {
 }
 
 /** Peças do motor como lista de caixas/cilindros posicionados (uma por peça identificável). */
-function items(bay, engine, parts) {
+function items(bay0, engine, parts) {
+  const bay = normBay(bay0);
   const L = ENGINE_LAYOUT[engine] || ENGINE_LAYOUT.i4;
   const { W, D, H } = L;
   const { zc, yb, hw } = bay;
@@ -117,6 +128,10 @@ function items(bay, engine, parts) {
     put(() => cyl(0.012, 0.012, 0.03, 8), bay.batX - 0.06, bay.batBase + 0.195, bay.batZ, COL.red, st('battery'));
     put(() => cyl(0.012, 0.012, 0.03, 8), bay.batX + 0.06, bay.batBase + 0.195, bay.batZ, COL.blue, st('battery'));
   }
+  // V8 (E): corrente/coroa (moto), bomba d'água (lancha), escapamento (moto, lancha, avião)
+  if (has('chain')) put(() => cyl(0.05, 0.05, 0.02, 14), W * 0.55, y0 + H * 0.4, zc, COL.steel, st('chain'), 0, 0, Math.PI / 2);
+  if (has('pump')) put(() => box(0.08, 0.07, 0.07), -W * 0.5 - 0.05, y0 + H * 0.3, zc, COL.alu, st('pump'));
+  if (has('exhaust')) put(() => cyl(0.018, 0.018, D * 0.9, 8), W * 0.5, y0 + H * 0.2, zc - D * 0.1, COL.steel, st('exhaust'), Math.PI / 2, 0, 0);
   // vazamento: pouco óleo ou pouco arrefecimento deixa mancha embaixo do bloco
   const oilL = sm.lv('oil'), coolL = sm.lv('coolant');
   if (oilL !== null && oilL < 50) put(() => box(0.06, 0.03, 0.06), -W * 0.5, y0 + 0.01, zc + D * 0.2, COL.oil, 100);
@@ -155,7 +170,8 @@ export function engineMaterial() {
 export const engineWarmMaterial = engineMaterial;
 
 /** Ponto de referência de cada peça (coordenadas do carro) para o destaque ao passar o mouse sobre o motor. */
-export function anchorsOf(bay, engine) {
+export function anchorsOf(bay0, engine) {
+  const bay = normBay(bay0);
   const L = ENGINE_LAYOUT[engine] || ENGINE_LAYOUT.i4;
   const { W, D, H } = L, { zc, yb } = bay, y = f => yb + H * f;
   const A = {
@@ -163,7 +179,8 @@ export function anchorsOf(bay, engine) {
     alt: [W * 0.5 + 0.03, y(0.55), zc - D * 0.12], airfilter: [-W * 0.5 - 0.06, y(0.9), zc - D * 0.3], oilfilter: [-W * 0.5 - 0.02, y(0.3), zc + D * 0.22],
     oil: [-W * 0.2, y(1.02), zc + D * 0.22], turbo: [W * 0.42, y(0.9), zc - D * 0.1], radiator: [0, (bay.radBase + bay.radTop) / 2, bay.radZ],
     fan: [0, (bay.radBase + bay.radTop) / 2, bay.radZ - 0.06], coolant: [-W * 0.62, y(0.45), bay.radZ - 0.14],
-    battery: [bay.batX, bay.batBase + 0.09, bay.batZ], exhaust: [0, y(0.2), zc - D * 0.5],
+    battery: [bay.batX, bay.batBase + 0.09, bay.batZ], exhaust: [W * 0.5, y(0.2), zc - D * 0.1],
+    chain: [W * 0.55, y(0.4), zc], pump: [-W * 0.5 - 0.05, y(0.3), zc],
   };
   return A;
 }

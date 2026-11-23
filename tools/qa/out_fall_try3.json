@@ -1,0 +1,10 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "scriptError": "page.waitForSelector: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.join-form') to be visible\u001b[22m\n\u001b[2m  - waiting for locator('.join-form')\u001b[22m\n\n    at joinAsGM (C:\\Users\\gallo\\Desktop\\PUC\\Tabletop2\\tools\\qa\\lib.mjs:20:14)\n    at async Module.default (C:\\Users\\gallo\\Desktop\\PUC\\Tabletop2\\tools\\qa\\tests\\v8w2_B2_fall.mjs:9:3)\n    at async file:///C:/Users/gallo/Desktop/PUC/Tabletop2/tools/qa/run.mjs:45:16"
+ },
+ "console": []
+}

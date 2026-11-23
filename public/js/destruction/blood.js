@@ -13,6 +13,7 @@ import { killTarget } from '../engine/actionMode.js';
 import { cutDirection, planCut } from '../gore/spray.js';
 
 const G = 9.8;
+const _tint = new THREE.Color(); // V8-W2 F: tom por gota (viscosidade): gota espessa escura, fina mais viva
 const DEAD = new Set(['morto', 'morta', 'morte', 'dead']);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -29,6 +30,8 @@ class Droplets {
     this.mesh.count = 0;
     scene.add(this.mesh);
     this.cap = cap;
+    // V8-W2 F: aloca o instanceColor já na criação (variação de tom por gota sem trocar o programa do material)
+    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.list = [];
     this.free = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._v = new THREE.Vector3();
@@ -39,6 +42,10 @@ class Droplets {
     const d = this.free.pop() || { p: new THREE.Vector3(), v: new THREE.Vector3() };
     d.p.copy(o); d.v.copy(v); d.T = T; d.size = size; d.floor = floor; d.t = -delay; d.gen = 0;
     d.drag = drag ?? (size < 0.012 ? 2.6 : size < 0.025 ? 0.9 : 0.35);
+    // viscosidade: 0 = sangue fino (vivo, escorre rápido) · 1 = espesso (escuro, freia mais); só muda o tom e o arrasto
+    const visc = Math.random();
+    d.tint = 0.72 + 0.5 * (1 - visc);
+    d.drag *= 0.9 + 0.35 * visc;
     this.list.push(d);
     return d;
   }
@@ -73,12 +80,57 @@ class Droplets {
       if (sp > 1e-4) _q.setFromUnitVectors(UPV, _v.multiplyScalar(-1 / sp)); else _q.identity();
       const st = 1 + Math.min(3.5, sp * 0.32);
       _s.set(d.size / Math.sqrt(st), d.size * st, d.size / Math.sqrt(st));
+      this.mesh.setColorAt(n, _tint.setScalar(d.tint));
       this.mesh.setMatrixAt(n++, _m.compose(d.p, _q, _s));
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
   _kill(i) { const d = this.list[i]; const last = this.list.pop(); if (i < this.list.length) this.list[i] = last; this.free.push(d); }
+}
+// V8-W2 F: marcas no chão (poça que cresce e pegada) num pool fixo. Usa o MESMO material das gotas (sem material
+// nem programa novos: a geometria é um disco achatado e o tom vem do instanceColor). Local a este cliente.
+class Marks {
+  constructor(scene, material, cap = 160) {
+    const geo = new THREE.CircleGeometry(1, 12); geo.rotateX(-Math.PI / 2);
+    this.mesh = new THREE.InstancedMesh(geo, material, cap);
+    this.mesh.frustumCulled = false;
+    this.mesh.userData.noPick = true;
+    this.mesh.count = 0;
+    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    scene.add(this.mesh);
+    this.cap = cap;
+    this.list = [];
+    this._m = new THREE.Matrix4(); this._p = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3();
+    this._ax = new THREE.Vector3(0, 1, 0);
+  }
+  /** kind: 'pool' (cresce e para) | 'foot' (pegada: elipse estreita que seca no fim) */
+  add(x, y, z, r, rot, kind, life) {
+    if (this.list.length >= this.cap) this.list.shift(); // pool fixo: a marca mais antiga é reciclada
+    this.list.push({ x, y, z, r, rot, kind, life, t: 0, tint: kind === 'pool' ? 0.8 : 0.55 });
+  }
+  pool(x, y, z, r) { this.add(x, y, z, r, Math.random() * 6.28, 'pool', 60); }
+  update(dt) {
+    for (let i = this.list.length - 1; i >= 0; i--) { const d = this.list[i]; d.t += dt; if (d.t >= d.life) this.list.splice(i, 1); }
+    const { _m, _p, _q, _s, _ax } = this;
+    let n = 0;
+    for (const d of this.list) {
+      if (n >= this.cap) break;
+      let s = d.r;
+      if (d.kind === 'pool') s = d.r * (0.3 + 0.7 * (1 - Math.pow(1 - Math.min(1, d.t / 1.4), 3)));
+      else if (d.t > d.life * 0.75) s = d.r * (1 - (d.t - d.life * 0.75) / (d.life * 0.25));
+      _p.set(d.x, d.y, d.z);
+      _q.setFromAxisAngle(_ax, d.rot);
+      _s.set(d.kind === 'foot' ? s * 0.45 : s, 1, s);
+      this.mesh.setColorAt(n, _tint.setScalar(d.tint));
+      this.mesh.setMatrixAt(n++, _m.compose(_p, _q, _s));
+    }
+    this.mesh.count = n;
+    this.mesh.visible = n > 0; // sem marcas, nenhuma chamada de desenho extra
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
 }
 const UPV = new THREE.Vector3(0, 1, 0);
 const dz0 = d => d.z;
@@ -86,6 +138,7 @@ const dz0 = d => d.z;
 export function installBlood(app, { trails = null, debris = null } = {}) {
   const st = app.store;
   const drops = new Droplets(app.engine.scene);
+  const marks = new Marks(app.engine.scene, drops.mesh.material);
   // V5 (84): "Quantidade de sangue" do mestre (aba 💥) — 0 = sem sangue, 3 = muito
   const gore = () => { if (st.state?.settings?.gore?.master === false) return 0; const v = Number(Object.values(st.scene?.entities || {}).find(x => x.kind === 'decals')?.cfg?.gore?.level ?? 1); return Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1; };
   const lastHit = new Map(); // tokenId → ms (dedupe com o vigia de PV)
@@ -160,6 +213,8 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
       items.push(...pc.items);
       sd = [cd.x, 0.3, cd.z];
     }
+    // V8-W2 F: respingo em voo contra a parede/alvo (gotas locais, pool fixo do Droplets)
+    for (let i = 0; i < 5; i++) drops.add(o, new THREE.Vector3(dir.x * rnd(1.5, 3.5) + rnd(-0.4, 0.4), rnd(0.2, 1.4), dir.z * rnd(1.5, 3.5) + rnd(-0.4, 0.4)), 0.45, rnd(0.012, 0.022), null, 0, 1.4);
     const uv = woundUV(view, o);
     req('gore.hit', { tokenId, items: items.slice(0, 48), wound: { k: woundKindFor(type), u: uv.u, v: uv.v, r: (Math.random() - 0.5) * 1.6, s: type === 'contundente' ? 1.3 : rnd(0.8, 1.2) }, spray: { o: o.toArray().map(n => +n.toFixed(3)), d: sd.map(n => +n.toFixed(3)), n: +(amt * (0.6 + 0.4 * lv)).toFixed(2) } });
   }
@@ -185,6 +240,7 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
       const te = v?.e || st.entity(tokenId);
       if (!bleeds(te) || te?.vehicleId || te?.mountId || gore() <= 0) return Promise.resolve(null); // V5: morto no veículo/montaria não faz poça no chão
       const y = v ? ground(v.displayPos.x, v.displayPos.z, v.displayPos.y + 0.5, tokenId) : undefined;
+      if (v && y !== undefined) marks.pool(v.displayPos.x, y + 0.014, v.displayPos.z, 0.9 + Math.random() * 0.35); // V8-W2 F: cresce localmente
       return req('gore.pool', { tokenId, force, y });
     },
     /** Ferimento no token. at: ponto do mundo [x,y,z] ou { u, v }; kind: cut|hole|bruise|burn|claw. */
@@ -199,6 +255,7 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
     clearWounds: tokenId => req('gore.clear', { tokenId }),
     clearAll: () => req('gore.clear', {}),
     _drops: drops,
+    _marks: marks, // V8-W2 F: exposto para os testes de QA (poças/pegadas)
     /** V7 (44): jato local com física (sem decalques nem rede) — glory kills, desmembramento. */
     emit: (o, d, n = 1, opts) => emit(o.isVector3 ? o : _o.set(...o), d.isVector3 ? d : _sd.set(...d), n, opts),
   };
@@ -347,6 +404,27 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
     }
   });
   st.on('view.scene', () => deadSeen.clear());
+
+  // V8-W2 F: pegadas locais de quem sangra e anda (duas por passo, alternando o lado); some ao secar
+  const foot = new Map();
+  let footT = 0;
+  app.frameHooks.push(dt => {
+    marks.update(dt);
+    if ((footT += dt) < 0.2 || !st.scene || hidden()) return;
+    footT = 0;
+    for (const v of app.scenes.tokens()) {
+      const e = v.e;
+      if (!bleeds(e) || isDead(e) || !(e.wounds || []).some(w => w.k !== 'bruise')) continue;
+      const p = v.displayPos, last = foot.get(e.id);
+      if (last && Math.hypot(p.x - last.x, p.z - last.z) < 0.75) continue;
+      const side = last ? -last.side : 1;
+      foot.set(e.id, { x: p.x, z: p.z, side });
+      if (!last) continue;
+      const mx = p.x - last.x, mz = p.z - last.z, l = Math.hypot(mx, mz) || 1;
+      const px = -mz / l * side * 0.12, pz = mx / l * side * 0.12;
+      marks.add(p.x + px, ground(p.x, p.z, p.y + 0.5, e.id) + 0.013, p.z + pz, 0.13, Math.atan2(mx, mz), 'foot', 40);
+    }
+  });
 
   // quem anda muito ferido (vários ferimentos, membro arrancado ou PV baixo) deixa um rastro de gotas
   const trailAt = new Map();

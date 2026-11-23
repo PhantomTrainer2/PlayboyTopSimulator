@@ -364,7 +364,10 @@ export function buildClub(o = {}) {
   const [fx, fz] = B.P(0, z1 + 3);
   return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
 }
-EXTRA_BUILDINGS.nightclub = o => buildClub({ ...o, theme: o.theme === 'cyber' ? 'cyber' : 'modern' });
+// V8 (W2 D6): a boate da cidade usa o gerador do clube grande (salão, mezanino com camarotes e escadas) no lote fixo
+// da cidade (13,5 × 15 m no pequeno). buildClub (sem mezanino) segue para quem o chamar diretamente.
+const CITY_CLUB_LOT = { small: [13.5, 15], medium: [16.5, 18], large: [19.5, 21] };
+EXTRA_BUILDINGS.nightclub = o => buildBigClub({ ...o, lot: CITY_CLUB_LOT[o.size] || CITY_CLUB_LOT.small, theme: o.theme === 'cyber' ? 'cyber' : 'modern' });
 
 // ------------------------------------------------------------------ boate grande (V7 W2e, item 38)
 // Mapa da boate (ferramenta 🏠 e tipo de mapa): salão amplo com pista central, palco do DJ (mesa, toca-discos,
@@ -456,8 +459,10 @@ export function buildBigClub(o = {}) {
   const R = makeRng(`boate-big-${o.seed ?? 1}`);
   const cyber = o.theme === 'cyber' || o.layout === 'cyber';
   const so = { size: o.size || 'medium' };
-  const W = bySize(so, BIG_CLUB.W), D = bySize(so, BIG_CLUB.D);
-  const lobbyD = bySize(so, BIG_CLUB.lobbyD), backD = bySize(so, BIG_CLUB.backD), restW = bySize(so, BIG_CLUB.restW);
+  // V8 (W2 D6): lote fixo (o da cidade, ex.: [13.5, 15]): mesmo salão, mezanino e escadas do clube grande, em proporção menor
+  const L = o.lot || null;
+  const W = L ? L[0] : bySize(so, BIG_CLUB.W), D = L ? L[1] : bySize(so, BIG_CLUB.D);
+  const lobbyD = L ? 3 : bySize(so, BIG_CLUB.lobbyD), backD = L ? 3 : bySize(so, BIG_CLUB.backD), restW = L ? W / 3 : bySize(so, BIG_CLUB.restW);
   const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
   const rooms = [{ x0, x1, z0: z1 - lobbyD, z1, type: 'club-lobby' }, { x0, x1, z0: z0 + backD, z1: z1 - lobbyD, type: 'club-hall' }];
   // atrás: banheiro masculino, feminino e depósito (o resto da largura)
@@ -466,9 +471,9 @@ export function buildBigClub(o = {}) {
   rooms.push({ x0: xm, x1: xf, z0, z1: z0 + backD, type: 'restroom', label: 'Banheiro feminino' });
   rooms.push({ x0: xf, x1, z0, z1: z0 + backD, type: 'stockroom', label: 'Depósito' });
   const title = cyber ? R.pick(['Neon Pulse', 'Club Sintético', 'Vórtex 2088', 'Cromo Club']) : R.pick(['Boate Fênix', 'Club Eclipse', 'Discoteca Galáxia', 'Vibe Club', 'Boate Pulsar']);
-  const dancers = bySize(so, BIG_CLUB.dancers);
+  const dancers = L ? 10 : bySize(so, BIG_CLUB.dancers);
   // V7 (W2i, 38): 2º andar só sobre as laterais do fundo do salão (camarotes); o resto do 2º andar é vazio (sem laje)
-  const mezD = bySize(so, BIG_CLUB.mezD), camW = bySize(so, BIG_CLUB.camW);
+  const mezD = L ? 4 : bySize(so, BIG_CLUB.mezD), camW = L ? 3.5 : bySize(so, BIG_CLUB.camW);
   const zh0 = z0 + backD, zm1 = zh0 + mezD;
   const upRooms = [
     { x0, x1: x0 + camW, z0: zh0, z1: zm1, type: 'club-camarote', label: 'Camarote esquerdo' },
@@ -507,10 +512,12 @@ export function buildBigClub(o = {}) {
   B.item('led-bar', 0, 0, z1 + 0.18, 0, { collider: 'none', params: { l: r3(W - 0.4), y: 2.9 } });
   for (const x of [-4.2, 4.2]) B.item('velvet-rope', x, 0, z1 + 1.6, Math.PI / 2, { collider: 'none', params: { l: 2.4 } });
   // fila na calçada (clientes parados, de frente para a porta)
-  for (let k = 0; k < 7; k++) B.push(createEntity('token', { name: `Cliente ${R.pick(NAMES)}`, position: [r3(-5.5 - k * 1.1), 0.02, r3(z1 + 2.2 + (k % 2) * 0.5)], facing: r3(Math.PI), disposition: 'neutral', level: 0, npc: { role: 'customer', seed: Math.floor(R.next() * 1e9) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' } }));
+  for (let k = 0; k < 7; k++) B.push(createEntity('token', { name: `Cliente ${R.pick(NAMES)}`, position: [r3(L ? -1 - k * 0.9 : -5.5 - k * 1.1), 0.02, r3(z1 + 2.2 + (k % 2) * 0.5)], facing: r3(Math.PI), disposition: 'neutral', level: 0, npc: { role: 'customer', seed: Math.floor(R.next() * 1e9) }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' } }));
   // área de fumantes do lado de fora: banco e vasos (decoração)
-  B.item('bench-wood', W / 2 + 3.2, 0, z1 + 3.0, Math.PI / 2, { name: 'Banco (fumantes)' });
-  for (const x of [W / 2 + 2.4, W / 2 + 4.2]) B.item('potted-plant', x, 0, z1 + 5.2, 0, {});
+  if (!L) { // no lote da cidade não há espaço ao lado (fica na calçada da rua)
+    B.item('bench-wood', W / 2 + 3.2, 0, z1 + 3.0, Math.PI / 2, { name: 'Banco (fumantes)' });
+    for (const x of [W / 2 + 2.4, W / 2 + 4.2]) B.item('potted-plant', x, 0, z1 + 5.2, 0, {});
+  }
   const [fx, fz] = B.P(0, z1 + 3);
   return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
 }
@@ -518,6 +525,9 @@ T('club-hall', { label: 'Salão da boate (grande)', hub: true, windows: false, f
 // V7 (W2i, 38): camarote do mezanino (sofá e mesa com espumante, dois convidados) e vazio do 2º andar (sem laje, sem luz real)
 T('club-camarote', { label: 'Camarote (mezanino)', hub: false, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, lights: () => {}, furnish(ctx) {
   const { F, R } = ctx;
+  // V8 (W2 D6): o patamar da escada (ponta de cima) fica livre: sem ele o andar do camarote não tem acesso (validateMap)
+  const mz = ctx.plan?.mezz;
+  if (mz && ctx.rect) { const sx = ctx.rect.x0 <= mz.x0 + 0.01 ? mz.x0 + 1.0 : mz.x1 - 1.0; F.reserve({ x0: sx - 0.9, x1: sx + 0.9, z0: mz.zm1 - 1.4, z1: mz.zm1 + 0.1 }); }
   const i = F.inner, cx = (i.x0 + i.x1) / 2, zf = i.z1; // a grade fica em zf; o sofá de costas para a grade, virado para o salão (rot 0 = +Z)
   // V7 (fechamento): o sofá às vezes não cabe na posição ideal (o camarote saía com 1 convidado, não 2): tenta outras
   // distâncias da grade e, por último, põe à força (o sofá entra no cômodo, que é do mezanino)

@@ -3,6 +3,7 @@
 import { app, add3, sectionEdges } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, sat, smoothPath, roundedPoly, cylShade, rimLight, outline, norm, lum, innerShadow } from './util.js';
 import { shadeToonHead, drawToonFace } from './toonFace.js'; // V7 (46): rosto Anime/Toon
+import { headLevelsV3, shadeHeadV3, drawFaceV3 } from './headV3.js'; // V8 fv 3: cabeça nova (só face.fv === 3)
 
 // V7 Z (fv 2): ajuste por formato do rosto (mandíbula, queixo, maçãs e altura). Só a receita nova usa.
 const FV2_SHAPE = {
@@ -24,6 +25,36 @@ function headLevels(D, f) {
     [0.02, 1.0, 0.9, 0.97], [-0.08, 0.98 * cheek, 0.94, 0.88], [-0.18, lerp(0.95 * cheek, jaw, 0.35), 0.95, 0.7], [-0.29, lerp(0.92 * cheek, jaw, 0.85), 0.97, 0.42],
     [-0.37, jaw * 0.95, 0.93, 0.24], [-0.45, lerp(jaw, chin, 0.62), 0.9, 0.1], [-0.5, chin * 0.85, 0.68, 0.06],
   ];
+  // V8 G2 (fv 2): mandíbula sem "aba" de sino — o degrau de maxila para queixo vira uma curva contínua (durão, rude e bruto saíam iguais)
+  if (v2) {
+    lv[7][1] = lerp(0.95 * cheek, jaw, 0.5);
+    lv[8][1] = lerp(0.92 * cheek, jaw, 0.6) * 0.98 + (jaw - chin) * 0.04;
+    lv[9][1] = lerp(jaw, chin, 0.2) * 0.97;
+  }
+  // V8 G8 (fv 2): silhueta — a largura máxima fica na altura das maçãs e diminui suavemente até um queixo menor que a maçã
+  // (nada de sino). apple = largura da maçã; jawAng = mandíbula (0 suave → 1 angular); chinW = queixo (0 estreito → 1 largo).
+  if (v2 && !f.silhouette) {
+    // V8 G7 (fv 2, demais presets): afunila a parte de baixo do rosto (mesma forma de antes)
+    const tp = { oval: 1, round: 0.7, square: 0.8, heart: 1.1, long: 1, diamond: 1.05, triangle: 0.9, pear: 0.55, vshape: 1.2 }[f.shape] ?? 1;
+    for (const [i, t] of [[7, 0.97], [8, 0.92], [9, 0.8], [10, 0.66], [11, 0.5]]) lv[i][1] *= 1 - 0.35 * tp * (1 - t);
+  } else if (v2) {
+    // V8 H (fv 2): rosto oval. Maior largura nas maçãs/olhos; de lá para o queixo a meia-largura segue
+    // sqrt(1 - u^m) (u = 0 nas maçãs, 1 no queixo). jawAng sobe m (mandíbula mais angular, a curva cai mais tarde);
+    // chinW define o piso do queixo (estreito → largo), sempre abaixo da maçã.
+    const apple = clamp(f.apple ?? 1, 0.7, 1.25), ja = clamp(f.jawAng ?? 0.5, 0, 1), cw = clamp(f.chinW ?? 0.5, 0, 1);
+    const jw = clamp(f.jaw ?? 0.5, 0, 1);
+    for (const i of [3, 4, 5]) lv[i][1] *= apple;
+    const base = lv[4][1] * lerp(0.9, 1.04, jw);
+    const m = 2 + 1.5 * ja, floor = base * lerp(0.04, 0.2, cw);
+    const y0 = lv[6][0], y1 = lv[11][0];
+    for (let j = 6; j <= 11; j++) {
+      const u = clamp((lv[j][0] - y0) / (y1 - y0), 0, 1);
+      const w = base * Math.sqrt(Math.max(0, 1 - Math.pow(u, m)));
+      lv[j][1] = Math.max(w, floor * (1 - u) + floor * 0.6 * u);
+    }
+  }
+  // V8 H (fv 2): testa e topo do crânio mais estreitos (tira a cúpula de sereno/bruto)
+  if (v2) { lv[1][1] *= 0.92; lv[2][1] *= 0.88; }
   if (K.y) for (const row of lv) row[0] *= K.y; // V7 Z: rosto mais alto ou baixo por formato
   // V7 face4 (fv 2): contorno do preset — largura da cabeça (hw) e altura do rosto (fh); 1 = como antes
   if (v2 && (f.hw !== 1 || f.fh !== 1)) for (const row of lv) { row[0] *= f.fh || 1; row[1] *= f.hw || 1; row[3] *= f.hw || 1; }
@@ -64,8 +95,8 @@ export function makeHead(S) {
   const fwd = app(Rh, [0, 0, 1]);
   const yawH = Math.atan2(fwd[0], fwd[2]);
   const thh = S.theta - yawH;
-  const lv = headLevels(D, f);
-  if (S.toon) toonLevels(lv, D, f.fv === 2);
+  const lv = f.fv === 3 ? headLevelsV3(D, f) : headLevels(D, f);
+  if (S.toon && f.fv !== 3) toonLevels(lv, D, f.fv === 2);
   const HC = { c, Rh, H, W, Dp, yawH, thh, lv, f, cos: Math.cos(thh), sin: Math.sin(thh) };
   HC.P3 = (x, y, z) => add3(c, app(Rh, [x * W / 2, y * H, z * Dp / 2]));
   HC.P = (x, y, z) => pr(HC.P3(x, y, z));
@@ -182,7 +213,7 @@ export function drawHead(S, HC, { beforeFace, afterFace } = {}) {
   build(ctx);
   ctx.fillStyle = S.skin; ctx.fill();
   ctx.save(); ctx.clip();
-  if (S.toon) shadeToonHead(S, HC); else shadeHead(S, HC);
+  if (S.toon && f.fv === 3) shadeHeadV3(S, HC); else if (S.toon) shadeToonHead(S, HC); else shadeHead(S, HC);
   if (S.skinFx) { const o = HC.outline(0.02); const b = [...o.L, ...o.R]; S.skinFx(ctx, { x0: Math.min(...b.map(q => q.x)), x1: Math.max(...b.map(q => q.x)), y0: Math.min(...b.map(q => q.y)) - HC.H * 0.1, y1: Math.max(...b.map(q => q.y)) + HC.H * 0.1 }); }
   ctx.restore();
   build(ctx); outline(ctx, S, S.skin);
@@ -193,7 +224,7 @@ export function drawHead(S, HC, { beforeFace, afterFace } = {}) {
   }
   if (HC.cos > -0.25) {
     beforeFace?.(HC);
-    if (!S.noFace) (S.toon ? drawToonFace : drawFace)(S, HC, f, E); // V5 (W): monstro sem rosto / caveira; V7 (46): toon
+    if (!S.noFace) (S.toon && f.fv === 3 ? drawFaceV3 : S.toon ? drawToonFace : drawFace)(S, HC, f, E); // V5 (W): monstro sem rosto / caveira; V7 (46): toon
     afterFace?.(HC);
   }
 }
@@ -827,12 +858,14 @@ function marksUnder(S, HC) {
   const M = r.marks;
   if (r.face.freckles > 0.02 && HC.cos > 0.1) {
     const rnd = S.randFixed();
-    const n = Math.round(10 + r.face.freckles * 40);
+    // V8 G7 (fv 2): sardas menos densas e mais suaves (antes o pontilhado parecia ruído na pele)
+    const v2 = r.face.fv === 2;
+    const n = Math.round((10 + r.face.freckles * 40) * (v2 ? 0.45 : 1));
     for (let i = 0; i < n; i++) {
       const x = (rnd() - 0.5) * 1.3, y = -0.08 - rnd() * 0.12 + Math.abs(x) * 0.05;
       const p = HC.surf(x, y);
       if (p.vis < 0.2) continue;
-      ctx.fillStyle = rgba(shade(S.skin, -0.35), 0.35 + rnd() * 0.3);
+      ctx.fillStyle = rgba(shade(S.skin, -0.35), (v2 ? 0.22 : 0.35) + rnd() * (v2 ? 0.2 : 0.3));
       ctx.beginPath(); ctx.arc(p.x, p.y, HC.H * (0.004 + rnd() * 0.004), 0, Math.PI * 2); ctx.fill();
     }
   }

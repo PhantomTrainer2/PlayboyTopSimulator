@@ -18,6 +18,7 @@ import { playWeaponSound } from '../engine/weapons.js';
 import { sideVector } from './spray.js';
 import { killTarget } from '../engine/actionMode.js';
 import { playCrack, playStomp, playGlorySlash, playBodyFall, playGush } from './sounds.js';
+import { pickVariant } from './config.js'; // V8-W2 F: sorteio determinístico (testável em Node)
 
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const ease = k => k * k * (3 - 2 * k);
@@ -151,7 +152,8 @@ export function installGlory(app) {
         const size = g.size || sizeClass(V.e, st.actor(V.e.actorId));
         // variante sorteada aqui para calcular o pouso (chute) e o lugar final do atacante
         const list = finishList(choice, size, cat);
-        const v = list[Math.floor(Math.random() * list.length)];
+        // V8-W2 F: sorteio determinístico (mesmo par atacante × vítima → mesma variante; pares diferentes espalham)
+        const v = pickVariant(list, g.targetId, g.attackerId);
         if (v) {
           msg.variant = v.id;
           let last = 'front';

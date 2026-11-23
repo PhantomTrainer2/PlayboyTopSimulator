@@ -106,6 +106,7 @@ export function motorcycle(p = {}) {
 
   // ---------------- motor V2 (cilindros com aletas), cárter, escapamento
   const eng = new THREE.Group(); body.add(eng);
+  parts.engBody = eng; // V8 (E): some quando a visão do motor está aberta (o motor de inspeção toma o lugar)
   P(eng, rbox(0.24, 0.22, 0.38, 0.05), M.steel(), 0, 0.42, 0.04);                          // cárter
   P(eng, cyl(0.1, 0.1, 0.04, 20), chrome, 0.125, 0.42, 0.02, 0, 0, PI / 2);                 // tampa do alternador
   for (const [a, z0] of [[0.42, 0.14], [-0.42, -0.08]]) {
@@ -167,6 +168,8 @@ export function motorcycle(p = {}) {
     phys: { maxSpeed: 50, accel: 9, brake: 12, grip: 9, steer: 0.42 },
     fuel: 15, hp: 60, sound: 'twin', horn: 'moto', dmgScale: 1.2, key: true, lights: true, signals: true, wheelie: true,
     boxes: [[0, 0, 0.18, 0.95, 0.15, 1.15]], trunkSlots: 2, trunkLabel: 'baú', boardTime: 0.8, boardAnim: 'mount_up', exitAnim: 'dismount',
+    // V8 (E): motor exposto: a inspeção mostra o motor em 3D no lugar do V2 de série (sem capô: 'hideOnly')
+    engineBay: { key: 'moto', engine: 'moto', zc: 0.02, yb: 0.31, hw: 0.14, batX: 0.13, batZ: 0.2, batBase: 0.3, hideOnly: true, hide: ['engBody'], camX: 1.0, camZ: 0.15 },
   };
   return { root, parts, meta };
 }

@@ -1,0 +1,72 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "room": "rPYJgfMXv",
+  "info": {
+   "scene": "Cena inicial",
+   "ents": 82,
+   "kinds": {
+    "terrain": 1,
+    "wall": 6,
+    "door": 5,
+    "window": 5,
+    "prop": 50,
+    "token": 9,
+    "light": 5,
+    "note": 1
+   },
+   "japan": [
+    [
+     "sakura",
+     8
+    ],
+    [
+     "matsu",
+     0
+    ],
+    [
+     "momiji",
+     0
+    ],
+    [
+     "ginkgo",
+     0
+    ],
+    [
+     "flower-field",
+     0
+    ],
+    [
+     "izakaya-bar",
+     0
+    ],
+    [
+     "dog-jp",
+     0
+    ],
+    [
+     "jp-set",
+     0
+    ],
+    [
+     "torii",
+     0
+    ],
+    [
+     "chochin",
+     0
+    ]
+   ],
+   "terrainGrass": {
+    "flowerPatches": 0,
+    "fall": false
+   },
+   "natureDebug": 0
+  },
+  "errors": []
+ },
+ "console": []
+}

@@ -91,6 +91,11 @@ function schoolNpc(ctx, x, z, rot, name, role, o = {}) {
   }));
 }
 
+/** V8 (W2 D1): pessoa de pé virada para (tx,tz), com clip fixo (atividade). */
+function schoolFacing(ctx, x, z, tx, tz, name, role, anim) {
+  return schoolNpc(ctx, x, z, Math.atan2(tx - x, tz - z), name, role, { anim });
+}
+
 // ------------------------------------------------------------------ tipos de cômodo da escola
 T('school-lobby', { label: 'Saguão da escola', hub: true, floor: { modern: 'tiles' }, lights: defaultLights, furnish(ctx) {
   const { F } = ctx;
@@ -104,6 +109,16 @@ T('school-corridor', { label: 'Corredor central', hub: true, noFill: true, floor
   const { F } = ctx;
   wallRepeat(F, 'locker', ['back', 'front'], 16);
   wallMany(F, ['sch-water-fountain', 'trash-can'], 2);
+  // V8 (W2 D1): dois alunos abrindo o armário no térreo (de frente para a porta do armário, 0,85 m da parede)
+  if (ctx.L === 0) {
+    const lk = F.items.filter(r => r.id === 'locker' && r.ents && r.ents[0]);
+    for (const k of [1, lk.length - 2]) {
+      const l = lk[k];
+      if (!l || lk.length < 3) continue;
+      const px = l.x + Math.sin(l.rot) * 0.85, pz = l.z + Math.cos(l.rot) * 0.85;
+      schoolFacing(ctx, px, pz, l.x, l.z, 'Aluno ' + ctx.R.pick(SCHOOL_NAMES), 'student', 'sch_locker');
+    }
+  }
   // V7 (W2g, 25): dois alunos em pé conversando (térreo; sem caminhar)
   if (ctx.L === 0) { const i = F.inner, cx = (i.x0 + i.x1) / 2, cz = (i.z0 + i.z1) / 2; schoolNpc(ctx, cx - 1.1, cz + 0.2, Math.PI / 2, 'Aluno ' + ctx.R.pick(SCHOOL_NAMES), 'student', { anim: 'svc_chat' }); schoolNpc(ctx, cx + 0.9, cz - 0.2, -Math.PI / 2, 'Aluna ' + ctx.R.pick(SCHOOL_NAMES), 'student', { anim: 'svc_chat' }); }
 } });
@@ -123,7 +138,7 @@ T('school-classroom', { label: 'Sala de aula', leaf: true, floor: { modern: 'par
   F.deco('chalkboard', s.x, s.z, s.rot, { params: { text: R.pick(['Aula de hoje', 'História', 'Matemática', 'Geografia']) } });
   const fx = Math.round(Math.sin(s.rot)), fz = Math.round(Math.cos(s.rot));
   F.place('teacher-desk', s.x + fx * 1.15, s.z + fz * 1.15, s.rot + Math.PI, { pad: 0.2 });
-  schoolNpc(ctx, s.x + fx * 1.9, s.z + fz * 1.9, Math.atan2(fx, fz), 'Prof. ' + R.pick(SCHOOL_NAMES), 'teacher', { look: R.chance(0.5) ? 'school_teacher' : 'school_teacher_b', anim: 'svc_host' });
+  schoolNpc(ctx, s.x + fx * 1.9, s.z + fz * 1.9, Math.atan2(fx, fz), 'Prof. ' + R.pick(SCHOOL_NAMES), 'teacher', { look: R.chance(0.5) ? 'school_teacher' : 'school_teacher_b', anim: 'sch_point' });
   const desks = F.grid('school-desk', { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.5, z1: i.z1 - 0.5, rot: s.rot, gapX: 0.6, gapZ: 0.5, max: 20 });
   // V7 (W2g, 25): alunos sentados de frente para a lousa (até 4 por sala, espaçados; carteira a >= 3 m da lousa)
   const seats = desks.filter(d => (d.x - s.x) * fx + (d.z - s.z) * fz >= 3);
@@ -158,6 +173,8 @@ T('school-lab', { label: 'Laboratório de ciências', leaf: true, floor: { moder
   // bancadas em fileiras, microscópio em algumas (em cima do tampo, y = 0,95 m)
   const bench = F.grid('sch-lab-bench', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 2.6, z1: i.z1 - 0.8, rot: 0, gapX: 1.0, gapZ: 1.6, max: 14 });
   if (!bench.length) F.centerItem('sch-lab-bench'); // sala estreita: ao menos uma bancada
+  // V8 (W2 D1): experimento: dois alunos de pé, de frente para a bancada, com o clip sch_lab
+  for (const b of bench.slice(0, 2)) { const px = b.x + Math.sin(b.rot) * 0.75, pz = b.z + Math.cos(b.rot) * 0.75; schoolFacing(ctx, px, pz, b.x, b.z, 'Aluna ' + R.pick(SCHOOL_NAMES), 'student', 'sch_lab'); }
   for (const b of bench) if (R.chance(0.6)) F.deco('sch-microscope', b.x + 0.5, b.z, b.rot, { y: 0.95 });
   wallMany(F, ['commercial-sink', 'globe'], 2);
   F.wallItem('sch-skeleton', { sides: ['left', 'right'] });
@@ -226,7 +243,7 @@ T('school-gym', { label: 'Ginásio', floor: { modern: 'parquet' }, lights: defau
   schoolNpc(ctx, cx + qw / 2 + 0.9, cz, -Math.PI / 2, 'Treinador Rafa', 'coach', { anim: 'club_guard' });
   // V7 (W2g, 25): dois alunos na lateral da quadra, parados e brincando (sem caminhar)
   schoolNpc(ctx, cx - qw / 2 - 0.9, cz - 2, Math.PI / 2, 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { anim: 'act_play' });
-  schoolNpc(ctx, cx - qw / 2 - 0.9, cz + 2, Math.PI / 2, 'Aluna ' + R.pick(SCHOOL_NAMES), 'student', { anim: 'act_play' });
+  schoolNpc(ctx, cx - qw / 2 - 0.9, cz + 2, Math.PI / 2, 'Aluna ' + R.pick(SCHOOL_NAMES), 'student', { anim: 'sch_pe' });
   F.wallItem('sch-bleachers', { sides: ['left', 'right'] });
   F.wallItem('sch-scoreboard', { sides: ['back', 'left', 'right'] });
   wallMany(F, ['sch-water-fountain', 'trash-can'], 2);

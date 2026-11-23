@@ -1,0 +1,137 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "SIZE": "medium",
+  "SEED": 4,
+  "Q": "alta",
+  "TAG": "reg",
+  "maps": {
+   "war": {
+    "n": 133,
+    "genMs": 34,
+    "createMs": 2080,
+    "worstFrame": 941,
+    "bounds": 92,
+    "kinds": {
+     "terrain": 1,
+     "wall": 60,
+     "prop": 52,
+     "emitter": 5,
+     "token": 15
+    },
+    "npcs": 15,
+    "warNpcs": 15,
+    "warRoles": {
+     "sergeant": 2,
+     "soldier": 4,
+     "sniper": 2,
+     "officer": 1,
+     "medic": 1,
+     "heavy": 1,
+     "beast": 4
+    },
+    "warRecipes": 11,
+    "walls": 60,
+    "props": 52,
+    "lights": 0,
+    "vehicles": 2,
+    "emitters": 5,
+    "warProps": 40,
+    "centre": [
+     0,
+     0
+    ],
+    "views": {
+     "top": {
+      "frame": 19.1,
+      "frame90": 32.8,
+      "cpu": 14.7,
+      "gpu": 14.39,
+      "gpu90": 22.75,
+      "calls": 522,
+      "tris": 209930,
+      "programs": 171
+     },
+     "mid": {
+      "frame": 17.2,
+      "frame90": 25.4,
+      "cpu": 12.5,
+      "gpu": 13.36,
+      "gpu90": 18.06,
+      "calls": 390,
+      "tris": 203578,
+      "programs": 171
+     }
+    }
+   },
+   "city": {
+    "n": 3633,
+    "genMs": 229,
+    "createMs": 50718,
+    "worstFrame": 2454,
+    "bounds": 292,
+    "kinds": {
+     "terrain": 1,
+     "prop": 2435,
+     "wall": 303,
+     "door": 182,
+     "window": 260,
+     "light": 256,
+     "token": 193,
+     "emitter": 1,
+     "water": 2
+    },
+    "npcs": 193,
+    "warNpcs": 0,
+    "warRoles": {},
+    "warRecipes": 0,
+    "walls": 303,
+    "props": 2435,
+    "lights": 256,
+    "vehicles": 8,
+    "emitters": 1,
+    "warProps": 0,
+    "centre": [
+     0,
+     0
+    ],
+    "views": {
+     "top": {
+      "frame": 61.3,
+      "frame90": 107.1,
+      "cpu": 27.6,
+      "gpu": 22.21,
+      "gpu90": 38.74,
+      "calls": 734,
+      "tris": 236967,
+      "programs": 209
+     },
+     "mid": {
+      "frame": 78.9,
+      "frame90": 116.5,
+      "cpu": 55.5,
+      "gpu": 46.1,
+      "gpu90": 72.85,
+      "calls": 1536,
+      "tris": 574577,
+      "programs": 209
+     }
+    }
+   }
+  },
+  "errors": [],
+  "compare": {
+   "warCalls": 522,
+   "cityCalls": 734,
+   "warMid": 390,
+   "cityMid": 1536,
+   "warCreateMs": 2080,
+   "cityCreateMs": 50718
+  },
+  "pass": true
+ },
+ "console": []
+}

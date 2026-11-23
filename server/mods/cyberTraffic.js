@@ -37,6 +37,12 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // veículos que são objetos de colisão (não os tipos sem motor de cena)
 const VEH_PRIM = /^(veh|mount):/;
 const NOT_OBSTACLE = /^veh:(gas-station|fuel-pump|jerrycan|ramp)$/;
+// W2-A (voadores): torres do cyberpunk (pack:cyber-tower, params w/d/h, centro no chão). Um corredor de voo só é usado
+// se o teto dele ficar abaixo de FLY_CEIL; senão o corredor é sorteado de novo (FLY_TRIES). Carro voador segue acima do
+// topo da torre que cruza (folga FLY_GAP) e mantém distância do carro voador da frente (FLY_FOLLOW), com desempate por id
+// nos cruzamentos e prazo de 6 s para não travar.
+const TOWER_PRIM = /^(pack:)?cyber-tower$/;
+const FLY_CEIL = 130, FLY_GAP = 3, FLY_TRIES = 12, FLY_FOLLOW = 12, FLY_HOLD_MAX = 6, FLY_SEP = 8;
 
 export function register(api) {
   const { handlers, isGM, broadcast, send } = api;
@@ -67,7 +73,7 @@ export function register(api) {
 
   // ------------------------------------------------------------ cena: paredes, tokens, veículos estacionados
   function scan(st, sc, room) {
-    const toks = [], parked = [];
+    const toks = [], parked = [], towers = [];
     let maxTop = 0, wallsN = 0, doorsN = 0;
     // for-in (sem alocar um array com as ~milhares de entidades a cada varredura)
     for (const k in sc.entities) {
@@ -84,6 +90,11 @@ export function register(api) {
         doorsN++;
       } else if (e.kind === 'token' && !e.vehicleId && e.pose !== 'dead' && !e.hidden) toks.push(e.id);
       else if (e.kind === 'prop' && VEH_PRIM.test(e.primitive || '') && !NOT_OBSTACLE.test(e.primitive) && Array.isArray(e.position)) parked.push(e.id);
+      // W2-A: torres (cyber-tower) entram na conta dos voadores: caixa no chão e altura do topo (antes só paredes contavam)
+      else if (e.kind === 'prop' && TOWER_PRIM.test(e.primitive || '') && Array.isArray(e.position) && e.params) {
+        const hw = (+e.params.w || 12) / 2, hd = (+e.params.d || 12) / 2;
+        towers.push({ x0: e.position[0] - hw, x1: e.position[0] + hw, z0: e.position[2] - hd, z1: e.position[2] + hd, top: (+e.params.h || 30) + 0.5 });
+      }
     }
     // a grade de paredes só é refeita quando a contagem muda (paredes criadas, apagadas, abertas ou destruídas)
     const sig = wallsN + ':' + doorsN;
@@ -100,7 +111,7 @@ export function register(api) {
         : { a: e.a, b: e.b, bottom: e.bottom || 0, top: (e.bottom || 0) + (e.height ?? 2.2), thickness: e.thickness ?? 0.08, move: true }));
       st.walls = segs.length ? new SegGrid(segs, { cell: 4 }) : null;
     }
-    st.toks = toks; st.parked = parked;
+    st.toks = toks; st.parked = parked; st.towers = towers;
     st.tIds = new Array(toks.length + 1); st.tb = new Float64Array(3 * (toks.length + 1)); st.pb = new Float64Array(3 * (parked.length + 1));
     st.flyAlt = Math.max(30, maxTop + 8);
   }
@@ -167,11 +178,53 @@ export function register(api) {
     }
     return false;
   }
+  /** W2-A: altura do topo mais alta de todas as torres que o corredor cruza (0 se nenhuma; amostras a cada 3 m). */
+  function flyNeedAlt(st, x0, z0, ux, uz, L) {
+    const T = st.towers || [];
+    let need = 0;
+    if (!T.length) return 0;
+    for (let s = 0; s <= L + 3; s += 3) {
+      const u = Math.min(s, L), x = x0 + ux * u, z = z0 + uz * u;
+      for (const t of T) if (t.top > need && x > t.x0 - 2 && x < t.x1 + 2 && z > t.z0 - 2 && z < t.z1 + 2) need = t.top;
+    }
+    return need;
+  }
+  /** Distância entre dois segmentos no plano (0 se cruzam). */
+  function segDist(ax, az, bx, bz, cx, cz, dx, dz) {
+    const cr = (px, pz, qx, qz, rx, rz) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+    const d1 = cr(cx, cz, dx, dz, ax, az), d2 = cr(cx, cz, dx, dz, bx, bz), d3 = cr(ax, az, bx, bz, cx, cz), d4 = cr(ax, az, bx, bz, dx, dz);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+    const pt = (px, pz, qx, qz, rx, rz) => { const vx = qx - px, vz = qz - pz, l2 = vx * vx + vz * vz || 1; const t = Math.max(0, Math.min(1, ((rx - px) * vx + (rz - pz) * vz) / l2)); return Math.hypot(px + vx * t - rx, pz + vz * t - rz); };
+    return Math.min(pt(ax, az, bx, bz, cx, cz), pt(ax, az, bx, bz, dx, dz), pt(cx, cz, dx, dz, ax, az), pt(cx, cz, dx, dz, bx, bz));
+  }
+  /** Novo voador: corredor sorteado que não passa de FLY_CEIL; o carro voa acima da torre mais alta do corredor. */
   function spawnFly(st) {
     const b = st.bounds;
-    const x0 = rnd(b.minX, b.maxX), z0 = rnd(b.minZ, b.maxZ), x1 = rnd(b.minX, b.maxX), z1 = rnd(b.minZ, b.maxZ);
-    const L = Math.hypot(x1 - x0, z1 - z0) || 1;
-    st.fly.push({ id: 'fy' + newId(st), x0, z0, ux: (x1 - x0) / L, uz: (z1 - z0) / L, L, s: 0, v: rnd(12, 18), alt: st.flyAlt + rnd(0, 6), kind: Math.floor(Math.random() * KIND_N), color: Math.floor(Math.random() * COLOR_N), hold: false, x: x0, z: z0 });
+    for (let t = 0; t < FLY_TRIES; t++) {
+      const x0 = rnd(b.minX, b.maxX), z0 = rnd(b.minZ, b.maxZ), x1 = rnd(b.minX, b.maxX), z1 = rnd(b.minZ, b.maxZ);
+      const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L;
+      const need = flyNeedAlt(st, x0, z0, ux, uz, L);
+      if (need + FLY_GAP > FLY_CEIL) continue;
+      const alt = Math.max(st.flyAlt + rnd(0, 6), need ? need + FLY_GAP + rnd(0, 2) : 0);
+      // W2-A: corredores à mesma altura (±4 m) não podem chegar a menos de FLY_SEP um do outro (nem nascer em cima): a
+      // distância é geométrica, então os carros voadores nunca se encontram mesmo com paradas e cruzamentos
+      if (st.fly.some(g => Math.abs(g.alt - alt) <= 4 && segDist(x0, z0, x0 + ux * L, z0 + uz * L, g.x0, g.z0, g.x0 + g.ux * g.L, g.z0 + g.uz * g.L) < FLY_SEP)) continue;
+      const n = newId(st);
+      st.fly.push({ id: 'fy' + n, n, x0, z0, ux, uz, L, s: 0, v: rnd(12, 18), alt, kind: Math.floor(Math.random() * KIND_N), color: Math.floor(Math.random() * COLOR_N), hold: false, flyWait: 0, x: x0, z: z0 });
+      return true;
+    }
+    return false;
+  }
+  /** W2-A: outro voador à frente (mesma altura, faixa de 3 m, até FLY_FOLLOW) ou cruzando a < 6 m com id menor. */
+  function flyBlocked(st, f) {
+    for (const g of st.fly) {
+      if (g === f || Math.abs(g.alt - f.alt) > 4) continue;
+      const rx = g.x - f.x, rz = g.z - f.z;
+      const along = rx * f.ux + rz * f.uz, lat = -rx * f.uz + rz * f.ux;
+      if (f.ux * g.ux + f.uz * g.uz > 0.8 && along > 0 && along < FLY_FOLLOW && Math.abs(lat) < 3) return true; // mesma direção: quem vem atrás espera
+      if (Math.hypot(rx, rz) < 6 && g.n < f.n) return true;
+    }
+    return false;
   }
 
   /** Obstáculo à frente na faixa (caixa estreita): devolve a distância até o ponto de parada, ou -1. */
@@ -392,6 +445,11 @@ export function register(api) {
       for (let i = 0, k = 0; i < st.nTok; i++, k += 3) {
         const dx = tb[k] - fx, dz = tb[k + 2] - fz;
         if (Math.abs(tb[k + 1] - f.alt) < 3 && dx * dx + dz * dz < 36) { hold = true; break; }
+      }
+      // W2-A: outro voador na frente (ou cruzando) segura este; prazo de FLY_HOLD_MAX s para não travar em cadeia
+      if (!hold) {
+        if (flyBlocked(st, f)) { if (f.flyWait < FLY_HOLD_MAX) { hold = true; f.flyWait += DT; } }
+        else f.flyWait = 0;
       }
       f.hold = hold;
       f.v = hold ? Math.max(0, f.v - HARD * DT) : Math.min(16, f.v + ACC * DT);

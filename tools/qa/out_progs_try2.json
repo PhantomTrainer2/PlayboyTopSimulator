@@ -1,0 +1,31 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "g": {
+   "patches": 8,
+   "sak": [
+    -18.919,
+    0,
+    17.804
+   ]
+  },
+  "off": 233,
+  "patchesOn": 237,
+  "both": 238,
+  "newWithPatches": 4,
+  "newWithFall": 1,
+  "patchKeys": [
+   "physical,STANDARD,,highp,srgb-linear,306,1024,uv,false,false,false,false,false,false,uv,fa",
+   "basic,highp,srgb-linear,false,,false,false,false,false,false,false,false,false,false,false",
+   "46,47,highp,srgb-linear,false,,false,false,false,false,false,false,false,false,false,false",
+   "105,106,highp,srgb-linear,false,,false,false,false,false,false,false,false,false,false,fal"
+  ],
+  "fallKeys": [
+   "physical,STANDARD,,highp,srgb-linear,306,1024,false,false,false,false,false,false,false,fa"
+  ]
+ },
+ "console": []
+}

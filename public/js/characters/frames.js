@@ -119,7 +119,7 @@ export class FrameService {
     const { W: w, H: h } = lodSize(job.lod);
     W.busy++;
     job.worker = W;
-    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '' });
+    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '' });
   }
 
   _onMsg(W, m) {
@@ -146,7 +146,7 @@ export class FrameService {
     const cv = makeCanvas(W, H);
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     const t0 = performance.now();
-    paintFrame(ctx, P, { theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W, H, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '' });
+    paintFrame(ctx, P, { theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W, H, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '' });
     solidify(ctx, cv);
     this.stats.mainPainted++; this.stats.paintMs += performance.now() - t0;
     this._store(job.key, cv, W, H);

@@ -14,6 +14,7 @@ import {
   EXTRA_BUILDINGS, pickCar,
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
+import { uid } from '../core/util.js';
 import { PI, geo, mat, std, glow, M, grp, CM, colored, ctex, rng, part, liveEntity, cyl, plane } from './kit3d.js';
 
 // ================================================================== OBJETOS
@@ -284,7 +285,36 @@ T('nave', { label: 'Nave', hub: true, windows: true, floor: { modern: 'marble', 
   if (zB - zA > 2) B.prop('floor', cx, room.y + 0.012, (zA + zB) / 2, 0, { name: 'Tapete do corredor', collider: 'none', level: room.level, surface: 'carpet', params: { w: 1.3, d: r3(zB - zA), thickness: 0.01, material: 'carpet', color: '#7a1420' } });
   const aisle = 0.85;
   for (const [x0, x1] of [[i.x0 + 0.45, cx - aisle], [cx + aisle, i.x1 - 0.45]]) F.grid('pew', { x0, x1, z0: i.z0 + 3.4, z1: i.z1 - 2.1, rot: PI, gapX: 0.15, gapZ: 0.32, max: 14, o: { params: { style } } });
+  // V8 (W2 D1): fiéis rezando sentados (um em cada três bancos) e um coroinha de pé ao lado do altar
+  const pews = F.items.filter(r => r.id === 'pew' && r.ents && r.ents[0]);
+  pews.forEach((b, k) => {
+    if (k % 10 !== 0 || R.next() > 0.9) return; // poucos fiéis: cada pessoa custa ~7 desenhos (medido)
+    b.ents[0].id ||= uid('chpew');
+    churchPerson(ctx, b.x, b.z, b.rot, 'Fiel ' + R.pick(CHURCH_NAMES), 'visitor', { sit: { id: b.ents[0].id, kind: 'chair', h: 0.45 }, anim: 'clin_pray' });
+  });
 } });
+
+/** V8 (W2 D1): nomes para fiéis e coroinhas. */
+const CHURCH_NAMES = ['Ana', 'Bento', 'Cida', 'Dora', 'Elias', 'Fátima', 'Gilda', 'Hélio', 'Ivone', 'Jorge', 'Lúcia', 'Mário'];
+/**
+ * V8 (W2 D1): pessoa da igreja (fiel ou coroinha), no formato do npc da escola. o.sit = { id, kind, h } senta no banco;
+ * o.anim = clip fixo (clinic.anim, lido por mods/clinicPeople.js). Roupa comum no moderno; medieval sem mídia própria.
+ */
+function churchPerson(ctx, x, z, rot, name, role, o = {}) {
+  const { B, R, room } = ctx;
+  const L = room.level || 0;
+  const [X, Z] = B.P(x, z);
+  const dx = Math.sin(rot), dz = Math.cos(rot);
+  const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+  const seed = Math.floor(R.next() * 1e9);
+  // V8 (W2 D1): fiéis e coroinha sem boneco próprio (como o padre): cada boneco custa ~7 desenhos por quadro
+  const media = null;
+  return B.push(createEntity('token', {
+    name, position: [r3(X), r3(room.y + B.baseY + (L === 0 ? 0.02 : 0)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level: L, groupId: B.groupId,
+    npc: { role, seed }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' },
+    ...(media ? { media } : {}), ...(o.sit ? { pose: 'sit', furniture: o.sit } : {}), ...(o.anim ? { clinic: { anim: o.anim } } : {}),
+  }));
+}
 T('sacristy', { label: 'Sacristia', leaf: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
   const { F, modern } = ctx;
   for (const id of modern ? ['closet', 'desk-office', 'bookshelf-modern', 'filing-cabinet', 'potted-plant'] : ['wardrobe-old', 'table-long', 'bookshelf-old', 'chest-drawers-old', 'candelabra']) F.wallItem(id);

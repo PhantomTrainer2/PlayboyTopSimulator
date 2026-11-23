@@ -38,21 +38,39 @@ function ledSlot(c, x0, color) {
   c.globalAlpha = 1;
 }
 
+/** W2-B: uma janela acesa com 1 ou 2 moradores (silhueta escura) e, às vezes, um implante de LED na têmpora ou na nuca. */
+function figureCell(c, x0, y0, cw, chh, rf) {
+  const warm = rf() < 0.6;
+  c.globalAlpha = 0.95; c.fillStyle = warm ? '#ffcf8a' : '#bfe6ff'; c.fillRect(x0 + 3, y0 + 2, cw - 6, chh - 5);
+  const n = rf() < 0.35 ? 2 : 1;
+  for (let k = 0; k < n; k++) {
+    const fx = x0 + (n === 1 ? cw / 2 + (rf() - 0.5) * 10 : cw * (k ? 0.7 : 0.3)), s = 0.85 + rf() * 0.25;
+    c.fillStyle = '#0a0b12';
+    c.beginPath(); c.arc(fx, y0 + chh * 0.36, 5.5 * s, 0, Math.PI * 2); c.fill(); // cabeça
+    c.beginPath(); c.moveTo(fx - 10 * s, y0 + chh); c.quadraticCurveTo(fx - 9 * s, y0 + chh * 0.6, fx - 4 * s, y0 + chh * 0.55); c.lineTo(fx + 4 * s, y0 + chh * 0.55); c.quadraticCurveTo(fx + 9 * s, y0 + chh * 0.6, fx + 10 * s, y0 + chh); c.fill(); // ombros
+    if (rf() < 0.5) { c.fillStyle = rf() < 0.5 ? '#00e5ff' : '#ff2fb0'; c.shadowColor = c.fillStyle; c.shadowBlur = 6; c.beginPath(); c.arc(fx + (rf() < 0.5 ? -4.5 : 4.5) * s, y0 + chh * 0.32, 1.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0; } // implante (LED)
+  }
+  c.globalAlpha = 1;
+}
+
 /** Atlas único da pele: janelas (16×16 células, a última escura), letreiros (6) e painéis de LED (2). */
 function atlas() {
   const t = ctex('cybertower-atlas-u3', AW, AH, (c) => {
     c.fillStyle = '#05060a'; c.fillRect(0, 0, AW, AH);
-    const r = rng(9001), N = 16, cw = WIN_PX / N, chh = AH / N;
+    const r = rng(9001), N = 16, cw = WIN_PX / N, chh = AH / N, lit = new Uint8Array(N * N);
     const COLS = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#cfe8ff', '#9b5cff', '#ffd23f', '#ffffff'];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const roll = r();
       if (i === N - 1 && j === N - 1) { c.globalAlpha = 1; c.fillStyle = '#0b0e16'; c.fillRect(i * cw, j * chh, cw, chh); continue; }
-      if (roll < 0.62) { c.globalAlpha = 0.8 + r() * 0.2; c.fillStyle = COLS[Math.floor(r() * COLS.length)]; }
+      if (roll < 0.62) { c.globalAlpha = 0.8 + r() * 0.2; c.fillStyle = COLS[Math.floor(r() * COLS.length)]; lit[j * N + i] = 1; }
       else if (roll < 0.72) { c.globalAlpha = 0.45; c.fillStyle = '#3a4a66'; } // persiana/tela
       else { c.globalAlpha = 1; c.fillStyle = '#0b0e16'; }
       c.fillRect(i * cw + 3, j * chh + 2, cw - 6, chh - 5);
     }
     c.globalAlpha = 1;
+    // W2-B: moradores nas janelas acesas (silhueta com implante): só pintura da célula, mesmo material e mesma malha
+    const rf = rng(9002);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (lit[j * N + i] && rf() < 0.16) figureCell(c, i * cw, j * chh, cw, chh, rf);
     for (let s = 0; s < SIGN_SLOTS; s++) signSlot(c, WIN_PX + s * SLOT_PX, s);
     for (let s = 0; s < LED_SLOTS; s++) ledSlot(c, WIN_PX + (SIGN_SLOTS + s) * SLOT_PX, NEON_HI[(s * 2 + 1) % NEON_HI.length]);
   });

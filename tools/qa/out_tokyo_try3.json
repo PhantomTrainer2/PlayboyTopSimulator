@@ -1,0 +1,34 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "n": 3821,
+  "bar": true,
+  "dog": true,
+  "sitters": 60,
+  "cooks": 5,
+  "nearSit": 3,
+  "nearCook": 1,
+  "nearTokRoles": [
+   "cook",
+   "customer",
+   "customer",
+   "customer"
+  ],
+  "nearProps": [
+   "pack:izakaya-bar",
+   "pack:chochin",
+   "pack:chochin",
+   "pack:stool",
+   "pack:stool",
+   "pack:stool"
+  ],
+  "shots": [
+   "izakaya",
+   "dog"
+  ]
+ },
+ "console": []
+}

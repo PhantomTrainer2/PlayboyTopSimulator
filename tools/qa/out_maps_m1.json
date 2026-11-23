@@ -1,0 +1,235 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "SIZE": "medium",
+  "SEED": 4,
+  "Q": "media",
+  "TAG": "m1",
+  "maps": {
+   "war_cidade": {
+    "n": 54,
+    "genMs": 31,
+    "createMs": 5046,
+    "bounds": 92,
+    "kinds": {
+     "terrain": 1,
+     "wall": 4,
+     "prop": 31,
+     "emitter": 5,
+     "token": 13
+    },
+    "npcs": 13,
+    "warNpcs": 13,
+    "warRoles": {
+     "sergeant": 1,
+     "soldier": 3,
+     "sniper": 1,
+     "heavy": 1,
+     "medic": 1,
+     "beast": 6
+    },
+    "walls": 4,
+    "props": 31,
+    "lights": 0,
+    "vehicles": 0,
+    "emitters": 5,
+    "centre": [
+     0,
+     0
+    ],
+    "env": "dusk",
+    "views": {
+     "top": {
+      "frame": 10.5,
+      "frame90": 19.4,
+      "cpu": 5.8,
+      "gpu": 5.02,
+      "gpu90": 11.45,
+      "calls": 150,
+      "tris": 62096,
+      "programs": 227
+     },
+     "mid": {
+      "frame": 9.8,
+      "frame90": 22.7,
+      "cpu": 5,
+      "gpu": 3.86,
+      "gpu90": 7.81,
+      "calls": 103,
+      "tris": 69860,
+      "programs": 227
+     }
+    }
+   },
+   "war_industrial": {
+    "n": 73,
+    "genMs": 11,
+    "createMs": 220,
+    "bounds": 92,
+    "kinds": {
+     "terrain": 1,
+     "prop": 55,
+     "emitter": 5,
+     "token": 12
+    },
+    "npcs": 12,
+    "warNpcs": 12,
+    "warRoles": {
+     "soldier": 3,
+     "sergeant": 1,
+     "sniper": 1,
+     "heavy": 1,
+     "medic": 1,
+     "beast": 5
+    },
+    "walls": 0,
+    "props": 55,
+    "lights": 0,
+    "vehicles": 0,
+    "emitters": 5,
+    "centre": [
+     0,
+     0
+    ],
+    "env": "night",
+    "views": {
+     "top": {
+      "frame": 14.2,
+      "frame90": 44.8,
+      "cpu": 6.6,
+      "gpu": 6.43,
+      "gpu90": 14.53,
+      "calls": 174,
+      "tris": 61200,
+      "programs": 227
+     },
+     "mid": {
+      "frame": 8.5,
+      "frame90": 21.4,
+      "cpu": 3.6,
+      "gpu": 4.64,
+      "gpu90": 8.25,
+      "calls": 103,
+      "tris": 65726,
+      "programs": 227
+     }
+    }
+   },
+   "war_deserto": {
+    "n": 35,
+    "genMs": 5,
+    "createMs": 127,
+    "bounds": 92,
+    "kinds": {
+     "terrain": 1,
+     "wall": 6,
+     "prop": 13,
+     "emitter": 3,
+     "token": 12
+    },
+    "npcs": 12,
+    "warNpcs": 12,
+    "warRoles": {
+     "soldier": 3,
+     "officer": 1,
+     "medic": 1,
+     "beast": 7
+    },
+    "walls": 6,
+    "props": 13,
+    "lights": 0,
+    "vehicles": 0,
+    "emitters": 3,
+    "centre": [
+     0,
+     0
+    ],
+    "env": "day",
+    "views": {
+     "top": {
+      "frame": 8.7,
+      "frame90": 15.1,
+      "cpu": 4.1,
+      "gpu": 4.86,
+      "gpu90": 9.96,
+      "calls": 114,
+      "tris": 57666,
+      "programs": 228
+     },
+     "mid": {
+      "frame": 8.4,
+      "frame90": 10.9,
+      "cpu": 2.7,
+      "gpu": 4.06,
+      "gpu90": 5.76,
+      "calls": 83,
+      "tris": 61916,
+      "programs": 228
+     }
+    }
+   },
+   "war": {
+    "n": 133,
+    "genMs": 13,
+    "createMs": 2646,
+    "bounds": 92,
+    "kinds": {
+     "terrain": 1,
+     "wall": 60,
+     "prop": 52,
+     "emitter": 5,
+     "token": 15
+    },
+    "npcs": 15,
+    "warNpcs": 15,
+    "warRoles": {
+     "sergeant": 2,
+     "soldier": 4,
+     "sniper": 2,
+     "officer": 1,
+     "medic": 1,
+     "heavy": 1,
+     "beast": 4
+    },
+    "walls": 60,
+    "props": 52,
+    "lights": 0,
+    "vehicles": 2,
+    "emitters": 5,
+    "centre": [
+     0,
+     0
+    ],
+    "env": "dusk",
+    "views": {
+     "top": {
+      "frame": 14.8,
+      "frame90": 44.4,
+      "cpu": 8.8,
+      "gpu": 11.1,
+      "gpu90": 24.26,
+      "calls": 305,
+      "tris": 109946,
+      "programs": 229
+     },
+     "mid": {
+      "frame": 8.6,
+      "frame90": 14.1,
+      "cpu": 5.5,
+      "gpu": 8.18,
+      "gpu90": 12.33,
+      "calls": 227,
+      "tris": 106420,
+      "programs": 229
+     }
+    }
+   }
+  },
+  "errors": [],
+  "pass": true
+ },
+ "console": []
+}

@@ -5,6 +5,7 @@ import { sectionEdges } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, cylShade, rimLight, outline, rng, tubePath, norm, innerShadow, TOON, sat, toonCrescent } from './util.js';
 import { headPath } from './head.js'; // V7 (46): sombra do cabelo no rosto (toon)
 import { hairById } from '../catalog.js';
+import { drawHairV3Back, drawHairV3Front } from './hairV3.js'; // V8 G10b: cabelo fv 3 (anime); só face.fv === 3
 
 const DEG = Math.PI / 180;
 const LEN = { none: null, ear: -0.12, neck: -0.42, jaw: -0.36, chin: -0.52, shoulder: -0.95, chest: -1.6, midback: -2.3, waist: -3.1 };
@@ -129,12 +130,36 @@ function shadeBox(S, HC, box) {
  * V7 (46): massa de cabelo toon: cor chapada, sombra de borda dura no lado oposto à luz e embaixo (camadas de dentro),
  * "anel de luz" (faixa de brilho com a borda de baixo em pontas, típico de anime) e contorno de desenho.
  */
+// V8 G7 (fv 2): mechas — faixas claras em arco (brilho) e fios escuros entre elas; só desenho com traço, sem draw call extra
+function toonGlossV2(S, H, box) {
+  const { ctx } = S;
+  const w = box.x1 - box.x0, h = box.y1 - box.y0;
+  const lw = Math.max(S.px * 1.1, w * 0.014);
+  ctx.lineCap = 'round';
+  // V9 G9: dois reflexos curtos em arco no alto-esquerda (highlight de anime), em vez de faixas que cortam a mecha
+  for (let i = 0; i < 2; i++) {
+    const y = box.y0 + h * (0.2 + i * 0.13);
+    const sx = box.x0 + w * (0.2 + 0.06 * i), ex = box.x0 + w * (0.5 - 0.08 * i);
+    ctx.strokeStyle = rgba(H.glow || H.light, 0.5 - 0.12 * i);
+    ctx.lineWidth = lw * (1.5 - 0.4 * i);
+    ctx.beginPath(); ctx.moveTo(sx, y + h * 0.04); ctx.quadraticCurveTo((sx + ex) / 2, y - h * 0.09, ex, y + h * 0.01); ctx.stroke();
+  }
+  // mecha escura curva separando as mechas (um fio só, do lado oposto à luz)
+  ctx.strokeStyle = rgba(shade(H.col, -0.35), 0.32);
+  ctx.lineWidth = lw * 0.8;
+  ctx.beginPath(); ctx.moveTo(box.x1 - w * 0.12, box.y0 + h * 0.3); ctx.quadraticCurveTo(box.x1 - w * 0.22, box.y0 + h * 0.6, box.x1 - w * 0.16, box.y1 - h * 0.12); ctx.stroke();
+}
 function paintMassToon(S, HC, H, build, box, { k = 1, sheenY = null, tips = true, edge = null, strands = null, ring = null } = {}) {
   const { ctx } = S;
   build(ctx);
   if (H.hi && tips) {
     const g = ctx.createLinearGradient(0, box.y0, 0, box.y1);
     g.addColorStop(0, H.col); g.addColorStop(0.55, H.col); g.addColorStop(1, mix(H.hi, H.col, 0.2));
+    ctx.fillStyle = g;
+  } else if (S.r.face?.fv === 2) {
+    // V9 G9 (fv 2): gradiente raiz→ponta (raiz mais escura, ponta um pouco mais clara)
+    const g = ctx.createLinearGradient(0, box.y0, 0, box.y1);
+    g.addColorStop(0, mix(H.col, H.dark, 0.3)); g.addColorStop(0.5, H.col); g.addColorStop(1, mix(H.col, H.light, 0.3));
     ctx.fillStyle = g;
   } else ctx.fillStyle = H.col;
   ctx.fill();
@@ -145,6 +170,7 @@ function paintMassToon(S, HC, H, build, box, { k = 1, sheenY = null, tips = true
   // sombra em lua crescente (lado direito e de baixo da massa: as camadas de dentro)
   toonCrescent(ctx, S, build, shadeBox(S, HC, box), { fx: 0.18, fy: 0.12, tint, alpha: 0.72 * k, minD: HC.W * 0.06 });
   if (strands && S.detail > 0) strands(ctx); // poucas linhas de separação das mechas (drawStrands no modo toon)
+  if (S.r.face.fv === 2 && S.detail > 0) toonGlossV2(S, H, box); // V8 G7 (fv 2): mechas com brilho em faixa, sem placa
   if (ring) toonRing(S, HC, H, ring.y, ring.inf, k);
   // anel de luz
   if (sheenY !== null) {
@@ -250,17 +276,21 @@ const st0 = H => H.st.len ?? 1;
 /** V7 (46): mechas das têmporas (na frente da orelha), afinando em ponta. */
 function templeLocks(S, HC, H, inf) {
   if (HC.cos < -0.3) return;
+  // V8 G2 (fv 2): a costeleta vira uma faixa escura chapada na ¾ e no perfil (cola na bochecha): só de frente
+  if (S.r.face?.fv === 2 && Math.abs(HC.sin) > 0.2) return;
   for (const s of [-1, 1]) {
     if (Math.abs(HC.sin) > 0.35 && HC.sin * s < 0) continue;
     const rows = [];
     for (let i = 0; i <= 4; i++) {
       const t = i / 4, y = lerp(0.2, -0.16, t);
       const at = HC.at(y);
-      rows.push({ x: s * (at[1] + inf * 0.35 + 0.02), y, z: at[2] * 0.25, hw: lerp(0.14 + inf * 0.2, 0.015, t * t), zf: 0.14, zb: 0.14 });
+      // V8 G2 (fv 2): mecha de têmpora mais fina e menos escura (antes era uma faixa larga e chapada na ¾)
+      const f2 = S.r.face?.fv === 2;
+      rows.push({ x: s * (at[1] + inf * 0.35 + 0.02), y, z: at[2] * 0.25, hw: f2 ? lerp(0.07 + inf * 0.12, 0.01, t * t) : lerp(0.14 + inf * 0.2, 0.015, t * t), zf: 0.14, zb: 0.14 });
     }
     const o = loftEdges(S, HC, rows);
     const build = loftPath(o, 0.1);
-    paintMass(S, HC, H, build, boxOf([...o.L, ...o.R]), { k: 0.9, tips: false });
+    paintMass(S, HC, H, build, boxOf([...o.L, ...o.R]), { k: S.r.face?.fv === 2 ? 0.5 : 0.9, tips: false });
   }
 }
 
@@ -348,7 +378,7 @@ function drawStrands(S, HC, H, lines, { width = 1, curly = false } = {}) {
 }
 
 // ---------------------------------------------------------------- calota
-function capPath(S, HC, H, inf, tab) {
+function capPath(S, HC, H, inf, tab, smooth = false) {
   // linha do cabelo visível (arco contínuo)
   const N = 48;
   const pts = [];
@@ -377,7 +407,9 @@ function capPath(S, HC, H, inf, tab) {
   const jr = S.randFixed(13);
   const amp = (H.p.tex === 'straight' ? 0.18 : 0.32) * (0.3 + inf) * HC.W / 2;
   if (S.toon) {
-    const wild = ['messy', 'spiky', 'curls'].includes(H.p.fringe) || H.p.tex !== 'straight'; const a2 = (wild ? 0.2 : 0.1) * HC.W / 2 * (0.5 + inf * 3);
+    const wild = !smooth && (['messy', 'spiky', 'curls'].includes(H.p.fringe) || H.p.tex !== 'straight'); let a2 = (wild ? 0.2 : 0.1) * HC.W / 2 * (0.5 + inf * 3);
+    // V8 G2 (fv 2, afro/crespo): dentes no contorno de trás (serrilhado do topo da nuca) — amplitude menor
+    if (S.r.face?.fv === 2 && H.p.tex === 'coily') a2 *= 0.35;
     const L0 = o.L, R0 = o.R;
     o.L = clumpy(o.L, -1, a2, jr, wild ? 0.6 : 0.2); o.R = clumpy(o.R, 1, a2, jr, wild ? 0.6 : 0.2); // V7 (46): mechas
     // V7 Cabelos 3 (fv 2, cachos curtos): lóbulos irregulares no contorno (massa de cachos, não calota lisa)
@@ -463,17 +495,21 @@ function drawFringe(S, HC, H, inf, tab) {
   const side = S.r.seed % 2 ? 1 : -1;
   let poly = fringePoly(kind, side);
   if (!poly) return;
+  // V8 G (fv 2 toon): franja de cachos sem as pontas laterais (viravam bloco escuro na têmpora em ¾ e perfil)
+  if (f2t(S) && kind === 'curls') poly = poly.filter(([x]) => Math.abs(x) <= 0.7);
+  // V9 G9 (fv 2): franja curta em pontas alternadas (mechas com vãos, não faixa escura chapada)
+  if (f2t(S) && kind === 'short') poly = [[-0.85, 0.12], [-0.6, 0.22], [-0.38, 0.13], [-0.14, 0.24], [0.1, 0.14], [0.34, 0.23], [0.58, 0.13], [0.85, 0.2]];
   // V7 (46): no toon, menos mechas e maiores (franja de anime), em vez de muitos dentinhos iguais
-  if (S.toon && poly.length > 7 && kind !== 'straight') poly = poly.filter((q, i) => i % 2 === 0 || i === poly.length - 1);
+  if (S.toon && poly.length > 7 && (kind !== 'straight' || f2t(S))) poly = poly.filter((q, i) => i % 2 === 0 || i === poly.length - 1);
   const lift = inf * 0.55 + 0.04;
   const bottom = poly.map(([x, y]) => HC.surf(x * (1 + inf * 0.2), y, lift));
   const top = poly.slice().reverse().map(([x]) => { const deg = Math.asin(clamp(x, -1, 1)) / DEG; return HC.surf(x * 0.98 * (1 + inf * 0.2), Math.max(hairlineY(deg, tab) + 0.06, 0.3), lift); });
   const all = [...bottom, ...top];
   const box = boxOf(all);
   // V7 (46): franja de anime: pontas afiladas com vãos entre as mechas
-  const toonLocks = S.toon && kind !== 'straight';
+  const toonLocks = S.toon && (kind !== 'straight' || f2t(S)); // V9 G9: franja reta em fv 2 também vira mechas com vãos
   const rn = S.randFixed(61);
-  const notch = toonLocks ? poly.slice(0, -1).map(([x, y], i) => { const [x2, y2] = poly[i + 1]; const mx = (x + x2) / 2 + (rn() - 0.5) * 0.06, my = (y + y2) / 2 + 0.06 + rn() * 0.05; return HC.surf(mx * (1 + inf * 0.2), my, lift); }) : null;
+  const notch = toonLocks ? poly.slice(0, -1).map(([x, y], i) => { const [x2, y2] = poly[i + 1]; const mx = (x + x2) / 2 + (rn() - 0.5) * 0.06, my = (y + y2) / 2 + (S.r.face?.fv === 2 ? 0.1 : 0.06) + rn() * 0.05; return HC.surf(mx * (1 + inf * 0.2), my, lift); }) : null; // V9 G9: vãos entre mechas mais fundos em fv 2
   const build = c => {
     c.beginPath();
     if (toonLocks) {
@@ -543,7 +579,8 @@ function drawBackMass(S, HC, H, lenKey, inf) {
   paintMass(S, HC, H, build, box, { sheenY: lerp(box.y0, box.y1, 0.18), strands: () => {
     if (S.detail < 1) return;
     const lines = [];
-    for (let i = 0; i < 40 * S.detail; i++) {
+    const nStr = f2t(S) ? 14 : 40; // V9 G9: menos fios nas costas em fv 2 (sem grade de listras)
+    for (let i = 0; i < nStr * S.detail; i++) {
       const u = r() * 2 - 1;
       const pts = rows.map(rw => [rw.x + u * rw.hw * 0.95, rw.y, rw.z - rw.zb * Math.sqrt(Math.max(0, 1 - u * u)) * (HC.cos > 0 ? -0.2 : 1)]);
       lines.push({ pts, tone: r() < 0.5 ? -(0.3 + r() * 0.6) : 0.2 + r() * 0.7 });
@@ -682,10 +719,11 @@ function spikes(S, HC, H, kind, which = 'front') {
   const { ctx } = S;
   const list = [];
   if (kind === 'crest') { // V7 Cabelos 3: moicano curto (topo raspado nas laterais), sem filtro de frente/costas
+    const lo = f2t(S) ? 0.6 : 1; // V8 G (fv 2 toon): crista baixa, com pontas menores (em ¾ e perfil os espinhos subiam demais)
     for (let i = 0; i <= 7; i++) {
       const a = -0.3 + i * 0.2;
       const y = Math.cos(a) * 0.5, z = Math.sin(a) * -0.95;
-      list.push({ base: [0, y * 0.98, z * 0.98], dir: [0, Math.cos(a), -Math.sin(a)], len: 0.2 + 0.05 * Math.sin(i * 1.3), w: 0.12 });
+      list.push({ base: [0, y * 0.98, z * 0.98], dir: [0, Math.cos(a), -Math.sin(a)], len: (0.2 + 0.05 * Math.sin(i * 1.3)) * lo, w: 0.12 * (lo < 1 ? 0.8 : 1) });
     }
   } else if (kind === 'mohawk') {
     for (let i = 0; i <= 9; i++) {
@@ -776,6 +814,7 @@ function ropesSet(S, HC, H, lenKey, inf, front, opts = {}) {
 /** Camada de trás (antes do corpo quando de frente; por cima quando de costas). */
 export function drawHairBack(S, HC, H) {
   if (H.p.hidden) return;
+  if (S.toon && S.r.face?.fv === 3 && drawHairV3Back(S, HC, H)) return; // V8 G10b (fv 3)
   const p = H.p;
   const inf = H.inf;
   const ex = p.extra;
@@ -820,7 +859,9 @@ function afroMass(S, HC, H) {
     if (!lob) { ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2); return; }
     for (let i = 0; i <= N; i++) {
       const a = i / N * Math.PI * 2;
-      const R = 1 + 0.055 * Math.sin(9 * a + ph) + 0.035 * Math.sin(16 * a + ph * 1.3);
+      // V9 G9 (fv 2 toon): dentes da nuca reduzidos (silhueta limpa nas costas)
+      const A = lob ? 0.012 : 0.055, B = lob ? 0.0 : 0.035;
+      const R = 1 + A * Math.sin(9 * a + ph) + B * Math.sin(16 * a + ph * 1.3);
       const x = c.x + Math.cos(a) * rx * R, y = c.y + Math.sin(a) * ry * R;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
@@ -833,6 +874,8 @@ function afroMass(S, HC, H) {
     for (let i = 0; i < 30 * S.detail; i++) { // cachos: pequenos arcos escuros dentro da borda
       const a = i / (30 * S.detail) * 6.283, R = 0.9 + 0.06 * Math.sin(i * 2.3);
       const x = c.x + Math.cos(a) * rx * R, y = c.y + Math.sin(a) * ry * R, cr = HC.W * (0.035 + r() * 0.02);
+      if (f2 && Math.sin(a) > 0.55) continue; // V8 G (fv 2): sem cachos na parte de baixo da nuca (dentes na costas)
+      if (f2 && S.toon && Math.abs(Math.cos(a)) < 0.5) continue; // V9 G9 (fv 2): cachos só nas laterais (sem dentes no topo das costas)
       ctx.beginPath(); ctx.arc(x, y, cr, Math.PI * 0.1, Math.PI * 1.2); ctx.strokeStyle = rgba(H.dark, 0.55); ctx.lineWidth = S.px * 0.9; ctx.stroke();
     }
   } });
@@ -863,6 +906,7 @@ function ponytail(S, HC, H, pts, w = 1) {
 export function drawHairFront(S, HC, H) {
   const p = H.p;
   const ex = p.extra;
+  if (S.toon && S.r.face?.fv === 3 && drawHairV3Front(S, HC, H)) return; // V8 G10b (fv 3)
   // V7 (C1): afro = massa redonda atrás e calota justa na frente (inflar a calota fazia uma aba de chapéu)
   const afro = p.tex === 'coily' && (ex === null || ex === 'afro');
   const inf = afro ? Math.min(H.inf, S.r.face?.fv === 2 ? 0.12 : 0.2) : H.inf; // V7 face9: fv 2 com calota mais justa
@@ -874,6 +918,8 @@ export function drawHairFront(S, HC, H) {
   // V7 face11 (fv 2, toon): a linha de trás desce até a nuca (sem "pires" reto de calota sobre o pescoço)
   const NAPE11 = ['curly_short', 'curly_medium', 'medium_wavy', 'messy', 'afro_short', 'sidepart', 'bun', 'curtain_short', 'receding_short', 'bun_messy']; // V7 Cabelos 3: 'pompadour' saiu (fazia talo na nuca) // só os estilos da lista (os outros não mudam)
   if (S.toon && S.r.face?.fv === 2 && NAPE11.includes(H.st?.id)) tab = tab.map(([a, y]) => [a, a >= 118 ? y - 0.1 * clamp((a - 118) / 62, 0, 1) - 0.04 : y]);
+  // V9 G9 (fv 2 toon, sem massa de trás): a linha da nuca fica arredondada (sem cunha em V com pele aparecendo atrás do crânio)
+  if (S.toon && S.r.face?.fv === 2 && (!p.back || p.back === 'none') && p.line !== 'bald') tab = tab.map(([a, y]) => { const k = clamp((a - 110) / 50, 0, 1); return [a, a >= 110 ? lerp(y, Math.min(y, -0.34), k * k * (3 - 2 * k)) : y]; });
   // V7 face11 (fv 2, toon): linha da testa irregular e suave (leve curva em M, sem reta) e recuo nas têmporas
   // (a orelha aparece, sem aba reta de calota). Fase fixa por ângulo: não gasta aleatório.
   if (S.toon && S.r.face?.fv === 2 && p.line !== 'bald') tab = tab.map(([a, y]) => {
@@ -922,6 +968,12 @@ export function drawHairFront(S, HC, H) {
     cap.build(ctx);
     ctx.fillStyle = rgba(S.L.skinShadow, 0.28); ctx.fill();
     ctx.restore();
+  }
+  // V9 G9 (fv 2 toon): casca externa mais escura antes da calota (volume: silhueta acima e ao lado da cabeça)
+  // V9 G9: sem casca sob chapéu/capacete (evita halo escuro por fora do chapéu)
+  if (f2t(S) && S.detail > 0 && !shoe && HC.cos > -0.2 && (S.r.acc?.hat?.id ?? 'none') === 'none') {
+    const shell = capPath(S, HC, H, inf + (C3_CURLS.has(H.st?.id) ? 0.0 : 0.12), tab, true); // V9 G9: casca lisa (sem dentes); cachos curtos com casca fina (sem aba)
+    paintMass(S, HC, { ...H, col: mix(H.col, H.dark, 0.45), hi: null }, shell.build, boxOf([...shell.o.L, ...shell.o.R]), { k: 0.55, tips: false });
   }
   paintMass(S, HC, H, cap.build, box, { sheenY: S.toon ? null : lerp(box.y0, box.y1, 0.28), tips: false, ring: S.toon ? { y: 0.4, inf } : null, strands: () => {
     if (S.detail < 1) return;

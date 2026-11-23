@@ -1,0 +1,18 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "n": 3818,
+  "bar": true,
+  "dog": true,
+  "sitters": 60,
+  "cooks": 5,
+  "shots": [
+   "izakaya",
+   "dog"
+  ]
+ },
+ "console": []
+}

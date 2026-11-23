@@ -1,0 +1,220 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "pass": true,
+  "r": {
+   "ok": true,
+   "r": {
+    "icecream:{\"seed\":1}": {
+     "n": 121,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 1,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 0
+    },
+    "icecream:{\"seed\":2,\"layout\":\"mall\"}": {
+     "n": 998,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 1,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 0
+    },
+    "cafe:{\"seed\":3,\"size\":\"large\"}": {
+     "n": 124,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 1,
+     "pool": 0,
+     "dancers": 0
+    },
+    "cafe:{\"seed\":4,\"layout\":\"mall\",\"size\":\"small\"}": {
+     "n": 554,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 1,
+     "pool": 0,
+     "dancers": 0
+    },
+    "nightclub:{\"seed\":1}": {
+     "n": 207,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 26
+    },
+    "nightclub:{\"seed\":2,\"layout\":\"cyber\",\"size\":\"large\"}": {
+     "n": 223,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 36
+    },
+    "nightclub:{\"seed\":5,\"size\":\"small\"}": {
+     "n": 194,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 16
+    },
+    "onsen:{\"seed\":1}": {
+     "n": 77,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 2,
+     "dancers": 0
+    },
+    "onsen:{\"seed\":2,\"layout\":\"modern\",\"size\":\"large\"}": {
+     "n": 84,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 2,
+     "dancers": 0
+    },
+    "city:{\"seed\":3}": {
+     "n": 3745,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 1,
+     "cafe": 2,
+     "pool": 0,
+     "dancers": 3
+    },
+    "city:{\"seed\":4,\"size\":\"small\"}": {
+     "n": 1929,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 1,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 0
+    },
+    "cyberpunk:{\"seed\":6,\"size\":\"large\"}": {
+     "n": 5873,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 3
+    },
+    "mall:{\"seed\":7}": {
+     "n": 948,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 0
+    },
+    "market-big:{\"seed\":8}": {
+     "n": 274,
+     "errors": [],
+     "nErr": 0,
+     "warn": 0,
+     "club": 0,
+     "ice": 0,
+     "cafe": 0,
+     "pool": 0,
+     "dancers": 0
+    },
+    "tool": {
+     "icecream": {
+      "size": [
+       15.5,
+       18
+      ],
+      "floors": 1,
+      "group": true,
+      "n": 121
+     },
+     "cafe": {
+      "size": [
+       15.5,
+       18
+      ],
+      "floors": 1,
+      "group": true,
+      "n": 121
+     },
+     "nightclub": {
+      "size": [
+       45,
+       34
+      ],
+      "floors": 2,
+      "group": true,
+      "n": 211
+     }
+    },
+    "toolList": [
+     "hospital",
+     "school",
+     "library",
+     "butcher",
+     "market-small",
+     "market-big",
+     "mall",
+     "restaurant",
+     "shop",
+     "garage",
+     "cybergarage",
+     "icecream",
+     "cafe",
+     "nightclub",
+     "bakery",
+     "pizzeria",
+     "fastfood",
+     "monster-camp",
+     "tower"
+    ]
+   }
+  },
+  "bad": []
+ },
+ "console": []
+}

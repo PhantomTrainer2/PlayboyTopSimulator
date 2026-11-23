@@ -50,8 +50,9 @@ export function serviceAnims(A, K) {
   A.svc_serve = { frames: 24, fps: 8, loop: true, ik: true, pose: t => {
     const b = sin(t * TAU) * 0.01;
     return stand({ root: { y: b }, spine: { pitch: 0.04 }, head: { pitch: -0.05 },
-      armL: { pitch: 1.5, roll: 0.5, elbow: 1.2, twist: -0.6, wrist: -0.25, hand: 'flat', curl: 0.1 },
-      armR: { pitch: 0.15, roll: 0.12, elbow: 0.5, twist: -0.2, hand: 'relax', curl: 0.3 } });
+      armL: { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1 },
+      // V8 W2 G6: as duas mãos sob a bandeja (o item 'tray' é desenhado na direita, handProps.js)
+      armR: { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1 } });
   }, face: t => ({ blink: blinkAt(t, [0.5], 0.05), expr: 'happy' }) };
   // barista: mexe o café no balcão (mão direita gira o copo, a esquerda aciona a máquina)
   A.svc_barista = { frames: 24, fps: 10, loop: true, ik: true, pose: t => {
@@ -87,6 +88,13 @@ export function serviceAnims(A, K) {
     return stand({ spine: { pitch: 0.4 }, head: { pitch: 0.45, yaw: 0.1 * s },
       armR: { pitch: 1.2 + 0.08 * c, roll: 0.25 + 0.12 * s, elbow: 1.7, twist: -0.4, hand: 'flat', curl: 0.5 },
       armL: { pitch: 0.7, roll: 0.2, elbow: 1.2, twist: -0.3, hand: 'relax', curl: 0.3 } });
+  }, face: () => ({ expr: 'focus' }) };
+  // V8 W2 G6: faxineiro varrendo com a vassoura (as duas mãos no cabo, o corpo vai e volta)
+  A.svc_sweep = { frames: 24, fps: 8, loop: true, ik: true, pose: t => {
+    const ph = t * TAU, s = sin(ph), c = cos(ph);
+    return stand({ spine: { pitch: 0.3, yaw: 0.1 * s }, head: { pitch: 0.35, yaw: 0.08 * s },
+      armR: { pitch: 1.0 + 0.05 * c, roll: 0.12 + 0.08 * s, elbow: 1.45, twist: -0.2, hand: 'grip', curl: 0.8, thumb: 0.8 },
+      armL: { pitch: 1.0 + 0.05 * c, roll: 0.12 + 0.08 * s, elbow: 1.45, twist: -0.2, hand: 'grip', curl: 0.8, thumb: 0.8 } });
   }, face: () => ({ expr: 'focus' }) };
   // lavar a louça: mãos sobre a cuba, esfregando
   A.svc_scrub = { frames: 20, fps: 10, loop: true, ik: true, pose: t => {

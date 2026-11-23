@@ -66,6 +66,8 @@ export function furnishSupermarket(ctx, h) {
     break;
   }
   F.place('bread-rack', i.x1 - 4.2, i.z0 + 1.0, 0, {});
+  // V8 (D2): letreiro da padaria (seção PADARIA aparece no salão, como as outras seções)
+  F.deco('store-sign', i.x1 - 3.2, i.z0 + 0.2, 0, { y: 2.3, params: { text: 'PADARIA', color: '#ffe9b8', bg: '#7a4a1d' } });
   // açougue (balcão de cortes com o açougueiro), frios na parede e farmácia com balcão e farmacêutico
   h.counterWithClerk(ctx, 'meat-cuts', 'butcher', { role: 'butcher' });
   F.deco('store-sign', i.x1 - 0.5, mid(i.z0, i.z1) + 2.2, -PI / 2, { y: 2.3, params: { text: 'AÇOUGUE', color: '#ffe9d6', bg: '#5e0c10' } });

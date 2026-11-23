@@ -56,6 +56,8 @@ export const CITY_KINDS = {
   restaurant: { label: 'Restaurante', icon: '🍽️', est: 'restaurant', zone: 'center' },
   shop: { label: 'Lojas menores', icon: '🏪', est: 'shop', zone: 'center' },
   pharmacy: { label: 'Farmácia', icon: '💊', custom: 'pharmacy', zone: 'center' },
+  // V8 (w2E2): oficina tradicional na cidade moderna (build/garage.js registra EXTRA_BUILDINGS.garage)
+  garage: { label: 'Oficina mecânica', icon: '🔧', extra: 'garage', dims: [[14, 14], [17, 17], [20, 20]], zone: 'center', modern: true },
   cafe: { label: 'Cafeteria', icon: '☕', extra: 'cafe', zone: 'center', modern: true },
   icecream: { label: 'Sorveteria', icon: '🍦', extra: 'icecream', zone: 'center', modern: true },
   // V7 (W1d): padaria, pizzaria e lanchonete (places/foodTypes.js)
@@ -73,7 +75,7 @@ export const CITY_KINDS = {
 /** Quantidades automáticas por tamanho [pequena, média, grande]. */
 const AUTO_CITY = {
   hospital: [1, 1, 1], school: [1, 1, 1], library: [1, 1, 1], butcher: [1, 1, 1], market: [1, 1, 2], supermarket: [1, 1, 1], mall: [1, 1, 1],
-  restaurant: [1, 2, 3], shop: [2, 3, 5], pharmacy: [0, 1, 1], cafe: [0, 1, 1], icecream: [0, 0, 1], nightclub: [0, 1, 1], church: [0, 1, 1],
+  restaurant: [1, 2, 3], shop: [2, 3, 5], pharmacy: [0, 1, 1], cafe: [0, 1, 1], icecream: [0, 0, 1], nightclub: [0, 1, 1], church: [0, 1, 1], garage: [0, 1, 1],
   'house-small': [4, 7, 10], 'house-large': [2, 3, 6], mansion: [0, 1, 2], apartment: [0, 1, 1], park: [1, 2, 4],
 };
 const AUTO_VILLAGE = {
@@ -1115,8 +1117,9 @@ function genVillageV5(o, R) {
   let half = size / 2;
   let net, placed, plazaR = 10;
   // V7-Y (1): relevo das vilas (colinas e morros; "plano" = como era). Estradas e rio seguem o perfil do terreno
-  // (o rio fica num vale plano, no nível 0); casas, igreja e praça ficam em platôs. Vila de terror: plana.
-  const amp = horror ? 0 : (RELIEF_AMP[o.relief] ?? RELIEF_AMP.hills);
+  // (o rio fica num vale plano, no nível 0); casas, igreja e praça ficam em platôs. V8 W2-C (3): a vila de terror
+  // também tem relevo (mesmas colinas da vila comum; antes era plana).
+  const amp = RELIEF_AMP[o.relief] ?? RELIEF_AMP.hills;
   let rel = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     net = villageRoads(layout, half, R);
@@ -1244,7 +1247,8 @@ function genVillageV5(o, R) {
   const special = []; // V7 (T): áreas ao ar livre para cenas/monstros
   if (horror) {
     const c = findArea(26, 22); if (c) { cemetery(ents, ops, R, c, o, F); special.push({ type: 'cemetery', rect: c }); }
-    const d = findArea(32, 32); if (d) catacombs(ents, ops, R, d, o);
+    // V8 W2-C (3): as catacumbas são construídas no nível 0; o relevo não pode enterrá-las: platô plano sob a masmorra
+    const d = findArea(32, 32); if (d) { if (rel) rel.addPad(d, 0, 2, true); catacombs(ents, ops, R, d, o); }
     for (const kind of ['ritual', 'hanging', 'massgrave', 'gallows']) { const r = findArea(12, 12); if (r) { macabre(ents, ops, R, r, kind, o, F); special.push({ type: kind, rect: { x0: r.x0 + 2, x1: r.x1 - 2, z0: r.z0 + 2, z1: r.z1 - 2 } }); } }
   }
   // muro (vila murada) com portões nas estradas

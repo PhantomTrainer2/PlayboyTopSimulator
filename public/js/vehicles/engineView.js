@@ -21,8 +21,9 @@ const dist = (a, b) => (Array.isArray(a) && Array.isArray(b) ? Math.hypot(a[0] -
 /** Instala a visão do motor no app (chamado por mods/vehicles.js). */
 export function installEngineView(app, mgr) {
   let vid = null, saved = null, panel = null, hl = null, frame = null, onKey = null, onMove = null, busy = false;
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), _v = new THREE.Vector3();
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), _v = new THREE.Vector3(), _h = new THREE.Vector3();
   const st = () => app.store;
+  const rootEngMesh = () => (vid ? mgr.rt.get(vid)?.engMesh || null : null);
   const entityOf = id => st().entity(id);
   const rootOf = id => app.scenes.view(id)?.root || null;
   const sceneEnts = () => Object.values(st().state?.scenes?.[st().viewSceneId]?.entities || {});
@@ -36,7 +37,8 @@ export function installEngineView(app, mgr) {
     const A = meta?.engineBay ? anchorsOf(meta.engineBay, meta.engineBay.engine) : null;
     const p = kind && A?.[kind];
     hl.visible = !!p;
-    if (p) hl.position.set(p[0], p[1], p[2]);
+    // V8 (w2E2): a malha do motor pode girar (lancha: acompanha o leme); a âncora gira junto
+    if (p) { const m = rootEngMesh(); _h.set(p[0], p[1], p[2]); if (m?.rotation.y) _h.applyEuler(m.rotation); if (m) _h.add(m.position); hl.position.copy(_h); }
     if (root && hl.parent !== root) root.add(hl);
     panel?.querySelectorAll('[data-kind]').forEach(r => r.classList.toggle('on', r.dataset.kind === kind));
   }
@@ -50,7 +52,8 @@ export function installEngineView(app, mgr) {
     ray.setFromCamera(ndc, cams.camera);
     const hit = ray.intersectObject(mesh, false)[0];
     if (!hit) return highlight(null);
-    const lp = root.worldToLocal(hit.point.clone());
+    // coordenadas da geometria do motor (antes da rotação da malha: as âncoras ficam nesse referencial)
+    const lp = mesh.worldToLocal(hit.point.clone());
     const A = anchorsOf(meta.engineBay, meta.engineBay.engine);
     let best = null, bd = Infinity;
     for (const k of Object.keys(A)) { const q = A[k], d = (q[0] - lp.x) ** 2 + (q[1] - lp.y) ** 2 + (q[2] - lp.z) ** 2; if (d < bd) { bd = d; best = k; } }
@@ -215,7 +218,9 @@ export function installEngineView(app, mgr) {
     const bay = meta.engineBay;
     const tgt = bayWorld(root, bay, null);
     // de cima e um pouco à frente: o capô aberto sobe para a frente e taparia um ângulo baixo
-    const from = root.localToWorld(new THREE.Vector3(0, bay.yb + 1.45, bay.zc + 1.1));
+    // V8 (E): camZ = lado da câmera (lancha: atrás do espelho de popa; avião/caminhão: de frente)
+    // V8 (w2E2): camX = lado (moto: de lado, a forquilha não tapa o motor de frente)
+    const from = root.localToWorld(new THREE.Vector3(bay.camX ?? 0, bay.yb + 1.45, bay.zc + (bay.camZ ?? 1.1)));
     cams.flyTo(from, tgt, 0.9);
     panel = document.createElement('div');
     panel.className = 'eng-panel';
@@ -258,6 +263,8 @@ export function installEngineView(app, mgr) {
 
   function close() {
     if (!vid) return;
+    // V8 (E): capô 'hideOnly' (avião, caminhão, moto, lancha) volta a fechar ao sair: a carroceria e o motor de série voltam
+    if (mgr.metaOf(vid)?.engineBay?.hideOnly && entityOf(vid)?.vehicle?.hood) st().interact(vid, 'hood').catch(() => {});
     const cams = app.cameras, c = cams.controls;
     if (saved) { c.minDistance = saved.minD; c.maxDistance = saved.maxD; c.enablePan = saved.pan; cams.setMode(saved.mode === 'follow' || saved.mode === 'free' ? 'orbit' : saved.mode || 'orbit'); }
     const i = app.frameHooks.indexOf(frame); if (i >= 0) app.frameHooks.splice(i, 1);

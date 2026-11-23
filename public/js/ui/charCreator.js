@@ -6,7 +6,7 @@ import { createEntity } from '../shared/entities.js';
 import {
   OPTIONS, PALETTES, OUTFITS, OUTFIT_SLOTS, OUTFIT_SETS, HAIRSTYLES, ACCESSORIES, ACC_SLOTS, MARKS, WEAPONS, WEAPON_INFO,
   EXPRESSIONS, ANIM_LIST, BASE_PRESETS, BODY_TYPES, applyBodyType, ERAS, normalize, randomRecipe, applyOutfit, outfitById, isLegacyRecipe, CLOTH_PATTERNS,
-  FACE_PRESETS, facePresetList, faceWithPreset, faceAuto, faceThumbRef, upgradeFace,
+  FACE_PRESETS, FACE_PRESETS_V3, facePresetList, faceWithPreset, faceAuto, faceThumbRef, upgradeFace,
 } from '../characters/catalog.js';
 import { paintFrame, paintPortrait, prepare, FRAME } from '../characters/painter.js';
 import { ANIMS, resolveAnim } from '../characters/anims.js';
@@ -90,7 +90,7 @@ export function openCharacterCreator(app, opts = {}) {
   const startRaw = opts.recipe || token?.media?.recipe || actor?.tokenMedia?.recipe || null;
   const legacy = !!startRaw && (isLegacyRecipe(startRaw) || token?.media?.type === 'spritesheet');
   const S = {
-    recipe: normalize(startRaw ? clone(startRaw) : { ...randomRecipe(Date.now() % 1e6), name: token?.name || actor?.name || 'Personagem' }),
+    recipe: normalize(startRaw ? clone(startRaw) : { ...randomRecipe(Date.now() % 1e6, { face: 3 }), name: token?.name || actor?.name || 'Personagem' }),
     dir: 0, auto: false, anim: 'idle', expr: '', mode: 'full', tab: 0, t0: performance.now(), ver: 0, drawn: '', busy: false, era: '',
   };
   if (!startRaw && (token?.name || actor?.name)) S.recipe.name = token?.name || actor?.name;
@@ -202,21 +202,23 @@ export function openCharacterCreator(app, opts = {}) {
   }
   const sexOfBase = () => (R().base === 'fem' ? 'fem' : 'masc');
   function faceControls() {
-    const fv2 = R().face.fv === 2;
+    const fvNow = R().face.fv, fv2 = fvNow >= 2, fv3 = fvNow === 3, FV = fv3 ? 3 : 2; // V8 fv 3: anime (novo) ou clássico (fv 2)
     const out = [];
+    // V8 fv 3: estilo do rosto escolhido pelo jogador (troca pela mesma semente e preset parecido; só vale depois de Aplicar)
+    out.push(chips('Estilo do rosto', [[3, 'Anime (novo)'], [2, 'Clássico']], () => R().face.fv, v => { S.recipe = faceWithPreset(R(), R().face.preset || null, null, v); }, { after: () => rerender() }));
     if (!fv2) {
       out.push(h('div.cc2-note', h('b', 'Rosto clássico. '), 'Esta ficha usa o rosto de antes; ele não muda sozinho. Presets, contorno e "Limpar" ficam disponíveis depois de atualizar. A semente é a mesma e as marcas (cicatrizes, pintas, tatuagens) são mantidas.'),
         h('div.cc2-row', { style: { margin: '6px 0 8px' } }, h('button.chip', { title: 'Converte para o rosto novo (fv 2) pela mesma semente. Só vale depois de Aplicar.', onclick: () => { S.recipe = upgradeFace(R()); changed(); rerender(); app.toast?.('🔄 Rosto atualizado (fv 2). Clique em Aplicar para salvar.', 'ok'); } }, '🔄 Atualizar rosto')));
     }
     out.push(h('div.cc2-row', { style: { marginBottom: '8px' } },
       h('button.chip', { title: 'Novo rosto aleatório (preset e variação) — corpo, roupa, cabelo e cor ficam como estão', onclick: () => {
-        const pool = facePresetList(faceFilter);
-        const P = (pool.length ? pool : FACE_PRESETS)[Math.floor(Math.random() * (pool.length || FACE_PRESETS.length))];
-        S.recipe = faceWithPreset(R(), P.id, Math.floor(Math.random() * 1e9)); changed(); rerender();
+        const all = facePresetList({ ...faceFilter, fv: FV }), pool = all.length ? all : facePresetList({ fv: FV });
+        const P = pool[Math.floor(Math.random() * pool.length)];
+        S.recipe = faceWithPreset(R(), P.id, Math.floor(Math.random() * 1e9), FV); changed(); rerender();
       } }, '🎲 Sortear rosto'),
       h('button.chip', { title: 'Volta ao rosto automático desta semente (sem preset escolhido, contorno 100%)', disabled: !fv2 || undefined, onclick: () => { S.recipe = faceAuto(R()); changed(); rerender(); } }, '↺ Limpar')));
     if (!fv2) return out;
-    const cur = FACE_PRESETS.find(p => p.id === R().face.preset);
+    const cur = (fv3 ? FACE_PRESETS_V3 : FACE_PRESETS).find(p => p.id === R().face.preset);
     out.push(
       chips('Sexo', [['', 'Todos'], ['fem', 'Feminino'], ['masc', 'Masculino']], () => faceFilter.sex, v => { faceFilter.sex = v; }, { after: paintFaceGrid }),
       chips('Idade', [['', 'Todas'], ['jovem', 'Sem idosos'], ['velho', 'Idosos']], () => faceFilter.age, v => { faceFilter.age = v; }, { after: paintFaceGrid }),
@@ -228,11 +230,11 @@ export function openCharacterCreator(app, opts = {}) {
     return out;
   }
   const THUMBS = (globalThis.__ccFaceThumbs ||= new Map()); // miniaturas por preset/sexo: sobrevivem a reaberturas do criador
-  function faceThumb(id, sex) {
-    const key = id + '|' + sex;
+  function faceThumb(id, sex, fv = 2) {
+    const key = fv + '|' + id + '|' + sex; // V8 fv 3: miniaturas de cada estilo (anime e clássico) ficam em cache separado
     if (!THUMBS.has(key)) {
       const c = makeCanvas(THUMB, THUMB);
-      try { paintPortrait(c, faceWithPreset(faceRef(sex), id, 4242), THUMB, { theta: -0.15 }); } catch (err) { console.warn('[criador] miniatura', err); }
+      try { paintPortrait(c, faceWithPreset(faceRef(sex), id, 4242, fv), THUMB, { theta: -0.15 }); } catch (err) { console.warn('[criador] miniatura', err); }
       THUMBS.set(key, c);
     }
     return THUMBS.get(key);
@@ -242,10 +244,10 @@ export function openCharacterCreator(app, opts = {}) {
     const grid = faceGridEl;
     if (!grid) return;
     clear(grid);
-    const run = ++faceRun, sex = sexOfBase(), cur = R().face.preset;
-    const cells = facePresetList(faceFilter).map(P => {
+    const run = ++faceRun, sex = sexOfBase(), cur = R().face.preset, fvG = R().face.fv === 3 ? 3 : 2;
+    const cells = facePresetList({ ...faceFilter, fv: fvG }).map(P => {
       const cv = h('canvas', { width: THUMB, height: THUMB });
-      grid.append(h('button.cc2-face' + (cur === P.id ? '.active' : ''), { title: P.label, onclick: () => { S.recipe = faceWithPreset(R(), P.id); changed(); rerender(); } }, cv, h('span', P.label)));
+      grid.append(h('button.cc2-face' + (cur === P.id ? '.active' : ''), { title: P.label, onclick: () => { S.recipe = faceWithPreset(R(), P.id, null, fvG); changed(); rerender(); } }, cv, h('span', P.label)));
       return { cv, id: P.id };
     });
     // desenha em fatias: a primeira vez gera a miniatura (cache), as seguintes são cópias rápidas
@@ -254,8 +256,8 @@ export function openCharacterCreator(app, opts = {}) {
       let gen = 0;
       for (const c of cells) {
         if (run !== faceRun || !c.cv.isConnected) return;
-        const had = THUMBS.has(c.id + '|' + sex);
-        c.cv.getContext('2d').drawImage(faceThumb(c.id, sex), 0, 0, THUMB, THUMB);
+        const had = THUMBS.has(fvG + '|' + c.id + '|' + sex);
+        c.cv.getContext('2d').drawImage(faceThumb(c.id, sex, fvG), 0, 0, THUMB, THUMB);
         if (!had && ++gen % 3 === 0) await new Promise(r => setTimeout(r, 0));
       }
     }, 0);
@@ -453,7 +455,7 @@ export function openCharacterCreator(app, opts = {}) {
   // ------------------------------------------------ aleatório
   const randBase = h('select', { title: 'Base do aleatório' }, h('option', { value: '' }, 'Qualquer'), OPTIONS.base.map(([v, l]) => h('option', { value: v }, l)));
   const randEra = h('select', { title: 'Época do aleatório (Japão feudal e Cyberpunk usam os conjuntos temáticos)', onchange: e => { S.era = e.target.value; } }, ERAS.map(([v, l]) => h('option', { value: v }, v ? l : 'Qualquer época')));
-  const randBtn = h('button', { title: 'Personagem aleatório', onclick: () => reload({ ...randomRecipe(Math.floor(Math.random() * 1e9), { base: randBase.value || undefined, era: randEra.value || S.era || undefined }), name: nameInput.value || undefined }) }, '🎲 Aleatório');
+  const randBtn = h('button', { title: 'Personagem aleatório', onclick: () => reload({ ...randomRecipe(Math.floor(Math.random() * 1e9), { face: 3, base: randBase.value || undefined, era: randEra.value || S.era || undefined }), name: nameInput.value || undefined }) }, '🎲 Aleatório');
   // botões de outros pacotes (ex.: "Importar PNG" do pacote P): app.characters.creatorExtensions
   const extCtx = () => ({ app, get recipe() { return clone(S.recipe); }, reload: r => reload(r), setRecipe: r => reload(r), close: () => closeWindow(WIN), tokenId: token?.id || null, actorId, readOnly });
   const extRow = h('div.cc2-row');

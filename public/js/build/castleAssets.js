@@ -225,6 +225,47 @@ def('stable', {
   },
 });
 
+/** V8-W2 C: mostruário da bancada da tenda (frente +Z, tampo em y 0.88). Tipos antigos (fruit, bread, cloth, pots) mantêm o visual. */
+function tentStock(k, goods, c) {
+  const pal = goods === 'cloth' ? ['#7a1420', '#2a3f7a', '#3f6b2a', '#d8a93c'] : goods === 'bread' ? ['#c08a48', '#a8743a', '#e8c890', '#d8b070'] : goods === 'pots' ? ['#a0522d', '#8a6a48', '#6e5236', '#c08050'] : ['#c0262b', '#e8a020', '#3f8a2a', '#e8d040'];
+  if (goods === 'meat') {
+    for (let i = 0; i < 3; i++) k.box(0.22, 0.5, 0.12, i % 2 ? '#9a2a22' : '#7e1f1a', -0.9 + i * 0.9, 1.5, 0.45);   // carcaças penduradas
+    k.box(0.9, 0.12, 0.6, '#8a5a3a', 0.6, 0.94, 0.6);                                                          // tábua de corte
+    k.box(0.04, 0.05, 0.36, '#c8c8c8', 0.6, 1.02, 0.66);                                                       // faca
+    for (let i = 0; i < 3; i++) k.cyl(0.07, 0.07, 0.36, '#c05a4a', -1.0 + i * 0.4, 0.92, 0.2, 7);            // linguiças
+    return;
+  }
+  if (goods === 'smith') {
+    k.box(0.5, 0.3, 0.3, '#3a3a3a', -0.6, 0.97, 0.55); k.box(0.3, 0.12, 0.3, '#4a4a4a', -0.6, 1.14, 0.55);      // bigorna
+    for (let i = 0; i < 4; i++) k.box(0.05, 0.5, 0.05, '#b8bcc4', -1.2 + i * 0.25, 1.1, 0.95);                // espadas na estante
+    for (let i = 0; i < 3; i++) k.sph(0.14, '#9aa0aa', 0.5 + i * 0.3, 1.0, 0.6, 1, 0.8, 1, 8, 6);             // elmos
+    return;
+  }
+  if (goods === 'apoth') {
+    const jars = ['#3f8a2a', '#2a6fa8', '#c88a1a', '#7dc0a0', '#8a3a7a', '#3f8a2a'];
+    for (let i = 0; i < 6; i++) k.cyl(0.09, 0.09, 0.22, jars[i], -1.1 + i * 0.44, 0.97, 0.6, 8);               // frascos
+    k.lathe([[0, 0], [0.14, 0], [0.16, 0.08], [0.08, 0.14], [0, 0.14]], '#6a6a6a', 0.9, 0.88, 0.4, 9);          // pilão
+    return;
+  }
+  if (goods === 'fish') {
+    k.box(2.4, 0.06, 0.6, '#7fb8c8', 0, 0.9, 0.6);                                                       // gelo
+    for (let i = 0; i < 4; i++) k.sph(0.13, pal[i % 4], -0.9 + i * 0.6, 0.98, 0.6, 1, 0.45, 2.2, 8, 6);       // peixes
+    return;
+  }
+  if (goods === 'tavern') {
+    for (let i = 0; i < 4; i++) k.lathe([[0, 0], [0.09, 0], [0.1, 0.16], [0.07, 0.2], [0, 0.2]], '#d8b060', -1.0 + i * 0.6, 0.88, 0.6, 9); // canecos
+    k.cyl(0.28, 0.28, 0.5, '#7a5a34', -1.1, 0.0, -0.1, 10);                                                     // barril em pé
+    return;
+  }
+  if (goods === 'cloth') { for (let i = 0; i < 6; i++) k.box(0.36, 0.12, 0.6, pal[i % 4], -1.1 + i * 0.44, 0.88, 0.6); return; }
+  if (goods === 'pots') { for (let i = 0; i < 6; i++) k.lathe([[0, 0], [0.12, 0], [0.16, 0.12], [0.1, 0.24], [0.12, 0.28], [0, 0.28]], pal[i % 4], -1.1 + i * 0.44, 0.88, 0.6, 9); return; }
+  for (let i = 0; i < 6; i++) {
+    const x = -1.1 + i * 0.44;
+    k.box(0.38, 0.1, 0.5, '#8a6a48', x, 0.88, 0.6);
+    for (let j = 0; j < 3; j++) k.sph(0.07, pal[(i + j) % 4], x - 0.1 + j * 0.1, 1.03, 0.55 + (j % 2) * 0.1, 1, goods === 'bread' ? 0.7 : 1, goods === 'bread' ? 1.5 : 1, 7, 5);
+  }
+}
+
 // ======================== TENDA DE FEIRA LISTRADA
 def('market-tent', {
   label: 'Tenda de feira', category: 'Cidade medieval', icon: '⛺', collider: 'box', surface: 'wood',
@@ -244,13 +285,7 @@ def('market-tent', {
       for (let i = 0; i < n; i++) k.box(W / n, 0.25, 0.02, i % 2 ? c : '#f2ead8', -W / 2 + (i + 0.5) * (W / n), H - 0.25, D / 2 + 0.15);   // franja
       // bancada com mercadorias (frente +Z)
       k.box(W - 0.3, 0.08, 0.8, WOOD, 0, 0.8, 0.6); k.box(W - 0.3, 0.8, 0.06, WOOD2, 0, 0, 0.98);
-      const pal = goods === 'cloth' ? ['#7a1420', '#2a3f7a', '#3f6b2a', '#d8a93c'] : goods === 'bread' ? ['#c08a48', '#a8743a', '#e8c890', '#d8b070'] : goods === 'pots' ? ['#a0522d', '#8a6a48', '#6e5236', '#c08050'] : ['#c0262b', '#e8a020', '#3f8a2a', '#e8d040'];
-      for (let i = 0; i < 6; i++) {
-        const x = -1.1 + i * 0.44;
-        if (goods === 'cloth') k.box(0.36, 0.12, 0.6, pal[i % 4], x, 0.88, 0.6);
-        else if (goods === 'pots') k.lathe([[0, 0], [0.12, 0], [0.16, 0.12], [0.1, 0.24], [0.12, 0.28], [0, 0.28]], pal[i % 4], x, 0.88, 0.6, 9);
-        else { k.box(0.38, 0.1, 0.5, '#8a6a48', x, 0.88, 0.6); for (let j = 0; j < 3; j++) k.sph(0.07, pal[(i + j) % 4], x - 0.1 + j * 0.1, 1.03, 0.55 + (j % 2) * 0.1, 1, goods === 'bread' ? 0.7 : 1, goods === 'bread' ? 1.5 : 1, 7, 5); }
-      }
+      tentStock(k, goods, c);   // V8-W2 C: mostruário por tipo de loja (açougue, ferraria, boticário, taverna...)
       k.box(0.5, 0.45, 0.4, WOOD, -1.1, 0, -0.6); k.box(0.5, 0.45, 0.4, WOOD2, 0.9, 0, -0.75);   // caixotes atrás
     }, 0.85);
     return g;

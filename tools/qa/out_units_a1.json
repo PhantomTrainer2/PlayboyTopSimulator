@@ -1,0 +1,105 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "file": "out/v8w2_H/units/v8w2-units-a1.png",
+  "orders": 6,
+  "sets": 30,
+  "outfitSets": 30,
+  "rows": 9,
+  "cols": 6,
+  "paintMs": 2877,
+  "blank": [],
+  "sheets": [
+   {
+    "id": "war_enxame",
+    "nd": 1,
+    "hp": "3d6 + 3",
+    "size": "Pequeno",
+    "attacks": 2,
+    "traits": 4,
+    "actions": 2,
+    "kind": "token",
+    "name": "Enxame Triturador",
+    "disposition": "hostile",
+    "tokSize": [
+     0.99,
+     1.375
+    ]
+   },
+   {
+    "id": "war_brutamontes",
+    "nd": 6,
+    "hp": "16d10 + 80",
+    "size": "Grande",
+    "attacks": 2,
+    "traits": 3,
+    "actions": 1,
+    "kind": "token",
+    "name": "Brutamontes Blindado",
+    "disposition": "hostile",
+    "tokSize": [
+     2.61,
+     3.625
+    ]
+   },
+   {
+    "id": "war_esporos",
+    "nd": 1,
+    "hp": "3d10 + 3",
+    "size": "Grande",
+    "attacks": 1,
+    "traits": 3,
+    "actions": 2,
+    "kind": "token",
+    "name": "Atirador de Esporos",
+    "disposition": "hostile",
+    "tokSize": [
+     2.07,
+     2.875
+    ]
+   },
+   {
+    "id": "war_voador",
+    "nd": 3,
+    "hp": "8d8 + 16",
+    "size": "Médio",
+    "attacks": 2,
+    "traits": 3,
+    "actions": 2,
+    "kind": "token",
+    "name": "Voador de Asas Ósseas",
+    "disposition": "hostile",
+    "tokSize": [
+     1.71,
+     2.375
+    ]
+   },
+   {
+    "id": "war_colosso",
+    "nd": 10,
+    "hp": "25d12 + 175",
+    "size": "Enorme",
+    "attacks": 3,
+    "traits": 5,
+    "actions": 2,
+    "kind": "token",
+    "name": "Colosso de Carne",
+    "disposition": "hostile",
+    "tokSize": [
+     3.78,
+     5.25
+    ]
+   }
+  ],
+  "errors": [],
+  "pass": true
+ },
+ "console": [
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o",
+  "[verbose] [DOM] Input elements should have autocomplete attributes (suggested: \"new-password\"): (More info: https://www.chromium.org/developers/design-documents/create-amazing-password-forms) %o",
+  "[warning] Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently"
+ ]
+}

@@ -162,7 +162,10 @@ export function airplane(p = {}) {
   const cy = 1.3;
   const st = [[3.25, 0.06, 0.32, 0.3], [3.05, 0.0, 0.42, 0.4], [2.6, 0.0, 0.5, 0.48], [1.95, 0.02, 0.56, 0.55]];
   const nose = loftGeometry(st.map(([z, dy, rx, ry]) => ring(16, 0, cy + dy, z, rx, ry, 1.3)), { caps: true });
-  P(body, geo('pl-nose', () => nose), paint);
+  // V8 (E): o nariz é o capô do motor (grupo 'hood', sem rotação: some ao abrir e o motor de pistão aparece no lugar)
+  const hood = part(root, 'hood');
+  P(hood, geo('pl-nose', () => nose), paint);
+  parts.hood = hood;
   // cabine: base pintada (metade de baixo), vidros e teto
   const half = (z, rx, ry, y0) => { const out = []; for (let i = 0; i <= 10; i++) { const a = PI + (i / 10) * PI; out.push([Math.cos(a) * rx, y0 + Math.sin(a) * ry, z]); } return out; };
   P(body, geo('pl-cab', () => loftGeometry([half(1.95, 0.56, 0.55, cy + 0.02), half(1.2, 0.6, 0.6, cy + 0.02), half(0.0, 0.58, 0.58, cy + 0.05)], { closeRing: false, caps: false })), paint);
@@ -235,6 +238,8 @@ export function airplane(p = {}) {
     type: 'plane', seats: [{ pos: [0.26, cy - 0.15, 1.0], pose: 'sit', scale: 0.6, label: 'Piloto', door: 0, exit: [1.4, 0, 1.0], headY: cy + 0.64 }, { pos: [-0.26, cy - 0.15, 1.0], pose: 'sit', scale: 0.6, label: 'Copiloto', door: 1, exit: [-1.4, 0, 1.0], headY: cy + 0.64 },
       { pos: [0.24, cy - 0.15, 0.25], pose: 'sit', scale: 0.6, label: 'Passageiro esq.', door: 0, exit: [1.4, 0, 0.2], headY: cy + 0.64 }, { pos: [-0.24, cy - 0.15, 0.25], pose: 'sit', scale: 0.6, label: 'Passageiro dir.', door: 1, exit: [-1.4, 0, 0.2], headY: cy + 0.64 }],
     doorLabels: ['porta esquerda', 'porta direita'],
+    // V8 (E): motor de pistão sob o nariz (capô 'hideOnly': o nariz some ao abrir)
+    engineBay: { key: 'pl', engine: 'piston', zc: 2.55, yb: cy - 0.2, hw: 0.35, batX: 0.3, batZ: 2.2, batBase: cy - 0.2, hideOnly: true, camZ: 1.2 },
     size: [10.6, 2.9, 7.3], headlight: [0, cy - 0.1, 3.4], lightRange: 70, lightPower: 140, smoke: [0, cy + 0.3, 2.8],
     cam: { dist: 15, height: 4, look: 1.6 }, phys: { maxSpeed: 62, accel: 7, vRot: 24, ceiling: 400 }, fuel: 160, hp: 140, sound: 'prop', horn: null, key: true, lights: true, signals: false, skill: 'piloting', trunkSlots: 6, trunkLabel: 'bagageiro', noLid: true, boxes: [[0, 0.5, 0.6, 2.8, 0.3, 2.1], [0, 0.9, 5.3, 0.8, 1.9, 2.15]], boardTime: 1.3, boardAnim: 'enter_car', exitAnim: 'exit_car',
   };
@@ -310,6 +315,8 @@ export function speedboat(p = {}) {
   const meta = {
     type: 'boat', seats: [{ pos: [0.42, 0.6, -0.02], pose: 'sit', scale: 0.62, label: 'Piloto', exit: [2.0, 0, 0] }, { pos: [-0.42, 0.6, -0.02], pose: 'sit', scale: 0.62, label: 'Carona', exit: [-2.0, 0, 0] },
       { pos: [0.5, 0.55, -2.35], pose: 'sit', scale: 0.62, label: 'Popa esq.', exit: [2, 0, -2.3] }, { pos: [-0.5, 0.55, -2.35], pose: 'sit', scale: 0.62, label: 'Popa dir.', exit: [-2, 0, -2.3] }, { pos: [0, 1.1, 2.1], pose: 'lie', scale: 0.7, label: 'Solário', exit: [2, 0, 2] }],
+    // V8 (E): motor de popa no espelho (capô 'hideOnly': o motor de popa de série some; a inspeção mostra o motor atrás)
+    engineBay: { key: 'sb', engine: 'marine', zc: -3.6, yb: 0.5, hw: 0.2, batX: 0.25, batZ: 0.2, batBase: 0.9, hideOnly: true, hide: ['outboard'], camZ: -1.5 },
     size: [2.4, 1.6, 6.9], draft: 0.32, headlight: [0, 1.25, 3.1], lightRange: 45, smoke: [0, 1.0, -3.3],
     cam: { dist: 10, height: 3.2, look: 1.0 }, phys: { maxSpeed: 24, accel: 5, turn: 0.9, grip: 1.6, brake: 3 }, fuel: 120, hp: 100, sound: 'outboard', horn: 'ship-small', key: true, lights: true, signals: false, skill: 'piloting', trunkSlots: 8, trunkLabel: 'paiol', noLid: true, boxes: [], boardTime: 0.9, boardAnim: 'enter_car', exitAnim: 'exit_car',
   };

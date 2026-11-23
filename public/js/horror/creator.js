@@ -62,6 +62,9 @@ const ensureCss = () => { if (!document.getElementById('hx-style')) document.hea
 const clone = o => JSON.parse(JSON.stringify(o));
 
 /** Abre o criador. opts: { design?, position?, tokenId? } — app.horror (mods/horror.js) cuida de salvar e criar no mapa. */
+import { WAR_CREATURE_PRESETS } from '../build/warCreatures.js'; // V8 W2 (H): criaturas alienígenas de guerra (criáveis)
+const PRESET_IDS = id => [...PRESETS, ...WAR_CREATURE_PRESETS].some(p => p.id === id);
+
 export function openHorrorCreator(app, opts = {}) {
   const st = app.store;
   if (!st.isGM) { app.toast?.('🧟 Só o mestre cria monstros de terror.', 'error'); return null; }
@@ -253,7 +256,7 @@ export function openHorrorCreator(app, opts = {}) {
     };
     if (saved.length) { presetsBox.append(h('div.hx-h', `Salvos nesta mesa (${saved.length})`)); for (const d of saved) presetsBox.append(card(d, null, true)); }
     presetsBox.append(h('div.hx-h', 'Criaturas prontas'));
-    for (const p of PRESETS) presetsBox.append(card(p.design, p.blurb, false));
+    for (const p of [...PRESETS, ...WAR_CREATURE_PRESETS]) presetsBox.append(card(p.design, p.blurb, false)); // V8 W2 (H): criaturas de guerra
   }
   const TABS = [
     { icon: '🧬', label: 'Corpo', render: p => p.append(
@@ -287,9 +290,9 @@ export function openHorrorCreator(app, opts = {}) {
   const right = h('div.hx-right');
   let tabsEl = null;
   function rerender() { const i = S.tab; clear(right); tabsEl = tabs(TABS, i, k => { S.tab = k; }); right.append(tabsEl); }
-  function load(d) { S.d = normalizeDesign(clone(d)); if (!opts.keepId && d.id && PRESETS.some(p => p.id === d.id)) delete S.d.id; nameInput.value = S.d.name; changed(); rerender(); }
+  function load(d) { S.d = normalizeDesign(clone(d)); if (!opts.keepId && d.id && PRESET_IDS(d.id)) delete S.d.id; nameInput.value = S.d.name; changed(); rerender(); }
   const offDesigns = app.horror?.onDesigns?.(() => { if (TABS[S.tab]?.label === 'Presets') renderPresets(); });
-  if (S.d.id && PRESETS.some(p => p.id === S.d.id)) delete S.d.id; // editar um preset cria um monstro novo
+  if (S.d.id && PRESET_IDS(S.d.id)) delete S.d.id; // editar um preset cria um monstro novo
 
   // ------------------------------------------------ ações
   const weird = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: S.weird, title: 'Do simples ao bizarro', style: { width: '80px' }, oninput: e => { S.weird = +e.target.value; } });

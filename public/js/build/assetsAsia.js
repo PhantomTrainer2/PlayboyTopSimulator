@@ -175,6 +175,7 @@ def('kamidana', {
 // (3–4 tons de rosa e branco, cor por vértice). Tres formas: jovem, velha e chorão (shidarezakura, galhos
 // pendentes). Tudo em 3 malhas por árvore (tronco, copa, tapete de pétalas), todas com o mesmo material.
 const SAK_PINK = ['#f8c3d5', '#f2a3bd', '#fde2ea', '#ffffff', '#e88aa8'];
+const SAK_DEEP = ['#e8799c', '#d9668c', '#f08fb0']; // V8 (B, item 1): tufos do miolo da copa (degradê)
 const SAK_FORM = {
   jovem: { H: 3.0, R: 1.3, tufts: 34, rt: 0.13, nB: 6, weep: false },
   velha: { H: 4.2, R: 2.3, tufts: 80, rt: 0.26, nB: 9, weep: false },
@@ -200,7 +201,10 @@ def('sakura', {
       const tip = F.weep ? [tx + dx * reach, y0 - R * 0.35, tz + dz * reach] : [tx + dx * reach, y0 + R * (0.35 + r() * 0.2), tz + dz * reach];
       branches.push({ s: [tx, y0, tz], mid, tip });
     }
-    CM(g, 'sakT' + kind + v, (add, k) => {
+    // V8 (B, item 1): tronco, galhos, copa e tapete de pétalas numa malha só (antes 3 desenhos por cerejeira).
+    // Copa com degradê: tufos de baixo mais escuros (sombra) e de cima mais claros; mais tons de rosa.
+    const per = Math.ceil(F.tufts / F.nB);
+    CM(g, 'sakA' + kind + v, (add, k) => {
       for (let i = 0; i < N; i++) {
         const t = i / N, rad = rt * (1 - 0.42 * t), segH = (H * 0.62) / N;
         k.cyl(rad, rad * 0.93, segH * 1.06, i % 2 ? BARK : BARK2, path[i][0], i * segH, path[i][1], 7);
@@ -212,30 +216,51 @@ def('sakura', {
         const t = [b.tip[0] - b.mid[0], b.tip[1] - b.mid[1], b.tip[2] - b.mid[2]];
         k.rod(b.mid, [b.mid[0] + t[2] * 0.4, b.mid[1] + 0.35, b.mid[2] - t[0] * 0.4], rt * 0.12, BARK);
       }
-    }, 0.9);
-    // copa: tufos de flores em arco ao redor de cada galho (pendentes no chorão)
-    const per = Math.ceil(F.tufts / F.nB);
-    const canopy = CM(g, 'sakC' + kind + v, (add, k) => {
       const q = rng(90 + v * 7 + F.nB);
       for (const b of branches) {
         for (let j = 0; j < per; j++) {
           const f = q(), ox = (q() - 0.5) * R * 0.7, oz = (q() - 0.5) * R * 0.7;
           let x = b.mid[0] + (b.tip[0] - b.mid[0]) * f + ox, y = b.mid[1] + (b.tip[1] - b.mid[1]) * f + q() * R * 0.35, z = b.mid[2] + (b.tip[2] - b.mid[2]) * f + oz;
           if (F.weep) y -= q() * R * 0.9;
-          const rad = 0.2 + q() * 0.18, c = SAK_PINK[Math.floor(q() * SAK_PINK.length)];
+          const rad = 0.2 + q() * 0.18;
+          // degradê: o miolo (baixo) em rosa mais forte; as bordas de cima em branco/rosa claro
+          const low = (y - H * 0.4) / (H * 0.8 + R * 0.5), c = low < 0.4 ? SAK_DEEP[Math.floor(q() * SAK_DEEP.length)] : SAK_PINK[Math.floor(q() * SAK_PINK.length)];
           k.sph(rad, c, x, y, z, 1.25, 0.72, 1.25, 6, 4);
         }
       }
-    }, 0.9);
-    canopy.castShadow = true;
-    // tapete de pétalas no chão sob a copa (uma malha)
-    CM(g, 'sakP' + kind + v, (add, k) => {
-      const q = rng(300 + v);
+      // tapete de pétalas no chão sob a copa
+      const qp = rng(300 + v);
       for (let i = 0; i < 46; i++) {
-        const a = q() * PI * 2, d = Math.sqrt(q()) * R * 1.2;
-        k.box(0.1, 0.012, 0.065, SAK_PINK[Math.floor(q() * 4)], Math.cos(a) * d, 0.02, Math.sin(a) * d, q() * PI);
+        const a = qp() * PI * 2, d = Math.sqrt(qp()) * R * 1.2;
+        k.box(0.1, 0.012, 0.065, SAK_PINK[Math.floor(qp() * 4)], Math.cos(a) * d, 0.02, Math.sin(a) * d, qp() * PI);
       }
     }, 0.9);
+    col(g, 0.4, 2, 0.4, 0, 0, 0);
+    return g;
+  },
+});
+// V8 (B, item 1): pinheiro japonês (matsu) — tronco torto de casca avermelhada e copa achatada em camadas de
+// agulhas (pads). Uma malha só (cor por vértice), como o resto das árvores japonesas.
+def('matsu', {
+  label: 'Pinheiro japonês (matsu)', category: 'Japão', icon: '🌲', collider: 'markers', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const seed = (p.seed | 0) || 1, r = rng(70 + seed % 9);
+    const H = 4.2 + (seed % 4) * 0.4, lean = (seed % 3 - 1) * 0.35;
+    CM(g, 'matsu' + (seed % 9), (add, k) => {
+      const segs = 5;
+      for (let i = 0; i < segs; i++) {
+        const t = i / segs, rad = 0.13 * (1 - 0.55 * t);
+        k.cyl(rad, rad * 0.94, (H * 0.8) / segs * 1.05, i % 2 ? '#7a4a33' : '#5e3826', lean * t * t, i * (H * 0.8) / segs, 0, 7);
+      }
+      // copa: 4–5 camadas de pads achatados que engrossam para a ponta do galho
+      const layers = 5;
+      for (let l = 0; l < layers; l++) {
+        const y = H * 0.5 + l * (H * 0.09), w = 1.5 - l * 0.22 + r() * 0.15;
+        const cx = lean * 0.9 + (r() - 0.5) * 0.3, cz = (r() - 0.5) * 0.3;
+        k.sph(w, l % 2 ? '#2f5d3a' : '#3c6e45', cx, y, cz, 1, 0.22, 1, 9, 4);
+        for (let j = 0; j < 3; j++) { const a = r() * PI * 2; k.sph(w * 0.45, '#4d7d4a', cx + Math.cos(a) * w * 0.55, y + 0.08, cz + Math.sin(a) * w * 0.55, 1, 0.3, 1, 6, 3); }
+      }
+    }, 0.85);
     col(g, 0.4, 2, 0.4, 0, 0, 0);
     return g;
   },
@@ -367,6 +392,45 @@ def('ramen-yatai', {
     return g;
   },
 });
+// V8 (B2, item 3): balcão de izakaya de rua (madeira, tampo, noren preto com 居酒屋 e viga). Os clientes sentam em
+// banquetas do lado da rua e o cozinheiro fica do outro lado (mesmo arranjo do yatai). Colisor de caixa.
+def('izakaya-bar', {
+  label: 'Balcão de izakaya (rua)', category: 'Tóquio', icon: '🍶', collider: 'box',
+  build: () => {
+    const g = grp();
+    // madeira, copos, garrafa e as duas lanternas vermelhas nas pontas: uma malha só (WM usa cor por vértice), 1 desenho
+    WM(g, 'izbar', (add, k) => {
+      k.box(2.4, 0.85, 0.7, '#4a2e1a', 0, 0.42, 0); k.box(2.6, 0.05, 0.85, '#9a6a3c', 0, 0.9, 0.02); k.box(2.5, 0.06, 0.06, '#3a2416', 0, 1.72, 0.36); for (const x of [-1.22, 1.22]) k.box(0.06, 1.8, 0.06, '#3a2416', x, 0.9, 0.36);
+      for (const x of [-0.8, -0.3, 0.3, 0.8]) k.cyl(0.05, 0.05, 0.1, '#e8e4dc', x, 0.95, -0.2, 10);
+      k.cyl(0.07, 0.07, 0.3, '#2b5c3a', 0.95, 1.05, -0.15, 10);
+      for (const x of [-1.22, 1.22]) { k.cyl(0.02, 0.02, 0.22, '#3a2416', x, 1.45, 0.36, 6); k.sph(0.15, '#e0382a', x, 1.3, 0.36, 1, 1.25, 1, 10, 8); }
+    });
+    const tex = ctex('izakayanoren', 512, 128, (c, w, h) => { c.fillStyle = '#1d1d1d'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd23f'; c.font = `bold 84px ${JP_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('居酒屋', w / 2, h / 2 + 4); });
+    M(g, plane(2.2, 0.45), mat('izakayanm', () => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide })), 0, 1.45, 0.37);
+    return g;
+  },
+});
+// V8 (B2, item 4): cachorro (shiba, preto ou branco) barato: corpo, 4 patas, cabeça, orelhas e cauda que abana (tick,
+// como o trem de Tóquio). Sem colisor; fica na guia de um idoso que passeia na calçada.
+def('dog-jp', {
+  label: 'Cachorro (passeio)', category: 'Tóquio', icon: '🐕', collider: 'none', defaults: { seed: 1 },
+  build: p => {
+    const g = grp(); const cols = ['#c98a3e', '#2a2a2a', '#f2ede4']; const c = cols[(p.seed | 0) % cols.length];
+    CM(g, 'dogjp' + c, (add, k) => {
+      k.sph(0.2, c, 0, 0.36, 0, 1.5, 0.9, 0.9, 8, 6);      // corpo
+      k.sph(0.12, c, 0, 0.5, 0.24, 1, 1, 1, 8, 6);         // cabeça
+      k.sph(0.04, '#1d1d1d', 0, 0.47, 0.34, 1, 1, 1, 5, 4); // focinho
+      for (const s of [-1, 1]) k.cone(0.035, 0.09, c, s * 0.07, 0.6, 0.24, 4);  // orelhas
+      for (const x of [-0.11, 0.11]) for (const z of [-0.13, 0.13]) k.box(0.05, 0.3, 0.05, c, x, 0, z); // 4 patas
+    }, 0.9);
+    const tailG = grp(); tailG.position.set(0, 0.46, -0.22); tailG.rotation.x = -0.7; g.add(tailG);
+    CM(tailG, 'dogtail' + c, (add, k) => k.cyl(0.03, 0.02, 0.28, c, 0, 0.14, 0, 6), 0.9);
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    g.userData.animated = true;
+    let t = Math.random() * 6;
+    return { object: g, tick: dt => { t += dt; tailG.rotation.z = Math.sin(t * 9) * 0.45; } };
+  },
+});
 def('mailbox-jp', { label: 'Caixa de correio (vermelha)', category: 'Tóquio', icon: '📮', collider: 'box', build: () => { const g = grp(); CM(g, 'mailjp', (add, k) => { k.box(0.42, 1.0, 0.4, '#d62828', 0, 0.2, 0); k.box(0.46, 0.06, 0.44, '#b3141f', 0, 1.2, 0); k.box(0.3, 0.03, 0.02, '#1d1d1d', 0, 0.95, 0.21); k.box(0.12, 0.2, 0.12, '#5a5650', 0, 0, 0); k.box(0.2, 0.12, 0.01, '#ffffff', 0, 0.6, 0.205); }, 0.4, 0.2); return g; } });
 def('ac-unit', { label: 'Ar-condicionado externo', category: 'Tóquio', icon: '❄️', collider: 'box', build: () => { const g = grp(); CM(g, 'acunit', (add, k) => { k.box(0.8, 0.6, 0.3, '#d9dcdf', 0, 0, 0); k.cyl(0.22, 0.22, 0.02, '#3a3d42', -0.12, 0.3, 0.155, 18, PI / 2); for (let i = 0; i < 6; i++) k.box(0.012, 0.44, 0.01, '#8a8f96', -0.3 + i * 0.07, 0.08, 0.16); k.cyl(0.02, 0.02, 0.8, '#c9ced6', 0.3, 0.6, 0, 6); }, 0.4, 0.3); return g; } });
 def('trash-bags', { label: 'Sacos de lixo', category: 'Tóquio', icon: '🛍️', collider: 'none', build: () => { const g = grp(); CM(g, 'tbags', (add, k) => { const r = rng(5); for (let i = 0; i < 6; i++) k.sph(0.25 + r() * 0.1, ['#1d1d1d', '#2a2a2a', '#3a6ea5', '#e9ecee'][i % 4], (r() - 0.5) * 0.9, 0.22, (r() - 0.5) * 0.7, 1, 0.85, 1, 10, 8); }, 0.35, 0.1); return g; } });
@@ -376,6 +440,8 @@ def('trash-bags', { label: 'Sacos de lixo', category: 'Tóquio', icon: '🛍️'
 const FLOWER_KINDS = {
   cosmos: ['#ff5fa2', '#ffffff', '#ff8fc0'], higanbana: ['#ff2a1a', '#ff4d1f'], lavanda: ['#8f5cff', '#b07bff'],
   nanohana: ['#ffe000', '#fff13a'], ajisai: ['#3f5bff', '#7b4dff', '#2aa8ff'],
+  // V8 (B, item 2): mais espécies para campos coloridos (como em Yotei/Tsushima): lírio (yuri), hortênsia rosa e branca
+  yuri: ['#ffc2d1', '#fff4ef', '#ff7f9f'], hortensia: ['#ff9fd0', '#f7f2ff', '#c9b6ff'],
 };
 def('flower-field', {
   label: 'Campo de flores (japonesas)', category: 'Japão', icon: '🌼', collider: 'none', defaults: { seed: 1, kind: '' },
@@ -802,6 +868,38 @@ def('train-jp', {
       else x = -amp;
       g.position.x = x;
     } };
+  },
+});
+
+// V8 (B, item 4): conjunto fundido de Tóquio — vários objetos sem colisor (sacos de lixo, fios) de uma
+// quadra numa entidade só. Cada item é [id, x, y, z, ry, params] (coordenadas locais ao conjunto); a geometria de
+// cada peça é levada ao lugar e as malhas são fundidas por material e sombra (uma malha por grupo, não uma por peça).
+// Se as peças não puderem ser fundidas (atributos diferentes), cada uma fica como malha separada.
+const JP_SET_IDS = ['trash-bags', 'power-wires'];
+def('jp-set', {
+  label: 'Conjunto de Tóquio (fundido)', category: 'Tóquio', icon: '📦', collider: 'none', defaults: { items: [] },
+  build: p => {
+    const g = grp(); const buckets = new Map(), loose = [];
+    for (const it of (Array.isArray(p.items) ? p.items : [])) {
+      const [id, x, y, z, ry, params] = it, d = DEFS[id];
+      if (!d || !JP_SET_IDS.includes(id)) continue;
+      const sub = d.build(params || {});
+      sub.position.set(x, y, z); sub.rotation.set(0, ry || 0, 0); sub.updateMatrixWorld(true);
+      sub.traverse(o => {
+        if (!o.isMesh || !o.visible || !o.geometry) return;
+        const key = o.material.uuid + (o.castShadow ? '|s' : '|n');
+        const gg = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        if (!buckets.has(key)) buckets.set(key, { mat: o.material, shadow: o.castShadow, geos: [] });
+        buckets.get(key).geos.push(gg);
+      });
+    }
+    for (const b of buckets.values()) {
+      let merged = null;
+      try { merged = mergeGeometries(b.geos, false); } catch { merged = null; }
+      if (merged) { b.geos.forEach(q => q.dispose()); const m = new THREE.Mesh(merged, b.mat); m.castShadow = b.shadow; m.receiveShadow = true; g.add(m); }
+      else for (const q of b.geos) { const m = new THREE.Mesh(q, b.mat); m.castShadow = b.shadow; m.receiveShadow = true; g.add(m); }
+    }
+    return g;
   },
 });
 

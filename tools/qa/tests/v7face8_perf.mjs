@@ -6,9 +6,12 @@
 // Sem shader: a contagem de createLinearGradient/createRadialGradient inclui os gradientes novos, sem programas WebGL.
 // node run.mjs http://localhost:3501 tests/v7face8_perf.mjs out/v7face8
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mainEval } from '../lib.mjs';
 
-const BASE = process.env.BASE_DIR || 'C:/Users/gallo/AppData/Local/Temp/claude/1743d0ecca51ceab/c20f0c80-939d-4975-866a-9fcfff95f8f0/scratchpad/face_e2';
+// W2: a linha de base não depende mais do scratchpad da sessão (ele some). Padrão: tools/qa/fixtures/face_base/paint
+// (cópia do HEAD de toonFace.js e head.js, git show HEAD:...). BASE_DIR continua aceito para outra base.
+const BASE = process.env.BASE_DIR || fileURLToPath(new URL('../fixtures/face_base', import.meta.url));
 const FILES = ['characters/paint/toonFace.js', 'characters/paint/head.js'];
 const PAIRS = +(process.env.PAIRS || 5);
 

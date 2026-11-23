@@ -8,6 +8,7 @@ import { LOOT_TABLES } from '../build/loot.js';
 import { FISH, RARITY as FISH_RARITY, catchItem, ROD_ITEM } from '../water/fishData.js';
 import { COINS, coinItem, setPriceRef, registerPresetNames } from './values.js';
 import { libraryEntries as dndLibraryEntries } from '../dnd/equipment.js';
+import { SPARE_PARTS } from '../shared/vehicleParts.js'; // V8 (E): peças de reposição de veículo
 
 /** Categorias na ordem da aba (ícone, rótulo). */
 export const CATS = [
@@ -52,6 +53,8 @@ gen('Ferramentas e utilidades', 'lockpick-set', 'Kit de arrombamento', '🔓', 0
 gen('Ferramentas e utilidades', 'duct-tape', 'Fita adesiva', '🩹', 0.2, [null, 15]);
 gen('Ferramentas e utilidades', 'zip-ties', 'Abraçadeiras', '🔗', 0.05, [null, 10]);
 add('Ferramentas e utilidades', 'jerrycan', { kind: 'jerrycan', name: 'Galão de combustível', icon: '⛽', weight: 2, data: { fuel: 20, capacity: 20 } }, [null, 60]);
+// V8 (E): peças de reposição de veículo (manutenção do motor: velas, correia, pneu, óleo, arrefecimento...). data.partKind liga à peça.
+for (const [kind, label] of Object.entries(SPARE_PARTS)) add('Ferramentas e utilidades', 'spare-' + kind, { kind: 'generic', name: `Peça de reposição: ${label}`, icon: '🔩', weight: 1.5, desc: `Usada na manutenção do veículo (${label.toLowerCase()}). O mestre entrega ao jogador.`, data: { partKind: kind } }, [null, 90]);
 // V5 (pacote Q2): recipientes de água (data.cap/water em litros) — enchem em torneira, poço, fonte, rio, hidrante…
 const ves = (id, name, icon, w, cap, water, price, desc) => add('Ferramentas e utilidades', id, { kind: 'vessel', name, icon, weight: w, desc, data: { cap, water } }, price);
 ves('cup', 'Copo', '🥛', 0.2, 0.3, 0, [0.01, 3], 'Enche na torneira, poço, fonte ou rio. Beber: um gole por vez.');

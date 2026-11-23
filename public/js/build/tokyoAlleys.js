@@ -3,7 +3,7 @@
 // nas duas paredes que dão para o beco, chōchin pendurados, fios cruzando o céu, uma estátua ou gato de pedra e, às
 // vezes, um santuário pequeno escondido (torii + lanternas de pedra). Também põe poças na rua e semáforos nas esquinas.
 // Tudo com primitivas que já existem (sem geometria nova por quadro) e com um teto por mapa (desempenho).
-import { r3, overlap } from '../engine/generators.js';
+import { r3, overlap, makeRng } from '../engine/generators.js';
 import { cityItem as item } from './city.js';
 import { createEntity } from '../shared/entities.js';
 
@@ -188,6 +188,54 @@ export function tokyoLife(ctx, put, facadeAt, FACE) {
       break;
     }
   }
+  // V8 (B, item 3): estudantes voltando da escola em duplas pela calçada e uma idosa com sacola (uma por quadra, poucos)
+  for (let t = 0, nS = 0; nS < 2 && t < 40; t++) {
+    const s = R.pick(segs.filter(q => !q.river && q.axis === 'x')); if (!s) break;
+    const along = s.a + (s.b - s.a) * R.range(0.15, 0.85), side = R.chance(0.5) ? 1 : -1, x = along, z = s.c + side * (s.w / 2 + 1.1);
+    if (!free(x, z) || !free(x + 0.5, z)) continue;
+    if (F.add(x, 0.06, z, { role: 'student', name: 'Estudante ' + R.pick(['Haruto', 'Sakura', 'Yui', 'Riku']), facing: side > 0 ? Math.PI : 0 })) st.people = (st.people || 0) + 1;
+    if (F.add(x + 0.5, 0.06, z + side * 0.2, { role: 'student', name: 'Estudante ' + R.pick(['Mei', 'Kaito', 'Aoi']), facing: side > 0 ? Math.PI : 0 })) st.people = (st.people || 0) + 1;
+    nS++;
+  }
+  for (let t = 0, done = false; !done && t < 30; t++) {
+    const s = R.pick(segs.filter(q => !q.river)); if (!s) break;
+    const along = s.a + (s.b - s.a) * R.range(0.2, 0.8), side = R.chance(0.5) ? 1 : -1, x = s.axis === 'x' ? along : s.c + side * (s.w / 2 + 1.1), z = s.axis === 'x' ? s.c + side * (s.w / 2 + 1.1) : along;
+    if (!free(x, z)) continue;
+    if (F.add(x, 0.06, z, { role: 'citizen', age: 'elder', name: F.first(true) + ' (idosa, sacola)', facing: R.range(-Math.PI, Math.PI) })) st.people = (st.people || 0) + 1;
+    done = true;
+  }
+  // V8 (B2) — stream próprio por layout (RZ, RD): o sorteio de R dos itens acima fica igual ao da base
+  const sig = segs.reduce((h, q) => (h * 31 + Math.round(q.c * 10 + q.a)) | 0, 7);
+  const RZ = makeRng(`izakaya-${sig}`), RD = makeRng(`cao-${sig}`);
+  // V8 (B2, item 3): izakaya de rua — balcão na calçada, cozinheiro do lado de dentro, três banquetas do lado da rua
+  // (dois clientes sentados bebendo e conversando), lanternas na própria malha do balcão. Ocupação pelas caixas de ctx.occ.
+  const izCap = [1, 1, 2][si] ?? 1;
+  for (let t = 0, nI = 0; nI < izCap && t < 60; t++) {
+    const s = RZ.pick(segs.filter(q => q.axis === 'x' && !q.river)); if (!s) break;
+    const x = s.a + (s.b - s.a) * RZ.range(0.25, 0.75), sd = RZ.chance(0.5) ? 1 : -1, z = s.c + sd * (s.w / 2 + 1.9);
+    const box = { x0: x - 1.4, x1: x + 1.4, z0: z - 0.6, z1: z + 0.6 }; // só a bancada: as banquetas (1,15 m) ficam de fora
+    if (!free(x, z) || ctx.occ.some(q => overlap(box, q))) continue;
+    ctx.occ.push(box);
+    item(ents, 'izakaya-bar', x, 0.06, z, sd > 0 ? Math.PI : 0, {}); // as lanternas vêm na própria malha do balcão
+    F.add(x, 0.06, z + sd * 0.95, { role: 'cook', name: `${F.first(false)} (izakaya)`, show: true, facing: sd > 0 ? -Math.PI / 2 : Math.PI / 2 });
+    const seated = [];
+    for (const dx of [-0.6, 0.6]) { // um par de clientes: os dois sentados e conversando (menos desenhos que três)
+      const st = put(ctx, 'stool', x + dx, 0.06, z - sd * 1.15, sd > 0 ? 0 : Math.PI, {}, 0.1);
+      if (st && RZ.chance(0.9)) { const tk = F.sit(st, { role: 'customer', name: `${F.first(RZ.chance(0.5))} (bebendo)` }); if (tk) seated.push(tk); }
+    }
+    if (seated.length >= 2) F.talk(seated.slice(0, 2));
+    nI++;
+  }
+  // V8 (B2, item 4): idoso passeando com um cachorro na calçada — parado, com a guia ao alcance (sem colisor no cachorro)
+  for (let t = 0, nD = 0; nD < 1 && t < 40; t++) {
+    const s = RD.pick(segs.filter(q => q.axis === 'x' && !q.river)); if (!s) break;
+    const x = s.a + (s.b - s.a) * RD.range(0.2, 0.8), side = RD.chance(0.5) ? 1 : -1, z = s.c + side * (s.w / 2 + 1.1);
+    if (!free(x, z) || !free(x + 0.85, z)) continue;
+    const f = RD.chance(0.5) ? 0 : Math.PI; // anda ao longo da rua
+    if (F.add(x, 0.06, z, { role: 'citizen', age: 'elder', facing: f, name: `${F.first(true)} (idoso, cachorro)` })) st.people = (st.people || 0) + 1;
+    item(ents, 'dog-jp', x + Math.cos(f) * 0.85, 0.06, z, Math.PI / 2 - f, { params: { seed: RD.int(0, 2) } });
+    nD++;
+  }
   // pachinko: fileira de 6 máquinas no passeio, na frente de um arcade; jogadores sentados em banquetas do lado de fora
   // V8 (passo 4): o prédio de pachinko (jp-pachinko, com letreiro e salão próprios) ou o fliperama (jp-arcade)
   const pachCap = [1, 2, 3][si] ?? 2;
@@ -268,4 +316,28 @@ export function stationYard(p, ctx) {
     return { side, horiz, wx, wz, ox, oz, hl, len: r3(2 * hl), x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 };
   }
   return null;
+}
+
+// V8 (B, item 4): objetos pequenos sem colisor de Tóquio (sacos de lixo, fios entre postes) viram UM conjunto
+// fundido por célula de 40 m (pack:jp-set). Corta o número de entidades e de malhas (desenhos) da cidade. Não muda
+// posição nem aparência; desligável por globalThis.__jpNoMerge (teste A/B). Entidades com grupo, escala ou inclinação ficam.
+const JP_FUSE = new Set(['trash-bags', 'power-wires']); // gatos ficam de fora: têm colisor de caixa (bloqueio de passagem)
+export function mergeTokyoProps(ents, cell = 40) {
+  if (globalThis.__jpNoMerge) return ents;
+  const out = [], cells = new Map();
+  for (const e of ents) {
+    const id = String(e.primitive || '').replace(/^pack:/, '');
+    const ok = e.kind === 'prop' && JP_FUSE.has(id) && !e.groupId && Array.isArray(e.position)
+      && (e.scale ? e.scale.every(v => v === 1) : true) && !(e.rotation?.[0]) && !(e.rotation?.[2]);
+    if (!ok) { out.push(e); continue; }
+    const kx = Math.floor(e.position[0] / cell), kz = Math.floor(e.position[2] / cell), k = kx + ',' + kz;
+    if (!cells.has(k)) cells.set(k, { kx, kz, items: [] });
+    const p = e.params || {};
+    cells.get(k).items.push([id, r3(e.position[0] - (kx + 0.5) * cell), r3(e.position[1]), r3(e.position[2] - (kz + 0.5) * cell), r3(e.rotation?.[1] || 0), p]);
+  }
+  for (const c of cells.values()) {
+    const ox = (c.kx + 0.5) * cell, oz = (c.kz + 0.5) * cell;
+    out.push(createEntity('prop', { name: 'Conjunto de Tóquio', primitive: 'pack:jp-set', params: { items: c.items }, position: [r3(ox), 0, r3(oz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+  }
+  return out;
 }

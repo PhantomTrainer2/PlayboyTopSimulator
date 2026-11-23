@@ -123,6 +123,10 @@ export function install(app) {
   const cover = new CoverMask(app.engine.renderer, app.engine.scene);
   const np = new NatureParticles(app.engine.scene);
   const mounds = [];
+  // V8 (B2): driver de queda perto da câmera (ver o bloco do quadro abaixo)
+  let fallCfg = null, fallT = 0, fallAcc = 0;
+  const fallLog = [];
+  const fallOf = s => { for (const e of Object.values(s.scene?.entities || {})) if (e.kind === 'terrain') return e.grass?.fall || null; return null; };
   let lastPointer = { x: 200, y: 200 };
   window.addEventListener('pointerdown', e => { lastPointer = { x: e.clientX, y: e.clientY }; }, true);
 
@@ -509,6 +513,21 @@ export function install(app) {
         const r = pick();
         np.burst('snow', r.pos.x, r.pos.y + r.realH * 0.65, r.pos.z, r.realH * 0.25, 0.4, 3, { size: 0.08 });
       }
+    }
+    // V8 (B2, item 2): pétalas e folhas (sakura, momiji, ginkgo) caindo só ao redor da câmera, no mesmo emissor 'np'
+    // (cor por instância; sem programa novo). Config = grass.fall do terreno (só mapas que a trazem); teto de 60 vivas.
+    if ((fallT -= dt) <= 0) { fallT = 1; fallCfg = window.__noLeaves || (sc.environment?.sky === false) ? null : fallOf(st); }
+    if (fallCfg) {
+      const cam = app.engine.camera.position, now = performance.now() / 1000;
+      while (fallLog.length && now - fallLog[0] > 26) fallLog.shift();
+      fallAcc += dt * fallCfg.rate * (app.engine.settings?.particles ?? 1);
+      for (; fallAcc >= 1 && fallLog.length < 60; fallAcc--) {
+        const it = fallCfg.items[(Math.random() * fallCfg.items.length) | 0];
+        const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * 9, x = cam.x + Math.cos(a) * rr, z = cam.z + Math.sin(a) * rr;
+        np.spawn(it.k, x, groundAt(x, z) + 3 + Math.random() * 4, z, { color: it.c[(Math.random() * it.c.length) | 0] });
+        fallLog.push(now);
+      }
+      fallAcc = Math.min(fallAcc, 1);
     }
     np.update(dt, app.engine.camera, wind.at.bind(wind), groundAt);
 

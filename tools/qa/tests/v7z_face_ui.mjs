@@ -97,13 +97,13 @@ export default async ({ page, base, msgs }) => {
     return res;`);
   out.pageErrors = msgs.filter(m => m.startsWith('[pageerror]')).slice(0, 5);
   out.checks = {
-    grid32: out.open.cells === 32 && out.open.fv === 2,
+    grid32: out.open.cells === 32 && out.open.fv === 3, // V8 G10c: receita nova = fv 3 (anime)
     thumbs: out.open.nonBlank >= 30,
     preset: out.preset.changed && out.preset.preset === 'cansado' && out.preset.eyes === 'tired' && out.preset.active.length === 1,
     slider: out.slider.previewChanged && Math.abs(out.slider.hw - 1.2) < 1e-6,
-    sortear: out.sortear.bodySame && out.sortear.fv === 2,
+    sortear: out.sortear.bodySame && out.sortear.fv === 3,
     limpar: out.limpar.presetNow === out.limpar.presetAuto && Math.abs(out.limpar.hwNow - out.limpar.hwAuto) < 1e-6,
-    saveReopen: out.save.found === true && out.save.fv === 2 && out.save.preset === true && out.save.hw === true && out.save.fh === true && out.save.reopenActive.length === 1 && Math.abs(+out.save.reopenFh - 1.1) < 0.011,
+    saveReopen: out.save.found === true && out.save.fv === 3 && out.save.preset === true && out.save.hw === true && out.save.fh === true && out.save.reopenActive.length === 1 && Math.abs(+out.save.reopenFh - 1.1) < 0.011,
     legacy: out.legacy.hasNote && out.legacy.gridBefore === 0 && out.legacy.fvBefore === 1 && out.legacy.limparDisabled && out.legacy.fvAfter === 2 && out.legacy.marksKept && out.legacy.seedKept && out.legacy.gridAfter === 32 && out.legacy.noteGone,
     noPageErrors: out.pageErrors.length === 0,
   };

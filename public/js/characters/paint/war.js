@@ -13,7 +13,7 @@ export const WAR_HATS = new Set(['war_helmet', 'war_helmet_officer']);
 /** Costas de guerra (gear.js desvia para cá; a fase 'behind'/'front' segue a mochila comum). */
 export const WAR_BACKS = new Set(['power_pack']);
 /** Armas de guerra com desenho próprio (gear.js, weaponShape/gun). */
-export const WAR_GUNS = new Set(['plasma_rifle', 'grenade_launcher']);
+export const WAR_GUNS = new Set(['plasma_rifle', 'grenade_launcher', 'fuzil_projeteis', 'plasma_pesado', 'lanca_chamas', 'rifle_longo']); // V8 W2 (H): + 4 armas genéricas
 const VISOR = '#0c1016', GLOW = '#7fe7ff';
 
 /**
@@ -90,5 +90,38 @@ export function drawWarGun(S, type, g) {
     flatFill([P(0, -w * 2.1), P(L * 0.85, -w * 2), P(L * 0.85, w * 2), P(0, w * 2.1)], body); // tubo grosso
     flatFill([P(L * 0.85, -w * 2.4), P(L, -w * 2.2), P(L, w * 2.2), P(L * 0.85, w * 2.4)], dark); // boca
     flatFill([P(L * 0.3, w * 2), P(L * 0.45, w * 2), P(L * 0.45, w * 3.6), P(L * 0.3, w * 3.6)], '#1a1a1c'); // tambor/carregador
+    return;
+  }
+  // V8 W2 (H): fuzil de projéteis explosivos (corpo escuro, carregador caixa, freio de boca; sem brilho)
+  if (type === 'fuzil_projeteis') {
+    flatFill([P(-L * 0.22, -w * 1.5), P(L * 0.12, -w * 1.2), P(L * 0.12, w * 2.4), P(-L * 0.22, w * 2.2)], dark); // coronha
+    flatFill([P(0, -w * 1.5), P(L * 0.66, -w * 1.4), P(L * 0.66, w * 1.3), P(0, w * 1.4)], body); // receptor
+    flatFill([P(L * 0.66, -w * 0.8), P(L * 0.9, -w * 0.7), P(L * 0.9, w * 0.7), P(L * 0.66, w * 0.8)], dark); // cano
+    flatFill([P(L * 0.9, -w * 1.2), P(L, -w * 1.1), P(L, w * 1.1), P(L * 0.9, w * 1.2)], '#1a1a1c'); // freio de boca
+    flatFill([P(L * 0.3, w * 1.4), P(L * 0.44, w * 1.4), P(L * 0.44, w * 3.3), P(L * 0.3, w * 3.3)], '#1a1a1c'); // carregador caixa
+  }
+  // V8 W2 (H): canhão de plasma pesado (corpo largo, anel de emissão em brilho)
+  if (type === 'plasma_pesado') {
+    flatFill([P(-L * 0.2, -w * 1.6), P(L * 0.1, -w * 1.4), P(L * 0.1, w * 2.6), P(-L * 0.2, w * 2.4)], dark);
+    flatFill([P(0, -w * 2.4), P(L * 0.7, -w * 2.2), P(L * 0.7, w * 2.2), P(0, w * 2.4)], body); // corpo largo
+    flatFill([P(L * 0.7, -w * 1.2), P(L * 0.95, -w * 1.0), P(L * 0.95, w * 1.0), P(L * 0.7, w * 1.2)], dark); // cano curto
+    ctx.strokeStyle = GLOW; ctx.lineWidth = Math.max(w * 0.5, 0.004); const ring = P(L * 0.98, 0);
+    ctx.beginPath(); ctx.ellipse(ring.x, ring.y, Math.max(w * 1.5, 0.01), Math.max(w * 2.2, 0.012), 0, 0, Math.PI * 2); ctx.stroke(); // anel de emissão
+    return;
+  }
+  // V8 W2 (H): lança-chamas (tanque nas costas, mangueira e bico com brilho de chama)
+  if (type === 'lanca_chamas') {
+    flatFill([P(-L * 0.3, -w * 3.2), P(L * 0.1, -w * 3.2), P(L * 0.1, w * 1.6), P(-L * 0.3, w * 1.6)], dark); // tanque
+    flatFill([P(0, -w * 1.2), P(L * 0.75, -w * 1.0), P(L * 0.75, w * 1.0), P(0, w * 1.2)], body); // corpo
+    flatFill([P(L * 0.75, -w * 0.5), P(L, -w * 0.4), P(L, w * 0.4), P(L * 0.75, w * 0.5)], dark); // bico
+    ctx.fillStyle = '#ffb040'; ctx.beginPath(); ctx.ellipse(P(L * 1.05, 0).x, P(L * 1.05, 0).y, Math.max(w * 1.2, 0.008), Math.max(w * 1.6, 0.01), 0, 0, Math.PI * 2); ctx.fill(); // brilho da chama
+    return;
+  }
+  // V8 W2 (H): rifle de longo alcance (cano fino, mira no topo, bípode)
+  if (type === 'rifle_longo') {
+    flatFill([P(-L * 0.2, -w * 1.2), P(L * 0.12, -w * 1.0), P(L * 0.12, w * 2.0), P(-L * 0.2, w * 1.8)], dark);
+    flatFill([P(0, -w * 0.9), P(L, -w * 0.6), P(L, w * 0.6), P(0, w * 0.9)], body); // cano fino
+    flatFill([P(L * 0.3, -w * 2.2), P(L * 0.55, -w * 2.2), P(L * 0.55, -w * 1.0), P(L * 0.3, -w * 1.0)], '#1a1a1c'); // mira
+    flatFill([P(L * 0.72, w * 0.9), P(L * 0.78, w * 0.9), P(L * 0.74, w * 2.6), P(L * 0.7, w * 2.6)], '#1a1a1c'); // bípode
   }
 }

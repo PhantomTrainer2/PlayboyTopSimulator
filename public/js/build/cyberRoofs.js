@@ -8,8 +8,9 @@ import { makeRng, FLOOR_H } from '../engine/generators.js';
  * p: construção de city.js ({ it, res, rect, side, cx, cz, baseY, blk }); isHouse: casa/moradia (sem telhado de loja).
  * H = { item(id,x,y,z,rot,o), put(id,x,y,z,rot,o,pad) } (put checa a ocupação da rua; devolve null se houver conflito).
  */
-export function cyberRoofs(p, isHouse, H) {
-  const R = makeRng('roof-' + (p.res?.groupId || p.it.kind + Math.round(p.cx) + ',' + Math.round(p.cz)));
+export function cyberRoofs(p, isHouse, H, opt = {}) {
+  // Cyber 9: semente pelo item (p.it.seed é fixo por mapa); o groupId vem de uid() e mudava a cada execução
+  const R = makeRng('roof-' + (p.it?.seed ?? (p.res?.groupId || p.it.kind + Math.round(p.cx) + ',' + Math.round(p.cz))));
   const r = p.rect, w = r.x1 - r.x0, d = r.z1 - r.z0;
   // andares realmente construídos (paredes/janelas/portas com 'level'); o telhado fica no andar seguinte
   let top0 = 0; for (const e of p.res?.entities || []) if ((e.kind === 'wall' || e.kind === 'window' || e.kind === 'door') && (e.level | 0) > top0) top0 = e.level | 0;
@@ -28,7 +29,7 @@ export function cyberRoofs(p, isHouse, H) {
   };
   const face = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 }[p.side] || 0;
   let n = 0;
-  if (!isHouse && w > 4 && d > 4) {
+  if (!opt.fireOnly && !isHouse && w > 4 && d > 4) {
     if (R.chance(0.5)) { const q = at(1.2); if (q) { RT('cy-tank', q[0], top, q[1], 0, {}); n++; } }
     if (R.chance(0.4)) { const q = at(0.3); if (q) { RT('cy-antenna', q[0], top, q[1], 0, { params: { h: R.int(6, 10) } }); n++; } }
     if (R.chance(0.3)) { const q = at(0.8); if (q) { RT('cy-dish', q[0], top, q[1], R.range(0, 6.28), {}); n++; } }
@@ -43,7 +44,8 @@ export function cyberRoofs(p, isHouse, H) {
   // (footprint.top do próprio telhado da construção), com patamares e corrimão de colisão (cyberBlockAssets.js).
   // Fica na frente (centro a 0,75 m da fachada, 5 m de largura), longe das portas do térreo. put() evita conflitos.
   // Cyber 8: 0,85 (antes 0,7): com menos prédios de borda o mapa ficou sem escada em algumas sementes (o sorteio não muda os demais)
-  if (fl >= 3 && R.chance(0.85) && !globalThis.__cyNoWalk) { // __cyNoWalk: só para o A/B de orçamento
+  // Cyber 9: opt.force garante a escada (passagem de reforço em cyberStreet, sem sorteio)
+  if (fl >= 3 && (opt.force || R.chance(0.85)) && !globalThis.__cyNoWalk) { // __cyNoWalk: só para o A/B de orçamento
     const roofEnt = (p.res?.entities || []).find(e => e.roof && e.footprint && Number.isFinite(e.footprint.top));
     const along = (p.side === 'S' || p.side === 'N') ? w : d;
     if (roofEnt && along >= 7) {

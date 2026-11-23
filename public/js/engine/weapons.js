@@ -83,6 +83,12 @@ export const TEMPLATES = {
   fuzil_plasma: { name: 'Fuzil de plasma', kind: 'firearm', damage: '2d8', damageType: 'eletrico', range: 90, fireRate: 7, automatic: true, spread: 1.6, pellets: 1, magazine: { size: 40, ammoItem: 'Célula de energia', caliber: 'plasma', mag: true }, reloadTime: 2.4, mount: 'back', crosshair: 'cross', model: M({ glow: 1, colors: { blade: '#3a4046', handle: '#2a2f36', accent: '#1d2024', glow: '#5fe0ff' } }), fx: { muzzle: '#7fe9ff', tracer: '#5fe0ff', impact: 'bullet-impact', sound: 'rifle' } },
   espada_energia: { name: 'Espada de energia', kind: 'melee', damage: '1d10', damageType: 'eletrico', range: 2, arc: 110, durability: { max: 150, perHit: 1 }, attacks: ['slash', 'thrust', 'overhead'], mount: 'hip', model: M({ glow: 1.2, colors: { handle: '#2a2f36', guard: '#3a4046', blade: '#d8f6ff', glow: '#5fe0ff' } }), fx: { trail: '#7fe9ff', sound: 'sword' } },
   lanca_granadas: { name: 'Lança-granadas', kind: 'launcher', damage: `${ORDNANCE.lanca_granadas.power}`, damageType: 'explosao', range: 110, fireRate: 0.9, automatic: false, spread: 1.2, pellets: 1, magazine: { size: 6, ammoItem: 'Granada de 40 mm', caliber: '40mm' }, reloadTime: 3, mount: 'back', crosshair: 'circle', zoom: 1, blast: { ...ORDNANCE.lanca_granadas }, model: M({ colors: { blade: '#4a5238', handle: '#2a2d22', accent: '#a8a8a8' } }), fx: { muzzle: '#ffd27a', tracer: '#ffe7a0', sound: 'launcher' } },
+  // V8 W2 (H): armas genéricas de guerra (sem nome de franquia): projétil explosivo, plasma pesado, chamas, longo alcance e lança de energia
+  fuzil_projeteis: { name: 'Fuzil de projéteis explosivos', kind: 'firearm', damage: '2d10', damageType: 'perfurante', range: 95, fireRate: 3, automatic: false, spread: 1.1, pellets: 1, magazine: { size: 8, ammoItem: 'Projétil explosivo', caliber: '12.7', mag: true }, reloadTime: 2.8, mount: 'back', crosshair: 'cross', model: M({ colors: { blade: '#3b3f44', handle: '#24272b', accent: '#15171a' } }), fx: { muzzle: '#ffcf6a', tracer: '#ffe9b0', impact: 'bullet-impact' } },
+  plasma_pesado: { name: 'Canhão de plasma pesado', kind: 'launcher', damage: `${ORDNANCE.plasma_pesado.power}`, damageType: 'explosao', range: 120, fireRate: 0.7, automatic: false, spread: 1, pellets: 1, magazine: { size: 6, ammoItem: 'Célula de plasma pesada', caliber: 'plasma' }, reloadTime: 3.4, mount: 'back', crosshair: 'circle', zoom: 1, blast: { ...ORDNANCE.plasma_pesado }, model: M({ glow: 1, colors: { blade: '#3a4046', handle: '#2a2f36', accent: '#1d2024', glow: '#5fe0ff' } }), fx: { muzzle: '#7fe9ff', tracer: '#bff4ff' } },
+  lanca_chamas: { name: 'Lança-chamas', kind: 'launcher', damage: `${ORDNANCE.lanca_chamas.power}`, damageType: 'fogo', range: 22, fireRate: 6, automatic: true, spread: 3, pellets: 1, magazine: { size: 50, ammoItem: 'Tanque de combustível', caliber: 'combustivel' }, reloadTime: 4, mount: 'back', crosshair: 'circle', zoom: 0, blast: { ...ORDNANCE.lanca_chamas }, model: M({ colors: { blade: '#4a4f3a', handle: '#2a2d22', accent: '#8a7a3a' } }), fx: { muzzle: '#ffb040', tracer: '#ffcf7a' } },
+  rifle_longo: { name: 'Rifle de longo alcance', kind: 'firearm', damage: '2d12', damageType: 'perfurante', range: 170, fireRate: 0.9, automatic: false, spread: 0.2, pellets: 1, magazine: { size: 5, ammoItem: 'Pente de longo alcance', caliber: '8.6', mag: true }, reloadTime: 2.9, mount: 'back', crosshair: 'circle', zoom: 1, model: M({ colors: { blade: '#2c3027', handle: '#3d4231' } }), fx: { muzzle: '#ffcf6a', tracer: '#fff2c4' } },
+  lanca_energia: { name: 'Lança de energia', kind: 'melee', damage: '1d12', damageType: 'eletrico', range: 3, arc: 50, durability: { max: 130, perHit: 1 }, attacks: ['thrust'], mount: 'back', model: M({ glow: 1.2, colors: { handle: '#2a2f36', guard: '#3a4046', blade: '#d8f6ff', glow: '#5fe0ff' } }), fx: { trail: '#7fe9ff', sound: 'sword' } },
   varinha: { name: 'Varinha', kind: 'magic', damage: '1d10', damageType: 'forca', range: 25, fireRate: 2, automatic: false, spread: 0.6, pellets: 1, magazine: null, mount: 'hip', crosshair: 'dot', model: M({ glow: 1.2, scale: 0.8, colors: { handle: '#2a1a12', glow: '#a98bff' } }), fx: { muzzle: '#a98bff', tracer: '#c4b0ff', impact: 'force', sound: 'magic' } },
 };
 
@@ -404,6 +410,18 @@ const BUILDERS = {
   motosserra(c, glow) { const g = BUILDERS.espada(c, glow); g.scale.set(1.1, 1, 1.05); return g; },
   espada_energia(c, glow) { return BUILDERS.espada(c, glow); },
   lanca_granadas(c, glow) { return BUILDERS.lancafoguetes(c, glow); },
+  // V8 W2 (H): mesmas formas das bases, com o emissivo de energia ou o tanque de chama
+  fuzil_projeteis(c, glow) { const g = BUILDERS.fuzil(c, glow); g.add(box(0.05, 0.1, 0.12, mat(c.accent, { metal: 0.6, rough: 0.5 }), 0, 0.08, -0.03)); return g; },
+  plasma_pesado(c, glow) { const g = BUILDERS.lancafoguetes(c, glow); g.add(box(0.06, 0.06, 0.1, mat(c.glow, { emissive: c.glow, glow: Math.max(glow, 1) }), 0, 0.03, 0.46)); return g; },
+  lanca_chamas(c, glow) {
+    const g = new THREE.Group();
+    g.add(box(0.12, 0.2, 0.26, mat(c.handle, { rough: 0.6 }), 0, 0.04, -0.2));
+    g.add(cyl(0.025, 0.025, 0.5, mat(c.blade, { metal: 0.5, rough: 0.5 }), 10));
+    g.add(box(0.05, 0.05, 0.08, mat(c.glow || '#ffb040', { emissive: '#ffb040', glow: Math.max(glow, 1) }), 0, 0, 0.5));
+    g.userData.muzzle = new THREE.Vector3(0, 0, 0.56); return g;
+  },
+  rifle_longo(c, glow) { return BUILDERS.sniper(c, glow); },
+  lanca_energia(c, glow) { return BUILDERS.lanca(c, glow); },
   varinha(c, glow) {
     const g = new THREE.Group();
     g.add(cyl(0.012, 0.005, 0.32, mat(c.handle, { rough: 0.6 })));
@@ -422,6 +440,7 @@ const GRIPS = {
   granada: [0, 0, 0.05], molotov: [0, 0, 0.07], dinamite: [0, 0, 0.06], c4: [0, 0, 0.06], fumaca: [0, 0, 0.06],
   bazuca: [0, -0.1, 0], lancafoguetes: [0, -0.12, -0.05],
   fuzil_plasma: [0, -0.05, -0.03], espada_energia: [0, 0, -0.1], lanca_granadas: [0, -0.12, -0.05],
+  fuzil_projeteis: [0, -0.05, -0.03], plasma_pesado: [0, -0.12, -0.05], lanca_chamas: [0, -0.1, -0.05], rifle_longo: [0, -0.05, -0.03], lanca_energia: [0, 0, 0.05], // V8 W2 (H)
 };
 
 /** Cria o objeto 3D da arma (procedural, imagem 2D ou modelo importado). Origem = empunhadura. */

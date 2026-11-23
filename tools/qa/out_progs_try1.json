@@ -1,0 +1,32 @@
+{
+ "glprobe": null,
+ "sw": false,
+ "gpu": false,
+ "renderer": null,
+ "result": {
+  "g": {
+   "patches": 8,
+   "sak": [
+    -18.919,
+    0,
+    17.804
+   ]
+  },
+  "off": {
+   "n": 220
+  },
+  "on": {
+   "n": 226
+  },
+  "addedPrograms": 6,
+  "added": [
+   "basic,highp,srgb-linear,false,,uv,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,0,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8388608,8391682,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21",
+   "physical,STANDARD,,highp,srgb-linear,306,1024,uv,false,false,false,false,uv,false,false,false,uv,false,false,false,false,false,false,false,false,false,false,false,false,false,,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8388688,8520706,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21|xray",
+   "physical,STANDARD,,highp,srgb-linear,306,1024,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8388624,8520706,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21|xray",
+   "physical,STANDARD,,highp,srgb-linear,306,1024,uv,false,false,false,false,uv,false,false,false,uv,false,false,false,false,false,false,false,false,false,false,false,false,false,,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8389712,8520706,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21|xray",
+   "physical,STANDARD,,highp,srgb-linear,306,1024,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8389648,8520706,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21|xray",
+   "physical,STANDARD,,highp,srgb-linear,306,1024,uv,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,,false,false,0,,0,2,12,4,0,1,0,0,1,1,1,0,0,1,0,0,0,0,8388624,8520706,srgb,function (shader, renderer) {\r\n      prev.call(this, shader, renderer);\r\n      if (PATCH.on) { patchSurfaceShader(shader, this); patchToonShader(shader, this); }\r\n    }|vtt21|xray"
+  ]
+ },
+ "console": []
+}

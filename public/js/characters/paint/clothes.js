@@ -901,7 +901,8 @@ export function drawShoe(S, Lg) {
   ctx.beginPath(); roundedPoly(ctx, sp2, true); ctx.fill();
   ctx.restore();
   if (g.det?.includes('neon_sole')) neonStroke(S, ctx, color2, Math.max(S.px * 1.2, 0.0025), () => { const a = F(-fw * 0.2, -ah * 0.92 - sole * 0.5, -fl * 0.24), m = F(0, -ah * 0.96 - sole * 0.5, fl * 0.5), z = T(0, -sole * 0.5, fl * 0.26); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(m.x, m.y, z.x, z.y); });
-  if (g.heel) { const hp = F(0, -ah * 0.92, -fl * 0.18), hb = { x: hp.x, y: hp.y + 0.03 }; ctx.fillStyle = shade(color, -0.3); ctx.beginPath(); ctx.moveTo(hp.x - 0.006, hp.y); ctx.lineTo(hp.x + 0.006, hp.y); ctx.lineTo(hb.x + 0.003, Math.max(hb.y, -0.001)); ctx.lineTo(hb.x - 0.003, Math.max(hb.y, -0.001)); ctx.closePath(); ctx.fill(); }
+  // W2 G3: salto mais legível — salto afunilado (topo largo na sola, ponta fina) com base de contato
+  if (g.heel) { const hp = F(0, -ah * 0.92, -fl * 0.2), hb = { x: hp.x, y: hp.y + 0.036 }; ctx.fillStyle = shade(color, -0.3); ctx.beginPath(); ctx.moveTo(hp.x - 0.01, hp.y); ctx.lineTo(hp.x + 0.01, hp.y); ctx.lineTo(hb.x + 0.0045, Math.max(hb.y, -0.001)); ctx.lineTo(hb.x - 0.0045, Math.max(hb.y, -0.001)); ctx.closePath(); ctx.fill(); ctx.fillRect(hb.x - 0.0055, Math.max(hb.y, -0.001) - 0.002, 0.011, 0.002); }
 }
 
 // ---------------------------------------------------------------- utilidades exportadas
