@@ -282,14 +282,18 @@ export function drawFaceV3(S, HC, f, E) {
   const pL = HC.surf(-mwH, cornerY(-1), 0, 1), pR = HC.surf(mwH, cornerY(1), 0, 1);
   const upY = my + 0.03 * lipsK + (mb.cupid ? 0.006 : 0), loY = my - 0.035 * lipsK - open * 0.05;
   const pTop = HC.surf(0, upY, 0, 1), pBot = HC.surf(0, loY, 0, 1);
+  // V8 w3 (toon fv 3): piso de espessura do lábio (cabeça pequena: sem isso o lábio some em 1 px). Só a borda de baixo
+  // do desenho desce o necessário; pTop/pBot não mudam. Em cabeça grande o piso não age (diff 0).
+  const lipFloor = S.toon && f.fv === 3 && !(S.detail > 0) ? Math.max(0, 2.4 * px - (pBot.y - pTop.y)) : 0;
+  const pBotD = { x: pBot.x, y: pBot.y + lipFloor };
   if (pL.vis > 0.15 || pR.vis > 0.15) {
     ctx.fillStyle = lipCol;
     ctx.beginPath();
     ctx.moveTo(pL.x, pL.y);
     ctx.quadraticCurveTo(pL.x + (pTop.x - pL.x) * 0.5, pTop.y + 0, pTop.x, pTop.y);
     ctx.quadraticCurveTo(pR.x - (pR.x - pTop.x) * 0.5, pTop.y, pR.x, pR.y);
-    ctx.quadraticCurveTo(pR.x - (pR.x - pBot.x) * 0.3, pBot.y - H * 0.02 * lipsK, pBot.x, pBot.y - H * 0.012 * lipsK);
-    ctx.quadraticCurveTo(pL.x + (pBot.x - pL.x) * 0.3, pBot.y - H * 0.02 * lipsK, pL.x, pL.y);
+    ctx.quadraticCurveTo(pR.x - (pR.x - pBotD.x) * 0.3, pBotD.y - H * 0.02 * lipsK, pBotD.x, pBotD.y - H * 0.012 * lipsK);
+    ctx.quadraticCurveTo(pL.x + (pBotD.x - pL.x) * 0.3, pBotD.y - H * 0.02 * lipsK, pL.x, pL.y);
     ctx.closePath(); ctx.fill();
     if (open > 0.05) {
       ctx.fillStyle = '#5a1f2a';
@@ -299,7 +303,9 @@ export function drawFaceV3(S, HC, f, E) {
     ctx.beginPath(); ctx.moveTo(pL.x, pL.y); ctx.quadraticCurveTo(pL.x + (pTop.x - pL.x) * 0.5, pTop.y, pTop.x, pTop.y);
     ctx.quadraticCurveTo(pR.x - (pR.x - pTop.x) * 0.5, pTop.y, pR.x, pR.y); ctx.stroke();
     ctx.fillStyle = rgba('#ffffff', 0.35);
-    ctx.beginPath(); ctx.ellipse(pBot.x, pBot.y - H * 0.02 * lipsK, W * 0.02, H * 0.006, 0, 0, Math.PI * 2); ctx.fill();
+    // brilho: mesmo piso de largura (1,6 px) no fv 3 toon
+    const hlRx = lipFloor > 0 ? Math.max(W * 0.02, 0.8 * px) : W * 0.02;
+    ctx.beginPath(); ctx.ellipse(pBotD.x, pBotD.y - H * 0.02 * lipsK, hlRx, H * 0.006, 0, 0, Math.PI * 2); ctx.fill();
   }
 
   // ---- marcas do preset/receita (cicatrizes, covinhas, rugas)

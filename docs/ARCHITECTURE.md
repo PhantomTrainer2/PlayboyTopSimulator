@@ -429,7 +429,7 @@ começa com `server/` ou `tools/`.
 | Tráfego e moradores da cidade cyberpunk (W2-A/A2, Cyber 8/9) | `server/mods/cyberTraffic.js` (simulação autoritativa a 10 Hz; `traffic.frame`; voadores em corredores abaixo de `FLY_CEIL`), `mods/cyberTraffic.js` (render), `mods/cyberResidents.js` (moradores em janelas acesas) | O estado do tráfego não fica em `room.state`. Moradores são figuras só do cliente, sem entidade no servidor (até 12, a menos de 35 m da câmera). |
 | Ponte levadiça (W2-C) | `server/mods/drawbridge.js` (regra autoritativa), `mods/drawbridge.js` (menu do mestre e animação), `build/medievalBridge.js` (primitiva e contorno) | Estado em `interact.type = 'drawbridge'`. Ao mudar, `app.scenes.rebuildSegments` refaz o contorno de colisão. |
 | Guerra futurista genérica (W2-H, item 45) | `characters/warOrders.js` (ordens, variantes, conjuntos de roupa), `build/warCreatures.js` (criaturas pelo pipeline de terror), `vehicles/warVehicles.js` (máquinas, + `vehicles/catalog.js`), `build/warMaps.js` (três mapas) | Nomes e símbolos próprios, sem marca de franquia. `themeWar.genWar` não mudou. |
-| Rostos fv 3 e cabelo anime (W2-G10) | `characters/paint/headV3.js` (`headLevelsV3`, `shadeHeadV3`, `drawFaceV3`), `characters/paint/hairV3.js` (`drawHairV3Back`, `drawHairV3Front`), `characters/catalog.js` (`FACE_PRESETS_V3`) | Ganchos aditivos em `paint/head.js` e `paint/hair.js`, só para `face.fv === 3`. fv 1 e fv 2 não mudam (`v7z_face_compat`). Ajuste da mesa: `faceV3Npc` (padrão ligado). |
+| Rostos fv 3 e cabelo anime (W2-G10) | `characters/paint/headV3.js` (`headLevelsV3`, `shadeHeadV3`, `drawFaceV3`), `characters/paint/hairV3.js` (`drawHairV3Back`, `drawHairV3Front`), `characters/catalog.js` (`FACE_PRESETS_V3`) | Ganchos aditivos em `paint/head.js` e `paint/hair.js`, só para `face.fv === 3`. fv 1 e fv 2 não mudam (`v7z_face_compat`). Ajuste da mesa: `faceV3Npc` (padrão desligado; o mestre liga quando quiser). |
 | Objetos na mão (W2-G6) | `characters/paint/handProps.js` (`HAND_PROPS`, `HOLD_POSE`, `heldPose`, `heldFor`, `paintHandProp`) | O token guarda o item em `e.handItem` (id de `HAND_PROPS`), nunca em `e.held`. Pintado no quadro do personagem, sem shader novo. |
 | Marcas de sangue e poças (W2-F) | `destruction/blood.js` (classe `Marks`) | Pool fixo de 160 discos com o material das gotas. Local a este cliente (não sincronizado). |
 | Garçom e barista com bandeja (W2-D5) | `mods/npcWalkers.js` (addon de `tokenView`, só visual), `places/diningSet.js` (primitivo `pack:dining-set`) | Não grava posição em `npc`. O servidor não foi alterado. |
@@ -482,3 +482,12 @@ começa com `server/` ou `tools/`.
 - **Orçamento**: +3,7% de entidades contra `af8b62f` (`tools/qa/v7/agents.md`, seção "Cyber 8/9").
 - **Padrões de desempenho**: `staticLots` vem desligado nas predefinições (`staticLots: false`); o instanciamento só liga com `settings.instancing === true`.
 - **GLB**: importação de modelo 3D é só do mestre (`public/js/mods/glbimport.js`).
+
+## Rodada W3
+- **Sombra do sol** (`engine/sceneManager.js`, `_throttleSunShadow`): a direção/alvo do sol é comparada com tolerância de 1e-6 (`dirMoved`), não com `!==`. O `OrbitControls` faz o alvo oscilar ±1 ULP por quadro e a comparação exata redesenhava a sombra todo quadro (30/120 agora). Sonda: `tools/qa/tests/w3_sunprobe.mjs` (`FOLLOW=1` = 3ª pessoa).
+- **Veículos** (`vehicles/manager.js`): `TEMPLATE_KINDS = ['veh:sedan', 'veh:truck']`; o caminhão é pré-aquecido ao carregar a cena (0 programas novos ao surgir).
+- **Torres** (`build/towers.js`): `chests: true` em `buildTower` devolve baú mesmo com `loot: false` (fogo/saque continuam cortados); `medieval.js wallTower` usa nas torres de muralha/canto; `tower-prison` tem o "Baú do carcereiro".
+- **Feiras** (`build/city.js`): em vila/cidade medieval, barracas de índice ímpar viram `market-tent` com a mesma loja.
+- **Ovos de Páscoa** (`npc/easterEggs.js`): rosto fv 3 só quando `npcFaceV3On()` (ajuste do mestre); desligado = fv 2.
+- **Boca fv 3** (`paint/headV3.js`): piso de espessura só em baixa resolução (`detail 0`).
+

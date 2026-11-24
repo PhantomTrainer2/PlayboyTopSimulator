@@ -30,6 +30,7 @@ import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import { statueParams } from '../engine/assetStatues.js'; // V7 (W2c, 24): tipo e material sorteados por estátua
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
+import './castleAssets.js'; // V7 W3 (16): tenda de feira (market-tent) e pegada dela no city.js, sem depender do mod medieval
 
 // ------------------------------------------------------------------ nomes
 const M_NAMES = ['Carlos', 'João', 'Pedro', 'Lucas', 'Rafael', 'Bruno', 'Marcos', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Diego', 'Rodrigo', 'Paulo', 'Sérgio', 'Fábio', 'Henrique', 'Otávio', 'Caio', 'Renato'];
@@ -408,6 +409,9 @@ function tree(ents, R, x, z, species, season = 'summer', o = {}) {
   ents.push(createEntity('prop', { name: 'Árvore', primitive: 'tree', params: { species, season, height: r3(o.h ?? R.range(species === 'pine' ? 7 : 5, species === 'pine' ? 11 : 8.5)), seed: R.int(1, 99999), wind: 0.6 }, position: [r3(x), 0, r3(z)], rotation: [0, r3(R.range(0, 6.28)), 0], collider: 'none', surface: 'grass', noCompanions: true, ...(o.groupId ? { groupId: o.groupId } : {}) }));
 }
 /** Objeto do pacote solto no mapa. */
+// V7 W3 (16): mercadoria da feira da praça → tipo de mostruário da tenda (castleAssets.js, tentStock); cores de toldo
+const TENT_GOODS = { 'Frutas e verduras': 'fruit', 'Pães e queijos': 'bread', 'Tecidos': 'cloth', 'Ferramentas': 'smith', 'Ervas e poções': 'apoth', 'Peixe fresco': 'fish' };
+const TENT_COLORS = ['#b3201f', '#2a3f7a', '#1f6b3a'];
 function item(ents, id, x, y, z, rot = 0, o = {}) {
   const m = PACK[id] || [1, 1, 0, id];
   const e = createEntity('prop', { name: o.name || m[3], primitive: 'pack:' + id, params: o.params || {}, position: [r3(x), r3(y), r3(z)], rotation: [0, r3(rot), 0], scale: [1, 1, 1], collider: o.collider || m[4] || 'box', noCompanions: true, ...(o.extra || {}) });
@@ -1194,11 +1198,18 @@ function genVillageV5(o, R) {
   for (let k = 0; k < stalls; k++) {
     const a = k / stalls * Math.PI * 2 + 0.6, x = px + Math.cos(a) * 7.5, z = pz + Math.sin(a) * 7.5, rot = -a - Math.PI / 2;
     const goods = R.pick([['Frutas e verduras', '🍎'], ['Pães e queijos', '🧀'], ['Tecidos', '🧵'], ['Ferramentas', '🔨'], ['Ervas e poções', '🌿'], ['Peixe fresco', '🐟']]);
-    const st = item(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, 'medieval', goods[0]), extra: horror ? {} : { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Barraca de ${goods[0].toLowerCase()}`, style: 'medieval', items: stallGoods(goods[0]) } } } });
+    // V7 W3 (16): uma barraca em cada duas (índice ímpar, fora do castelo de horror) é tenda listrada (market-tent) com a
+    // mesma loja de balcão: sem entidade a mais e sem sorteio extra (o RNG da praça continua igual). Só muda a aparência.
+    const tentGoods = horror ? null : TENT_GOODS[goods[0]];
+    const isTent = !!tentGoods && k % 2 === 1;
+    const shop = { kind: 'general', name: `${isTent ? 'Tenda' : 'Barraca'} de ${goods[0].toLowerCase()}`, style: 'medieval', items: stallGoods(goods[0]) };
+    const st = isTent
+      ? item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${goods[0]}`, params: { goods: tentGoods, color: TENT_COLORS[k % TENT_COLORS.length] }, extra: { interact: { type: 'shop', state: 'closed', shop } } })
+      : item(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, 'medieval', goods[0]), extra: horror ? {} : { interact: { type: 'shop', state: 'closed', shop } } });
     if (horror) continue;
-    // feirante atrás da barraca e freguês na frente
-    const fx = Math.sin(rot), fz = Math.cos(rot);
-    const v = F.add(x - fx * 1.3, 0, z - fz * 1.3, { role: 'vendor', name: `${F.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), extra: { shop: st.interact?.shop } });
+    // feirante atrás da barraca e freguês na frente (tenda: atrás do balcão, como as tendas da praça do mercado)
+    const fx = Math.sin(rot), fz = Math.cos(rot), back = isTent ? 0.2 : 1.3;
+    const v = F.add(x - fx * back, 0, z - fz * back, { role: 'vendor', name: `${F.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), force: isTent, extra: { shop: st.interact?.shop } });
     const c = R.chance(0.7) ? F.add(x + fx * 1.4, 0, z + fz * 1.4, { role: 'customer', name: `${F.first(R.chance(0.5))} (freguês)` }) : null;
     if (v && c) F.talk([v, c]);
     fair.push(st);

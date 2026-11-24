@@ -43,8 +43,11 @@ export function eggRecipe(id, C) {
   const preset = C.BASE_PRESETS?.[ch.base] || {};
   // V8 G5: rosto por preset de FACE_PRESETS (fv 2) — traços do preset; L.face sobrepõe (cor, expressão, maquiagem).
   // Receitas antigas (fv 1, já salvas nas mesas) não passam por aqui: ficam como estão.
-  const FP = (C.FACE_PRESETS || []).find(p => p.id === L.face?.preset);
-  const fromPreset = FP ? { fv: 2, preset: FP.id, shape: FP.shape, eyes: FP.eyes, brows: FP.brows, nose: FP.nose, mouth: FP.mouth, jaw: FP.jaw, chin: FP.chin, cheekbones: FP.cheekbones, hw: FP.hw, fh: FP.fh, eyeSize: FP.eyeSize, eyeSpacing: FP.eyeSpacing, browThick: FP.browThick, noseSize: FP.noseSize, noseWidth: FP.noseWidth, mouthWidth: FP.mouthWidth, lips: FP.lips, freckles: FP.freckles ?? 0 } : {};
+  // V8 fv 3 (w3): ovos novos usam FACE_PRESETS_V3 (fv 3, anime) com eyeTilt e browAngle do preset.
+  // Gate do dono: fv 3 só quando o mestre ligou "Rostos novos (anime) em NPCs gerados"; desligado = fv 2 como antes.
+  const v3 = (() => { try { return !!C.npcFaceV3On?.(); } catch { return false; } })();
+  const FP = ((v3 ? C.FACE_PRESETS_V3 : C.FACE_PRESETS) || []).find(p => p.id === L.face?.preset);
+  const fromPreset = FP ? { fv: v3 ? 3 : 2, preset: FP.id, shape: FP.shape, eyes: FP.eyes, brows: FP.brows, nose: FP.nose, mouth: FP.mouth, jaw: FP.jaw, chin: FP.chin, cheekbones: FP.cheekbones, hw: FP.hw, fh: FP.fh, eyeSize: FP.eyeSize, eyeSpacing: FP.eyeSpacing, ...(v3 ? { eyeTilt: FP.eyeTilt, browAngle: FP.browAngle } : {}), browThick: FP.browThick, noseSize: FP.noseSize, noseWidth: FP.noseWidth, mouthWidth: FP.mouthWidth, lips: FP.lips, freckles: FP.freckles ?? 0 } : {};
   const r = {
     ...base, v: 2, name: ch.name, seed: 1000 + Object.keys(EGG_CHARS).indexOf(id) * 37, base: ch.base,
     body: { ...(base.body || {}), ...(preset.body || {}), ...(L.body || {}) },

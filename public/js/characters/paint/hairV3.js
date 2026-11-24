@@ -396,7 +396,7 @@ function afroV3(S, HC, H) {
     cx.beginPath();
     for (let i = 0; i <= N; i++) {
       const a = i / N * Math.PI * 2;
-      const R = 1 + 0.035 * Math.sin(10 * a + ph) + 0.02 * Math.sin(17 * a + ph * 1.3);
+      const R = 1 + 0.012 * Math.sin(10 * a + ph) + 0.006 * Math.sin(17 * a + ph * 1.3);
       const x = c.x + Math.cos(a) * rx * R, y = c.y + Math.sin(a) * ry * R;
       i ? cx.lineTo(x, y) : cx.moveTo(x, y);
     }
@@ -428,6 +428,8 @@ function afroV3(S, HC, H) {
 function spikesV3(S, HC, H, kind, which) {
   const { ctx } = S, P = palette(H);
   const list = [];
+  // V8 w3: infAt da calota (o mesmo de drawHairV3Front: base H.inf*0.7, sem afro) para pôr a base dos espetos na superfície real
+  const infAt = capInfV3(S, H.inf * 0.7, 0.025);
   if (kind === 'crest') {
     for (let i = 0; i <= 7; i++) { const a = -0.3 + i * 0.2; const y = Math.cos(a) * 0.5, z = Math.sin(a) * -0.95; list.push({ base: [0, y * 0.98, z * 0.98], dir: [0, Math.cos(a), -Math.sin(a)], len: 0.22 + 0.05 * Math.sin(i * 1.3), w: 0.13 }); }
   } else if (kind === 'mohawk') {
@@ -437,7 +439,13 @@ function spikesV3(S, HC, H, kind, which) {
     for (let i = 0; i < 9; i++) {
       const az = -1.2 + i * 0.3;
       const sn = Math.sin(az), cs = Math.cos(az);
-      list.push({ base: [sn * 0.5, 0.4 + 0.03 * (i % 2), cs * 0.45], dir: [sn * 0.6, 1.0, cs * 0.3], len: 0.8 + 0.14 * (i % 3 === 1 ? 1 : 0), w: 0.27 });
+      // base sobre a superfície da calota (HC.surf: x/hw, z = zona frontal ou de trás × sqrt(1-u²)), recuada 8% para ficar dentro do cabelo
+      const yb = 0.4 + 0.03 * (i % 2), bx = sn * 0.5;
+      const inf = infAt(yb, -1), [, hwb, zf, zb] = HC.at(yb);
+      const u = Math.max(-1, Math.min(1, bx / Math.max(0.05, hwb + inf)));
+      const zs = (cs >= 0 ? zf : zb) + inf;
+      const bz = (cs >= 0 ? 1 : -1) * zs * Math.sqrt(Math.max(0, 1 - u * u)) * 0.92;
+      list.push({ base: [bx, yb, bz], dir: [sn * 0.6, 1.0, cs * 0.3], len: 0.8 + 0.14 * (i % 3 === 1 ? 1 : 0), w: 0.27 });
     }
   }
   const dirW = d => { const w0 = HC.Rh[0] * d[0] + HC.Rh[1] * d[1] + HC.Rh[2] * d[2], w2 = HC.Rh[6] * d[0] + HC.Rh[7] * d[1] + HC.Rh[8] * d[2]; return w0 * S.pr.sin + w2 * S.pr.cos; };

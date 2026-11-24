@@ -48,3 +48,6 @@ Não rodados: v7z_traffic (C9) e v7face8_perf (lê arquivo inexistente) — nenh
 ## Estado final
 - Nenhum commit, push ou stash feito. Nenhum código do jogo foi editado.
 - Servidor 3650 a ser parado por PID exato no fim desta execução.
+
+
+> **Nota W3:** o pico de desenhos da sombra do sol citado nesta rodada (761→1819, 120/120 quadros) não era regressão da W2: era uma comparação exata de ponto flutuante que já existia. Corrigido; ver `tools/qa/v7/w3_sunshadow.md`.

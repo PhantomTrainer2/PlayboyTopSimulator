@@ -590,9 +590,10 @@ function genMedievalCity(o, R) {
   const wallTower = (x, z, nx, nz, name, big, furn = true) => { // V8-W2 C2: toda torre da muralha tem mobília (fundida por andar)
     const kind = KINDS_W[wallTk++ % KINDS_W.length];
     // V8-W2 C2 (custo): só os portões da cidade e os do castelo têm 4 andares; as outras torres da muralha têm 2 andares fundidos
-    // (sem baús nem pessoas nas torres pequenas: cada token e cada baú são entidades a mais no desenho; só o portão da cidade)
+    // (sem pessoas nas torres pequenas: cada token é uma entidade a mais no desenho; só o portão da cidade tem gente)
+    // W3 (item 17): as torres pequenas ganham um baú (chests: true), sem o fogo e o saque do portão (loot: gate).
     const gate = name === 'Torre do portão';
-    const t = buildTower({ kind, size: big ? 8 : 7, floors: big && name !== 'Torre de canto' ? 4 : 2, furnish: furn, loot: gate, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: gate ? (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) : null });
+    const t = buildTower({ kind, size: big ? 8 : 7, floors: big && name !== 'Torre de canto' ? 4 : 2, furnish: furn, loot: gate, chests: true, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: gate ? (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) : null });
     ents.push(...t.ents);
     return t;
   };

@@ -19,7 +19,8 @@ import './assetsHorror.js';
 const PI = Math.PI;
 const T = (type, d) => registerRoomType(type, d);
 const banner = ctx => ctx.o?.banner || '#7a1420';
-const chest = (ctx, spot, name, items) => ctx.o?.loot === false ? null : ctx.B.prop('chest', spot.x, ctx.room.y, spot.z, spot.rot, { name, level: ctx.room.level, extra: { interact: { type: 'chest', state: 'closed', items: items.map(([n, icon, qty, d]) => ({ id: uid('it'), name: n, icon, qty, description: d })) } } });
+// loot:false corta baús (e fogo do saque); chests:true devolve só os baús (torres pequenas da muralha, W3).
+const chest = (ctx, spot, name, items) => (ctx.o?.loot === false && !ctx.o?.chests) ? null : ctx.B.prop('chest', spot.x, ctx.room.y, spot.z, spot.rot, { name, level: ctx.room.level, extra: { interact: { type: 'chest', state: 'closed', items: items.map(([n, icon, qty, d]) => ({ id: uid('it'), name: n, icon, qty, description: d })) } } });
 /** Uma luz real por andar (as outras luzes da torre são fogo e tochas). */
 const towerLight = ctx => { const { B, room, F } = ctx; const i = F.inner; B.light((i.x0 + i.x1) / 2, room.y + 2.5, (i.z0 + i.z1) / 2, { kelvin: 1900, intensity: 4.5, distance: 9, animation: 'flicker', level: room.level, name: 'Luz da torre' }); };
 const fireplace = ctx => { const { F, B, room } = ctx; const s = F.wallItem('fireplace', {}); if (!s) return; const fx = Math.sin(s.rot), fz = Math.cos(s.rot); const lt = B.light(s.x + fx * 0.55, room.y + 0.6, s.z + fz * 0.55, { kelvin: 1900, intensity: 5, distance: 9, animation: 'flicker', level: room.level, name: 'Lareira da torre' }); const em = B.emitter(s.x, room.y + 0.16, s.z, { size: [0.5, 0.75, 0.5], intensity: 0.75, level: room.level, name: 'Fogo da lareira' }); s.ents.push(lt, em); linkFire(s.ents[0], lt, em); };
@@ -42,6 +43,8 @@ T('tower-prison', { label: 'Prisão da torre', windows: false, floor: { medieval
   F.wallItem('chains-hanging', { sides: ['left', 'right'] });
   if (!person(ctx, mid, zb - 1.1, { role: 'prisoner', name: 'Prisioneiro', facing: 0 })) F.deco('bones', i.x0 + 0.8, i.z1 - 0.8, 0, {});
   F.place('bench-wood', i.x1 - 0.9, i.z1 - 0.9, PI / 2, { pad: 0.1 });
+  // W3: baú do carcereiro, do lado de fora das grades (parede da frente, longe da cela)
+  const s = F.wallSpot(1.0, 0.6, false, ['front']); if (s) chest(ctx, s, 'Baú do carcereiro', [['Pão de cevada', '🍞', 3, ''], ['Moedas de cobre', '🪙', 12, 'Dinheiro do carcereiro.'], ['Algemas de reserva', '⛓️', 1, 'Ferro velho.']]);
 } });
 T('tower-armory', { label: 'Armaria da torre', windows: true, floor: { medieval: 'planks', modern: 'concrete' }, lights: towerLight, furnish(ctx) {
   const { F } = ctx;
@@ -105,7 +108,7 @@ export const pickKind = R => R.pick(Object.keys(TOWER_KINDS));
 
 /**
  * Torre pronta, já no lugar. o = { kind, size ('small'|'medium'|'large' ou lado em m), floors (3|4), seed, origin:[x,z],
- *   facing (graus; a porta fica no lado +Z girado por este ângulo), banner, groupId, furnish, locked (porta trancada), people }
+ *   facing (graus; a porta fica no lado +Z girado por este ângulo), banner, groupId, furnish, locked (porta trancada), people, loot, chests (true: baús mesmo com loot false) }
  * → { ents, W, D, H, floors, door, groupId, kind }
  */
 export function buildTower(o = {}) {
@@ -123,7 +126,7 @@ export function buildTower(o = {}) {
   const plan = { W, D, floors: types.map(t => ({ rooms: [{ x0: rx0, x1, z0, z1, type: t }] })), core, prefix: 'torre-', entrance: { width: 1.2, name: 'Porta da torre' }, window: { width: 0.9, height: 1.4, sill: 1.0, spacing: 3.2 }, wallT: 0.45 };
   const groupId = o.groupId || uid('torre-');
   const origin = o.origin || [0, 0];
-  const bo = { style: 'medieval', material: 'plaster', seed: `${seed}-torre`, origin, rotation: o.facing ?? 0, baseY: o.baseY || 0, furnish: o.furnish !== false, roof: 'hip', power: false, theme: 'medieval', banner: o.banner || '#7a1420', groupId, people: o.people || null, loot: o.loot };
+  const bo = { style: 'medieval', material: 'plaster', seed: `${seed}-torre`, origin, rotation: o.facing ?? 0, baseY: o.baseY || 0, furnish: o.furnish !== false, roof: 'hip', power: false, theme: 'medieval', banner: o.banner || '#7a1420', groupId, people: o.people || null, loot: o.loot, chests: o.chests };
   const res = buildFromPlan(bo, plan);
   // porta da entrada: a porta do térreo que fica na parede externa (a mais longe do centro)
   let door = null;

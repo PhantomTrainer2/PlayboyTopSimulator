@@ -26,7 +26,7 @@ const SYNC_MS = 80;
 // V7 (X2-fix): faróis dos carros usam um pool FIXO de spots (criado com a cena, intensidade 0 quando livre).
 // Nº de luzes do shader não depende de quantos carros existem; só os 2 carros ligados mais perto ganham luz real.
 const HL_POOL = 2;
-const TEMPLATE_KINDS = ['veh:sedan']; // V7 (X2-fix): modelos pré-aquecidos fora da cena (como o token-modelo)
+const TEMPLATE_KINDS = ['veh:sedan', 'veh:truck']; // W3: caminhão também (antes compilava 1 programa ao surgir) // V7 (X2-fix): modelos pré-aquecidos fora da cena (como o token-modelo)
 const DELAY = 0.13;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
 const _vel = new THREE.Vector3(), _lvel = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0), _off = new THREE.Vector3(), _cw = new THREE.Vector3();

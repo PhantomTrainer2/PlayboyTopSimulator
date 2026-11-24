@@ -1330,7 +1330,10 @@ export class SceneManager extends Emitter {
     // câmera) e o sol era redesenhado em ~metade dos quadros (medido 50%). Agora essa mudança espera 3 quadros; a
     // direção do sol e a garantia de período continuam como antes.
     const minGap = movers ? 3 : 1;
-    if ((sig !== this._sunSig && gap >= minGap) || (sunSig !== this._sunDirSig && (!run || gap >= 3)) || gap >= period) {
+    // W3: a posição do alvo oscila no último bit (±1e-15) a cada quadro (ajuste do OrbitControls), então a
+    // comparação exata marcava a sombra em todo quadro. Diferença abaixo de 1e-6 não muda nada visível.
+    const dirMoved = this._sunDirSig === undefined || Math.abs(sunSig - this._sunDirSig) > 1e-6;
+    if ((sig !== this._sunSig && gap >= minGap) || (dirMoved && (!run || gap >= 3)) || gap >= period) {
       this._sunSig = sig; this._sunDirSig = sunSig; this._sunLast = f;
       sh.needsUpdate = true;
     }

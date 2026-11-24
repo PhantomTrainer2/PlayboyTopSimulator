@@ -48,7 +48,7 @@ export default async ({ page, base, outDir }) => {
             const seed = SEED_BASE + (s0 + gi) * 13;
             const rr = noHat(C.normalize(C.randomRecipe(seed, { era: 'moderno' })));
             rr.hair.style = sid; rr.hair.color = hc; rr.hair.highlight = ''; rr.hair.neon = false;
-            rr.face.fv = 3; C.faceV2(rr, seed, null);
+            C.faceV2(rr, seed, null); rr.face.fv = 3; // faceV2 grava fv 2: o fv 3 tem que vir depois (w3)
             // o rosto e o corpo são iguais em todas as células de um mesmo estilo (só a cor muda)
             const rec = C.normalize(rr);
             const cv = I.renderFrame(rec, { dir: d, anim: 'idle', frame: 0, height: H });

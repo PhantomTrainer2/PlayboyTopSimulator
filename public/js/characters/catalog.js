@@ -917,9 +917,9 @@ export const FACE_PRESETS_V3 = [
   { id: 'sereno', label: 'Sereno', sex: 'any', shape: 'oval', jaw: 0.3, chin: 0.35, cheekbones: 0.55, hw: 0.96, fh: 0.98, eyes: 'deep', eyeSize: 0.34, eyeSpacing: 0.55, eyeTilt: 0.38, brows: 'straight', browAngle: 0.35, browThick: 0.3, nose: 'button', noseSize: 0.22, noseWidth: 0.62, mouth: 'small', mouthWidth: 0.3, lips: 0.7 },
 ];
 const PRESET_V3_BY_ID = Object.fromEntries(FACE_PRESETS_V3.map(p => [p.id, p]));
-/** Ajuste da mesa "Rostos novos (anime) em NPCs gerados" (room.settings.faceV3Npc; padrão ligado). Sem mesa carregada: ligado. */
+/** Ajuste da mesa "Rostos novos (anime) em NPCs gerados" (room.settings.faceV3Npc; padrão DESLIGADO; o mestre liga quando quiser). Sem mesa carregada: desligado. */
 export function npcFaceV3On() {
-  try { return globalThis.vtt?.store?.state?.settings?.faceV3Npc !== false; } catch { return true; }
+  try { return globalThis.vtt?.store?.state?.settings?.faceV3Npc === true; } catch { return false; }
 }
 /** Sorteia os traços do rosto fv 3 em rec (muta). Mesmo fluxo de faceV2 (não consome rnd() da receita). */
 export function faceV3(rec, seed, raceId = null, opts = {}) {

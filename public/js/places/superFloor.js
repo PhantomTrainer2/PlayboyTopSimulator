@@ -84,8 +84,11 @@ export function furnishSupermarket(ctx, h) {
   // 3) corredores de gôndolas: uma seção por corredor, numerados; cada corredor tem placa suspensa e placa da seção
   const z0 = i.z0 + 3.2, z1 = i.z1 - 4.2, span = z1 - z0;
   const rows = clamp(Math.floor(span / 2.1), 3, SUPER_SECTIONS.length);
-  // escolhe as seções espalhadas pela lista (se couberem menos corredores, todas as categorias continuam aparecendo)
-  const picked = Array.from({ length: rows }, (_, r) => SUPER_SECTIONS[rows === 1 ? 0 : Math.round(r * (SUPER_SECTIONS.length - 1) / (rows - 1))]);
+  // W3: com poucos corredores, ficam as seções mais importantes (ordem de prioridade) na ordem normal da lista;
+  // antes eram espalhadas pela lista e farmácia, congelados e brinquedos sumiam no médio.
+  const PRIO = ['drinks', 'pantry', 'snacks', 'meds', 'frozen', 'produce', 'bread', 'pet', 'elec', 'toy', 'beer', 'hygiene', 'bed', 'util'];
+  const keep = new Set(PRIO.slice(0, rows));
+  const picked = SUPER_SECTIONS.filter(s => keep.has(s.group));
   const xa = i.x0 + 2.4, xb = i.x1 - 3.4;
   const maxShelves = Math.max(2, Math.floor((xb - xa) / 3.2));
   for (let r = 0; r < rows; r++) {
