@@ -123,7 +123,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
 
   // ---------------------------------------------------------------- 5) acidente: notificação só para a dona; segurar → na roupa
   await bathCfg(page, { accChance: 100, holdRate: 40, answerS: 30 });
-  const gotP = await waitFor(P, `return document.querySelector('.bath-urge')?.style.display === '';`, 15000, 300);
+  // mesma razão: o sorteio do acidente é por tique (ver acima); 60 s em vez de 15 s
+  const gotP = await waitFor(P, `return document.querySelector('.bath-urge')?.style.display === '';`, 60000, 300);
   const gmSees = await ev(page, `return document.querySelector('.bath-urge')?.style.display === '';`);
   await P.screenshot({ path: `${outDir}/q-urge-player.png` });
   if (gotP) await P.locator('.bath-urge button', { hasText: 'Segurar' }).first().click();
@@ -139,7 +140,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   S.accident = { gotPlayer: gotP, gmSees, held: held.Leo, after: acc.Leo, puddles: F5.list.length - before5, ok: gotP && !gmSees && held.Leo.hold === 'pee' && acc.Leo.soiled === 'pee' && acc.Leo.bladder === 0 && F5.list.length > before5 };
   // fazer aqui: Bia com o intestino em 95% → pilha
   await setBars(page, [id.Bia], { bowel: 95 });
-  const got2 = await waitFor(P, `return document.querySelector('.bath-urge')?.style.display === '' && /nº 2/.test(document.querySelector('.bath-urge').textContent);`, 20000, 300);
+  // a notificação sorteia por minuto (accChance 100% ≈ 1 chance a cada ~9 s, por tique de 1 s): 60 s dá folga (erro ~0,1%)
+  const got2 = await waitFor(P, `return document.querySelector('.bath-urge')?.style.display === '' && /nº 2/.test(document.querySelector('.bath-urge').textContent);`, 60000, 300);
   if (got2) await P.locator('.bath-urge button', { hasText: 'Fazer aqui' }).first().click();
   await waitFor(page, `return window.vtt.store.entity('${id.Bia}').bath?.act?.k === 'poo';`, 8000);
   await sleep(1500);

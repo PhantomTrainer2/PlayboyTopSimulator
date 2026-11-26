@@ -3,7 +3,7 @@
 // (3) síntese renderizada OFFLINE (sem alto-falante no headless): cada parte tem energia (RMS > 0) e nenhum NaN;
 // (4) mestre grava intensidades pela sala: sound_int=0 apaga o som; holo_int=0.5 mostra ~metade dos hologramas;
 // valor inválido ('abc') é descartado; valor fora da faixa (5) vira 1; (5) sound=false desliga e zera o bar;
-// (6) a seção de Ajustes mostra 5 controles de intensidade. Ao fim, volta tudo ao padrão.
+// (6) a seção de Ajustes mostra 6 controles de intensidade (holo, air, steam, fog, sound e traffic; traffic entrou depois — ver cyberAtmos.js LEVEL). Ao fim, volta tudo ao padrão.
 // SIZE=medium SEED=4 Q=alta. pass = todos os passos acima.
 import { mainEval, joinAsGM } from '../lib.mjs';
 import { T_HELPERS } from './v5t_lib.mjs';
@@ -94,6 +94,6 @@ export default async ({ page, base, outDir, msgs }) => {
     && out.soundJunk === 0 && out.soundClamp === 1
     && out.holo0?.shown === 0 && out.holo1?.frac === 1 && out.holo05?.total > 0 && out.holo05.frac >= 0.25 && out.holo05.frac <= 0.75
     && (out.soundOff === null || (out.soundOff.gain ?? 0) < 0.05) && !(out.soundOff?.bars > 0)
-    && out.settingsUi?.ranges === 5 && errs.length === 0;
+    && out.settingsUi?.ranges === 7 && errs.length === 0;
   return out;
 };

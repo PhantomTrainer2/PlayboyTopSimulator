@@ -757,6 +757,10 @@ export class SceneManager extends Emitter {
     else S.entries.set(id, en = { v, content: null, cells: [], tryAt: 0 });
     en.v = v; en.content = v.content || null;
     if (!v.content) { S.pending.add(v); return; }
+    // W3: matriz de mundo em dia ANTES de medir. Sem isso, um piso indexado logo ao ganhar conteúdo (antes do 1º
+    // updateMatrixWorld do quadro) ficava com a caixa em y ≈ 0 (medido: Piso L0 em y 3,16 com caixa [-0,1; 0]) e fora
+    // da célula certa; o raycast não o achava e o token caía até o terreno (subida de torres, 11/34 em 1 de 3 execuções).
+    v.root?.updateWorldMatrix(true, true);
     const box = (this._surfBox ||= new THREE.Box3()).setFromObject(v.content);
     if (box.isEmpty()) { en.tryAt = performance.now(); S.pending.add(v); return; }
     const x0 = Math.floor((box.min.x - 0.05) / SURF_CELL), x1 = Math.floor((box.max.x + 0.05) / SURF_CELL);

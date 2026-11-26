@@ -2,7 +2,8 @@
 // (material emissivo, sem luz real) e um conjunto de academia (duas esteiras, banco e rack de anilhas). Cada objeto é
 // uma malha fundida com cor por vértice (CM) = 1 desenho; registrado em mods/places.js → registerPlaces.
 import * as THREE from 'three';
-import { PI, geo, glass, grp, CM, M, mat, std, glow, openAnimator, part, ctex, plane } from '../build/kit3d.js';
+import { PI, geo, glass, grp, CM, M, mat, std, glow, openAnimator, part, ctex, plane, box } from '../build/kit3d.js';
+import { signFont } from '../engine/signFonts.js';
 
 export const MALL_DEFS = {};
 const def = (id, d) => { MALL_DEFS[id] = d; };
@@ -89,6 +90,16 @@ def('menu-board', {
   build: p => {
     const w = Number(p.w) || 1.8, h = Number(p.h) || 1.2;
     const g = grp();
+    // título/itens editados pelo mestre (editor de letreiros, V5 53): UMA malha com a textura (como o de caixinhas, 1 desenho);
+    // sem texto, o quadro de cores de antes (CM, 1 desenho)
+    if (p.title || p.text) {
+      const title = String(p.title || 'Cardápio').slice(0, 24), tc = p.color || '#ffd23f', ff = signFont(p.font || '', 'serif');
+      const lines = String(p.text || '').replace(/\r/g, '').split('\n').filter(l => l.trim()).map(l => l.slice(0, 26)).slice(0, 4);
+      const key = `mallmenu:${w}x${h}:${title}:${lines.join('|')}:${ff}:${tc}`;
+      const tex = ctex(key, 384, 256, (c, tw, th) => { c.fillStyle = '#1b1b1b'; c.fillRect(0, 0, tw, th); c.fillStyle = tc; c.font = `bold 34px ${ff}`; c.textAlign = 'center'; c.fillText(title, tw / 2, 44, tw - 20); c.textAlign = 'left'; c.fillStyle = '#f1faee'; c.font = `26px ${ff}`; lines.forEach((l, i) => c.fillText('• ' + l, 24, 100 + i * 40, tw - 40)); });
+      M(g, box(w + 0.1, h + 0.1, 0.06), mat(key.replace('mallmenu:', 'mallmenum:'), () => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 })), 0, 0, 0);
+      return g;
+    }
     CM(g, 'pp-menuboard' + w + 'x' + h, (a, k) => {
       k.box(w + 0.1, h + 0.1, 0.06, '#1d1f22', 0, 0, 0);
       for (let i = 0; i < 4; i++) k.box(w * 0.7, 0.1, 0.02, ['#ffd23f', '#ff6b35', '#7bd389', '#ffffff'][i], -w * 0.08, h * 0.32 - i * h * 0.22, 0.04);

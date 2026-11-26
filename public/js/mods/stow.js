@@ -10,6 +10,7 @@ import { h } from '../ui/dom.js';
 import { holdable, consumableOf, propWeight } from '../actions/items.js';
 import { getPrimitive } from '../engine/primitives.js';
 import { invOf, placeItem, totalWeight, normItem } from '../inventory/model.js';
+import { isBookItem, looksLikeBook } from '../books/model.js';
 
 const MIME = 'application/x-vtt-held';
 const KEY = 'items.stow';
@@ -123,8 +124,10 @@ export function install(app) {
   });
 
   // "E — Pegar — vela · B guarda na mochila" (antes do rótulo do pacote de ações)
+  // livro/nota largado no chão: a tecla E lê (rótulo "Ler" do books.js) — este rótulo não pode disputar com ele
+  const bookDrop = e => e?.kind === 'prop' && e.inventory?.dropped && e.inventory.items?.length === 1 && (isBookItem(e.inventory.items[0]) || looksLikeBook(e.inventory.items[0]));
   app.interactLabelProviders?.unshift(e => {
-    if (e?.kind !== 'prop' || !holdable(app, e)) return null;
+    if (e?.kind !== 'prop' || !holdable(app, e) || bookDrop(e)) return null;
     const tok = acting(e.id);
     if (!tok || tok.held || tok.vehicleId || app.scenes.isDead?.(tok)) return null;
     const nm = (e.name || '').toLowerCase();

@@ -40,5 +40,8 @@ export default async ({ page, base, outDir }) => {
     const m = Array.isArray(list) ? list.find(x => /goblin/i.test(x.id || x.name)) || list[0] : null;
     return app.bestiary?.tokenFor?.(m?.id || 'goblin', [4, 0, 0]) || createEntity('token', { name: 'Goblin', position: [4, 0, 0] });`);
   await page.screenshot({ path: `${outDir}/tokenhitch.png` });
+  // PASS (critério explícito): em CADA criação de token medida, zero programas de shader novos, nenhum quadro lento
+  // (> 100 ms) depois da criação, e o token ficou visível. Sem 'pass' o regresso marcava sem-pass.
+  out.pass = [out.tok1, out.tok2, out.monster].every(s => s && s.newPrograms === 0 && s.slow === 0 && s.postMax <= 100 && s.visibleAt != null);
   return out;
 };

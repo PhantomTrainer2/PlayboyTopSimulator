@@ -13,8 +13,10 @@ export default async ({ page, base, outDir, msgs }) => {
   const info = await ev(`
     const C = await import('/js/characters/catalog.js');
     const I = await import('/js/characters/index.js');
-    const accs = ${JSON.stringify(process.env.ACC || '')}.split(',').filter(Boolean);
-    const pats = ${JSON.stringify(process.env.PAT || '')}.split(',').filter(Boolean);
+    // sem ACC nem PAT: um chapéu e uma bolsa reais do catálogo + uma estampa (padrão da folha)
+    const noneGiven = ${JSON.stringify(!process.env.ACC && !process.env.PAT)};
+    const accs = (noneGiven ? ['hat:cap', 'bag:shoulder'] : ${JSON.stringify(process.env.ACC || '')}.split(',')).filter(Boolean);
+    const pats = (noneGiven ? ['check'] : ${JSON.stringify(process.env.PAT || '')}.split(',')).filter(Boolean);
     const list = [];
     if (accs.length) accs.forEach((a, i) => {
       const [slot, id] = a.split(':');

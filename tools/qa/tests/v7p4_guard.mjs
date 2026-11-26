@@ -39,5 +39,6 @@ export default async ({ page, base }) => {
       && out.gatilhos.excecao.depois.escondidasSemLote === 0 && out.gatilhos.excecao.depois.lotadas === 0
       && out.gatilhos.quadroLongo.depois.escondidasSemLote === 0 && out.gatilhos.quadroLongo.depois.lotadas === 0;
     return out;`, 600000);
-  return r;
+  // mainEval devolve o envelope {ok, r, e}: o resultado do teste é r.r (ou o erro, se a página falhou)
+  return r.ok ? r.r : { error: r.e };
 };

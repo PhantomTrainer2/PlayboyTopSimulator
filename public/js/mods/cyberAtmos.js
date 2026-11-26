@@ -324,8 +324,8 @@ export function install(app) {
   app.settingsSections?.push({
     title: '🌃 Atmosfera cyberpunk (mestre)', gm: true,
     render(el) {
-      const ITEMS = [['on', 'Atmosfera toda'], ['holo', 'Hologramas e telões'], ['air', 'Drones, blimps e carros voando'], ['rail', 'Monotrilho elevado'], ['steam', 'Vapor de bueiros e chaminés'], ['rain', 'Chuva ácida colorida'], ['fog', 'Névoa por zona'], ['traffic', 'Tráfego de carros nas ruas'], ['sound', 'Sons: trânsito, sirenes, vozes, bares e zumbido']];
-      const LEVEL = { holo: 'Quantidade', air: 'Quantidade', steam: 'Quantidade', fog: 'Força da cor', sound: 'Volume', traffic: 'Densidade' };
+      const ITEMS = [['on', 'Atmosfera toda'], ['holo', 'Hologramas e telões'], ['air', 'Drones, blimps e carros voando'], ['rail', 'Monotrilho elevado'], ['steam', 'Vapor de bueiros e chaminés'], ['rain', 'Chuva ácida colorida'], ['fog', 'Névoa por zona'], ['traffic', 'Tráfego de carros nas ruas'], ['walk', 'Pedestres nas calçadas'], ['sound', 'Sons: trânsito, sirenes, vozes, bares e zumbido']];
+      const LEVEL = { holo: 'Quantidade', air: 'Quantidade', steam: 'Quantidade', fog: 'Força da cor', sound: 'Volume', traffic: 'Densidade', walk: 'Densidade' };
       for (const [k, label] of ITEMS) {
         const cb = document.createElement('input');
         cb.type = 'checkbox'; cb.checked = room()[k] !== false;
@@ -336,7 +336,7 @@ export function install(app) {
           const sl = document.createElement('input');
           sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5;
           // V7 (item 26): densidade do tráfego começa baixa (25%); as outras categorias seguem lvlOf (100% se não gravado)
-          sl.value = Math.round((k === 'traffic' ? (typeof room().traffic_int === 'number' ? room().traffic_int : 0.25) : lvlOf(k)) * 100);
+          sl.value = Math.round((k === 'traffic' ? (typeof room().traffic_int === 'number' ? room().traffic_int : 0.25) : k === 'walk' ? (typeof room().walk_int === 'number' ? room().walk_int : 0.2) : lvlOf(k)) * 100);
           sl.onchange = () => app.socket.request('room.settings', { changes: { ['cyberAtmos.' + k + '_int']: sl.value / 100 } }).catch(err => app.toast?.(err.message, 'error'));
           const sLab = document.createElement('label'); sLab.append('   ' + LEVEL[k] + ' ', sl);
           el.append(sLab, document.createElement('br'));

@@ -911,6 +911,8 @@ function genCityV5(o, R) {
   };
   // V7 (item 26): trechos de rua para o grafo do tráfego (o cyberpunk o converte; não vai para a cena)
   out.roadSegs = segs;
+  // V9 (W3): quadras finais (depois do filtro 'gone'), para os anéis das calçadas dos pedestres (themeCity.js)
+  out.blocks = blocks.map(b => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 }));
   if (horror) silentScene(out.scene, o); // V7 (T, 21): névoa clara de dia com cinzas (ou noite), pela semente
   return out;
 }
@@ -1306,6 +1308,13 @@ function genVillageV5(o, R) {
     // altura de cada prédio (groupId → platô): cerca e quintal dele ficam relativos ao platô, não ao chão
     const yhOf = new Map();
     for (const p of built) if (p.res?.groupId) yhOf.set(p.res.groupId, p.yh ?? 0);
+    // V8 W2-C (3): o mausoléu do cemitério é uma casa (casa-*) fora de yhOf: é feito no nível 0 e sem platô, então as
+    // paredes térreas ficam no ar ou enterradas, e porta e janelas ficam em 0. Cada parede, porta e janela assenta no
+    // terreno do próprio ponto médio (não no mínimo), para ficar sobre a parede que a hospeda.
+    for (const e of ents) {
+      if (!['wall', 'door', 'window'].includes(e.kind) || !e.a || !e.b || !e.groupId || !e.groupId.startsWith('casa-') || yhOf.has(e.groupId) || (e.bottom || 0) > 0.6) continue;
+      e.bottom = r3(rel.at((e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2));
+    }
     for (const e of ents) {
       if (e.kind === 'terrain' || e.kind === 'water' || !e.position) continue;
       const [x, , z] = e.position;

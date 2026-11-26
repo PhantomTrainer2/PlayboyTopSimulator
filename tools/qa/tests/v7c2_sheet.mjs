@@ -15,7 +15,8 @@ export default async ({ page, base, outDir, msgs }) => {
     const I = await import('/js/characters/index.js');
     const ALL = ${JSON.stringify(!!process.env.ALL)};
     const want = ${JSON.stringify(process.env.SETS || '')}.split(',').filter(Boolean);
-    const sets = ALL ? C.OUTFIT_SETS.map(s => s.id) : want;
+    // sem SETS nem ALL: primeiros N conjuntos (N=8 por padrão), para o teste rodar sem variável nenhuma
+    const sets = ALL ? C.OUTFIT_SETS.map(s => s.id) : (want.length ? want : C.OUTFIT_SETS.slice(0, ${+(process.env.N || 8)}).map(s => s.id));
     const list = [];
     sets.forEach((id, i) => {
       const base = C.randomRecipe(300 + i * 11, { base: i % 3 === 1 ? 'fem' : 'masc', era: 'moderno' });

@@ -98,9 +98,9 @@ export function install(app) {
   function sync(view, changes = null) {
     const e = view.e;
     const has = !!(e?.hact || e?.hscene || (e?.rig && HANGING.has(e.rig.m)));
-    if (!has) { if (view._hx) drop(view); return; }
-    const fresh = !view._hx;
-    const H = view._hx || (view._hx = { cacheT: -9, partners: [], ok: false, lastU: -1, sfxT: 2 + Math.random() * 4, w: null, f0: e.facing || 0, phys: null, rope: null, pushT: 0, lifted: false });
+    if (!has) { if (view._hxScn) drop(view); return; }
+    const fresh = !view._hxScn;
+    const H = view._hxScn || (view._hxScn = { cacheT: -9, partners: [], ok: false, lastU: -1, sfxT: 2 + Math.random() * 4, w: null, f0: e.facing || 0, phys: null, rope: null, pushT: 0, lifted: false });
     H.cacheT = -9; // refaz os parceiros
     if (!e.hact || e.hact.k !== 'wander') { if (H.w) { view.e.facing = H.f0; H.w = null; } }
     // o facing local muda na torção da corda / no vai e volta: a referência só muda quando o servidor manda outro
@@ -109,12 +109,12 @@ export function install(app) {
     views.add(view);
   }
   function drop(view) {
-    const H = view._hx;
+    const H = view._hxScn;
     if (!H) return;
     removeRope(view, H);
     if (H.phys || H.lifted) { view.anim.position.set(0, 0, 0); view.anim.quaternion.identity(); }
     if (H.phys || H.w) view.e.facing = H.f0;
-    view._hx = null;
+    view._hxScn = null;
     views.delete(view);
   }
 
@@ -181,7 +181,7 @@ export function install(app) {
 
   // ---------------------------------------------------------------- animação (boneco/PNG)
   function animFor(view, e) {
-    const H = view._hx;
+    const H = view._hxScn;
     if (!H) return null;
     const o = H.ao || (H.ao = { anim: '', t: null });
     if (e.hscene && !isDeadPose(e)) {
@@ -232,7 +232,7 @@ export function install(app) {
 
   // ---------------------------------------------------------------- física do pendurado
   function physOf(view) {
-    const H = view._hx;
+    const H = view._hxScn;
     if (!H.phys) {
       const s = hashStr(view.e.id || 'x');
       H.phys = { th: [((s % 100) / 100 - 0.5) * 0.12, (((s >> 7) % 100) / 100 - 0.5) * 0.12], w: [0, 0], tw: ((s >> 3) % 100) / 100 * 0.6 - 0.3, tv: 0.15, last: null };
@@ -240,7 +240,7 @@ export function install(app) {
     return H.phys;
   }
   function impulse(view, dx, dz, s = 1) {
-    if (!view?._hx || !view.e.rig || !HANGING.has(view.e.rig.m)) return;
+    if (!view?._hxScn || !view.e.rig || !HANGING.has(view.e.rig.m)) return;
     const P = physOf(view), l = Math.hypot(dx, dz) || 1, L = Math.max(0.8, (view.e.rig.l || 1) + 0.9);
     P.w[0] += dx / l * s * 1.6 / L; P.w[1] += dz / l * s * 1.6 / L;
     P.tv += (Math.random() - 0.5) * s * 1.2;
@@ -389,11 +389,11 @@ export function install(app) {
       if (view.e?.hact || view.e?.hscene || view.e?.rig) sync(view);
     },
     update(view, e, changes) {
-      if (!changes) { if (e?.hact || e?.hscene || e?.rig || view._hx) sync(view); return; }
+      if (!changes) { if (e?.hact || e?.hscene || e?.rig || view._hxScn) sync(view); return; }
       if ('hact' in changes || 'hscene' in changes || 'rig' in changes || 'pose' in changes || 'facing' in changes || Object.keys(changes).some(k => /^(hact|hscene|rig)\./.test(k))) sync(view, changes);
     },
     tick(view, dt, t0, camera) {
-      const H = view._hx;
+      const H = view._hxScn;
       if (!H) return;
       const e = view.e, t = performance.now() / 1000;
       camera.getWorldPosition(camPos);

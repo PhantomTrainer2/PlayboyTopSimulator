@@ -42,6 +42,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
       sleep: ms => new Promise(r => setTimeout(r, ms)),
       tok: ${JSON.stringify(TOK)},
       async go(x, z, face) { const st = window.vtt.store; await st.moveToken(this.tok, [x, 0.02, z], face ?? 0); await this.sleep(350); },
+      /** Anda até o ponto como o cliente real (repete o pedido enquanto a posição não chega): o servidor limita a
+       *  distância por segundo dos jogadores (server/mods/moveLimit.js) e um único token.move longo pode ser cortado. */
+      async walk(x, z, face) { const st = window.vtt.store; for (let i = 0; i < 24; i++) { await st.moveToken(this.tok, [x, 0.02, z], face ?? 0); await this.sleep(500); const p = st.entity(this.tok)?.position; if (p && Math.hypot(p[0] - x, p[2] - z) < 0.3) return i + 1; } return -1; },
       /** Posição na tela (canvas) de um ponto do mundo. */
       screen(p) { const app = window.vtt; const v = app.engine.camera.position.clone().set(p[0], p[1], p[2]); const s = app.engine.toScreen(v); const r = app.engine.canvas.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y, visible: s.visible }; },
       cam(px, py, pz, tx, ty, tz) { const app = window.vtt; app.cameras.setMode('orbit'); app.engine.camera.position.set(px, py, pz); app.cameras.controls.target.set(tx, ty, tz); app.cameras.controls.update(); },
@@ -68,7 +71,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const pressE = async (lv) => {
     const fx = Math.sin(lv.ry), fz = Math.cos(lv.ry);
     const sx = lv.pos[0] + fx * 1.05, sz = lv.pos[2] + fz * 1.05;
-    await mainEval(pp, `await __p.go(${sx}, ${sz}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(700); return document.querySelector('.tp-hint')?.textContent;`);
+    const walked = await mainEval(pp, `const n = await __p.walk(${sx}, ${sz}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(700); return n;`, 120000);
+    out.walks = [...(out.walks || []), walked.r];
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.style.display !== 'none' ? document.querySelector('.tp-hint')?.textContent : null;`);
     await pp.keyboard.press('KeyE');
     await pp.waitForTimeout(700);
@@ -141,7 +145,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   ok('pular na placa de longe (teleporte) não pisa', tele.P.progress === 0 && tele.pieces.find(p => p.id === first.id).state === 'up', { progress: tele.P.progress });
   for (const idx of PL.P.solution) {
     const p = plates.find(q => q.idx === idx);
-    await mainEval(pp, `await __p.go(${p.pos[0] + 0.85}, ${p.pos[2] + 0.85}, 0); await __p.go(${p.pos[0]}, ${p.pos[2]}, 0); await __p.sleep(300); return 1;`);
+    await mainEval(pp, `await __p.walk(${p.pos[0] + 0.85}, ${p.pos[2] + 0.85}, 0); const n = await __p.walk(${p.pos[0]}, ${p.pos[2]}, 0); await __p.sleep(300); return n;`, 120000);
   }
   await pp.waitForTimeout(700);
   const plS = await solved(PL.id), plDoor = await doorState(PL.door);

@@ -160,6 +160,20 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
   Mestre, em ⚙️ Ajustes → 🌃 Atmosfera cyberpunk:
   • Em mapas de cidade cyberpunk, "Tráfego de carros nas ruas" liga ou desliga
     os carros andando, e a "Densidade" define quantos aparecem.
+  • "Pedestres nas calçadas" liga ou desliga as pessoas andando nas calçadas
+    (só visual: não bloqueiam carros, não são atropeladas e não têm ficha).
+    Vem ligado, com densidade de 20%; a "Densidade" define quantas aparecem (no máximo 60).
+
+  Campo de flores (só o MESTRE):
+  • Clique com o botão direito no chão, onde quer o campo, e escolha
+    "🌸 Campo de flores aqui…".
+  • Escolha o formato: Retângulo, Redondo (círculo; a largura é o diâmetro) ou
+    Oval (elipse). Depois largura, profundidade, densidade (flores por m²) e cor.
+  • O diálogo mostra quantas flores vão nascer. Cada campo tem no máximo
+    4000 flores, mesmo se for muito grande.
+  • Para mudar depois, selecione o campo e ajuste no painel de propriedades
+    (formato, paleta, largura, profundidade, densidade).
+  • O campo não tem colisão e não faz sombra. Jogadores não conseguem criar.
 
   Mapas e personagens de guerra:
   • Gerador de mapas: o tipo "Campo de guerra" (pequeno, médio ou grande).
@@ -169,6 +183,16 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
   • Vem DESLIGADO. Só o MESTRE liga isso, quando quiser, nas configurações da
     mesa (⚙️ Ajustes). Desligado, os NPCs gerados novos usam o rosto clássico.
     Fichas e mapas já salvos não mudam.
+
+  Converter os NPCs de uma cena para o rosto clássico (só o MESTRE):
+  • Em ⚙️ Ajustes, abra "🎭 Rostos dos NPCs (anime → clássico)" e clique em
+    "Converter NPCs desta cena para o rosto clássico".
+  • Aparece uma pergunta com quantos NPCs vão mudar. Confirme para aplicar.
+  • Só mudam os NPCs da cena que têm rosto anime. Personagens de jogador,
+    modelos 3D e NPCs que já têm rosto clássico ficam como estão.
+  • O corpo, a roupa, o cabelo e a cor continuam iguais; só o rosto muda.
+  • Dá para desfazer com Ctrl+Z (e refazer com Ctrl+Y). A mudança fica salva
+    na mesa, então quem entrar depois também vê o rosto clássico.
 
   Modelo 3D pronto (.glb) para personagens:
   • Só o MESTRE pode importar um arquivo .glb (até 25 MB), pelo botão

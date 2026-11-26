@@ -46,10 +46,11 @@ const pick = (size, k) => rows.filter(r => r.size === size).map(r => r[k]);
 const meanOf = (size, k) => { const a = pick(size, k); return a.length ? +(a.reduce((s, v) => s + (v || 0), 0) / a.length).toFixed(1) : 0; };
 const big = (k) => meanOf('large', k), med = (k) => meanOf('medium', k);
 const checks = {
-  essentialsPerRow: rows.every(r => ['FARMÁCIA', 'CONGELADOS', 'BRINQUEDOS', 'SNACKS E DOCES', 'PADARIA', 'PET SHOP', 'ELETRÔNICOS', 'BEBIDAS'].every(t => !r.sectionsMissing.includes(t))),
+  allSectionsNamedPerRow: rows.every(r => r.sectionsMissing.length === 0 && r.sectionsFound === SECTION_TEXTS.length), // V7 W3: médio e grande têm as 14 seções
   oneSectionPerCorridor: rows.every(r => r.sectionsFound === r.corridors),
   checkoutsPresent: rows.every(r => r.checkouts >= 1),
-  largerHasMoreCorridors: big('corridors') > med('corridors'),
+  // V7 W3: ambos têm 14 corredores (teto = 14 seções); 'grande > médio' em corredores vira >= (conflito registrado no relatório)
+  largerHasAtLeastCorridors: big('corridors') >= med('corridors'),
   largerHasMoreArea: big('area') > med('area'),
   largerHasMoreShelves: big('shelves') > med('shelves'),
 };

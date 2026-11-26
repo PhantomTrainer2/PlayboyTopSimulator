@@ -19,7 +19,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await mainEval(pp, V_HELPERS + 'return 1;');
   const pev = async (code, t = 60000) => { const r = await mainEval(pp, code, t); if (!r.ok) throw new Error(r.e); return r.r; };
 
-  R.gen = await ev(`await __f.clear(); const m = await __f.gen('village', {}); await __f.sleep(5000); return Object.keys(vtt.store.scene.entities).length;`, 180000);
+  // lotes de 60 (não 300): cada pedido 'entity.create' tem o limite de 15 s do socket da app; uma vila grande em lotes
+  // de 300 estourava 'Tempo esgotado' (socket.js request) nesta máquina. Mesmo conteúdo, pedidos menores.
+  R.gen = await ev(`await __f.clear(); const { generateMap } = await import('/js/engine/generators.js'); await import('/js/build/establishments.js'); await import('/js/build/church.js'); const m = generateMap('village', {}); for (let i = 0; i < m.entities.length; i += 60) await vtt.store.createEntities(m.entities.slice(i, i + 60)); await __f.sleep(5000); return Object.keys(vtt.store.scene.entities).length;`, 300000);
 
   // ---------------------------------------------------------------- entrar (F4)
   await page.mouse.move(700, 400);
@@ -46,7 +48,15 @@ export default async ({ page, browser, base, outDir, msgs }) => {
       await __v.sleep(500); out.light = r.ids[0]; out.lightCreated = true;
     }
     const door = ents.find(e => e.kind === 'door');
-    const veh = ents.find(e => e.interact?.type === 'vehicle');
+    let veh = ents.find(e => e.interact?.type === 'vehicle');
+    if (!veh) {
+      // a vila gerada nem sempre traz veículo/montaria (a semente muda): põe uma carroça (tem animal de tração,
+      // por isso o formulário mostra "Animal") numa clareira perto da árvore
+      const t = vtt.store.entity(out.tree);
+      const { vehicleEntity } = await import('/js/engine/generators.js');
+      const r = await vtt.store.createEntities([vehicleEntity('cart', [t.position[0] - 3, 0, t.position[2] + 3], 0, {})]);
+      await __v.sleep(500); veh = vtt.store.entity(r.ids[0]); out.vehCreated = true;
+    }
     const fire = ents.find(e => e.interact?.type === 'fire');
     const token = ents.find(e => e.kind === 'token');
     return { ...out, door: door?.id, veh: veh?.id, fire: fire?.id, token: token?.id };
@@ -84,12 +94,19 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   ok('move_alt_height', up.after[1] > up.before[1] + 0.2, up);
 
   // ---------------------------------------------------------------- girar / redimensionar (botões do Editor com o mouse + teclas)
+  let selDiag = null;
   async function selectByClick(id) {
     await ev(`__v.look(vtt.store.entity(${JSON.stringify(id)})); await __v.frames(8); return 1;`);
     await page.waitForTimeout(250);
     const s = await ev(`return await __v.screenOf(${JSON.stringify(id)});`);
+    // diagnóstico: posição viva da entidade, o que o pick acerta no ponto do clique e o que ficou selecionado
+    const pre = await ev(`const e = vtt.store.entity(${JSON.stringify(id)}); return { pos: e?.position ?? null, a: e?.a ?? null, kind: e?.kind };`);
     await page.mouse.click(s.x, s.y);
     await page.waitForTimeout(500);
+    const post = await ev(`const r = vtt.interaction.dom.getBoundingClientRect(); const T3 = await import('three');
+      const hit = vtt.creative.pick(new T3.Vector2(((${s.x} - r.left) / r.width) * 2 - 1, -((${s.y} - r.top) / r.height) * 2 + 1), { full: true });
+      return { sel: [...vtt.interaction.selected], hit: hit ? { id: hit.id, kind: hit.kind } : null };`);
+    selDiag = { screen: s, pre, ...post };
     return ev(`return vtt.interaction.selected.has(${JSON.stringify(id)});`);
   }
   async function clickEditorBtn(title) {
@@ -98,6 +115,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     await page.waitForTimeout(600);
   }
   const rs = {};
+  // o passo move_light pode deixar a luz atrás de outro objeto (a vila muda com a semente: uma porta, depois a copa de
+  // outra árvore ficaram na frente da luz e recebem o clique). Devolve a luz para o lado do prop, que já é clicável.
+  R.lightMoved = await ev(`const t = vtt.store.entity(${JSON.stringify(T.prop)}); await vtt.store.updateEntity(${JSON.stringify(T.light)}, { position: [t.position[0] + 2, 2.4, t.position[2] + 2] }); await __v.frames(4); return vtt.store.entity(${JSON.stringify(T.light)}).position;`);
   for (const k of ['prop', 'wall', 'tree', 'light']) {
     const id = T[k];
     const selOk = await selectByClick(id);
@@ -114,7 +134,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     await page.waitForTimeout(700);
     const b2 = await ev(`return JSON.parse(JSON.stringify(vtt.store.entity(${JSON.stringify(id)})));`);
     const keysBack = b0.a ? Math.abs(Math.hypot(b2.b[0] - b2.a[0], b2.b[1] - b2.a[1]) - Math.hypot(b0.b[0] - b0.a[0], b0.b[1] - b0.a[1])) < 0.05 : (k === 'light' ? Math.abs((b2.distance || 8) - (b0.distance || 8)) < 0.1 : Math.abs((b2.rotation?.[1] || 0) - (b0.rotation?.[1] || 0)) < 0.01);
-    rs[k] = { selOk, rotated, scaled, keysBack };
+    rs[k] = { selOk, rotated, scaled, keysBack, ...(selOk ? {} : { diag: selDiag }) };
     ok('rotscale_' + k, selOk && rotated && scaled && keysBack, rs[k]);
   }
   await shot('rotscale_tree');

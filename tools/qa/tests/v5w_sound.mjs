@@ -72,16 +72,21 @@ export default async ({ page, base, outDir, msgs }) => {
     const d = app.horror.PRESETS.find(x => x.id === 'acougueiro').design;
     const [id] = await app.horror.spawn(d, { position: [10, 0, 10], select: false });
     await new Promise(r => setTimeout(r, 2500));
+    const spawnDiag = { isH: app.horror.isHorror(st.scene.entities[id]), hasMedia: !!st.scene.entities[id]?.media?.recipe?.horror, hx: !!app.scenes.view(id)?._hx, viewKeys: Object.keys(app.scenes.view(id) || {}).filter(k => /hx|horror|addon|tick/i.test(k)) };
     const keys = []; const orig = app.audio.playRendered.bind(app.audio);
     app.audio.playRendered = (k, ...a) => { keys.push(k); return orig(k, ...a); };
     const tl = []; const t0 = performance.now();
-    for (let i = 1; i <= 16; i++) { await st.updateEntity(id, { position: [10, 0, 10 + i * 0.4], facing: Math.PI / 2 }); await new Promise(r => setTimeout(r, 250)); }
+    window.__hxProbeView = app.scenes.view(id); const hxTrace = [];
+    for (let i = 1; i <= 16; i++) { await st.updateEntity(id, { position: [10, 0, 10 + i * 0.4], facing: Math.PI / 2 }); await new Promise(r => setTimeout(r, 250)); const vv = app.scenes.view(id); hxTrace.push([i, !!vv?._hx, vv === window.__hxProbeView, app.horror.isHorror(st.scene.entities[id]), !!st.scene.entities[id]?.media?.recipe?.horror]); }
+    spawnDiag.hxTrace = hxTrace;
     const moving = keys.slice(); keys.length = 0;
     await new Promise(r => setTimeout(r, 2500));
     const still = keys.slice();
     app.audio.playRendered = orig;
     const count = (l, k) => l.filter(x => x === 'terror:' + k).length;
-    return { id, stomp: count(moving, 'stomp'), chain: count(moving, 'chain'), stillSteps: count(still, 'stomp') + count(still, 'chain'), anim: app.scenes.view(id)?.custom?.controller?.curAnim };`, 90000);
+    const vw = app.scenes.view(id); const uniq = l => l.reduce((m, k) => (m[k] = (m[k] || 0) + 1, m), {});
+    return { id, stomp: count(moving, 'stomp'), chain: count(moving, 'chain'), stillSteps: count(still, 'stomp') + count(still, 'chain'), anim: vw?.custom?.controller?.curAnim,
+      diag: { spawnDiag, keysMoving: uniq(moving), keysStill: uniq(still), listener: app.audio?._listenerPos, cam: app.engine.camera.position.toArray().map(v => +v.toFixed(2)), disp: vw?.displayPos ? [vw.displayPos.x, vw.displayPos.z].map(v => +v.toFixed(2)) : null, speed: vw?._hx ? +vw._hx.speed.toFixed(3) : null, hxLast: vw?._hx?.last ? [vw._hx.last.x, vw._hx.last.z].map(v => +v.toFixed(2)) : null, hasHx: !!vw?._hx, audioState: app.audio?.ctx?.state, gateStomp: app.audio?.sfxHook ? app.audio.sfxHook('terror', 'stomp', { position: [10, 0.3, 14], volume: 1 }) : 'nohook', ctxOk: !!app.audio?.ctx, moveLog: st.__dbg || null } };`, 90000);
   await look(page, [10, 0, 16.4], { yaw: 30, dist: 6, height: 1.6, wait: 1500 });
   await page.screenshot({ path: `${outDir}/w_chain_drag.png` });
   ok('Açougueiro andando: pisadas e corrente a cada passada; parado não', drag.stomp >= 3 && drag.chain >= 3 && drag.stillSteps === 0, drag);

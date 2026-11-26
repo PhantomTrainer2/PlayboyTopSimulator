@@ -10,7 +10,7 @@ import {
 } from '../engine/generators.js';
 import { Folk, cityTree as tree, cityItem as item, cityLight as light, fenceLine } from './city.js';
 import { jpHouse, themeNpc as npc, shopItem as it, wallMany, warmLight } from './themes.js';
-import { generateEstablishment } from './establishments.js';
+import { generateEstablishment, fuseDecorSets } from './establishments.js';
 import { createEntity } from '../shared/entities.js';
 import { randomRecipe, applyOutfit, normalize } from '../characters/catalog.js';
 import { uid } from '../core/util.js';
@@ -576,7 +576,10 @@ function genFeudalV6(o, R) {
   B.note(0, half - 3, { name: 'Entrada', title: 'Vila de ' + R.pick(['Kiyomizu', 'Hanamura', 'Takeshima', 'Kurokawa', 'Shirakawa', 'Tsumago']), text: 'Pétalas de cerejeira caem sobre a estrada de terra. Ao norte, os torii levam ao santuário; no cruzamento, a feira; nos arredores, os arrozais.', icon: '⛩️', hidden: false });
   const S = size + 16;
   return {
-    entities: ents,
+    // W3 (geradores): as almofadas (sem colisor, sem id de assento) de cada casa viram UM conjunto fundido por construção
+    // e andar. Feito DEPOIS de sentar as famílias (seatAtLowTables lê as almofadas pela posição); mesas baixas e tudo que
+    // tem colisor ficam como entidades próprias.
+    entities: fuseDecorSets(ents),
     scene: {
       name: 'Japão feudal',
       // V7 (V4): preset "manhã com neblina" (o.morning): sol baixo, neblina branca e densa perto do chão

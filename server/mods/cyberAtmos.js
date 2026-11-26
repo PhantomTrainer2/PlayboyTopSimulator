@@ -2,8 +2,9 @@
 // O 'room.settings' já exige mestre (requireGM); aqui só se aceitam as chaves conhecidas: booleanos (<cat>) e
 // intensidades 0..1 (<cat>_int, número; fora disso a chave é descartada).
 // V7 (item 26): 'traffic' = tráfego de carros (liga/desliga; densidade em traffic_int, 0..1; mestre)
-const KEYS = ['on', 'holo', 'air', 'rail', 'steam', 'rain', 'fog', 'sound', 'traffic'];
-const LEVEL_KEYS = ['holo', 'air', 'steam', 'fog', 'sound', 'traffic'];
+// V9 (W3): 'walk' = pedestres visuais nas calçadas (cliente: public/js/mods/cyberPedestrians.js); densidade em walk_int
+const KEYS = ['on', 'holo', 'air', 'rail', 'steam', 'rain', 'fog', 'sound', 'traffic', 'walk'];
+const LEVEL_KEYS = ['holo', 'air', 'steam', 'fog', 'sound', 'traffic', 'walk'];
 
 export function register(api) {
   const { handlers } = api;

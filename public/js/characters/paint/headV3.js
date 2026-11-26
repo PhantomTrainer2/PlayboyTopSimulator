@@ -4,16 +4,16 @@
 // mouthWidth, lips), sardas (freckles) e marcas (marks). O perfil da cabeça é denso e suave, sem caixa nem "sino".
 // Sombra: cel em 2 tons com a área iluminada em elipse (borda curva, sem faixa diagonal).
 // fv 1 e fv 2 não passam por aqui (pixel-idênticos).
-import { clamp, lerp, rgba, mix } from './util.js';
+import { clamp, lerp, rgba, mix, lum } from './util.js';
 import { toonFacialHair } from './toonFace.js'; // barba/bigode (mesmo gancho do fv 2; só age com hair.facial)
 
 const NL = 26; // níveis do perfil denso (suavidade)
 
 // Formas de rosto: multiplicadores de mandíbula, queixo, maçã e altura (y).
 const SHAPE_V3 = {
-  oval: {}, round: { cheek: 1.06, y: 0.97 }, square: { jaw: 1.14, chin: 1.1 }, heart: { jaw: 0.8, chin: 0.8, cheek: 1.05 },
-  long: { y: 1.1 }, diamond: { cheek: 1.12, jaw: 0.78, chin: 0.86 }, triangle: { jaw: 1.22, cheek: 0.92 },
-  pear: { jaw: 1.2, cheek: 0.9, chin: 1.05 }, vshape: { jaw: 0.72, chin: 0.66, cheek: 1.02 },
+  oval: {}, round: { cheek: 1.06, y: 0.97 }, square: { jaw: 1.14, chin: 1.1 }, heart: { jaw: 0.88, chin: 0.88, cheek: 1.05 },
+  long: { y: 1.1 }, diamond: { cheek: 1.12, jaw: 0.86, chin: 0.9 }, triangle: { jaw: 1.22, cheek: 0.92 },
+  pear: { jaw: 1.2, cheek: 0.9, chin: 1.05 }, vshape: { jaw: 0.84, chin: 0.8, cheek: 1.02 },
 };
 // Olhos: abertura (open), tamanho (r), inclinação extra (tilt), pálpebra caída (hood), pálpebra achatada (flat), fundo (inset).
 const EYE_V3 = {
@@ -42,8 +42,8 @@ const MOUTH_V3 = {
 export function headLevelsV3(D, f) {
   const fs = D.fs;
   const sh = SHAPE_V3[f.shape] || {};
-  const jaw = fs.jaw * (0.7 + 0.5 * (f.jaw ?? 0.5)) * (sh.jaw || 1);
-  const chin = fs.chin * (0.6 + 0.7 * (f.chin ?? 0.5)) * (sh.chin || 1);
+  const jaw = fs.jaw * (0.8 + 0.4 * (f.jaw ?? 0.5)) * (sh.jaw || 1); // W3: queixo/mandíbula menos afunilados (rostos saíam triangulares)
+  const chin = fs.chin * (0.8 + 0.5 * (f.chin ?? 0.5)) * (sh.chin || 1);
   const cheek = fs.cheek * (0.95 + 0.1 * (f.cheekbones ?? 0.5)) * (sh.cheek || 1);
   const ys = (f.fh ?? 1) * (sh.y || 1), hs = f.hw ?? 1;
   const out = [];
@@ -51,7 +51,9 @@ export function headLevelsV3(D, f) {
     const t = i / NL;              // 0 topo → 1 queixo
     const y = lerp(0.5, -0.5, t) * ys;
     // hw: elipse no topo, largura máxima nas maçãs, afunila suave para a mandíbula e o queixo
-    const top = Math.sqrt(Math.max(0, 1 - Math.pow((0.46 - t) / 0.5, 2))); // 0 no topo, ~1 no meio
+    // W3: acima das maçãs a elipse de antes; abaixo, superelipse (expoente 3): queixo mais largo e redondo, sem virar triângulo
+    const top = t <= 0.46 ? Math.sqrt(Math.max(0, 1 - Math.pow((0.46 - t) / 0.5, 2)))
+      : Math.pow(Math.max(0, 1 - Math.pow((t - 0.46) / 0.52, 3)), 1 / 3);
     const below = clamp((t - 0.45) / 0.55, 0, 1);
     const taper = lerp(cheek, lerp(jaw, chin, below), Math.pow(below, 1.1));
     const hw = (0.2 + 0.8 * top) * (0.55 + 0.45 * Math.min(1, taper)) * Math.max(0.6, taper) * hs;
@@ -286,7 +288,19 @@ export function drawFaceV3(S, HC, f, E) {
   // do desenho desce o necessário; pTop/pBot não mudam. Em cabeça grande o piso não age (diff 0).
   const lipFloor = S.toon && f.fv === 3 && !(S.detail > 0) ? Math.max(0, 2.4 * px - (pBot.y - pTop.y)) : 0;
   const pBotD = { x: pBot.x, y: pBot.y + lipFloor };
-  if (pL.vis > 0.15 || pR.vis > 0.15) {
+  // V8 w4 (toon fv 3, baixo detalhe = LOD 128/256 no token): a boca vira um traço de tom de lábio com espessura mínima em px.
+  // Nessa altura o contorno de tinta cobria o preenchimento e a boca sumia (sobretudo na pele escura). Com detalhe (448 px) nada muda.
+  const lowMouth = S.toon && f.fv === 3 && !(S.detail > 0);
+  if (lowMouth) {
+    if (pL.vis > 0.15 || pR.vis > 0.15) {
+      // pele clara: lábio mais escuro que o lábio base; pele escura: lábio mais claro (o escuro some na pele escura)
+      const tone = lum(S.skin) < 0.42 ? mix(lipCol, '#ffffff', 0.3) : mix(lipCol, '#3a1418', 0.45);
+      const yc = (pTop.y + pBotD.y) / 2, cy = 2 * yc - (pL.y + pR.y) / 2; // a curva passa pelo meio da boca
+      ctx.strokeStyle = tone; ctx.lineWidth = Math.max(1.8 * px, Math.abs(pR.x - pL.x) * 0.14); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(pL.x, pL.y); ctx.quadraticCurveTo(pTop.x, cy, pR.x, pR.y); ctx.stroke();
+      if (open > 0.05) { ctx.fillStyle = '#5a1f2a'; ctx.beginPath(); ctx.ellipse(pBot.x, (pTop.y + pBot.y) / 2, Math.abs(pR.x - pL.x) * 0.3, Math.abs(pTop.y - pBot.y) * 0.4 + px, 0, 0, Math.PI * 2); ctx.fill(); }
+    }
+  } else if (pL.vis > 0.15 || pR.vis > 0.15) {
     ctx.fillStyle = lipCol;
     ctx.beginPath();
     ctx.moveTo(pL.x, pL.y);

@@ -44,5 +44,8 @@ export default async ({ page, base, outDir }) => {
   out.truck = await spawn('caminhão', `G.vehicleEntity('truck', [6, 0, -4], 0, {})`);
   out.prop = await spawn('objeto (tocha)', `createEntity('prop', { name: 'Tocha', primitive: 'torch', position: [1, 0, -2] })`);
   await page.screenshot({ path: `${outDir}/spawnhitch.png` });
+  // PASS (critério explícito): em CADA criação medida, zero programas de shader novos, nenhum quadro lento
+  // (> 100 ms) depois da criação, e o objeto ficou visível. Sem 'pass' o regresso marcava sem-pass.
+  out.pass = [out.car1, out.car2, out.truck, out.prop].every(s => s && s.newPrograms === 0 && s.slow === 0 && s.postMax <= 100 && s.visibleAt != null);
   return out;
 };

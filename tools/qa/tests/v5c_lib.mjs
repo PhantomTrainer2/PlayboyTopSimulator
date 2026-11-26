@@ -23,7 +23,7 @@ const REVERT = {
   ],
   'engine/sceneManager.js': [
     { cut: ['    // direção quantizada: o sol andando com o relógio não refaz a cada quadro. Com o relógio correndo', '    const r2 = (sc.right * 1.2) ** 2'], repl: '    const q = v => Math.round(v * 500) / 500; // direção quantizada: o sol andando com o relógio não refaz a cada quadro\n    const dl = Math.hypot(sp.x - tp.x, sp.y - tp.y, sp.z - tp.z) || 1;\n    let sig = q((sp.x - tp.x) / dl) * 7.1 + q((sp.y - tp.y) / dl) * 13.3 + q((sp.z - tp.z) / dl) * 3.7 + tp.x * 1.9 + tp.z * 5.3 + sc.right * 11.7;\n' },
-    ['    const gap = f - (this._sunLast || 0);\n    if (sig !== this._sunSig || (sunSig !== this._sunDirSig && (!run || gap >= 3)) || gap >= period) {\n      this._sunSig = sig; this._sunDirSig = sunSig; this._sunLast = f;', '    if (sig !== this._sunSig || f - (this._sunLast || 0) >= period) {\n      this._sunSig = sig; this._sunLast = f;'],
+    { cut: ['    const gap = f - (this._sunLast || 0);', '      sh.needsUpdate = true;'], repl: '    if (sig !== this._sunSig || f - (this._sunLast || 0) >= period) {\n      this._sunSig = sig; this._sunLast = f;\n' },
   ],
   'engine/particles.js': [
     { cut: ['    // pisca devagar e suave (acende/apaga em ~2 s)', '  petals: `'], repl: '    float blink = smoothstep(0.3, 1.0, sin(uTime * (1.0 + aSeed.w * 2.0) + aSeed.x * 30.0));\n    psize = 0.045 * uScale;\n    col = vec4(uColor * 6.0 * blink, blink * edgeFade(wp));`,\n' },

@@ -7,6 +7,7 @@
 // Prints: s-blood-mid.png, s-blood-mid2.png, s-blood-top.png, s-blood-wall.png, s-blood-wall-late.png, s-blood-shot.png
 import { joinAsGM } from '../lib.mjs';
 import { ev, arena, look, sleep, decals } from './v5r_lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 
 export default async ({ page, base, outDir, msgs }) => {
   const out = {};
@@ -22,6 +23,9 @@ export default async ({ page, base, outDir, msgs }) => {
   const I = S.ids;
   await ev(page, `await window.vtt.arms.equip(${JSON.stringify(I.Espadachim)}, 'tpl:espada'); await window.vtt.arms.equip(${JSON.stringify(I.Atirador)}, 'tpl:pistola'); return 1;`);
   await sleep(3500);
+  // K6 (como os outros testes de efeito): espera o aquecimento de shaders ASSENTAR antes de contar programas;
+  // sem isso o 1º golpe ainda compilava shaders do aquecimento (3 a 12 programas novos, sorteio de quando o aquecimento termina)
+  out.wait = await settleWarm(page);
   const progs = () => ev(page, `return window.vtt.engine.renderer.info.programs.length;`);
   // amostra as gotas no ar: quantas, direção média (XZ) e alongamento
   const sample = () => ev(page, `

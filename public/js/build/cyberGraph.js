@@ -92,3 +92,19 @@ export function buildCyberGraph(segs) {
     edges: outEdges.map(e => [e.f, e.t, r2(e.x0), r2(e.z0), r2(e.ux), r2(e.uz), r2(e.len), e.axis === 'x' ? 0 : 1, e.av ? 1 : 0]),
   };
 }
+
+// V9 (W3, pedestres): anéis das calçadas, para os pedestres visuais do cliente (public/js/mods/cyberPedestrians.js).
+// Entrada: as quadras do mapa (city.js: { x0, x1, z0, z1 }, já sem as quadras 'gone'). Saída: um retângulo
+// [x0, z0, x1, z1] por quadra, inset de 1,5 m da borda da quadra (dentro da calçada de 3 m, longe da pista e dos
+// postes das esquinas). Quadra sem trecho útil (lados < 1 m depois do inset) não tem anel. Puro: sem aleatoriedade.
+export const WALK_INSET = 1.5;
+export function buildCyberWalks(blocks) {
+  const out = [];
+  for (const b of blocks || []) {
+    if (!b || ![b.x0, b.x1, b.z0, b.z1].every(Number.isFinite)) continue;
+    const x0 = b.x0 + WALK_INSET, x1 = b.x1 - WALK_INSET, z0 = b.z0 + WALK_INSET, z1 = b.z1 - WALK_INSET;
+    if (x1 - x0 < 1 || z1 - z0 < 1) continue;
+    out.push([r2(x0), r2(z0), r2(x1), r2(z1)]);
+  }
+  return out;
+}

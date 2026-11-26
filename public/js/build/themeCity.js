@@ -19,7 +19,7 @@ import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import './themeFeudal.js'; // Japão feudal (vila)
 import './cyberTowers.js'; // V7 (U, 2): arranha-céu barato (uma malha por prédio)
-import { buildCyberGraph } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
+import { buildCyberGraph, buildCyberWalks } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
 import { cyberLotGarage } from './garage.js'; // V8 (w2E2): oficina cyber de lote, versão enxuta ('cy-garage' abaixo)
@@ -635,6 +635,8 @@ function genCyberV6(o, R) {
   // W2-D: estações do metrô depois de todo o mapa (não muda o que já foi sorteado)
   res.entities.push(...stationsAfter(res.entities, res.roadSegs, o.seed, { small: 0, medium: 1, large: 2 }[o.size] ?? 1));
   s.traffic = buildCyberGraph(res.roadSegs); delete res.roadSegs;
+  // V9 (W3): anéis das calçadas para os pedestres visuais (só números; o servidor ignora; mapas antigos não têm)
+  s.traffic.walks = buildCyberWalks(res.blocks); delete res.blocks;
   // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom com limiar baixo (néon sem luz branca)
   s.environment = { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
     // V7 (U-atmosfera2): cor da névoa por quadrante (ciano/magenta/verde/laranja, sem custo extra) e cor da chuva ácida (só tinge a gota)

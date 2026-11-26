@@ -596,7 +596,7 @@ function genButcher(o, R) {
 function genMarket(o, R, big) {
   // V7 (W1e, 28): supermercado avulso (fora da cidade) fica maior: pequeno 36×28, médio 44×34, grande 50×40 m
   const huge = big && !o.place; // o lote da cidade (o.place) mantém o tamanho antigo (cabe no quarteirão)
-  const W = big ? SZ(o, huge ? [36, 44, 50] : [24, 27, 33]) : SZ(o, [12, 13.5, 15]), D = big ? SZ(o, huge ? [28, 34, 40] : [19.5, 22.5, 25.5]) : SZ(o, [10.5, 12, 13.5]);
+  const W = big ? SZ(o, huge ? [36, 44, 50] : [24, 27, 33]) : SZ(o, [12, 13.5, 15]), D = big ? SZ(o, huge ? [28, 44, 48] : [19.5, 22.5, 25.5]) : SZ(o, [10.5, 12, 13.5]);
   // V7 (32/28): mercadinho de esquina e supermercado têm salões próprios (o do shopping segue o market-floor antigo)
   const modern = STYLE(o) === 'modern';
   const front = !modern ? 'market-floor' : big ? 'supermarket-floor' : 'corner-store';

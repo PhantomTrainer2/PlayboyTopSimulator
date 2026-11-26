@@ -3,7 +3,7 @@
 // 2) Distinção a 64 px (frente): share de pares com HASH diferente da imagem >= MIN_SHARE (0,95). Informativo: pares com
 //    diferença média de luminância > LIM (0,002) e mediana (a métrica de v8w2_G_distinct, com LIM 0,05, dá 0 até no fv 2).
 // 3) normalize: fv 3 preserva preset, hw/fh, eyeTilt/browAngle; fv 1 não ganha campos de fv 3; fv 2 inalterado.
-// 4) NPCs: randomRecipe sem opts segue o ajuste da mesa (room.settings.faceV3Npc); desligado = fv 2 como antes.
+// 4) NPCs: randomRecipe sem opts segue o ajuste da mesa (room.settings.faceV3Npc2); desligado = fv 2 como antes.
 // 5) Criador: receita nova = fv 3 (chip "Anime (novo)" ativo); ficha fv 1 abre com "Rosto clássico"; fv 2 abre com
 //    "Clássico"; fv 3 reabre como fv 3 (ao editar, o fv salvo não muda).
 // node run.mjs http://localhost:3795 tests/v8w2_G10c_presets.mjs out/v8w2_G10c
@@ -64,9 +64,9 @@ export default async ({ page, base, msgs }) => {
     const n1 = C.normalize({ face: { fv: 1, eyeTilt: 0.9, preset: 'durao' } });
     const n2 = C.normalize({ face: { fv: 2, preset: 'durao', eyeTilt: 0.9 } });
     const rt = C.normalize(JSON.parse(JSON.stringify(n3)));
-    const st = app.store.state.settings; const had = st.faceV3Npc;
-    st.faceV3Npc = false; const npcOff = C.randomRecipe(555).face.fv; st.faceV3Npc = true; const npcOn = C.randomRecipe(555).face.fv; const cre = C.randomRecipe(555, { face: 3 }).face.fv;
-    if (had === undefined) delete st.faceV3Npc; else st.faceV3Npc = had;
+    const st = app.store.state.settings; const had = st.faceV3Npc2;
+    st.faceV3Npc2 = false; const npcOff = C.randomRecipe(555).face.fv; st.faceV3Npc2 = true; const npcOn = C.randomRecipe(555).face.fv; const cre = C.randomRecipe(555, { face: 3 }).face.fv;
+    if (had === undefined) delete st.faceV3Npc2; else st.faceV3Npc2 = had;
     return { fv3: n3.face.fv, preset3: n3.face.preset, tilt3: n3.face.eyeTilt, roundTrip: JSON.stringify(rt.face) === JSON.stringify(n3.face), fv1: n1.face.fv, fv1Tilt: n1.face.eyeTilt ?? null, fv2: n2.face.fv, fv2Tilt: n2.face.eyeTilt ?? null, npcOff, npcOn, creatorFv: cre };
   `);
   out.compat.pass = out.compat.fv3 === 3 && out.compat.preset3 === 'durao' && out.compat.roundTrip && out.compat.fv1 === 1 && out.compat.fv1Tilt === null && out.compat.fv2 === 2 && out.compat.fv2Tilt === null && out.compat.npcOff === 2 && out.compat.npcOn === 3 && out.compat.creatorFv === 3;

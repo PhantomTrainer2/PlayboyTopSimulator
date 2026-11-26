@@ -12,8 +12,9 @@
 //  - Colisão com token: se o carro ainda estiver rápido (> 3 m/s) quando chega ao token, o token leva dano (mesma
 //    regra do cliente: round(impacto × 1,5), 'destr.hurt' para o anfitrião de automação, ou PV direto sem anfitrião) e o
 //    carro para por 2 s. Um token só leva uma batida a cada 2 s.
-//  - Voadores: poucos carros em corredores altos (acima dos prédios), só visuais; param se houver token na frente
-//    na mesma altura (não atravessam tokens).
+//  - Voadores: poucos carros em corredores altos (acima dos prédios), só visuais. Desviam de torres (sobem acima do
+//    topo da que cruzam), param se houver token na frente na mesma altura (não atravessam tokens) e se houver outro
+//    voador à frente ou cruzando. Modelo e cor são escolhidos entre os menos usados da cena (vizinhos variam).
 //  - Ajustes do mestre (room.state.settings.cyberAtmos): 'traffic' (liga/desliga, padrão ligado) e 'traffic_int'
 //    (densidade 0..1, padrão 0,25). Desligado: manda um quadro vazio e limpa a cena.
 //  - Medição: 'traffic.stats' (mestre) devolve o custo médio e máximo do tick em ms.
@@ -197,6 +198,16 @@ export function register(api) {
     const pt = (px, pz, qx, qz, rx, rz) => { const vx = qx - px, vz = qz - pz, l2 = vx * vx + vz * vz || 1; const t = Math.max(0, Math.min(1, ((rx - px) * vx + (rz - pz) * vz) / l2)); return Math.hypot(px + vx * t - rx, pz + vz * t - rz); };
     return Math.min(pt(ax, az, bx, bz, cx, cz), pt(ax, az, bx, bz, dx, dz), pt(cx, cz, dx, dz, ax, az), pt(cx, cz, dx, dz, bx, bz));
   }
+  /** Variedade dos voadores: sorteia entre os índices (modelo ou cor) menos usados pelos voadores da cena, para que
+   *  dois voadores vizinhos só repitam o tipo/cor quando não há mais nenhum livre (KIND_N = 7, COLOR_N = 12). */
+  function pickVariant(list, key, n) {
+    const used = new Array(n).fill(0);
+    for (const f of list) used[f[key]]++;
+    const least = Math.min(...used);
+    const pool = [];
+    for (let i = 0; i < n; i++) if (used[i] === least) pool.push(i);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
   /** Novo voador: corredor sorteado que não passa de FLY_CEIL; o carro voa acima da torre mais alta do corredor. */
   function spawnFly(st) {
     const b = st.bounds;
@@ -210,7 +221,7 @@ export function register(api) {
       // distância é geométrica, então os carros voadores nunca se encontram mesmo com paradas e cruzamentos
       if (st.fly.some(g => Math.abs(g.alt - alt) <= 4 && segDist(x0, z0, x0 + ux * L, z0 + uz * L, g.x0, g.z0, g.x0 + g.ux * g.L, g.z0 + g.uz * g.L) < FLY_SEP)) continue;
       const n = newId(st);
-      st.fly.push({ id: 'fy' + n, n, x0, z0, ux, uz, L, s: 0, v: rnd(12, 18), alt, kind: Math.floor(Math.random() * KIND_N), color: Math.floor(Math.random() * COLOR_N), hold: false, flyWait: 0, x: x0, z: z0 });
+      st.fly.push({ id: 'fy' + n, n, x0, z0, ux, uz, L, s: 0, v: rnd(12, 18), alt, kind: pickVariant(st.fly, 'kind', KIND_N), color: pickVariant(st.fly, 'color', COLOR_N), hold: false, flyWait: 0, x: x0, z: z0 });
       return true;
     }
     return false;
@@ -416,7 +427,9 @@ export function register(api) {
     if (st.cars.length < want && now >= st.spawnT) { const fast = st.cars.length < want / 2; if (spawnCar(st, g, room)) st.spawnT = now + (fast ? 300 : 700); else st.spawnT = now + 300; }
     if (st.fly.length < wantFly && now >= st.flyT) { spawnFly(st); st.flyT = now + 1500; }
     // índice por aresta deste quadro
-    st.byEdge = Array.from({ length: g.E }, () => []);
+    // (listas reaproveitadas: um quadro não aloca E arrays novos, o que pesava no coletor de lixo)
+    if (!st.byEdge) st.byEdge = Array.from({ length: g.E }, () => []);
+    else for (let i = 0; i < g.E; i++) st.byEdge[i].length = 0;
     for (const c of st.cars) if (!c.gone) st.byEdge[c.e].push(c);
     if (st.cars.length || st.fly.length) fillBuffers(st);
     const tS = process.hrtime.bigint();

@@ -18,17 +18,31 @@ export default async ({ page, base, outDir, msgs }) => {
     await f.sleep(5000);
     const E = Object.values(st.scene.entities);
     const boards = E.filter(e => e.primitive === 'pack:chalkboard'), desks = E.filter(e => e.primitive === 'pack:school-desk');
-    let bad = 0;
+    // Sala de artes (school-art) e de música (school-music) têm carteiras SEM lousa de propósito (cavalete e piano).
+    // Só conta como "carteira de sala de aula" a que tem uma lousa a até 9 m; as demais são sala de artes/música e
+    // não entram no critério de orientação. Conta-se à parte para conferir que existem.
+    let bad = 0, semLousa = 0, comLousa = 0, otherRoom = 0; const badList = [];
+    const walls = E.filter(e => e.kind === 'wall' && e.a && e.b);
     for (const d of desks) {
-      let b = null, bd = 1e9; for (const x of boards) { const k = Math.hypot(x.position[0] - d.position[0], x.position[2] - d.position[2]); if (k < bd) { bd = k; b = x; } }
+      // W3 (geradores): a lousa só vale se estiver no MESMO andar (y): a sala de artes/música do andar de cima (y=3)
+      // não tem lousa própria e, sem este filtro, era pareada com a lousa do térreo (y=0,02) a <9 m, sem parede no meio.
+      let b = null, bd = 1e9; for (const x of boards) { if (Math.abs(x.position[1] - d.position[1]) > 1.5) continue; const k = Math.hypot(x.position[0] - d.position[0], x.position[2] - d.position[2]); if (k < bd) { bd = k; b = x; } }
+      if (bd > 9) { semLousa++; continue; }
+      // a lousa só vale se estiver na MESMA sala: uma parede entre a carteira e a lousa indica sala vizinha (sem lousa)
+      const cross = walls.some(w => { const ax = w.a[0], az = w.a[1], bx = w.b[0], bz = w.b[1]; const px = d.position[0], pz = d.position[2], qx = b.position[0], qz = b.position[2];
+        const o1 = (qx - px) * (az - pz) - (qz - pz) * (ax - px), o2 = (qx - px) * (bz - pz) - (qz - pz) * (bx - px);
+        const o3 = (bx - ax) * (pz - az) - (bz - az) * (px - ax), o4 = (bx - ax) * (qz - az) - (bz - az) * (qx - ax);
+        return o1 * o2 < 0 && o3 * o4 < 0; });
+      if (cross) { otherRoom++; continue; }
+      comLousa++;
       const r = d.rotation[1], look = [-Math.sin(r), -Math.cos(r)], v = [b.position[0] - d.position[0], b.position[2] - d.position[2]], l = Math.hypot(...v);
-      if ((look[0] * v[0] + look[1] * v[1]) / l < 0.3) bad++;
+      if ((look[0] * v[0] + look[1] * v[1]) / l < 0.3) { bad++; badList.push({ d: [+d.position[0].toFixed(2), +d.position[2].toFixed(2)], r: +r.toFixed(3), b: [+b.position[0].toFixed(2), +b.position[2].toFixed(2)], dist: +l.toFixed(2), dot: +((look[0] * v[0] + look[1] * v[1]) / l).toFixed(2), tags: [d.estab, d.room, d.zone, d.group, d.parent].filter(Boolean).map(String) }); }
     }
     const b0 = boards[0];
     const fx = Math.sin(b0.rotation[1]), fz = Math.cos(b0.rotation[1]);
     f.cam(b0.position[0] + fx * 9, 9, b0.position[2] + fz * 9 + 0.01, b0.position[0] + fx * 3.5, 0, b0.position[2] + fz * 3.5);
     await f.frames(40);
-    return { boards: boards.length, desks: desks.length, bad };`, 120000)).r;
+    return { boards: boards.length, desks: desks.length, comLousa, semLousa, otherRoom, walls: walls.length, bad, badList: badList.slice(0, 30), boardsAt: boards.map(x => [+x.position[0].toFixed(2), +x.position[2].toFixed(2), +x.rotation[1].toFixed(3)]) };`, 120000)).r;
   await shot('v5f_school');
 
   // ---------------- 56: cidade com veículos de verdade + conversão de veículos antigos
@@ -151,7 +165,7 @@ export default async ({ page, base, outDir, msgs }) => {
   await shot('v5f_fires_catalog');
 
   out.errors = msgs.filter(m => /pageerror|\[error\]/i.test(m)).slice(0, 12);
-  out.pass = !!(out.school?.desks > 10 && out.school.bad === 0 && out.school.boards >= 2
+  out.pass = !!(out.school?.desks > 10 && out.school.bad === 0 && out.school.comLousa > 0 && out.school.boards >= 2
     && out.city?.veh >= 3 && out.city.legacy === 0 && out.city.converted?.startsWith('veh:sedan') && !out.city.inCatalog?.length && out.city.built >= 3
     && out.drive?.inside && out.drive.engine
     && out.church_modern?.pews >= 10 && out.church_modern.altar >= 1 && out.church_modern.tower && out.church_modern.glass >= 4 && out.church_medieval?.priest === 1

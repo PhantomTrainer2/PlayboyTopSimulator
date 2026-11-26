@@ -4,6 +4,7 @@
 import { getPrimitive } from '../engine/primitives.js';
 import { TREE_SPECIES, TREE_SEASONS, TREE_LIFE, FRUITS } from '../engine/nature.js';
 import { getPath } from '../core/util.js';
+import { FF_SHAPES, FF_PALETTE_LABELS } from '../build/flowerField.js';
 
 // rótulos em português das chaves mais comuns (o resto aparece com o nome da chave)
 const LABELS = {
@@ -30,6 +31,9 @@ const PARAM_ENUMS = [
   { key: 'fruit', when: TREE, options: () => [['', '🚫 Sem frutas'], ...Object.entries(FRUITS).map(([id, f]) => [id, f.label])] },
   { key: 'kind', when: p => p === 'pack:bush', options: () => [['auto', '🔄 Pelo id (variado)'], ['deciduous', '🍂 Caducifólio (floresce)'], ['evergreen', '🌲 Perene']] },
   { key: 'mode', when: p => p === 'wind-zone', options: () => [['add', '💨 Sopra'], ['calm', '🛡️ Calmaria (abrigo)']] },
+  // W3: campo de flores do mestre (build/flowerField.js)
+  { key: 'shape', when: p => p === 'flowerfield', options: () => opts(FF_SHAPES) },
+  { key: 'palette', when: p => p === 'flowerfield', options: () => opts(FF_PALETTE_LABELS) },
 ];
 // parâmetros que não fazem sentido editar à mão (dados internos de crescimento/estado)
 const SKIP_PARAMS = new Set(['planted']);

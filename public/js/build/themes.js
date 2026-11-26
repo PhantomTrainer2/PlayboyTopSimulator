@@ -67,10 +67,21 @@ function panels(ctx, color = null) {
 const T = (type, def) => registerRoomType(type, def);
 const registerRoomTypeHas = type => !!ROOM_TYPES[type];
 const tatamiFloor = ctx => { const i = ctx.F.inner; ctx.F.deco('tatami', (i.x0 + i.x1) / 2, (i.z0 + i.z1) / 2, 0, { params: { w: r3(i.x1 - i.x0 - 0.1), d: r3(i.z1 - i.z0 - 0.1) } }); };
+// V8 (feudal): a mesa baixa vai ao centro; se a porta (folga) ocupa o centro, procura o primeiro lugar livre (reserva a caixa)
+const lowTableSpot = F => {
+  const i = F.inner, cx = (i.x0 + i.x1) / 2, cz = (i.z0 + i.z1) / 2;
+  if (F.fits({ x0: cx - 0.8, x1: cx + 0.8, z0: cz - 1.05, z1: cz + 1.05 })) return null; // centro livre: caminho de sempre (tableSet/centerSpot)
+  for (let z = i.z0 + 1.05; z <= i.z1 - 1.05; z += 0.25) for (let x = i.x0 + 0.8; x <= i.x1 - 0.8; x += 0.25) {
+    const box = { x0: x - 0.8, x1: x + 0.8, z0: z - 1.05, z1: z + 1.05 };
+    if (F.fits(box)) return { x, z, rot: 0, box: F.reserve(box) };
+  }
+  return null;
+};
 T('washitsu', { label: 'Washitsu (sala de tatame)', hub: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
   const { F, R } = ctx;
   tatamiFloor(ctx);
-  F.tableSet('low-table', 'floor-cushion', 4, null, { tableTop: 0.37, food: R.chance(0.6) ? ['food-tea'] : [], seatParams: { color: R.pick(['#7a1f24', '#2f5d8c', '#3a5a40']) } });
+  const lowAt = lowTableSpot(F); // mesa de canto (centro bloqueado): 2 almofadas, para não inflar o mapa
+  F.tableSet('low-table', 'floor-cushion', lowAt ? 2 : 4, lowAt, { tableTop: 0.37, food: R.chance(0.6) ? ['food-tea'] : [], seatParams: { color: R.pick(['#7a1f24', '#2f5d8c', '#3a5a40']) } });
   wallMany(F, R.shuffle(['tansu', 'byobu', 'andon', 'bonsai', R.chance(0.5) ? 'katana-rack' : 'komodaru']), 4);
   const s = F.wallSpot(1.0, 0.35, false, ['back', 'left', 'right']); if (s) F.deco('kamidana', s.x, s.z, s.rot, {});
 }, lights: ctx => { ctx.F.deco('andon', ctx.F.inner.x0 + 0.4, ctx.F.inner.z0 + 0.4, 0, {}); warmLight(ctx, 1, { name: 'Andon', y: 1.2, intensity: 2.2 }); } });
