@@ -37,8 +37,8 @@ function furnishBakery(ctx) {
   }
   F.wallItem('brick-oven', { sides: ['left', 'right', 'front'] });
   F.wallItem('product-shelf', { sides: ['left', 'right'], params: { group: 'snacks', color: '#8e5a2b' } });
-  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 6 : 4, color: '#8e5a2b', chair: '#f4e7c8', food: ['food-bread', 'food-cake', 'food-croissant', 'food-coffee-latte'] });
-  seatDiners(ctx, tabs, { max: 3 });
+  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#8e5a2b', chair: '#f4e7c8', food: ['food-bread', 'food-cake', 'food-croissant', 'food-coffee-latte'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 8 : 4 }); // W4: ~65% das cadeiras (antes 3)
   F.wallItem('potted-plant');
 }
 
@@ -54,8 +54,8 @@ function furnishPizza(ctx) {
   }
   const oven = F.wallItem('brick-oven', { sides: ['back', 'left', 'right'] });
   if (oven) { const [fx, fz] = fwd(oven.rot); npc(ctx, oven.x + fx * 1.1, oven.z + fz * 1.1, oven.rot + Math.PI, `Pizzaiolo ${pick(R, NAMES)}`, 'cook'); }
-  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 6 : 4, color: '#8e1d22', chair: '#f1efe9', food: ['food-pizza', 'food-wine', 'food-pizza', 'food-beer'] });
-  seatDiners(ctx, tabs, { max: 5 });
+  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#8e1d22', chair: '#f1efe9', food: ['food-pizza', 'food-wine', 'food-pizza', 'food-beer'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 10 : 5 }); // W4: ~65% das cadeiras (antes 5)
   F.wallItem('potted-plant');
 }
 
@@ -81,8 +81,8 @@ function furnishFast(ctx) {
   }
   const grill = F.wallItem('grill-plate', { sides: ['left', 'right', 'back'] });
   if (grill) { const [gx, gz] = fwd(grill.rot); npc(ctx, grill.x + gx * 1.0, grill.z + gz * 1.0, grill.rot + Math.PI, `Chapeiro ${pick(R, NAMES)}`, 'cook'); }
-  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 6 : 4, color: '#c0352d', chair: '#f4f1ea', food: ['food-burger', 'food-steak', 'food-milkshake', 'food-burger'] });
-  seatDiners(ctx, tabs, { max: 4 });
+  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#c0352d', chair: '#f4f1ea', food: ['food-burger', 'food-steak', 'food-milkshake', 'food-burger'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 8 : 4 }); // W4: ~65% das cadeiras (antes 4)
 }
 
 const T = (type, def) => registerRoomType(type, def);

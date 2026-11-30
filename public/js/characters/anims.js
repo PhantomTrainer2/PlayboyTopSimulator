@@ -308,10 +308,10 @@ A.jump = { frames: 10, fps: 20, loop: false, hold: true, ik: true, pose: (t, c) 
   if (t < 0.45) return keysIK(t / 0.45, [
     [0, {}],
     [0.6, { root: { y: -0.1, pitch: 0.14 }, spine: { pitch: 0.32 }, head: { pitch: -0.25 }, ...both({ pitch: -0.55, roll: 0.12, elbow: 0.35, curl: 0.35 }) }, 'out'],
-    [1, { root: { y: 0.02, pitch: -0.02 }, spine: { pitch: 0.02 }, head: { pitch: -0.12 }, feet: { L: ft(0.058, 0.0, -0.75, 0), R: ft(-0.058, -0.03, -0.75, 0) }, ...both({ pitch: 1.6, roll: 0.25, elbow: 0.3, hand: 'open' }) }, 'in'],
+    [1, { root: { y: 0.02, pitch: -0.02 }, spine: { pitch: 0.02 }, head: { pitch: -0.12 }, feet: { L: ft(0.058, 0.0, -0.75, 0), R: ft(-0.058, -0.03, -0.75, 0) }, ...both({ pitch: 2.35, roll: 0.45, elbow: 0.35, hand: 'open' }) /* W4 (14): braços para o alto no voo (antes esticados à frente, 'zumbi') */ }, 'in'],
   ], c);
   return keys((t - 0.45) / 0.55, [
-    [0, { root: { y: 0.02 }, spine: { pitch: 0.02 }, head: { pitch: -0.12 }, legL: { pitch: 0.05, knee: 0.08, foot: -0.75, toe: 0 }, legR: { pitch: -0.08, knee: 0.1, foot: -0.75 }, ...both({ pitch: 1.6, roll: 0.25, elbow: 0.3, hand: 'open' }), lift: 0.03 }],
+    [0, { root: { y: 0.02 }, spine: { pitch: 0.02 }, head: { pitch: -0.12 }, legL: { pitch: 0.05, knee: 0.08, foot: -0.75, toe: 0 }, legR: { pitch: -0.08, knee: 0.1, foot: -0.75 }, ...both({ pitch: 2.35, roll: 0.45, elbow: 0.35, hand: 'open' }) /* W4 (14): braços para o alto no voo (antes esticados à frente, 'zumbi') */, lift: 0.03 }],
     [1, { spine: { pitch: 0.08 }, head: { pitch: -0.05 }, legL: { pitch: 0.55, knee: 1.0, foot: -0.15 }, legR: { pitch: 0.2, knee: 0.75, foot: -0.3 }, armL: { pitch: 0.25, roll: 1.25, elbow: 0.75, twist: 0.6, hand: 'open', curl: 0.15 }, armR: { pitch: 0.2, roll: 1.3, elbow: 0.8, twist: 0.6, hand: 'open', curl: 0.15 }, lift: 0.07, hairLift: 0.35 }, 'out'],
   ]);
 }, face: t => ({ mouth: t > 0.4 ? 0.15 : 0 }) };
@@ -340,25 +340,7 @@ A.death = { frames: 14, fps: 14, loop: false, hold: true, falls: true, pose: t =
 ]), face: t => ({ expr: t < 0.6 ? 'pain' : 'dead' }) };
 // ataques (pés plantados, base afastada)
 const STANCE = { feet: { L: ft(0.07, 0.08), R: ft(-0.07, -0.1, -0.2) } };
-A.attack_slash = { frames: 12, fps: 20, loop: false, contact: 0.45, ik: true, pose: (t, c) => keysIK(t, [
-  [0, STANCE], [0.3, { ...STANCE, root: { yaw: 0.3, y: -0.03 }, spine: { yaw: 0.45, pitch: 0.05 }, armR: { pitch: 0.9, roll: 1.25, elbow: 1.2, twist: -0.4, hand: 'grip' }, armL: { pitch: 0.5, roll: 0.3, elbow: 0.8, curl: 0.5 } }, 'out'],
-  [0.45, { feet: { L: ft(0.07, 0.14), R: ft(-0.07, -0.12, -0.35) }, root: { yaw: -0.3, y: -0.06 }, spine: { yaw: -0.55, pitch: 0.12 }, armR: { pitch: 1.45, roll: -0.35, elbow: 0.15, twist: 0.3, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.5, hand: 'open' }, hairSwing: 0.5, cloth: 0.8 }, 'in'],
-  [0.62, { feet: { L: ft(0.07, 0.14), R: ft(-0.07, -0.12, -0.35) }, root: { yaw: -0.35, y: -0.06 }, spine: { yaw: -0.6, pitch: 0.14 }, armR: { pitch: 1.1, roll: -0.55, elbow: 0.2, twist: 0.3, hand: 'grip' }, armL: { pitch: 0.2, roll: 0.5, elbow: 0.5, hand: 'open' } }, 'out'],
-  [1, {}, 'inOut'],
-], c), face: () => ({ expr: 'angry', mouth: 0.3 }) };
-A.attack = A.attack_slash;
-A.attack_thrust = { frames: 12, fps: 22, loop: false, contact: 0.42, ik: true, pose: (t, c) => keysIK(t, [
-  [0, STANCE], [0.3, { ...STANCE, root: { y: -0.04 }, spine: { yaw: 0.35, pitch: -0.05 }, armR: { pitch: 0.35, elbow: 1.9, twist: 0.2, hand: 'grip' }, armL: { pitch: 0.7, elbow: 0.6, roll: 0.25 } }, 'out'],
-  [0.45, { feet: { L: ft(0.07, 0.24), R: ft(-0.07, -0.16, -0.45) }, root: { z: 0.06, y: -0.07 }, spine: { yaw: -0.25, pitch: 0.28 }, armR: { pitch: 1.55, elbow: 0.02, twist: 0.1, hand: 'grip' }, armL: { pitch: -0.4, roll: 0.35, elbow: 0.4, hand: 'open' }, cloth: 0.7 }, 'in'],
-  [0.65, { feet: { L: ft(0.07, 0.24), R: ft(-0.07, -0.16, -0.45) }, root: { z: 0.06, y: -0.07 }, spine: { yaw: -0.25, pitch: 0.28 }, armR: { pitch: 1.5, elbow: 0.05, hand: 'grip' }, armL: { pitch: -0.4, roll: 0.35, elbow: 0.4, hand: 'open' } }],
-  [1, {}, 'inOut'],
-], c), face: () => ({ expr: 'angry', mouth: 0.35 }) };
-A.attack_overhead = { frames: 14, fps: 18, loop: false, contact: 0.55, ik: true, pose: (t, c) => keysIK(t, [
-  [0, STANCE], [0.38, { ...STANCE, spine: { pitch: -0.2 }, head: { pitch: -0.1 }, armR: { pitch: 2.7, roll: 0.15, elbow: 0.9, hand: 'grip' }, armL: { pitch: 2.5, roll: 0.05, elbow: 1.0, hand: 'grip' }, hairLift: 0.3 }, 'out'],
-  [0.55, { feet: { L: ft(0.08, 0.18), R: ft(-0.07, -0.14, -0.3) }, root: { y: -0.1, pitch: 0.1 }, spine: { pitch: 0.4 }, head: { pitch: 0.1 }, armR: { pitch: 0.75, elbow: 0.1, hand: 'grip' }, armL: { pitch: 0.65, elbow: 0.2, hand: 'grip' }, hairSwing: 0.3, cloth: 1 }, 'in'],
-  [0.72, { feet: { L: ft(0.08, 0.18), R: ft(-0.07, -0.14, -0.3) }, root: { y: -0.1, pitch: 0.1 }, spine: { pitch: 0.38 }, armR: { pitch: 0.6, elbow: 0.15, hand: 'grip' }, armL: { pitch: 0.55, elbow: 0.25, hand: 'grip' } }],
-  [1, {}, 'inOut'],
-], c), face: () => ({ expr: 'angry', mouth: 0.5 }) };
+// W4 (44): attack_slash / attack_thrust / attack_overhead agora vivem em combatAnims.js (IK da lâmina); `attack` é o alias de attack_slash, refeito lá
 A.shoot = { frames: 10, fps: 20, loop: false, contact: 0.2, ik: true, pose: (t, c) => keysIK(t, [
   [0, { ...STANCE, armR: { pitch: 1.0, elbow: 0.5, hand: 'grip' }, armL: { pitch: 0.9, elbow: 0.7 } }], [0.15, { ...STANCE, spine: { yaw: -0.15 }, armR: { pitch: 1.52, elbow: 0.04, twist: 0.25, hand: 'point' }, armL: { pitch: 1.45, elbow: 0.2, twist: 0.6, roll: -0.25, hand: 'grip' }, head: { pitch: 0.05 } }, 'out'],
   [0.25, { ...STANCE, spine: { yaw: -0.15, pitch: -0.06 }, armR: { pitch: 1.75, elbow: 0.15, twist: 0.25, hand: 'point' }, armL: { pitch: 1.68, elbow: 0.3, twist: 0.6, roll: -0.25, hand: 'grip' }, head: { pitch: -0.08 } }, 'out'],
@@ -381,8 +363,9 @@ A.cast_big = { frames: 24, fps: 16, loop: false, fx: 'cast', ik: true, pose: (t,
 A.punch = { frames: 10, fps: 22, loop: false, contact: 0.4, ik: true, pose: (t, c) => {
   const G = { ...STANCE, root: { y: -0.04 }, armR: { pitch: 0.9, elbow: 2.1, roll: 0.15, twist: -0.3, hand: 'fist' }, armL: { pitch: 0.95, elbow: 2.2, roll: 0.15, twist: -0.3, hand: 'fist' } };
   return keysIK(t, [[0, G],
-    [0.4, { feet: { L: ft(0.07, 0.16), R: ft(-0.07, -0.12, -0.45) }, root: { yaw: -0.25, y: -0.06, z: 0.03 }, spine: { yaw: -0.45, pitch: 0.12 }, armR: { pitch: 1.55, elbow: 0.05, twist: 0.15, hand: 'fist' }, armL: { pitch: 0.95, elbow: 2.2, roll: 0.2, twist: -0.3, hand: 'fist' } }, 'out'],
-    [0.6, { feet: { L: ft(0.07, 0.16), R: ft(-0.07, -0.12, -0.45) }, root: { yaw: -0.2, y: -0.06, z: 0.03 }, spine: { yaw: -0.4, pitch: 0.1 }, armR: { pitch: 1.5, elbow: 0.15, hand: 'fist' }, armL: { pitch: 0.95, elbow: 2.2, roll: 0.2, twist: -0.3, hand: 'fist' } }],
+    [0.2, { ...STANCE, root: { yaw: -0.15, y: -0.05 }, spine: { yaw: -0.3, pitch: 0.04 }, armR: { pitch: 0.6, elbow: 2.35, roll: 0.15, twist: -0.3, hand: 'fist' }, armL: { pitch: 1.0, elbow: 2.2, roll: 0.2, twist: -0.3, hand: 'fist' } }, 'out'], // W4 (44): antecipação (ombro direito atrás)
+    [0.4, { feet: { L: ft(0.07, 0.16), R: ft(-0.07, -0.12, -0.45) }, root: { yaw: 0.12, y: -0.06, z: -0.02 }, spine: { yaw: 0.3, pitch: 0.12 }, armR: { pitch: 1.3, elbow: 0.05, twist: 0.15, hand: 'fist' }, armL: { pitch: 0.95, elbow: 2.2, roll: 0.2, twist: -0.3, hand: 'fist' } }, 'in'],
+    [0.6, { feet: { L: ft(0.07, 0.16), R: ft(-0.07, -0.12, -0.45) }, root: { yaw: 0.1, y: -0.06, z: -0.02 }, spine: { yaw: 0.28, pitch: 0.1 }, armR: { pitch: 1.28, elbow: 0.15, hand: 'fist' }, armL: { pitch: 0.95, elbow: 2.2, roll: 0.2, twist: -0.3, hand: 'fist' } }],
     [1, G, 'inOut']], c);
 }, face: () => ({ expr: 'angry' }) };
 A.slap = { frames: 10, fps: 20, loop: false, contact: 0.45, ik: true, pose: (t, c) => keysIK(t, [
@@ -392,13 +375,13 @@ A.slap = { frames: 10, fps: 20, loop: false, contact: 0.45, ik: true, pose: (t, 
   [1, {}, 'inOut'],
 ], c), face: () => ({ expr: 'angry' }) };
 A.grab = { frames: 12, fps: 16, loop: false, contact: 0.4, ik: true, pose: (t, c) => keysIK(t, [
-  [0, {}], [0.4, { feet: { L: ft(0.07, 0.15), R: ft(-0.07, -0.08, -0.2) }, root: { y: -0.05, z: 0.03 }, spine: { pitch: 0.3 }, ...both({ pitch: 1.4, roll: 0.05, elbow: 0.12, hand: 'open' }) }, 'out'],
+  [0, {}], [0.4, { feet: { L: ft(0.07, 0.15), R: ft(-0.07, -0.08, -0.2) }, root: { y: -0.05, z: 0.0 }, spine: { pitch: 0.3 }, ...both({ pitch: 1.3, roll: 0.05, elbow: 0.12, hand: 'open' }) }, 'in'], // W4 (44): 'in' = a mão chega ao alvo no contato
   [0.65, { feet: { L: ft(0.07, 0.1), R: ft(-0.07, -0.06) }, spine: { pitch: 0.15 }, ...both({ pitch: 1.0, roll: 0.1, elbow: 1.2, twist: -0.3, hand: 'fist' }) }, 'inOut'],
   [1, { ...both({ pitch: 0.8, elbow: 1.3, twist: -0.3, hand: 'fist' }) }, 'inOut'],
 ], c) };
 A.throw = { frames: 12, fps: 20, loop: false, contact: 0.5, ik: true, pose: (t, c) => keysIK(t, [
-  [0, { armR: { pitch: 0.6, elbow: 1.2, hand: 'grip' } }], [0.35, { ...STANCE, root: { yaw: 0.3 }, spine: { yaw: 0.55, pitch: -0.15 }, armR: { pitch: -0.4, roll: 1.4, elbow: 1.5, twist: -0.5, hand: 'grip' }, armL: { pitch: 1.0, roll: 0.3, elbow: 0.4, hand: 'open' } }, 'out'],
-  [0.52, { feet: { L: ft(0.07, 0.18), R: ft(-0.07, -0.14, -0.5) }, root: { yaw: -0.3, y: -0.05 }, spine: { yaw: -0.5, pitch: 0.25 }, armR: { pitch: 1.6, roll: 0.1, elbow: 0.1, hand: 'open' }, armL: { pitch: -0.3, roll: 0.3, elbow: 0.3 }, cloth: 1 }, 'in'],
+  [0, { armR: { pitch: 0.6, elbow: 1.2, hand: 'grip' } }], [0.35, { ...STANCE, root: { yaw: -0.3 }, spine: { yaw: -0.55, pitch: -0.15 }, armR: { pitch: -0.4, roll: 1.4, elbow: 1.5, twist: -0.5, hand: 'grip' }, armL: { pitch: 1.0, roll: 0.3, elbow: 0.4, hand: 'open' } }, 'out'],
+  [0.52, { feet: { L: ft(0.07, 0.18), R: ft(-0.07, -0.14, -0.5) }, root: { yaw: 0.15, y: -0.05 }, spine: { yaw: 0.35, pitch: 0.25 }, armR: { pitch: 1.3, roll: 0.1, elbow: 0.12, hand: 'open' }, armL: { pitch: -0.3, roll: 0.3, elbow: 0.3 }, cloth: 1 }, 'in'],
   [1, {}, 'inOut'],
 ], c) };
 A.throw_grenade = { frames: 20, fps: 18, loop: false, contact: 0.62, prop: 'grenade', propUntil: 0.62, ik: true, pose: (t, c) => keysIK(t, [
@@ -424,7 +407,7 @@ A.eat = { frames: 16, fps: 9, loop: false, prop: 'food', ik: true, pose: (t, c) 
   [0.4, { armR: { pitch: 0.5, elbow: 1.7, twist: -0.2, hand: 'grip' } }, 'inOut'], [0.6, { armR: { pitch: 0.6, elbow: 2.3, twist: -0.3, wrist: 0.2, hand: 'grip' }, head: { pitch: 0.08 } }, 'inOut'],
   [1, { armR: { pitch: 0.5, elbow: 1.3, twist: -0.1, hand: 'grip' } }, 'inOut'],
 ], c), face: t => ({ mouth: Math.max(0, Math.sin(t * PI * 7)) * 0.35, expr: 'happy' }) };
-A.swim = { frames: 16, fps: 10, loop: true, anchor: 'chest', pose: t => { const ph = t * TAU, s = Math.sin(ph), c = Math.cos(ph); return P({ spine: { pitch: 0.2 }, head: { pitch: -0.25 }, armL: { pitch: 1.1 + 0.35 * c, roll: 0.55 + 0.55 * s, elbow: 0.6 + 0.6 * Math.max(0, -s), twist: 0.3, hand: 'flat', spread: 0 }, armR: { pitch: 1.1 + 0.35 * c, roll: 0.55 + 0.55 * s, elbow: 0.6 + 0.6 * Math.max(0, -s), twist: 0.3, hand: 'flat', spread: 0 }, legL: { pitch: 0.25 * s, knee: 0.4 + 0.3 * c, roll: 0.15, foot: -0.6 }, legR: { pitch: -0.25 * s, knee: 0.4 - 0.3 * c, roll: 0.15, foot: -0.6 }, ground: false, hairLift: 0.1, hairSwing: -0.2 }); } };
+A.swim = { frames: 16, fps: 10, loop: true, anchor: 'chest', pose: t => { const ph = t * TAU, s = Math.sin(ph), c = Math.cos(ph); /* W4 (14): boiando no lugar (cabeça fora d'água): braços remando ao lado do corpo e pernas pedalando (antes: em pé, braços à frente) */ return P({ root: { y: 0.015 * c }, spine: { pitch: 0.08 }, head: { pitch: -0.1 }, armL: { pitch: 0.35 + 0.12 * s, roll: 0.95 + 0.35 * c, elbow: 0.7, twist: 0.5, hand: 'flat', spread: 0 }, armR: { pitch: 0.35 + 0.12 * s, roll: 0.95 + 0.35 * c, elbow: 0.7, twist: 0.5, hand: 'flat', spread: 0 }, legL: { pitch: 0.3 + 0.35 * s, knee: 0.6 + 0.5 * (0.5 - 0.5 * s), roll: 0.1, foot: -0.4 }, legR: { pitch: 0.3 - 0.35 * s, knee: 0.6 + 0.5 * (0.5 + 0.5 * s), roll: 0.1, foot: -0.4 }, ground: false, hairLift: 0.1, hairSwing: -0.2 }); } };
 A.ride = { frames: 16, fps: 12, loop: true, seat: 'hip', pose: t => { const s = Math.sin(t * 2 * TAU); return P({ ...RIDE, root: { y: 0.008 * s }, spine: { pitch: 0.16 + 0.03 * s }, hairSwing: -0.3, cloth: 0.6 }); } };
 A.drive = { frames: 12, fps: 6, loop: true, seat: 'hip', pose: t => { const s = Math.sin(t * TAU); return P({ ...DRIVE, armL: { ...DRIVE.armL, pitch: DRIVE.armL.pitch + 0.03 * s }, armR: { ...DRIVE.armR, pitch: DRIVE.armR.pitch - 0.03 * s }, head: { yaw: 0.05 * s } }); }, face: t => ({ blink: blinkAt(t, [0.7]) }) };
 A.hurt = { frames: 10, fps: 18, loop: false, ik: true, pose: (t, c) => keysIK(t, [
@@ -545,7 +528,7 @@ horrorAnims(A, { merge, keys, fin, ft, SB, P, gait, WALK, RUN, both, addPose, bl
 // V7 (pacote T, 20/22/3): chorar, balançar, rezar, cavar, reanimar… cenas em loop (esfaquear, estrangular, devorar) e enforcados
 horrorSceneAnims(A, { merge, keys, fin, ft, SB, P, both, blinkAt, LIE });
 // V7 (pacote W1b, 34/36/37): comer, beber, ler o cardápio, conversar à mesa; garçom, barista, cozinheiro, açougueiro, caixa
-serviceAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT });
+serviceAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT, gait, WALK }); // W4 (garçom, item 34): gait/WALK para svc_walk_tray
 clinicAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT }); // V7 (W2j, 30)
 clubAnims(A, { merge, fin, ft, SB, blinkAt });
 activityAnims(A, { merge, fin, ft, SB, blinkAt });

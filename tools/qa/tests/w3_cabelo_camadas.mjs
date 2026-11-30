@@ -27,8 +27,9 @@ export default async ({ page, base, outDir }) => {
     const resp = await route.fetch();
     let body = await resp.text();
     for (const [sig, key] of GATES) {
-      if (!body.includes(sig)) throw new Error('assinatura não encontrada: ' + sig);
-      body = body.replace(sig, sig + ` if (globalThis.__hl && globalThis.__hl[${JSON.stringify(key)}] === false) return${sig.includes('sideLocks') ? '' : ' true'};`);
+      let sg = sig; if (!body.includes(sg) && key === 'side') sg = sig.replace('light = false }', 'light = false, slim = false }'); // W4 (cabelo): assinatura nova de sideLocksV3
+      if (!body.includes(sg)) throw new Error('assinatura não encontrada: ' + sig);
+      body = body.replace(sg, sg + ` if (globalThis.__hl && globalThis.__hl[${JSON.stringify(key)}] === false) return${sig.includes('sideLocks') ? '' : ' true'};`);
     }
     await route.fulfill({ response: resp, body, contentType: 'application/javascript' });
   });

@@ -154,19 +154,25 @@ export function horrorSceneAnims(A, K) {
 
   // encolhido (escondido): de cócoras, braços por cima da cabeça, tremendo
   A.hn_cower = { frames: 12, fps: 12, loop: true, ik: true, phase: true, pose: (t, c) => {
-    const tr = sin(t * TAU * 6);
+    // W4 (14): tremor x2,5, respiração no tronco e uma olhada para cima entre t 0,4 e 0,6 (antes quase congelado)
+    const tr = sin(t * TAU * 6), br = sin(t * TAU), g = t > 0.4 && t < 0.6 ? sin(PI * (t - 0.4) / 0.2) : 0;
     const ov = { pitch: 1.55, roll: 0.75, twist: 1.2, elbow: 2.2, wrist: 0.2, hand: 'claw', curl: 0.5 };
-    return fin(merge(SB, { root: { y: -0.42, pitch: 0.35, z: -0.03, x: 0.005 * tr }, spine: { pitch: 0.45 + 0.01 * tr }, head: { pitch: 0.55 },
+    return fin(merge(SB, { root: { y: -0.42, pitch: 0.35, z: -0.03, x: 0.0125 * tr }, spine: { pitch: 0.45 + 0.025 * tr + 0.04 * br }, head: { pitch: 0.55 - 0.32 * g, yaw: 0.14 * g, roll: 0.03 * g },
       feet: { L: ft(0.1, 0.03, 0, 0), R: ft(-0.1, 0.03, 0, 0) }, legL: { out: 0.5 }, legR: { out: 0.45 }, armL: ov, armR: { ...ov, roll: 0.7 } }), c);
   }, face: () => ({ expr: 'hn_terror', mouth: 0.3 }) };
 
   // conversa sombria (falam baixo, um chora, outro olha para o nada)
   A.hn_whisper = { frames: 16, fps: 10, loop: true, ik: true, talk: true, pose: (t, c) => {
     const s = sin(t * TAU);
-    return stand({ spine: { pitch: 0.18 }, head: { pitch: 0.12, yaw: 0.2, roll: -0.1 }, root: { z: 0.02 },
-      armR: { pitch: 0.7, roll: 0.15, twist: -0.9, elbow: 2.2 + 0.05 * s, wrist: 0.3, hand: 'open', curl: 0.3 }, armL: HUG.armL }, c);
+    // W4 (14): variação sutil (antes totalmente parado): respiração no tronco, cabeça balançando de leve ao sussurrar
+    return stand({ spine: { pitch: 0.18 + 0.02 * s }, head: { pitch: 0.12 + 0.025 * sin(t * TAU * 2), yaw: 0.2 + 0.05 * sin(t * TAU + 1), roll: -0.1 + 0.03 * s }, root: { z: 0.02, x: 0.004 * s },
+      armR: { pitch: 0.7 + 0.03 * sin(t * TAU * 2), roll: 0.15, twist: -0.9, elbow: 2.2 + 0.05 * s, wrist: 0.3, hand: 'open', curl: 0.3 }, armL: HUG.armL }, c);
   }, face: t => ({ expr: 'scared', mouth: 0.05 + 0.15 * abs(sin(t * PI * 10)) }) };
-  A.hn_listen_void = { frames: 16, fps: 4, loop: true, ik: true, talk: true, pose: (t, c) => stand({ head: { pitch: 0.28, roll: 0.25 }, spine: { pitch: 0.1 }, armL: { pitch: 0.02, roll: 0.07, elbow: 0.1, hand: 'relax' }, armR: { pitch: 0.02, roll: 0.07, elbow: 0.1, hand: 'relax' } }, c), face: () => ({ expr: 'hn_void' }) };
+  A.hn_listen_void = { frames: 16, fps: 8, loop: true, ik: true, talk: true, pose: (t, c) => {
+    // W4 (14): balanço lento, cabeça inclinando de leve e um tique de cabeça perto de t 0,64 (fps 4 -> 8)
+    const w = sin(t * TAU), g = t > 0.58 && t < 0.7 ? sin(PI * (t - 0.58) / 0.12) : 0;
+    return stand({ root: { x: 0.006 * w }, head: { pitch: 0.28 + 0.05 * g, roll: 0.25 + 0.05 * sin(t * TAU + 1) - 0.1 * g, yaw: 0.12 * g }, spine: { pitch: 0.1 }, armL: { pitch: 0.02, roll: 0.07, elbow: 0.1, hand: 'relax' }, armR: { pitch: 0.02, roll: 0.07, elbow: 0.1, hand: 'relax' } }, c);
+  }, face: () => ({ expr: 'hn_void' }) };
   A.hn_cry_stand = { frames: 16, fps: 8, loop: true, ik: true, talk: true, pose: (t, c) => {
     const sob = Math.max(0, sin(t * TAU * 3)) ** 2;
     return stand({ spine: { pitch: 0.2 + 0.04 * sob }, head: { pitch: 0.45 + 0.05 * sob },

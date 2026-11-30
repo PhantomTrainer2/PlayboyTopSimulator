@@ -19,7 +19,11 @@ export function rotZ(a) { const c = Math.cos(a), s = Math.sin(a); return [c, -s,
 export function app(m, v) { return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]; }
 /** Transposta (= inversa de rotação) aplicada a um vetor. */
 export function appT(m, v) { return [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]]; }
-export const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+// W4 (44): limites do IK da lâmina (pronação, flexão do punho, inclinação da empunhadura) — usado em solve() por armR.bladeAz/bladeEl
+export const BLADE_IK = { pron: 1.6, wMin: -0.6, wMax: 0.3, cMin: -0.3, cMax: 1.45, wShare: 0.5 };
+// W5 (A1b): distância padrão da mão de apoio ao longo do cabo (unidades do corpo; 0,10 ≈ 18 cm num personagem de 1,76 m)
+export const GRIP_OFFSET = -0.1;
+export const add3 =(a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const sc3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 export const len3 = a => Math.hypot(a[0], a[1], a[2]);
@@ -201,15 +205,84 @@ export function solve(D, P) {
     const Ra = mul(mul(Rc, rotZ(s * (0.07 + roll))), rotX(-pitch));
     const Rt = mul(Ra, rotY(s * (A.twist || 0)));
     const E = add3(S0, app(Ra, [0, -D.upper, 0]));
-    const Rf = mul(Rt, rotX(-(A.elbow || 0)));
+    let Rf = mul(Rt, rotX(-(A.elbow || 0)));
     const W = add3(E, app(Rf, [0, -D.fore, 0]));
-    const Rw = mul(mul(Rf, rotX(-(A.wrist || 0))), rotZ(s * (A.wristSide || 0)));
+    let wrist = A.wrist || 0, blade = null;
+    if (A.bladeAz != null || A.bladeEl != null) { // W4 (44): IK da lâmina (referencial do token; bladeEl > π/2 = passou da vertical)
+      const az = A.bladeAz || 0, el = A.bladeEl || 0;
+      const bl = appT(Rf, [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]);
+      const psi = Math.asin(clamp(-bl[1], -1, 1));
+      const pron = clamp(s * Math.atan2(bl[0], bl[2]), -BLADE_IK.pron, BLADE_IK.pron);
+      wrist = clamp(-psi * BLADE_IK.wShare, BLADE_IK.wMin, BLADE_IK.wMax);
+      const cant = clamp(psi + wrist, BLADE_IK.cMin, BLADE_IK.cMax);
+      Rf = mul(Rf, rotY(s * pron));
+      blade = app(Rf, [0, -Math.sin(cant - wrist), Math.cos(cant - wrist)]);
+    } else if (A.pron) Rf = mul(Rf, rotY(s * A.pron));
+    const Rw = mul(mul(Rf, rotX(-wrist)), rotZ(s * (A.wristSide || 0)));
     const T = add3(W, app(Rw, [0, -D.hand, 0]));
     const hp = HAND_PRESETS[A.hand] || HAND_PRESETS.relax;
     J[s > 0 ? 'armL' : 'armR'] = {
-      S: S0, E, W, T, Ra, Rf, Rw, side: s, hand: A.hand || 'relax', up, shrug,
+      S: S0, E, W, T, Ra, Rf, Rw, blade, side: s, hand: A.hand || 'relax', up, shrug,
       curl: A.curl ?? hp.curl, spread: A.spread ?? hp.spread, thumb: A.thumb ?? hp.thumb, point: A.point ?? hp.point ?? 0, hole: hp.hole || 0, claw: hp.claw || 0,
     };
+  }
+  // W5 (A1b): mão de apoio no cabo — `armL.gripTo: 'R'` só vale com `P.twoHand` (arma de duas mãos e mão esquerda livre; o painter decide) (+ `gripOffset` em unidades do corpo ao longo do eixo da lâmina, negativo = rumo ao pomo).
+  // Resolve o braço esquerdo por IK de 2 ossos até o cabo (palma = lerp(W,T,0.45), a mesma da arma pintada); sem a chave nada muda.
+  if (P.twoHand && P.armL && P.armL.gripTo === 'R') {
+    const AL = P.armL, R = J.armR, Lf = J.armL;
+    let b = R.blade ? R.blade : app(R.Rw, [0, -0.35, 1]);
+    b = sc3(b, 1 / (len3(b) || 1));
+    const off = AL.gripOffset ?? GRIP_OFFSET;
+    const X = add3(lerp3(R.W, R.T, 0.45), sc3(b, off)); // ponto do cabo (palma da mão de apoio)
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const cols = (x, y, z) => [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+    const perpB = v => { const p = sub3(v, sc3(b, dot(v, b))); const l = len3(p); return l > 1e-4 ? sc3(p, 1 / l) : null; }; // componente ⟂ ao cabo
+    const a = D.upper, c = D.fore;
+    const pv0 = app(Rc, [0.6, -1, -0.15]); // cotovelo para baixo e para fora (preferido)
+    // braço de 2 ossos até o punho-alvo (palma no cabo; dedos f ⟂ cabo); th gira o cotovelo em torno do eixo ombro→punho
+    const arm = (f, th) => {
+      const Wt = sub3(X, sc3(f, D.hand * 0.45));
+      const dv = sub3(Wt, Lf.S), dd = len3(dv) || 1e-6, dir = sc3(dv, 1 / dd);
+      const dc = clamp(dd, Math.abs(a - c) + 1e-4, (a + c) * 0.9995); // fora do alcance: estica ao máximo rumo ao alvo
+      const ca = clamp((a * a + dc * dc - c * c) / (2 * a * dc), -1, 1), sa = Math.sqrt(1 - ca * ca);
+      let pv = sub3(pv0, sc3(dir, dot(pv0, dir)));
+      if (len3(pv) < 1e-4) { pv = app(Rc, [1, 0, 0]); pv = sub3(pv, sc3(dir, dot(pv, dir))); }
+      pv = sc3(pv, 1 / (len3(pv) || 1));
+      if (th) pv = add3(sc3(pv, Math.cos(th)), sc3(cross(dir, pv), Math.sin(th)));
+      return { E: add3(Lf.S, add3(sc3(dir, a * ca), sc3(pv, a * sa))), W: add3(Lf.S, sc3(dir, dc)), pv };
+    };
+    // quão dentro da seção do tronco está o ponto (< 1 = dentro; nível mais próximo no espaço)
+    const torsoR = p => {
+      let best = null, bd = Infinity;
+      for (let i = 1; i < lev.length; i++) { const d = len3(sub3(lev[i].c, p)); if (d < bd) { bd = d; best = lev[i]; } }
+      const q = appT(best.R, sub3(p, best.c));
+      return (q[0] / (best.hw + 0.02)) ** 2 + (q[2] / ((q[2] >= 0 ? best.zf : best.zb) + 0.02)) ** 2;
+    };
+    const f0 = perpB(sub3(X, Lf.S)) || perpB(app(Rc, [0, 0, 1])) || [1, 0, 0];
+    // escolhe o giro do cotovelo: pouca flexão do punho (antebraço ⟂ cabo), longe do tronco, perto do preferido (baixo/fora)
+    let bestTh = 0, bestCost = Infinity;
+    for (let k = -13; k <= 13; k++) {
+      const th = k * 0.2, t = arm(f0, th), fd = sc3(sub3(t.W, t.E), 1 / c);
+      const bend = Math.asin(clamp(Math.abs(dot(fd, b)), 0, 1));
+      const cost = bend * bend + 0.12 * th * th + 6 * Math.max(0, 1.3 - torsoR(t.E));
+      if (cost < bestCost) { bestCost = cost; bestTh = th; }
+    }
+    const t0 = arm(f0, bestTh);
+    const f = perpB(sub3(t0.W, t0.E)) || f0; // dedos na direção do antebraço (⟂ cabo)
+    const { E, W } = arm(f, bestTh);
+    const u = sc3(sub3(E, Lf.S), 1 / a), fd = sc3(sub3(W, E), 1 / c);
+    const ce = clamp(dot(u, fd), -1, 1), el = Math.acos(ce), se = Math.sin(el);
+    const zc = se > 1e-4 ? sc3(sub3(fd, sc3(u, ce)), 1 / se) : sc3(cross(u, b), 1);
+    const yu = sc3(u, -1);
+    const Rt = cols(cross(yu, zc), yu, zc);
+    const Rf = mul(Rt, rotX(-el));
+    const fy = sc3(f, -1);
+    const Rw = cols(cross(fy, b), fy, b);
+    const T = add3(W, sc3(f, D.hand));
+    const hn = AL.hand === 'fist' ? 'fist' : 'grip', hp = HAND_PRESETS[hn];
+    J.armL = { ...Lf, E, W, T, Ra: Rt, Rf, Rw, blade: null, hand: hn, curl: AL.curl ?? hp.curl, spread: AL.spread ?? hp.spread, thumb: AL.thumb ?? hp.thumb, point: 0, hole: hp.hole || 0, claw: 0 };
+    R.gripBack = -off; // a arma pintada estende o cabo para trás até cobrir a mão de apoio (gear.js handHeld)
   }
   // pernas
   for (const s of [1, -1]) {

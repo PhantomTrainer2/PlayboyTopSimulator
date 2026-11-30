@@ -14,12 +14,12 @@ const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quatern
  * pintado na vista θ: x = direita da tela, y = cima, z = para a câmera. W = punho, T = ponta dos dedos, Rw = rotação
  * da mão (3×3 por linhas). Devolve { p (palma), grip (eixo do polegar: lâmina/cano para cima), bone (punho → dedos) }.
  */
-export function handLocalFromJoints(W, T, Rw, theta, flip, units, ground, out = {}) {
+export function handLocalFromJoints(W, T, Rw, theta, flip, units, ground, out = {}, blade = null) {
   const c = Math.cos(theta), s = Math.sin(theta), f = flip ? -1 : 1;
   const px = W[0] + (T[0] - W[0]) * 0.42, py = W[1] + (T[1] - W[1]) * 0.42, pz = W[2] + (T[2] - W[2]) * 0.42;
   const P = out.p || (out.p = [0, 0, 0]), G = out.grip || (out.grip = [0, 0, 0]), Bn = out.bone || (out.bone = [0, 0, 0]);
   P[0] = (px * c - pz * s) * f; P[1] = py; P[2] = px * s + pz * c;
-  const gx = Rw[2], gy = Rw[5], gz = Rw[8]; // coluna z da mão
+  const gx = blade ? blade[0] : Rw[2], gy = blade ? blade[1] : Rw[5], gz = blade ? blade[2] : Rw[8]; // coluna z da mão (W4 (44): eixo da lâmina quando o IK da lâmina está ativo)
   G[0] = (gx * c - gz * s) * f; G[1] = gy; G[2] = gx * s + gz * c;
   let bx = T[0] - W[0], by = T[1] - W[1], bz = T[2] - W[2];
   const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;

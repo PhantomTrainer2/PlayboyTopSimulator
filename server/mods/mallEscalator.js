@@ -11,6 +11,7 @@
 //  - Altura: y = andar de baixo + (distância na rampa)·(altura/comprimento) + 0,055 (topo das pisadas visuais).
 //  - Parede: a cada passo confere linha livre (reach.blocked); se bater, solta e não reentra por 1,5 s.
 //  - Sai: ao chegar ao patamar de saída grava exatamente a ponta de cima/baixo (y do andar de destino) e solta.
+//    Sai também se alguém tira o token da zona (soltou fora, mestre moveu): solta na hora, sem ganho pendente (W4).
 //  - Não empurra token que o mestre (ou qualquer um) está arrastando; não mexe em token de mesa travado (locked).
 //  - Dono: a esteira move qualquer token vivo na zona (é ambiente; ver agents.md, V7-Z): a regra de permissão vale para
 //    o que o JOGADOR faz com o próprio token (playerMayChange), não para a esteira.
@@ -225,7 +226,9 @@ export function register(api) {
     const cur = t.position;
     if (!cr.last || Math.hypot(cur[0] - cr.last[0], cur[2] - cr.last[2]) > 0.005) {
       const [lx, lz] = toLocal(g, cur[0], cur[2]);
+      if (!inBox(g, lx, lz)) { release(R, t.id, now, 0, 'left'); return; } // W4 (item 33) S1: tiraram o token da escada: solta já, sem ganho pendente
       cr.lx = lx; cr.lz = lz;
+      cr.last = cur.slice(); // W4 (item 33) S2: tick ímpar (sem gravação) não relê a mesma base
     }
     cr.lz += g.flow * SPEED * dt;
     if (cr.pend) { // ganho pendente do arrasto: entregue aos poucos, no mesmo sentido do fluxo

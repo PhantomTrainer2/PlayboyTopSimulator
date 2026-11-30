@@ -41,7 +41,8 @@ export default async ({ page, base, outDir, msgs }) => {
   await ev(page, `window.vtt.arms.attackTarget(${JSON.stringify(I.Espadachim)}, ${JSON.stringify(I.Alvo)}, { style: 'slash', formula: '3', visibleRoll: false, approach: false }); return 1;`, 30000);
   // o contato vem ~0,25 s depois; o jato chega pelo servidor
   let mid = null;
-  for (let i = 0; i < 14 && !(mid?.air > 10); i++) { await sleep(60); mid = await sample(); }
+  // W4: mede a direção com >= 30 gotas no ar (com ~20 gotas, no 1º instante, a média ainda é ruído: −0,29; 150 ms depois −0,76)
+  for (let i = 0; i < 14 && !(mid?.air >= 30); i++) { await sleep(60); mid = await sample(); }
   await page.screenshot({ path: `${outDir}/s-blood-mid.png` });
   await page.screenshot({ path: `${outDir}/s-blood-mid-zoom.png`, clip: { x: 380, y: 160, width: 520, height: 420 } });
   await sleep(150);

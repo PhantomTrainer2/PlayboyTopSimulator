@@ -31,7 +31,7 @@ const ACC = 2.5, BRAKE = 5, HARD = 7;   // m/s² (acelerar, frear com folga, fre
 const LOOK = 14;                        // m à frente que o carro enxerga
 const LIGHT_SECS = 12;                  // fase do semáforo
 const PARKED_R = 2.3, TOKEN_R = 0.35;
-const KIND_N = 7, COLOR_N = 12;         // índices enviados ao cliente (modelo e cor)
+const KIND_N = 7, COLOR_N = 12, FLY_SHAPES = 4;         // índices enviados ao cliente (modelo e cor)
 const SYS = { user: { id: 'sistema', name: 'Sistema', role: 'gm' } };
 const r2 = n => Math.round(n * 100) / 100;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -199,7 +199,8 @@ export function register(api) {
     return Math.min(pt(ax, az, bx, bz, cx, cz), pt(ax, az, bx, bz, dx, dz), pt(cx, cz, dx, dz, ax, az), pt(cx, cz, dx, dz, bx, bz));
   }
   /** Variedade dos voadores: sorteia entre os índices (modelo ou cor) menos usados pelos voadores da cena, para que
-   *  dois voadores vizinhos só repitam o tipo/cor quando não há mais nenhum livre (KIND_N = 7, COLOR_N = 12). */
+   *  dois voadores vizinhos só repitam o tipo/cor quando não há mais nenhum livre (COLOR_N = 12). W5: o 'modelo' do voador é
+   *  a silhueta do cliente (0 sedã, 1 táxi, 2 van de carga, 3 moto/drone de entrega): FLY_SHAPES = 4 em vez de KIND_N. */
   function pickVariant(list, key, n) {
     const used = new Array(n).fill(0);
     for (const f of list) used[f[key]]++;
@@ -221,7 +222,7 @@ export function register(api) {
       // distância é geométrica, então os carros voadores nunca se encontram mesmo com paradas e cruzamentos
       if (st.fly.some(g => Math.abs(g.alt - alt) <= 4 && segDist(x0, z0, x0 + ux * L, z0 + uz * L, g.x0, g.z0, g.x0 + g.ux * g.L, g.z0 + g.uz * g.L) < FLY_SEP)) continue;
       const n = newId(st);
-      st.fly.push({ id: 'fy' + n, n, x0, z0, ux, uz, L, s: 0, v: rnd(12, 18), alt, kind: pickVariant(st.fly, 'kind', KIND_N), color: pickVariant(st.fly, 'color', COLOR_N), hold: false, flyWait: 0, x: x0, z: z0 });
+      st.fly.push({ id: 'fy' + n, n, x0, z0, ux, uz, L, s: 0, v: rnd(12, 18), alt, kind: pickVariant(st.fly, 'kind', FLY_SHAPES), color: pickVariant(st.fly, 'color', COLOR_N), hold: false, flyWait: 0, x: x0, z: z0 });
       return true;
     }
     return false;

@@ -76,7 +76,10 @@ export default async ({ page, base, ctx }) => {
   const cpuBody = idxBody.replace(A, "const ctx = c.getContext('2d', { willReadFrequently: true });");
   await ctx.route('**/js/characters/index.js', rt => rt.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: cpuBody }));
   for (const f of FILES) {
-    const body = readFileSync(`${SNAP}/${f}`, 'utf8');
+    let body = readFileSync(`${SNAP}/${f}`, 'utf8');
+    // W4: painter.js (atual) importa drawLegCast de health.js; o snapshot é anterior. Sem leg_cast nas receitas daqui,
+    // a função vazia é o comportamento de antes.
+    if (f === 'characters/paint/health.js' && !body.includes('drawLegCast')) body += '\nexport function drawLegCast() {}\n';
     await ctx.route(`**/js/${f}`, rt => rt.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body }));
   }
   const before = await hashes(page, base);

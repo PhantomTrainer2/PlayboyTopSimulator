@@ -16,6 +16,7 @@ const MAX_V = (MAX_RAW - 1) * SUB + 1;    // pares de vértices da fita
 const POOL = 6;                           // golpes ao mesmo tempo
 const DROPS = 256;
 const LIFE = 1.1;                        // s até o traço se desfazer (conta de cada pedaço, a cauda seca antes)
+const STEEL_LIFE = 0.22;                 // W4 (44): rastro de aço (golpe de boneco com arma 3D) dura 0,22 s
 const INNER = 0.5;                       // o pincel cobre da fração INNER da lâmina até um pouco além da ponta
 // boneco pintado / PNG: quadros da animação em que a lâmina "corta" (do fim da preparação ao fim do golpe)
 const RIG_WIN = { attack_slash: [3, 7], attack: [3, 7], attack_thrust: [3, 7], attack_overhead: [5, 10] };
@@ -45,7 +46,7 @@ void main(){
 }`;
 
 const RIBBON_FRAG = /* glsl */`
-uniform vec3 uInk; uniform float uLen; uniform float uLife; uniform float uOpacity;
+uniform vec3 uInk; uniform float uLen; uniform float uLife; uniform float uOpacity; uniform float uSteel;
 varying vec4 vInfo;
 varying float vAge;
 ${NOISE}
@@ -53,6 +54,19 @@ void main(){
   float s = vInfo.z, sd = vInfo.w;
   float u = clamp(s / max(uLen, 1e-3), 0.0, 1.0);         // 0 = cauda (começo do golpe) · 1 = cabeça
   float life = clamp(vAge / uLife, 0.0, 1.0);
+  if (uSteel > 0.5) {
+    // W4 (44): aço — fita lisa, fina e clara; some em uLife (0,22 s) pela idade de cada trecho; sem cerdas nem erosão
+    float wfs = 0.05 + 0.3 * pow(sin(3.14159 * pow(u, 1.2)), 0.8);
+    float vs = (vInfo.y - (1.0 - wfs)) / max(wfs, 1e-3);
+    if (vs < 0.0) discard;
+    float edge = smoothstep(0.0, 0.35, vs) * (1.0 - smoothstep(0.82, 1.0, vs));
+    float as = edge * (1.0 - life) * (1.0 - life) * 0.9 * uOpacity;
+    if (as < 0.05) discard;
+    gl_FragColor = vec4(mix(uInk, vec3(1.0), 0.25 + 0.4 * vs), min(as, 0.95));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   // largura do pincel: crescente — fina nas pontas, cheia um pouco depois do meio
   float wf = 0.06 + 0.94 * pow(sin(3.14159 * pow(u, 1.36)), 0.7);
   float v = (vInfo.y - (1.0 - wf)) / max(wf, 1e-3);           // 0 = lado de dentro · 1 = fio de fora
@@ -187,7 +201,7 @@ export class InkTrails {
     this.root.userData.noDepth = true;
     (app.vfx?.root || app.engine.scene).add(this.root);
     const base = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uInk: { value: new THREE.Color(0x0b0a0c) }, uLen: { value: 1 }, uLife: { value: LIFE }, uOpacity: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uInk: { value: new THREE.Color(0x0b0a0c) }, uLen: { value: 1 }, uLife: { value: LIFE }, uOpacity: { value: 1 }, uSteel: { value: 0 } },
       vertexShader: RIBBON_VERT, fragmentShader: RIBBON_FRAG,
       // grava profundidade: a névoa/atmosfera e o DoF tratam a tinta pela distância dela (sem isso a névoa do céu
       // atrás pintava o traço de azul-acinzentado); o que é quase transparente é descartado no shader
@@ -246,6 +260,7 @@ export class InkTrails {
     let r = this.ribbons.find(x => !x.busy);
     if (!r) { r = this.ribbons.reduce((a, b) => (a.endAt < b.endAt ? a : b)); this.active = this.active.filter(s => s.r !== r); }
     r.busy = true; r.n = 0; r.seed = Math.random() * 100; r.len = 0;
+    r.mat.uniforms.uSteel.value = 0; r.mat.uniforms.uLife.value = LIFE; // W4 (44): volta ao modo tinta
     r.geo.setDrawRange(0, 0);
     r.mesh.visible = true;
     return r;
@@ -253,7 +268,8 @@ export class InkTrails {
 
   /**
    * Golpe com a arma na mão do token (todos os clientes, pelo efeito 'weapon/swing').
-   * o: { dur (s, animação inteira), contact (s), style, color, targetPoint }
+   * o: { dur (s, animação inteira), contact (s), style, color, targetPoint, steel }
+   * W4 (44): steel = rastro de aço (liso, fino, claro, 0,22 s, sem gotas) no mesmo shader (uniform uSteel).
    */
   swing(tokenId, o = {}) {
     if (!this.enabled) return false;
@@ -261,15 +277,18 @@ export class InkTrails {
     if (!view) return false;
     const dur = Math.max(0.2, o.dur || 0.5), contact = Math.max(0.05, o.contact ?? dur * 0.45);
     const r = this._ribbon();
-    r.mat.uniforms.uInk.value.set(o.color || '#0b0a0c');
+    const steel = !!o.steel;
+    r.mat.uniforms.uInk.value.set(o.color || (steel ? '#e8f0ff' : '#0b0a0c'));
+    r.mat.uniforms.uSteel.value = steel ? 1 : 0;
+    r.mat.uniforms.uLife.value = steel ? STEEL_LIFE : LIFE;
     const now = this.time;
     const s = {
-      r, tokenId, style: o.style || 'slash', blade: true, seen: false, tMax: now + dur + 1.2,
+      r, tokenId, steel, style: o.style || 'slash', blade: true, seen: false, tMax: now + dur + 1.2,
       t0: now + Math.max(0, contact - 0.17 * dur), t1: now + contact + 0.28 * dur,
       ground: view.displayPos.y, synth: null, color: r.mat.uniforms.uInk.value.clone(),
       target: o.targetPoint ? new THREE.Vector3(...o.targetPoint) : null, scale: Math.max(0.7, Math.min(1.6, view.e.size?.[0] ?? 1)),
     };
-    r.endAt = s.tMax + LIFE + 0.3;
+    r.endAt = s.tMax + (steel ? STEEL_LIFE : LIFE) + 0.3;
     this.active.push(s);
     this.stats.strokes++;
     return true;
@@ -396,7 +415,7 @@ export class InkTrails {
       // gotas arrancadas da ponta quando a lâmina corre
       const dtt = Math.max(1e-3, now - r.t[j]);
       const sp = _q0.copy(T).sub(r.T[j]).divideScalar(dtt);
-      if (sp.length() > 3 && Math.random() < 0.8) for (let q = 0; q < 2; q++) this._drop(_q1.copy(T).lerp(B, Math.random() * 0.3), _w.copy(sp).multiplyScalar(0.25 + Math.random() * 0.2).add(_m.set((Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), s, 0.022 + Math.random() * 0.03, 1 + Math.random() * 0.6);
+      if (!s.steel && sp.length() > 3 && Math.random() < 0.8) for (let q = 0; q < 2; q++) this._drop(_q1.copy(T).lerp(B, Math.random() * 0.3), _w.copy(sp).multiplyScalar(0.25 + Math.random() * 0.2).add(_m.set((Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), s, 0.022 + Math.random() * 0.03, 1 + Math.random() * 0.6);
     }
     r.B[r.n].copy(B); r.T[r.n].copy(T); r.t[r.n] = now;
     r.n++;
@@ -453,8 +472,8 @@ export class InkTrails {
   /** Fim da captura: o traço se desfaz em respingos que caem ao longo do arco. */
   _finish(s) {
     const r = s.r;
-    r.endAt = this.time + LIFE + 0.15; // a fita volta ao pool assim que o último pedaço secar
-    if (r.n < 2) return;
+    r.endAt = this.time + (s.steel ? STEEL_LIFE : LIFE) + 0.15; // a fita volta ao pool assim que o último pedaço secar
+    if (r.n < 2 || s.steel) return; // W4 (44): aço não solta gotas de tinta
     const dens = Math.max(0.3, this.app.engine?.settings?.particles ?? 1);
     const N = Math.round(22 * dens);
     for (let i = 0; i < N; i++) {

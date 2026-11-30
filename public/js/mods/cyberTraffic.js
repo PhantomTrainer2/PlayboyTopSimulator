@@ -22,7 +22,7 @@ export function install(app) {
     frame: null,            // { sceneId, t (ms), rows: Map(id → { fly, kind, color, x, z, yaw, y }) }
     prev: new Map(),        // id → posição do quadro anterior
     cars: new Map(),        // id → Mesh
-    sid: null, group: null, geo: [], mats: null, t: 0, cullT: 0, stats: { shown: 0, total: 0 },
+    sid: null, group: null, geo: [], fgeo: [], mats: null, t: 0, cullT: 0, stats: { shown: 0, total: 0 },
   };
 
   const mats = () => S.mats || (S.mats = {
@@ -31,6 +31,10 @@ export function install(app) {
     tyre: new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.9 }),
     lamp: new THREE.MeshStandardMaterial({ color: '#300', emissive: '#ff2a2a', emissiveIntensity: 1.4, roughness: 0.4 }),
     glow: new THREE.MeshStandardMaterial({ color: '#103050', emissive: '#40c8ff', emissiveIntensity: 1.2, roughness: 0.4 }),
+    // W5: luzes dos voadores por silhueta (mesmo MeshStandardMaterial emissivo do 'glow': só muda a cor, sem programa novo)
+    glowAmber: new THREE.MeshStandardMaterial({ color: '#3a2406', emissive: '#ffb02a', emissiveIntensity: 1.3, roughness: 0.4 }),
+    glowMag: new THREE.MeshStandardMaterial({ color: '#40103a', emissive: '#ff40d0', emissiveIntensity: 1.2, roughness: 0.4 }),
+    glowLime: new THREE.MeshStandardMaterial({ color: '#1c3410', emissive: '#9cff3a', emissiveIntensity: 1.2, roughness: 0.4 }),
   });
 
   /** Geometria de um modelo (uma por tipo): carroceria, cabine, rodas e faróis/lanternas em grupos de material. */
@@ -54,12 +58,59 @@ export function install(app) {
     return out;
   }
 
-  function carMesh(row) {
+  /** W5: 4 silhuetas de voador, escolhidas pelo 'modelo' do voador (o servidor sorteia entre os menos usados, por id): 0 sedã voador (luz ciano), 1 táxi com faixa amarela
+   *  (luz âmbar, letreiro no teto), 2 van de carga (luz magenta), 3 moto/drone de entrega (luz verde). Mesmos 4 grupos de
+   *  material do carro de chão (pintura, vidro, acabamento escuro no lugar dos pneus, luz) = mesmo nº de draw calls. */
+  function flyGeo(shape) {
+    if (S.fgeo[shape]) return S.fgeo[shape];
+    const parts = [[], [], [], []];   // 0 pintura, 1 vidro, 2 acabamento escuro, 3 luz
+    const box = (w, h, d, x, y, z, g) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y, z); parts[g].push(b); };
+    const pod = (r, h, x, y, z, g = 2) => { const c = new THREE.CylinderGeometry(r, r * 0.8, h, 10); c.translate(x, y, z); parts[g].push(c); };
+    if (shape === 0) {                                  // sedã voador: baixo e largo, 4 propulsores, faixa de luz ao redor
+      box(1.84, 0.4, 4.7, 0, 0.7, 0, 0); box(1.5, 0.22, 1.3, 0, 0.62, 2.4, 0);
+      box(1.46, 0.44, 2.1, 0, 1.1, -0.35, 1);
+      box(0.1, 0.34, 1.1, -0.9, 1.0, -2.0, 0); box(0.1, 0.34, 1.1, 0.9, 1.0, -2.0, 0);   // aletas traseiras
+      for (const x of [-0.75, 0.75]) for (const z of [-1.5, 1.5]) pod(0.27, 0.22, x, 0.42, z);
+      box(1.5, 0.1, 0.08, 0, 0.72, 2.8, 3); box(1.5, 0.1, 0.08, 0, 0.72, -2.38, 3); box(1.3, 0.05, 3.2, 0, 0.45, 0.2, 3);
+    } else if (shape === 1) {                           // táxi: cabine alta, faixa preta nas laterais, letreiro no teto
+      box(1.84, 0.5, 4.6, 0, 0.72, 0, 0); box(1.6, 0.5, 2.5, 0, 1.2, -0.2, 0);
+      box(1.64, 0.36, 2.52, 0, 1.2, -0.2, 1);
+      box(0.05, 0.16, 4.4, -0.93, 0.78, 0, 2); box(0.05, 0.16, 4.4, 0.93, 0.78, 0, 2);   // faixa lateral
+      box(1.2, 0.04, 1.1, 0, 1.47, -0.2, 2);                                              // faixa xadrez no teto
+      for (const x of [-0.75, 0.75]) for (const z of [-1.5, 1.5]) pod(0.26, 0.22, x, 0.42, z);
+      box(0.6, 0.18, 0.26, 0, 1.58, -0.2, 3); box(1.4, 0.1, 0.08, 0, 0.8, 2.32, 3); box(1.4, 0.1, 0.08, 0, 0.8, -2.32, 3);
+    } else if (shape === 2) {                           // van de carga: caixa alta atrás, cabine curta na frente, propulsores grandes
+      box(2.0, 0.45, 5.6, 0, 0.62, 0, 0); box(2.0, 1.35, 3.6, 0, 1.52, -0.95, 0); box(1.9, 0.8, 1.5, 0, 1.15, 1.95, 0);
+      box(1.7, 0.45, 0.9, 0, 1.3, 2.35, 1);
+      box(0.06, 0.5, 2.8, -1.01, 1.5, -0.95, 2); box(0.06, 0.5, 2.8, 1.01, 1.5, -0.95, 2);   // faixa de carga
+      for (const x of [-0.8, 0.8]) for (const z of [-1.9, 1.8]) pod(0.36, 0.26, x, 0.4, z);
+      box(1.6, 0.14, 0.08, 0, 2.05, -2.77, 3); box(1.5, 0.1, 0.08, 0, 0.8, 2.72, 3); box(1.8, 0.05, 3.6, 0, 0.36, 0, 3);
+    } else {                                            // moto/drone de entrega: casulo pequeno, 4 hélices, pacote pendurado
+      box(0.8, 0.5, 1.9, 0, 0.95, 0, 0); box(0.7, 0.5, 0.8, 0, 0.4, -0.1, 0);               // casulo e pacote
+      box(0.6, 0.3, 0.7, 0, 1.25, 0.45, 1);
+      box(2.3, 0.06, 0.1, 0, 1.0, 0.55, 2); box(2.3, 0.06, 0.1, 0, 1.0, -0.55, 2);
+      for (const x of [-1.15, 1.15]) for (const z of [-0.55, 0.55]) pod(0.45, 0.04, x, 1.06, z);
+      box(0.5, 0.1, 0.08, 0, 0.98, 0.97, 3); box(0.5, 0.1, 0.08, 0, 0.98, -0.97, 3); box(0.6, 0.05, 0.6, 0, 0.12, -0.1, 3);
+    }
+    const out = mergeGeometries(parts.map(list => mergeGeometries(list, false)), true);
+    S.fgeo[shape] = out;
+    return out;
+  }
+
+  /** Malha de um voador: silhueta pelo 'modelo' que o servidor sorteia entre os menos usados (0–3); o táxi é sempre amarelo, as outras usam a cor sorteada. */
+  function flyMesh(kind, color) {
+    const m = mats();
+    const shape = (kind >>> 0) % 4;
+    const paint = shape === 1 ? m.paint[6] : m.paint[color % COLORS.length];
+    const lamp = [m.glow, m.glowAmber, m.glowMag, m.glowLime][shape];
+    return new THREE.Mesh(flyGeo(shape), [paint, m.glass, m.tyre, lamp]);
+  }
+
+  function carMesh(row, id) {
     const kind = row.kind % KINDS.length;
     const color = row.color % COLORS.length;
     const m = mats();
-    const lamp = row.fly ? m.glow : m.lamp;
-    const mesh = new THREE.Mesh(modelGeo(kind), [m.paint[color], m.glass, m.tyre, lamp]);
+    const mesh = row.fly ? flyMesh(row.kind, color) : new THREE.Mesh(modelGeo(kind), [m.paint[color], m.glass, m.tyre, m.lamp]);
     mesh.castShadow = false; mesh.receiveShadow = false;
     mesh.matrixAutoUpdate = true;
     return mesh;
@@ -123,7 +174,7 @@ export function install(app) {
     for (const [id, r] of fr.rows) {
       let mesh = S.cars.get(id);
       if (!mesh) {
-        mesh = carMesh(r);
+        mesh = carMesh(r, id);
         S.cars.set(id, mesh);
         group.add(mesh);
         if (app.scenes?.warmObject) app.scenes.warmObject(mesh)?.catch?.(() => { });
@@ -161,6 +212,8 @@ export function install(app) {
     get rows() { return S.frame ? [...S.frame.rows.entries()] : []; },
     /** Carros do tráfego perto de (x, z) (obstáculos do carro dos jogadores; ver vehicles/manager.js). */
     forNear,
+    /** Teste: malha de voador com a silhueta dada (0–3) e a cor dada (não entra na cena). */
+    makeFlier(shape, color = 0) { return flyMesh(shape, color); },
     /** Limpa os carros desenhados (a simulação continua no servidor). */
     clear() { clearCars(); },
   };

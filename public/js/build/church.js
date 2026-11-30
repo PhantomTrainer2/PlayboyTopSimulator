@@ -144,7 +144,8 @@ def('stained-glass', {
 def('rose-window', {
   label: 'Rosácea (vitral redondo)', category: 'Igreja', icon: '🌹', collider: 'none', defaults: { r: 0.9 },
   build: p => {
-    const g = grp(); const r = clamp(+p.r || 0.9, 0.3, 3);
+    // W4 (estabelecimentos): `depth` (espessura do tambor, padrão 0,7 m = igual ao de antes: mapas já gerados não mudam); a igreja nova passa 0,2 m
+    const g = grp(); const r = clamp(+p.r || 0.9, 0.3, 3), depth = clamp(+p.depth || 0.7, 0.1, 1.5);
     const tex = ctex('rosacea', 256, 256, (c, w, h) => {
       const COLS = ['#1f4fbf', '#c8202a', '#e8b93a', '#2a8a4a', '#6a2a9a'];
       c.fillStyle = '#1a1714'; c.fillRect(0, 0, w, h);
@@ -155,8 +156,8 @@ def('rose-window', {
       c.fillStyle = '#f2d16b'; c.beginPath(); c.arc(w / 2, h / 2, w / 14, 0, PI * 2); c.fill();
     });
     const m = mat('rosaceam', () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.9, roughness: 0.3 }));
-    M(g, cyl(r, r, 0.7, 32), [std('#9a9286', 0.9), m, m], 0, 0, 0, PI / 2);
-    M(g, geo('rosering' + r, () => new THREE.TorusGeometry(r, 0.09, 8, 36)), std('#8f877c', 0.9), 0, 0, 0.36);
+    M(g, cyl(r, r, depth, 32), [std('#9a9286', 0.9), m, m], 0, 0, 0, PI / 2);
+    M(g, geo('rosering' + r, () => new THREE.TorusGeometry(r, 0.09, 8, 36)), std('#8f877c', 0.9), 0, 0, depth / 2 + 0.01);
     return g;
   },
 });
@@ -266,11 +267,16 @@ T('nave', { label: 'Nave', hub: true, windows: true, floor: { modern: 'marble', 
   const { F, B, modern, R, room } = ctx;
   const i = F.inner, cx = (i.x0 + i.x1) / 2, style = modern ? 'modern' : 'medieval';
   // presbitério: altar no fundo (−Z), virado para a entrada; crucifixo na parede atrás
+  // W4 (estabelecimentos): altar a 2,0 m da parede do fundo (antes 1,5 m): com 1,5 m a folga da porta da sacristia/capela (1,1 m + 0,25)
+  // sempre barrava o altar na nave e só a capela de trás ficava com altar. Aqui o fundo da caixa (com folga) começa em z0+1,175, depois da porta.
   let alt = null;
-  for (const dx of [0, -1, 1, -2, 2]) if ((alt = F.place('church-altar', cx + dx, i.z0 + 1.5, 0, { pad: 0.35, params: { style } }))) break;
+  for (const dx of [0, -1, 1, -2, 2]) if ((alt = F.place('church-altar', cx + dx, i.z0 + 2.0, 0, { pad: 0.35, params: { style } }))) break;
+  if (!alt) alt = F.place('church-altar', cx, i.z0 + 2.0, 0, { pad: 0.35, force: true, params: { style } });
   const ax = alt ? alt.x : cx;
   F.deco('crucifix', ax, i.z0 + 0.06, 0, { params: { style } });
   if (alt) ctx.altar = { x: ax, z: alt.z };
+  // W4 (estabelecimentos): estrado de tapete roxo sob o altar (sem degrau: o chão do mapa é plano, só a marcação visual)
+  if (alt) B.prop('floor', ax, room.y + 0.012, i.z0 + 1.45, 0, { name: 'Estrado do altar', collider: 'none', level: room.level, surface: 'carpet', params: { w: 3.6, d: 2.9, thickness: 0.01, material: 'carpet', color: '#5a1a5e' } });
   // púlpito de um lado do presbitério, pia batismal perto da entrada
   const side = R.chance(0.5) ? -1 : 1;
   F.place('pulpit', side > 0 ? i.x1 - 1.3 : i.x0 + 1.3, i.z0 + 2.4, side > 0 ? -PI / 4 : PI / 4, { pad: 0.1, params: { style } });
@@ -317,7 +323,8 @@ function churchPerson(ctx, x, z, rot, name, role, o = {}) {
 }
 T('sacristy', { label: 'Sacristia', leaf: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
   const { F, modern } = ctx;
-  for (const id of modern ? ['closet', 'desk-office', 'bookshelf-modern', 'filing-cabinet', 'potted-plant'] : ['wardrobe-old', 'table-long', 'bookshelf-old', 'chest-drawers-old', 'candelabra']) F.wallItem(id);
+  // W4 (estabelecimentos): + cabide de vestes (moderno); no medieval o guarda-roupa antigo já guarda as vestes
+  for (const id of modern ? ['closet', 'clothes-rack', 'desk-office', 'bookshelf-modern', 'filing-cabinet', 'potted-plant'] : ['wardrobe-old', 'table-long', 'bookshelf-old', 'chest-drawers-old', 'candelabra']) F.wallItem(id);
 } });
 T('chapel', { label: 'Capela lateral', leaf: true, floor: { modern: 'marble', medieval: 'stone' }, furnish(ctx) {
   const { F, B, room, modern } = ctx;
@@ -379,7 +386,11 @@ export function buildChurch(o = {}) {
     const rot = along ? 0 : PI / 2;
     B.item('stained-glass', mx + nx * 0.2, (w.sill ?? 0.95), mz + nz * 0.2, rot, { collider: 'none', name: 'Vitral', params: { w: r3(wlen - 0.06), h: r3((w.height ?? 1.8) - 0.06), seed: (seed++ % 6) + 1 }, extra: { castShadow: false } });
   }
-  B.item('rose-window', 0, 3 + clamp(Math.min(W, D) * 0.38, 1.2, 3.6) * 0.42, z1 + 0.05, 0, { collider: 'none', name: 'Rosácea', params: { r: r3(Math.min(1.1, W * 0.075)) }, extra: { castShadow: false } });
+  // W4 (estabelecimentos): rosácea fina (0,2 m) encostada no oitão: o plano do oitão fica em z1 + wallT/2 (telhado tem d = D + wallT)
+  const wallT = { wood: 0.25, stone: 0.4, brick: 0.3, metal: 0.15, concrete: 0.3, plaster: 0.25 }[material] ?? 0.25;
+  // W4: a rosácea faz parte do telhado (roof:true, nível do telhado): some junto com ele — sem o oitão (que é do telhado) ela ficava flutuando acima das paredes.
+  // Sem footprint de propósito: o LOD de cidade (cityLod) e a escalada usam o footprint do telhado, e uma 2ª peça com footprint tomaria o lugar dele.
+  B.item('rose-window', 0, 3 + clamp(Math.min(W, D) * 0.38, 1.2, 3.6) * 0.42, z1 + wallT / 2 + 0.1, 0, { level: 1, collider: 'none', name: 'Rosácea', params: { r: r3(Math.min(1.1, W * 0.075)), depth: 0.2 }, extra: { castShadow: false, roof: true, roofHidden: false } });
   // torre do sino encostada na fachada (lado sorteado)
   const ts = R.chance(0.5) ? -1 : 1;
   const tower = B.item('bell-tower', ts * (W / 2 + 1.75), 0, z1 - 1.75, 0, { name: 'Torre do sino', params: { style, h: bySize(so, [11, 12.5, 14]) } });
@@ -387,7 +398,10 @@ export function buildChurch(o = {}) {
   // padre junto ao altar
   const meta = res.rooms.find(r => r.type === 'nave');
   if (o.furnish !== false && meta) {
-    const [px, pz] = B.P(0, zb + 0.65); // atrás do altar, de frente para os fiéis
+    // W4 (estabelecimentos): padre atrás do altar da nave (x do altar), de frente para os fiéis
+    const al0 = res.entities.find(e => e.primitive === 'pack:church-altar');
+    const [pxl] = al0 ? toLocal(al0.position[0], al0.position[2]) : [0];
+    const [px, pz] = B.P(pxl, zb + 0.65);
     B.push(createEntity('token', {
       name: R.pick(PRIESTS), position: [r3(px), r3((o.baseY || 0) + 0.02), r3(pz)], facing: r3(Math.atan2(c, s)), disposition: 'neutral', level: 0, groupId: res.groupId,
       npc: { role: 'priest', seed: Math.floor(R.next() * 1e9), era: style === 'medieval' ? 'medieval' : null }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' },

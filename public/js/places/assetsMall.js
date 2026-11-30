@@ -52,29 +52,51 @@ def('cinema-screen', {
   },
 });
 
-/** Conjunto de academia: duas esteiras, banco de supino e rack de anilhas (1 malha de cor + 1 de metal). */
+/** Conjunto de academia: duas esteiras, banco de supino, rack de anilhas e estante de halteres (1 malha de cor, CM).
+ *  W5 (lojas): antes tudo em cinza/azul quase preto (#2a2d33, #101216…) e parecia blocos pretos; agora tapete de borracha, esteira com
+ *  lona cinza-média e estrutura branca/prata, rolos nas pontas, console com tela, apoios de mão, banco com estofado vermelho,
+ *  anilhas coloridas em pinos e halteres sobre a estante. Mesmos limites de antes (x ±1,2 · z −1,5…1,6): footprint e collider iguais. */
 def('gym-cluster', {
   label: 'Aparelhos de academia', category: 'Academia', icon: '🏋️', collider: 'box',
   defaults: {},
   build: () => {
     const g = grp();
-    CM(g, 'pp-gymcluster', (a, k) => {
+    const FRAME = '#e6e9ed', SILVER = '#aab0b8', DARK = '#4a4f57', BELT = '#7b818b', MAT = '#3b3f46', RED = '#c0392b', SCREEN = '#58d0ff';
+    CM(g, 'pp-gymcluster-w5', (a, k) => {
+      k.box(2.4, 0.025, 3.1, MAT, 0, 0, 0.05);                         // tapete de borracha (dentro dos limites do conjunto)
       for (const x of [-0.8, 0.8]) {                                  // esteiras
-        k.box(0.8, 0.12, 1.5, '#2a2d33', x, 0.22, 0);
-        k.box(0.7, 0.04, 1.3, '#101216', x, 0.3, 0);
-        k.box(0.06, 1.1, 0.06, '#c9ccd1', x - 0.34, 0.8, -0.62);
-        k.box(0.06, 1.1, 0.06, '#c9ccd1', x + 0.34, 0.8, -0.62);
-        k.box(0.8, 0.06, 0.12, '#1d1f24', x, 1.36, -0.62);
+        k.box(0.8, 0.1, 1.5, FRAME, x, 0.08, 0);                       // chassi branco
+        k.box(0.6, 0.035, 1.34, BELT, x, 0.18, 0);                     // lona cinza-média
+        for (const sx of [-0.35, 0.35]) k.box(0.09, 0.07, 1.5, SILVER, x + sx, 0.18, 0);          // laterais prata
+        for (const sz of [-0.68, 0.68]) k.cyl(0.075, 0.075, 0.6, DARK, x, -0.1, sz, 12, 0, Math.PI / 2); // rolos nas pontas
+        for (const sx of [-0.34, 0.34]) {
+          k.box(0.06, 1.0, 0.06, SILVER, x + sx, 0.2, -0.62);          // montantes
+          k.box(0.05, 0.05, 0.95, FRAME, x + sx, 1.0, -0.17);          // apoios de mão (corrimões laterais)
+        }
+        k.box(0.66, 0.28, 0.1, FRAME, x, 1.0, -0.62);                  // console
+        k.box(0.5, 0.16, 0.02, SCREEN, x, 1.06, -0.565);              // tela
+        k.box(0.08, 0.05, 0.02, '#e63946', x - 0.2, 1.0, -0.565);     // botões
+        k.box(0.08, 0.05, 0.02, '#2ecc71', x + 0.2, 1.0, -0.565);
       }
-      k.box(0.5, 0.14, 1.2, '#3a3d44', 0, 0.42, 1.0);                 // banco de supino
-      k.box(0.12, 0.42, 0.12, '#55595f', 0, 0.2, 1.4);
-      k.box(1.1, 0.5, 0.4, '#2d3036', 0, 0.25, -1.3);                 // rack de anilhas
-      for (let i = 0; i < 5; i++) k.cyl(0.14, 0.14, 0.06, ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#7f8c8d'][i], -0.4 + i * 0.2, 0.62, -1.3, 10);
-      // V8 (D2): estante de halteres (fica ao lado do banco de supino, no mesmo primitivo: sem entidade nova)
-      k.box(0.5, 0.45, 0.9, '#2d3036', 0.75, 0.22, 1.0);                // estante
-      for (let i = 0; i < 4; i++) {                                     // 4 halteres: barra + duas anilhas, cores por carga
-        const z = 0.6 + i * 0.22, c = ['#c0392b', '#2c3e50', '#7f8c8d', '#e67e22'][i];
-        k.box(0.04, 0.04, 0.3, '#9aa0a6', 0.75, 0.52, z);
+      // banco de supino: estofado vermelho em estrutura prata
+      k.box(0.5, 0.12, 1.2, RED, 0, 0.4, 1.0);
+      k.box(0.34, 0.12, 0.34, '#9b2c20', 0, 0.52, 0.56);              // apoio de cabeça
+      for (const z of [0.55, 1.45]) { k.box(0.5, 0.06, 0.08, SILVER, 0, 0.025, z); k.box(0.08, 0.37, 0.08, SILVER, -0.2, 0.03, z); k.box(0.08, 0.37, 0.08, SILVER, 0.2, 0.03, z); }
+      // rack de anilhas: painel prata com pinos e discos coloridos de pé
+      k.box(1.1, 0.08, 0.4, SILVER, 0, 0.025, -1.3);
+      k.box(1.1, 0.8, 0.05, FRAME, 0, 0.1, -1.45);
+      for (let n = 0; n < 4; n++) {
+        const x = -0.39 + n * 0.26, c = ['#c0392b', '#2980b9', '#f1c40f', '#27ae60'][n];
+        k.box(0.04, 0.04, 0.3, DARK, x, 0.48, -1.3);                   // pino
+        k.cyl(0.12, 0.12, 0.05, c, x, 0.5 - 0.025, -1.38, 16, Math.PI / 2);   // anilha grande
+        k.cyl(0.12, 0.12, 0.05, '#2f3238', x, 0.5 - 0.025, -1.31, 16, Math.PI / 2); // anilha de ferro
+      }
+      // estante de halteres (ao lado do banco): prateleira prata com 4 halteres de cores diferentes
+      k.box(0.5, 0.04, 0.9, SILVER, 0.75, 0.48, 1.0);
+      for (const z of [0.58, 1.42]) for (const x of [0.54, 0.96]) k.box(0.04, 0.48, 0.04, SILVER, x, 0, z);
+      for (let n = 0; n < 4; n++) {
+        const z = 0.6 + n * 0.22, c = ['#c0392b', '#2980b9', '#f1c40f', '#e67e22'][n];
+        k.box(0.04, 0.04, 0.3, '#d8dce0', 0.75, 0.52, z);
         k.box(0.1, 0.14, 0.14, c, 0.75, 0.52, z - 0.15);
         k.box(0.1, 0.14, 0.14, c, 0.75, 0.52, z + 0.15);
       }

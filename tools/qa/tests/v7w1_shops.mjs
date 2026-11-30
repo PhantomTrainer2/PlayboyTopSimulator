@@ -48,7 +48,8 @@ export default async ({ page, base, msgs }) => {
     medievalSkipsUniforms: medievalWaiters === 0,
     restaurantStaffSuited: out.restaurant.roles.waiter >= 1 && out.restaurant.suits >= 1,
     medievalNotSuited: out.restaurant.roles.waiter >= 1,
-    restaurantDiners: out.restaurant.sit >= 1 && out.restaurant.sit <= 6,
+    // W4 (estabelecimentos): o teto de 6 já estava defasado (V8 D2 subiu para 10); agora ~65% das cadeiras ocupadas, teto 20 no salão grande
+    restaurantDiners: out.restaurant.sit >= 1 && out.restaurant.sit <= 24,
     cafeBaristas: out.cafe.roles.barista >= 2 && out.cafe.baristaDressed >= 2 && out.cafe.sit >= 1 && out.cafe.count.pastry >= 1,
     iceCreamFreezers: out.icecream.count.freezers >= 2 && out.icecream.count.awn >= 1 && out.icecream.count.cone >= 1,
     facadesDiffer: out.corner.facadeSign[0]?.[0] !== out.butcher.facadeSign[0]?.[0],

@@ -3,7 +3,7 @@
 // modo de andar, velocidade, pulo/queda/aterrissagem, escalada, bebedeira, ataques), expressão
 // (auras/override), nível de detalhe pela distância e atualiza a CanvasTexture só quando o quadro muda.
 import * as THREE from 'three';
-import { FRAME, armedKind, limbsKey, flashKey } from './painter.js';
+import { FRAME, armedKind, limbsKey, flashKey, gripTwoHand } from './painter.js';
 import { FrameService, LODS, lodSize, DIR_THETA } from './frames.js';
 import { ANIMS, resolveAnim, frameData, sitAnimFor, styledGait, floorSitAnim } from './anims.js';
 import { solve } from './rig.js';
@@ -16,8 +16,17 @@ import { applyAimPose, flashlightHand } from './aimPose.js'; // V7 (1): mira/olh
 import { heldPose, heldFor } from './paint/handProps.js'; // V8 W2 G6: objeto na mão (copo, bandeja, vassoura...)
 import { attackAnimFor, hurtAnimFor } from './combatAnims.js'; // V7 (44): golpe por arma, reação pelo lado
 import { weaponCategory } from '../gore/config.js';
+import { CONTACT, animDuration } from '../engine/tokenAnimator.js'; // W4 (44): sincronia do impacto com o quadro de contato
 
 export const DOLL_POSES = ['crouch', 'sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry'];
+// W4 (44): sincronia do golpe — o evento de impacto do TokenAnimator (CONTACT × duração) cai no meio do quadro de contato da animação do boneco
+const SYNC_TRACKS = new Set(['attack-slash', 'attack-thrust', 'attack-overhead']);
+function syncRate(track, anim, dur) {
+  const def = ANIMS[resolveAnim(anim)], ev = (CONTACT[track] || 0) * (dur || animDuration(track)); // dur = duração da trilha (carry.js usa 0,42)
+  if (!def || def.contact == null || !(ev > 0)) return 1;
+  const at = (Math.round(def.contact * (def.frames - 1)) + 0.5) / def.fps;
+  return Math.max(0.4, Math.min(2.3, at / ev)); // W4 (44): 0,4–2,3 cobre lança por cima (bruto 0,42 com contato q3) e heavy+thrust (2,20)
+}
 const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', cast: 'cast', hit: 'hurt', 'hit-heavy': 'hurt', dodge: 'dodge', victory: 'cheer', jump: 'jump', fear: 'hurt', bow: 'wave' };
 /** Animações de locomoção/estado que o próprio boneco escolhe (não são "de uma vez"). */
 const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
@@ -104,9 +113,12 @@ export class DollController {
     const fh = fl ? flashlightHand(fl.mount, this.armed) : null;
     this.flashHand = fh;
     this.flash = fh === 'R' ? 'hr' : fh === 'L' ? 'hl' : fh === 'H' || fh === 'C' ? flashKey(fl) : '';
-    this.flags = (this.noWeapons ? 'w' : '') + (this.armed || '-') + (this.limbs ? '|L' + this.limbs : '') + (this.flash ? '|F' + this.flash : '');
+    // W5 (A1b): arma de duas mãos + mão esquerda livre → sufixo '+2' no `armed` do quadro (entra na chave do cache e chega ao painter/worker)
+    this.armedJob = this.armed && gripTwoHand(r, wdef, this.flash, this.noWeapons) ? this.armed + '+2' : this.armed;
+    this.flags = (this.noWeapons ? 'w' : '') + (this.armedJob || '-') + (this.limbs ? '|L' + this.limbs : '') + (this.flash ? '|F' + this.flash : '');
     this.offsets.clear();
     this._handCache?.clear();
+    this._pwKey = ''; // W4 (44): arma/receita mudou → pré-pinta de novo os quadros de ataque
     this.dirty = false;
     this.drawnKey = '';
   }
@@ -202,7 +214,7 @@ export class DollController {
     const moving = !v._gkFly && (this.speed > 0.25 || (v.dragging && this.speed > 0.05)); // V7 (44): arremessado na finalização não anda
     // combate (TokenAnimator): toca o equivalente no boneco
     const st = this.app.arms?.animator?.state?.get?.(e.id);
-    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m && m !== 'jump') this.play(m); } // V7 (44)
+    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m && m !== 'jump') this.play(m, SYNC_TRACKS.has(tr.name) ? { rate: syncRate(tr.name, m, tr.dur) } : undefined); } // V7 (44) · W4 (44): rate = quadro de contato no instante do impacto
     const animatorDown = !!st?.down && st.down.target === 1;
     // uma vez (contrato: view.oneShot + view.animState = token.anim)
     let jumpTrigger = false;
@@ -345,7 +357,7 @@ export class DollController {
       while (th > Math.PI) th -= Math.PI * 2;
       while (th < -Math.PI) th += Math.PI * 2;
       dir = ((Math.round(th / (Math.PI / 4)) % 8) + 8) % 8;
-      if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && !aimC && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha · V7: mira não espelha
+      if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && !aimC && !this.armed && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha · V7: mira não espelha · W4 (44): arma na mão não espelha (profundidade da lâmina)
     }
     // expressão: override (auras) > token > bêbado > receita
     const expr = view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
@@ -357,7 +369,7 @@ export class DollController {
     const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false, aim: '' });
     HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip; HF.aim = aimC; HF.held = heldId;
     const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, flags);
-    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armed, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId };
+    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId };
     const fullKey = key + (flip ? '|f' : '');
     if (fullKey !== this.drawnKey) {
       let e = this.svc.get(key);
@@ -375,7 +387,39 @@ export class DollController {
       const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, flags);
       if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, k);
     }
+    if (this.armed && !def.lying) this._prewarmAttacks(dir, expr, flags);
     if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
+  }
+
+  /**
+   * W4 (44): ao equipar uma arma (ou mudar de arma/LOD), pinta em tempo ocioso os quadros dos golpes dessa arma na direção atual e nas vizinhas,
+   * para que o quadro mostrado no impacto já seja o de contato (cache frio mostrava o quadro vizinho). Fatias de ~2 ms; não trava o quadro.
+   */
+  _prewarmAttacks(dir, expr, flags) {
+    const pk = this.rk + '|' + flags + '|' + this.weaponCat + '|' + this.lod;
+    if (this._pwKey !== pk) { this._pwKey = pk; this._pwDirs = new Set(); }
+    if (this._pwDirs.has(dir)) return;
+    this._pwDirs.add(dir);
+    const tracks = ['attack-slash', 'attack-thrust', 'attack-overhead'];
+    if (this.weaponCat === 'pistol' || this.weaponCat === 'rifle') tracks.push('attack-ranged');
+    const names = new Set();
+    for (const tr of tracks) { const m = attackAnimFor(tr, this.weaponCat) || TRACK_MAP[tr]; if (m) names.add(resolveAnim(m)); }
+    const todo = [];
+    for (const d of [dir, (dir + 1) % 8, (dir + 7) % 8]) for (const name of names) {
+      const ad = ANIMS[name]; if (!ad) continue;
+      for (let fr = 0; fr < ad.frames; fr++) todo.push({ d, name, fr });
+    }
+    const tick = (dl) => {
+      if (this._pwKey !== pk || this.disposed) return;
+      const t0 = performance.now();
+      while (todo.length && performance.now() - t0 < 2 && (!dl?.timeRemaining || dl.timeRemaining() > 1)) {
+        const { d, name, fr } = todo.shift();
+        const key = FrameService.key(this.rk, d, name, fr, expr, this.lod, flags);
+        if (!this.svc.has(key)) this.svc.request({ key, rk: this.rk, theta: DIR_THETA[d], anim: name, frame: fr, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: '', held: '' }, 3);
+      }
+      if (todo.length) (typeof requestIdleCallback === 'function' ? requestIdleCallback(tick, { timeout: 300 }) : setTimeout(tick, 80));
+    };
+    (typeof requestIdleCallback === 'function' ? requestIdleCallback(tick, { timeout: 300 }) : setTimeout(tick, 80));
   }
 
   /** V8 W2 G6: item na mão deste quadro ('' se não há; sem arma nem lanterna na mão, como no painter). */
@@ -402,11 +446,11 @@ export class DollController {
       if (H.held && (!fd.def?.prop || fd.def.prop === 'item') && !this.armed && this.flash !== 'hl' && this.flash !== 'hr') heldPose(pose, H.held, fd.name);
       if (H.aim) applyAimPose(pose, H.aim);
       const S = solve(this.prep.D, pose)[side === 'L' ? 'armL' : 'armR'];
-      J = { W: S.W, T: S.T, Rw: S.Rw };
+      J = { W: S.W, T: S.T, Rw: S.Rw, blade: S.blade || null }; // W4 (44): eixo da lâmina do IK
       if (this._handCache.size > 400) this._handCache.clear();
       this._handCache.set(ck, J);
     }
-    return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, FRAME.ground, this._hl || (this._hl = {}));
+    return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, FRAME.ground, this._hl || (this._hl = {}), J.blade);
   }
 
   _fallback(dir, frame, expr, flip, flags = this.flags) {
@@ -419,7 +463,7 @@ export class DollController {
     for (const [f, L] of tries) {
       const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, flags);
       const e = this.svc.cache.get(k);
-      if (e) { if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; return; }
+      if (e) { if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; if (this._hf) this._hf.frame = f; /* W4 (44): a arma 3D acompanha o quadro realmente mostrado */ return; }
     }
   }
 
@@ -499,7 +543,7 @@ export class DollController {
     view.plate.scale.set(s, s * 0.375, 1);
   }
 
-  dispose() { this.tex?.dispose(); this.tex = null; this.canvas = null; }
+  dispose() { this.disposed = true; this.tex?.dispose(); this.tex = null; this.canvas = null; }
 }
 
 /** Tamanho do token (m) para uma receita: [largura, altura] do quadro. */

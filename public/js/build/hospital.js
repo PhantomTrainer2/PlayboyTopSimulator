@@ -4,11 +4,12 @@
 // Andares de cima: UTI, enfermarias, quartos, posto de enfermagem, centro cirúrgico escuro (foco por cone, sem luz real),
 // paramentação, consultórios, sala dos médicos, administração. Telhado: heliponto (moderno).
 // Usado por establishments.js (genHospital, lote da cidade via assemblePlaced). Dados e mobília: sem THREE aqui.
-import { registerRoomType, registerFootprints, stairCore, bySize, snapTo, r3, FLOOR_H } from '../engine/generators.js';
+import { registerRoomType, registerFootprints, stairCore, bySize, snapTo, r3, FLOOR_H, itemBox } from '../engine/generators.js';
 import { hallLights, wallMany } from './establishments.js';
 import { HOSP_FOOTPRINTS } from '../places/assetsHospital.js';
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
+import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
 import { healthMedia } from '../characters/paint/health.js'; // V7 (W2j, 30): uniforme de saúde por papel
 
 registerFootprints(HOSP_FOOTPRINTS);
@@ -16,7 +17,7 @@ const T = (type, def) => registerRoomType(type, def);
 /** Cômodo de hospital: uma luz real por padrão (salas com lights próprio sobrepõem). */
 /** Gente por tipo de cômodo (V7 W2j): preenchido no fim deste arquivo; roda depois da mobília do cômodo. */
 const PEOPLE = {};
-const H = (type, def) => T(type, { lights: fixture, ...def, furnish: ctx => { def.furnish(ctx); PEOPLE[type]?.(ctx); } });
+const H = (type, def) => T(type, { lights: fixture, ...def, furnish: ctx => { heliClear(ctx); def.furnish(ctx); PEOPLE[type]?.(ctx); } });
 
 /**
  * V7 (Z, desempenho): luz de teto SEM luz real (só a lâmpada/lustre, que é desenho e brilha com o circuito). Cada luz
@@ -61,6 +62,122 @@ const bays = (F, id, n, z0Off = 0.2) => {
   const i = F.inner;
   return F.grid(id, { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + z0Off, z1: i.z0 + 2.5, rot: 0, gapX: 1.4, gapZ: 0, max: n });
 };
+
+// ------------------------------------------------------------------ ajudantes de mobília (W5: salas grandes equipadas)
+/** Heliponto do telhado (preenchido em hospitalPlan): nenhuma mobília entra na sombra do círculo do H, no último andar. */
+let HELI = null;
+function heliClear(ctx) {
+  const h = HELI, F = ctx.F;
+  if (!h || !ctx.modern || ctx.L !== h.L || !F) return;
+  const i = F.inner;
+  if (h.x + h.r < i.x0 || h.x - h.r > i.x1 || h.z + h.r < i.z0 || h.z - h.r > i.z1) return;
+  // o círculo vira faixas horizontais de 0,6 m (largura da faixa = corda mais larga dentro dela)
+  for (let z = h.z - h.r; z < h.z + h.r - 0.01; z += 0.6) {
+    const zb = Math.min(z + 0.6, h.z + h.r);
+    const dz = z <= h.z && zb >= h.z ? 0 : Math.min(Math.abs(z - h.z), Math.abs(zb - h.z));
+    const hw = Math.sqrt(Math.max(0, h.r * h.r - dz * dz));
+    F.reserve({ x0: h.x - hw, x1: h.x + hw, z0: z, z1: zb });
+  }
+}
+/** Largura e profundidade (m) de um item pelo pacote de pegadas (mesma tabela do Furnisher). */
+const dimOf = id => { const b = itemBox(id, 0, 0, 0); return [b.x1 - b.x0, b.z1 - b.z0]; };
+/** Itens altos: não entram na frente de janela. */
+const TALL = new Set(['medical-cabinet', 'filing-cabinet', 'bookshelf-modern', 'fridge', 'hosp-supply-cabinet', 'hosp-scrub-sink']);
+const SIDE_ROT = { back: 0, front: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
+const FAR_SIDE = { back: 'front', front: 'back', left: 'right', right: 'left' };
+/** Lado da parede da porta do corredor: fileira da frente (z > 0) abre para o fundo (z0), fileira de trás abre para a frente (z1). */
+const doorSide = F => { const r = F.room; return r.z0 >= 1.4 ? 'back' : r.z1 <= -1.4 ? 'front' : (r.openings || [])[0]?.side || 'back'; };
+/** Os dois lados perpendiculares à parede da porta. */
+const sideWalls = ds => (ds === 'back' || ds === 'front' ? ['left', 'right'] : ['back', 'front']);
+/**
+ * Fila de itens colados a uma parede (encostados, virados para dentro), um depois do outro. dir 1 = do começo da parede;
+ * dir -1 = do fim para trás. Pula trechos ocupados (porta, passagem reservada) em passos de 0,25 m e não passa de janela
+ * com item alto. Devolve os registros colocados.
+ */
+function wallRow(F, side, ids, { dir = 1, gap = 0.08 } = {}) {
+  const i = F.inner, horiz = side === 'back' || side === 'front';
+  const lo = (horiz ? i.x0 : i.z0) + 0.3, hi = (horiz ? i.x1 : i.z1) - 0.3;
+  const wins = (F.room.windows || []).filter(w => w.side === side);
+  const out = [];
+  let t = dir > 0 ? lo : hi;
+  for (const id of ids) {
+    const [w, d] = dimOf(id);
+    let r = null;
+    while (!r && (dir > 0 ? t + w <= hi + 0.01 : t - w >= lo - 0.01)) {
+      const c = dir > 0 ? t + w / 2 : t - w / 2;
+      if (!(TALL.has(id) && wins.some(wn => wn.t0 < c + w / 2 + 0.1 && wn.t1 > c - w / 2 - 0.1))) {
+        const x = horiz ? c : side === 'left' ? i.x0 + d / 2 : i.x1 - d / 2;
+        const z = horiz ? (side === 'back' ? i.z0 + d / 2 : i.z1 - d / 2) : c;
+        r = F.place(id, x, z, SIDE_ROT[side], {});
+      }
+      if (!r) t += dir * 0.25;
+    }
+    if (!r) break;
+    out.push(r);
+    t += dir * (w + gap);
+  }
+  return out;
+}
+/** Reserva (só no chão, sem criar objeto) uma passagem de 1,4 m da porta até o centro: reto para dentro e depois até o meio. */
+function keepPaths(F, w = 1.4) {
+  const i = F.inner, cx = (i.x0 + i.x1) / 2, cz = (i.z0 + i.z1) / 2, h = w / 2;
+  for (const op of F.room.openings || []) {
+    const [px, pz] = F.doorPoint(op, 0.3);
+    if (op.side === 'back' || op.side === 'front') {
+      F.reserve({ x0: px - h, x1: px + h, z0: Math.min(pz, cz) - h, z1: Math.max(pz, cz) + h });
+      F.reserve({ x0: Math.min(px, cx) - h, x1: Math.max(px, cx) + h, z0: cz - h, z1: cz + h });
+    } else {
+      F.reserve({ x0: Math.min(px, cx) - h, x1: Math.max(px, cx) + h, z0: pz - h, z1: pz + h });
+      F.reserve({ x0: cx - h, x1: cx + h, z0: Math.min(pz, cz) - h, z1: Math.max(pz, cz) + h });
+    }
+  }
+}
+/** Primeiro ponto da lista onde o item cabe (pad = folga reservada em volta). */
+const placeFirst = (F, id, rot, cands, o = {}) => { for (const [x, z] of cands) { const r = F.place(id, x, z, rot, o); if (r) return r; } return null; };
+
+// ------------------------------------------------------------------ salas grandes (W5)
+/** Consultório amplo: mesa com computador e cadeiras de visita, área de exame (maca e soro), armários e estantes nas paredes laterais. */
+function doctorOffice(ctx) {
+  const { F } = ctx, i = F.inner;
+  const cx = (i.x0 + i.x1) / 2, cz = (i.z0 + i.z1) / 2, ds = doorSide(F), [s1, s2] = sideWalls(ds), far = FAR_SIDE[ds];
+  keepPaths(F);
+  // mesa de trabalho (o médico fica do lado -z, de frente para a mesa; computador virado para ele; visitas do lado +z)
+  const dsk = placeFirst(F, 'desk-office', 0, [[cx - 3.0, cz - 2.2], [cx - 3.0, cz + 2.4], [cx + 3.0, cz - 2.2], [cx + 3.0, cz + 2.4], [cx - 2.2, cz - 3.6], [cx + 2.2, cz + 3.6]], { pad: 0.8 });
+  if (dsk) {
+    F.deco('computer', dsk.x - 0.25, dsk.z, Math.PI, { y: 0.76 });
+    for (const dx of [-0.4, 0.4]) F.place('chair-modern', dsk.x + dx, dsk.z + 0.95, Math.PI, { force: true });
+  }
+  // área de exame: maca com soro ao lado
+  const st = placeFirst(F, 'stretcher', Math.PI / 2, [[cx + 3.0, cz + 0.4], [cx + 3.0, cz - 2.6], [cx - 3.0, cz + 3.4], [cx + 3.0, cz + 3.4]], { pad: 0.9 });
+  if (st) F.place('iv-stand', st.x - 1.2, st.z + 0.15, 0, { force: true });
+  wallRow(F, s1, ['hosp-supply-cabinet', 'hosp-supply-cabinet', 'medical-cabinet', 'filing-cabinet', 'filing-cabinet']);
+  wallRow(F, s2, ['bookshelf-modern', 'bookshelf-modern', 'commercial-sink', 'potted-plant']);
+  wallRow(F, far, ['potted-plant'], { dir: -1 });
+  const v = F.wallSpot(0.9, 0.08, false, [s1, s2]);
+  if (v) F.deco('xray-viewer', v.x, v.z, v.rot, {});
+}
+
+/** Banco de sangue: espera com bancos e TV perto da porta; no fundo, poltronas de doação com soro; bancadas e geladeiras nas laterais. */
+function bloodBank(ctx) {
+  const { F } = ctx, i = F.inner;
+  const cx = (i.x0 + i.x1) / 2, ds = doorSide(F) === 'front' ? 'front' : 'back', s1 = 'left', s2 = 'right';
+  keepPaths(F);
+  const zAt = d => (ds === 'back' ? i.z0 + d : i.z1 - d); // coordenada a d metros da parede da porta
+  const toDoor = ds === 'back' ? Math.PI : 0;
+  // espera: duas fileiras de bancos virados para a parede da porta (onde fica a TV)
+  for (const d of [2.6, 4.2]) for (const dx of [-2.6, 0, 2.6]) F.place('waiting-chairs', cx + dx, zAt(d), toDoor, { pad: 0.1 });
+  const tv = F.wallSpot(1.2, 0.12, false, [ds]);
+  if (tv) F.deco('hosp-tv', tv.x, tv.z, tv.rot, {});
+  // doação: 4 poltronas em linha ao fundo (viradas para a parede das bancadas), soro ao lado de cada uma
+  for (let k = 0; k < 4; k++) {
+    const x = i.x0 + 2.4 + k * 2.4;
+    if (F.place('chair-modern', x, zAt(9.2), -Math.PI / 2, { pad: 0.35 })) F.place('iv-stand', x + 0.65, zAt(9.2), 0, { force: true });
+  }
+  wallRow(F, s1, ['hosp-lab-bench', 'hosp-lab-bench', 'hosp-supply-cabinet']);
+  wallRow(F, s2, ['fridge', 'fridge', 'commercial-sink', 'hosp-supply-cabinet']);
+  wallRow(F, FAR_SIDE[ds], ['potted-plant'], { dir: -1 });
+  wallRow(F, FAR_SIDE[ds], ['potted-plant']);
+}
 
 // ------------------------------------------------------------------ cômodos
 H('hosp-lobby', { label: 'Recepção e sala de espera', hub: true, floor: { modern: 'marble', medieval: 'stone' }, lights: c => hallLights(c, 1), furnish(ctx) {
@@ -116,10 +233,17 @@ H('hosp-imaging', { label: 'Raio-X e tomografia', leaf: true, floor: { modern: '
   if (modern) {
     // tomógrafo no centro, braço de raio-X junto a uma parede, negatoscópio e posto de comando
     F.centerItem('hosp-ct');
+    keepPaths(F); // W5: passagem da porta até o tomógrafo
     F.wallItem('hosp-xray-arm', { sides: ['left', 'right'] });
     const v = F.wallSpot(0.9, 0.08, false, ['back', 'front']);
     if (v) F.deco('xray-viewer', v.x, v.z, v.rot, {});
     wallMany(F, ['desk-office', 'medical-cabinet', 'office-chair'], 2);
+    // W5: armários clínicos, arara de aventais de chumbo, cadeiras de espera e plantas nos cantos
+    const ds = doorSide(F), [s1, s2] = sideWalls(ds);
+    wallRow(F, s1, ['hosp-supply-cabinet', 'clothes-rack', 'hosp-supply-cabinet']);
+    wallRow(F, s2, ['waiting-chairs'], { dir: -1 });
+    wallRow(F, FAR_SIDE[ds], ['potted-plant'], { dir: -1 });
+    wallRow(F, FAR_SIDE[ds], ['potted-plant']);
     sign(F, (i.x0 + i.x1) / 2, i.z0 + 0.04, 0, 'RAIO-X', '#ffffff', '#1d4f7a');
   } else {
     F.centerItem('table-long');
@@ -189,8 +313,23 @@ H('hosp-or', { label: 'Centro cirúrgico (escuro)', leaf: true, windows: false, 
       F.deco('surgical-lamp', t.x, t.z, 0, {});
       F.deco('hosp-spot-cone', t.x, t.z, 0, { y: 0.85 });
     }
-    wallMany(F, ['commercial-sink', 'medical-cabinet', 'heart-monitor', 'hosp-ventilator', 'iv-stand'], 4);
-    F.wallItem('prep-table', { sides: ['left', 'right'] });
+    keepPaths(F); // W5: passagem da porta até a mesa (nada de equipamento no caminho)
+    const ds = doorSide(F), [s1, s2] = sideWalls(ds), far = FAR_SIDE[ds];
+    if (t) {
+      // em volta da mesa (eixo local: x = direita da mesa, z = para os pés): anestesia e monitor na cabeceira, carrinhos de instrumentos aos pés
+      // (se a passagem da porta passa por ali, o item vai para o próximo ponto da lista)
+      const put = (id, spots, dr = 0) => { for (const [lx, lz] of spots) { const r = F.place(id, t.x + Math.cos(t.rot) * lx + Math.sin(t.rot) * lz, t.z - Math.sin(t.rot) * lx + Math.cos(t.rot) * lz, t.rot + dr, { pad: 0.05 }); if (r) return r; } return null; };
+      put('hosp-anesthesia', [[-0.95, -1.55], [0.95, -1.55], [-1.9, -1.0], [1.9, -1.0]]);
+      put('heart-monitor', [[0.95, -1.5], [-0.95, -1.5], [1.9, -0.5], [-1.9, -0.5]]);
+      put('hosp-instr-cart', [[1.2, 1.45], [-1.2, 1.45], [1.9, 0.9]], Math.PI);
+      put('hosp-instr-cart', [[-1.2, 1.3], [1.2, 1.3], [-1.9, 0.9]], Math.PI);
+      put('iv-stand', [[1.75, -0.4], [-1.75, -0.4], [1.75, 0.5]]);
+    }
+    // paredes: armários clínicos e carrinho de emergência de um lado; pia de escovação, bancada e armários do outro
+    wallRow(F, s1, ['hosp-supply-cabinet', 'hosp-supply-cabinet', 'medical-cabinet', 'hosp-supply-cabinet', 'hosp-crash-cart']);
+    wallRow(F, s2, ['hosp-scrub-sink', 'prep-table', 'hosp-supply-cabinet', 'hosp-supply-cabinet']);
+    wallRow(F, far, ['hosp-ventilator', 'hosp-crash-cart']);
+    for (let k = 0; k < 2; k++) { const v = F.wallSpot(0.9, 0.08, false, [ds]); if (v) F.deco('xray-viewer', v.x, v.z, v.rot, {}); }
   } else {
     F.centerItem('table-long');
     wallMany(F, ['candelabra', 'shelf-potions', 'brazier'], 3);
@@ -232,7 +371,7 @@ H('hosp-ward', { label: 'Enfermaria', leaf: true, floor: { modern: 'tiles', medi
 } });
 H('hosp-doctor', { label: 'Consultório', leaf: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
   const { F, modern } = ctx;
-  if (modern) { wallMany(F, ['desk-office', 'stretcher', 'medical-cabinet', 'potted-plant']); const s = F.wallSpot(0.9, 0.08, false, ['left', 'right', 'back']); if (s) F.deco('xray-viewer', s.x, s.z, s.rot, {}); }
+  if (modern) doctorOffice(ctx);
   else wallMany(F, ['table-long', 'bookshelf-old', 'shelf-potions', 'chair-wood']);
 } });
 
@@ -266,8 +405,7 @@ H('hosp-bloodbank', { label: 'Banco de sangue', leaf: true, floor: { modern: 'ti
   const { F, modern } = ctx;
   const i = F.inner;
   if (modern) {
-    wallMany(F, ['fridge', 'fridge', 'hosp-lab-bench', 'commercial-sink'], 3);
-    F.grid('chair-modern', { x0: i.x0 + 1.0, x1: i.x1 - 1.0, z0: i.z0 + 3.0, z1: i.z1 - 1.2, rot: 0, gapX: 1.2, gapZ: 1.2, max: 4 });
+    bloodBank(ctx);
     sign(F, (i.x0 + i.x1) / 2, i.z0 + 0.04, 0, 'BANCO DE SANGUE', '#ffffff', '#8e1d22');
   } else wallMany(F, ['barrel-wine', 'shelf-potions', 'candelabra'], 3);
 } });
@@ -308,7 +446,7 @@ function clinicNpc(ctx, x, z, rot, role, { anim = null, pose = null, furniture =
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
   const cyber = B.theme === 'cyber';
   const seed = Math.floor(R.next() * 1e9);
-  const name = nm(ctx, role);
+  const name = uniqueName(B, nm(ctx, role)); // W5: nomes únicos por mapa (não consome R)
   const media = ctx.modern && !cyber ? healthMedia(role, seed, name) : null; // V7 (W2j): uniforme de saúde
   return B.push(createEntity('token', {
     name, position: [r3(X), r3(by + B.baseY + (L === 0 ? 0.02 : 0) + lift), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level: L, groupId: B.groupId,
@@ -327,7 +465,7 @@ function outdoorNpc(B, R, x, z, rot, role, anim = null, y = null, level = 0) {
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
   const seed = R ? Math.floor(R.next() * 1e9) : Math.floor(Math.abs(x * 977 + z * 131)) + 1;
-  const name = `${TITLE[role] || ''} ${NAMES[seed % NAMES.length]}`.trim();
+  const name = uniqueName(B, `${TITLE[role] || ''} ${NAMES[seed % NAMES.length]}`.trim()); // W5
   const media = healthMedia(role, seed, name);
   return B.push(createEntity('token', {
     name, position: [r3(X), r3(y ?? (B.baseY + 0.02)), r3(Z)], facing: r3(Math.atan2(wz, wx)), disposition: 'neutral', level, groupId: B.groupId,
@@ -471,6 +609,11 @@ PEOPLE['hosp-or'] = ctx => {
   for (const d of [0.85, -0.85]) { const p = side(t, d); standing(ctx, p.x, p.z, faceTo(p.x, p.z, t.x, t.z), 'surgeon', 'clin_operate'); }
   const h = roomSpot(ctx, t, -1.0); standing(ctx, h.x, h.z, faceTo(h.x, h.z, t.x, t.z), 'anesthetist', 'clin_exam');
   const f = inFront(t, 1.0); standing(ctx, f.x, f.z, faceTo(f.x, f.z, t.x, t.z), 'nurse', 'clin_write');
+  // W5: enfermeira de escovação na pia e circulante atrás de um carrinho de instrumentos
+  const sink = its(F, 'hosp-scrub-sink')[0];
+  if (sink) { const p = inFront(sink, 0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, sink.x, sink.z), 'nurse', 'svc_scrub'); }
+  const cart = its(F, 'hosp-instr-cart')[1] || its(F, 'hosp-instr-cart')[0];
+  if (cart) { const p = inFront(cart, -0.75); standing(ctx, p.x, p.z, faceTo(p.x, p.z, cart.x, cart.z), 'nurse', 'clin_write'); }
 };
 
 PEOPLE['hosp-prep'] = ctx => {
@@ -503,6 +646,8 @@ PEOPLE['hosp-doctor'] = ctx => {
     lyingOn(ctx, st, 'patient', 0.6);
     const p = side(st, 0.85); standing(ctx, p.x, p.z, faceTo(p.x, p.z, st.x, st.z), 'doctor', 'clin_exam');
   }
+  const ch = its(F, 'chair-modern')[0]; // W5: paciente sentado na cadeira de visita
+  if (ch) seatedOn(ctx, ch, 'visitor', 'clin_wait');
 };
 
 PEOPLE['hosp-maternity'] = ctx => {
@@ -532,6 +677,7 @@ PEOPLE['hosp-bloodbank'] = ctx => {
   const seats = its(F, modern ? 'chair-modern' : 'bench-wood');
   seats.slice(0, 3).forEach((s, k) => seatedOn(ctx, s, 'patient', ['clin_wait', 'clin_tv', 'clin_wait'][k]));
   if (!modern) return;
+  for (const s of its(F, 'waiting-chairs')) if (ctx.R.next() < 0.45) seatedOn(ctx, s, 'visitor', pickN(ctx, PICK_WAIT)); // W5: espera
   const bench = its(F, 'hosp-lab-bench')[0];
   if (bench) { const p = inFront(bench, 0.95); standing(ctx, p.x, p.z, faceTo(p.x, p.z, bench.x, bench.z), 'lab', 'clin_write'); }
 };
@@ -588,6 +734,7 @@ export function hospitalPlan(o) {
   const entrance = { x: (lobby.x0 + lobby.x1) / 2 - x0, width: 1.8, name: 'Entrada do hospital' };
   const zE = (floors[0].rooms.find(r => r.type === 'hosp-er')?.z0 + z1) / 2;
   const ex = x0 + 1.25, ez = z1 - 0.94; // elevador: encostado na parede da frente, ao lado da escada
+  HELI = modern ? { x: (hx + x1) / 2, z: z0 + D * 0.25, r: 3.7, L: nf - 1 } : null; // W5: o círculo do H fica livre nos cômodos abaixo dele
   const decorate = (B, { R = null } = {}) => {
     if (!modern) return;
     // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
@@ -607,7 +754,7 @@ export function hospitalPlan(o) {
       st.id ||= uid('hfur');
       B.item('hosp-sheet', stX, 0.03 + 0.98 + 0.02, stZ + 0.3, 0, { level: 0, collider: 'none' });
       const seed = R ? Math.floor(R.next() * 1e9) : 4242;
-      const name = 'Paciente ' + NAMES[seed % NAMES.length];
+      const name = uniqueName(B, 'Paciente ' + NAMES[seed % NAMES.length]); // W5
       const media = healthMedia('patient', seed, name);
       B.push(createEntity('token', {
         name, position: [r3(stX), r3(B.baseY + 0.02), r3(stZ)], facing: r3(Math.atan2(-B.c, -B.s)), disposition: 'neutral', level: 0, groupId: B.groupId,
@@ -618,6 +765,12 @@ export function hospitalPlan(o) {
     // heliponto: um paramédico de guarda no telhado (nível do telhado, sem corte: está no último andar)
     B.item('hosp-helipad', (hx + x1) / 2, nf * FLOOR_H + 0.77, z0 + D * 0.25, 0, { level: nf, collider: 'none' });
     outdoorNpc(B, R, (hx + x1) / 2 + 1.6, z0 + D * 0.25, Math.PI / 2, 'paramedic', null, nf * FLOOR_H + 0.79, nf);
+    // W5: equipamento de embarque nas bordas do heliponto (nada dentro do círculo): maca, carrinho de emergência e cadeira de rodas
+    const hxm = (hx + x1) / 2, hz = z0 + D * 0.25, ry = nf * FLOOR_H + 0.77;
+    B.item('stretcher', hxm + 4.9, ry, hz + 0.4, Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('hosp-crash-cart', hxm + 4.7, ry, hz - 1.5, -Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('wheelchair', hxm - 4.7, ry, hz + 0.9, Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('iv-stand', hxm + 4.9, ry, hz + 1.6, 0, { level: nf, collider: 'none' });
   };
   return { W, D, floors, core, entrance, decorate };
 }

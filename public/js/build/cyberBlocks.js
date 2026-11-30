@@ -164,6 +164,71 @@ const FACE_ROT = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 };
 
 const FX_COLS = ['#00e5ff', '#ff2fb0', '#ffd23f', '#ff8a1f', '#b6ff00', '#2bffb8'];
 const FX_SUB = { corp: [0, 5], neon: [1, 2], docks: [3, 2], industrial: [3], favela: [4, 2], ruins: [3, 1] };
+// W5 (cyber, periferia): os lotes das bordas (docas, industrial, favela, ruínas) não tinham brilho próprio; só os postes de esquina.
+// Cada lote ganha luzes baratas do seu tema, ancoradas nas peças (guindaste, contêiner, chaminé, casas, lonas, entulho), mais um
+// complemento nos vazios da quadra. Tudo vira peça 'cy-fx-part' (kinds 3 a 5 além de 0): o mergeFx funde no mesmo objeto dos
+// letreiros, com os mesmos 6 materiais emissivos (nenhuma luz, nenhum material, nenhuma entidade a mais no mapa final).
+// RNG próprio ('edgeglow-'): o R do mapa não é consumido, então o resto do mapa não muda. Índices de cor = FX_COLS.
+const GLOWY = new Set(['cy-hydro', 'cy-chimney', 'cy-crane', 'cy-antenna', 'cy-heli', 'cy-shack', 'campfire', 'arcade-cabinet', 'holo-jukebox', 'neon-anim', 'hologram', 'capsule-pod']);
+const EG_MIN = 7; // mínimo de brilhos de periferia por quadra (complemento até aqui)
+function edgeGlow(region, b, I, placed, free, floorY, seed, H, emit) {
+  const G = makeRng('edgeglow-' + seed + '-' + b.i + ',' + b.j);
+  let n = 0;
+  const e = (kind, x, y, z, w, h, rot, ci) => { emit(kind, r3(x), r3(y), r3(z), r3(w), r3(h), r3(rot), ci); n++; };
+  const lamp = (x, y, z, s, ci, h = s) => e(3, x, y, z, s, h, 0, ci); // caixa s × h × s
+  const strip = (x, z, len, wid, rot, ci) => e(4, x, floorY + 0.14, z, len, wid, rot, ci); // faixa deitada no piso
+  const win = (x, y, z, w, h, rot, ci) => e(0, x, y, z, w, h, rot, ci); // janela acesa (plano que olha para +z girado por rot)
+  const pole = (x, z, ci, hh = 3.2) => { lamp(x, hh / 2, z, 0.12, ci, hh); lamp(x, hh + 0.15, z, 0.4, ci); }; // poste: haste + cabeça
+  const string = (x0, z0, x1, z1, y, sag, k, cols) => { for (let i = 0; i < k; i++) { const t = (i + 0.5) / k; lamp(x0 + (x1 - x0) * t, y - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t, 0.17, cols[i % cols.length]); } };
+  const topC = k => (k - 1) * 2.6 + 2.6; // topo de um contêiner de k andares
+  let neon = false;
+  for (const { L, x, z } of placed) {
+    if (region === 'docks') { strip(x, z + L.d / 2 - 0.3, L.w - 1, 0.18, 0, 2); strip(x, z - L.d / 2 + 0.3, L.w - 1, 0.18, 0, 0); } // faixa de cais
+    else if (region === 'industrial') pole(x + L.w / 2 - 0.5, z + L.d / 2 - 0.5, 3); // poste de sódio no canto do galpão
+    for (const [id, dx, dz, , p] of L.parts) {
+      const px = x + dx, pz = z + dz;
+      if (id === 'cy-container') { const top = topC(Math.max(1, Math.min(3, (p?.n | 0) || 1))) + 0.15; lamp(px - 2.6, top, pz, 0.3, region === 'docks' ? 3 : 2); lamp(px + 2.6, top, pz, 0.3, region === 'docks' ? 0 : 4); }
+      else if (id === 'cy-crane') { lamp(px + 3.8 - 4.3, 12.85, pz, 0.3, 3); lamp(px + 3.8 + 4.3, 12.85, pz, 0.3, 3); lamp(px - 2.2, 11.9, pz + 0.75, 0.25, 2); } // lança e cabine
+      else if (id === 'cy-chimney') { const h = Math.max(6, Math.min(26, +p?.h || 16)); for (const yf of [0.45, 0.75]) for (const sg of [-1, 1]) lamp(px, h * yf, pz + sg * (1 - 0.2 * yf + 0.06), 0.32, 3); } // luz de aviso
+      else if (id === 'cy-tank') lamp(px, 3.55, pz, 0.3, 2);
+      else if (id === 'cy-pipes') { lamp(px - 1.6, 2.15, pz, 0.22, 2); lamp(px + 1.6, 2.15, pz, 0.22, 2); }
+      else if (id === 'cy-shack') { // janelinhas acesas nas outras faces (a frente já tem a sua)
+        const fl = Math.max(1, Math.min(3, (p?.n | 0) || 2));
+        for (let i = 0; i < fl; i++) for (const [fx, fz, rot] of G.shuffle([[0, -1.53, Math.PI], [1.53, 0, Math.PI / 2], [-1.53, 0, -Math.PI / 2]]).slice(0, 2))
+          win(px + fx + (fz ? G.range(-0.7, 0.7) : 0), i * 2.7 + 1.2, pz + fz + (fx ? G.range(-0.7, 0.7) : 0), G.range(0.5, 0.8), G.range(0.4, 0.6), rot, G.pick([2, 1, 3]));
+      } else if (id === 'cy-lona') { // letreiro pequeno e varal de lâmpadas na beira da lona
+        win(px, 2.0, pz + 1.02, G.range(1, 1.5), 0.36, 0, G.pick([1, 2, 4]));
+        string(px - 1.4, pz + 0.95, px + 1.4, pz + 0.95, 2.5, 0.15, 5, [2, 1, 0, 4, 3]);
+      } else if (id === 'power-wires') { // lâmpadas coloridas penduradas no fio (o fio corre de pz até pz + l em +z)
+        const l = +p?.l || 12, y = +p?.y || 8.4, sag = +p?.sag || 0.8;
+        for (let i = 0; i < 8; i++) { const t = (i + 0.5) / 8, zz = pz + l * t; if (zz < I.z1 - 0.3) lamp(px, y - sag * 4 * t * (1 - t) - 0.12, zz, 0.17, [2, 1, 0, 4][i % 4]); }
+      } else if (id === 'cy-rubble') { lamp(px - 0.3, 0.55, pz + 0.1, 0.28, 3); lamp(px + 0.5, 0.35, pz - 0.3, 0.2, 3); } // brasas no entulho
+      else if (id === 'campfire') { lamp(px, 0.5, pz, 0.4, 3); lamp(px + 0.2, 0.75, pz, 0.24, 2); }
+      else if (id === 'cy-shell' && !neon && region === 'ruins' && G.chance(0.7)) { // neon quebrado (mecanismo 'flicker' existente; chave texto/cor dos becos)
+        neon = true; n++;
+        H.item('neon-anim', r3(px), floorY, r3(pz + 0.25), 0, { params: { text: G.pick(['BAR', '24H', 'CHIP']), color: G.pick(['#ff2fb0', '#00e5ff']), mode: 'flicker', w: 1.3, y: 2.0 } });
+      }
+    }
+  }
+  // complemento nos vazios da quadra (fora de lotes, paredes e escadas), até EG_MIN brilhos
+  const fits = (cx, cz, hw, hd) => { const r = { x0: cx - hw - 0.3, x1: cx + hw + 0.3, z0: cz - hd - 0.3, z1: cz + hd + 0.3 }; return r.x0 >= I.x0 && r.x1 <= I.x1 && r.z0 >= I.z0 && r.z1 <= I.z1 && !free.some(u => overlap(r, u)); };
+  for (let t = 0; t < 40 && n < EG_MIN; t++) {
+    const cx = G.range(I.x0 + 1, I.x1 - 1), cz = G.range(I.z0 + 1, I.z1 - 1);
+    if (region === 'docks') { if (fits(cx, cz, 1, 0.2)) { strip(cx, cz, 2, 0.18, 0, 2); lamp(cx - 1, 0.5, cz, 0.25, 0); lamp(cx + 1, 0.5, cz, 0.25, 3); } }
+    else if (region === 'industrial') { if (fits(cx, cz, 0.3, 0.3)) pole(cx, cz, G.pick([2, 3])); }
+    else if (region === 'favela') { if (fits(cx, cz, 1.6, 0.2)) { lamp(cx - 1.5, 1.5, cz, 0.1, 2, 3); lamp(cx + 1.5, 1.5, cz, 0.1, 2, 3); string(cx - 1.5, cz, cx + 1.5, cz, 3, 0.3, 4, [1, 2, 4, 3]); } }
+    else if (fits(cx, cz, 0.5, 0.5)) { lamp(cx, 0.25, cz, 0.4, 3); lamp(cx + 0.3, 0.2, cz + 0.2, 0.28, 2); lamp(cx - 0.2, 0.18, cz + 0.3, 0.22, 3); } // brasas
+  }
+  // sempre cabe: luzes baixas (balizas) ao longo da borda interna da quadra
+  const cols = { docks: [0, 3], industrial: [2, 3], favela: [1, 2, 4, 3], ruins: [3, 3, 2] }[region];
+  for (let k = 0; n < EG_MIN && k < 24; k++) {
+    const side = k % 4, t = G.range(0.1, 0.9), x = I.x0 + (I.x1 - I.x0) * t, z = I.z0 + (I.z1 - I.z0) * t;
+    const px = side === 0 ? x : side === 1 ? I.x1 - 0.35 : side === 2 ? x : I.x0 + 0.35, pz = side === 0 ? I.z0 + 0.35 : side === 1 ? z : side === 2 ? I.z1 - 0.35 : z;
+    lamp(px, 0.45, pz, 0.22, cols[k % cols.length], 0.4);
+  }
+  return n;
+}
+
 /** Região do bloco: centro = corporativo; anel do meio = neon; borda = um dos quatro setores (docas, industrial, favela, ruínas). */
 export function cyberRegion(b, maxDist) {
   const rel = b.dist / Math.max(1, maxDist);
@@ -196,6 +261,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   const inside = r => r.x0 >= I.x0 - 1e-6 && r.x1 <= I.x1 + 1e-6 && r.z0 >= I.z0 - 1e-6 && r.z1 <= I.z1 + 1e-6;
   const clear = (r, pad) => inside(r) && !used.some(u => overlap({ x0: r.x0 - pad, x1: r.x1 + pad, z0: r.z0 - pad, z1: r.z1 + pad }, u));
   let nL = 0, nF = 0, nP = 0;
+  const placed = []; // W5: lotes postos na fase A ({ L, x, z }) para o brilho temático da periferia
   // (-2) V7 (Cyber 7, 2): passarelas planejadas antes do preenchimento; a escada da passarela entra no `used` da quadra
   walkPlanFor(ctx, { segs: ctx.segs, blocks: ctx.blocks, built: ctx.built, seedKey: ctx.o?.seed });
   reserveWalkways(ctx, b);
@@ -235,10 +301,11 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
     const x = R.range(I.x0 + L.w / 2, I.x1 - L.w / 2), z = R.range(I.z0 + L.d / 2, I.z1 - L.d / 2);
     const r = { x0: x - L.w / 2, x1: x + L.w / 2, z0: z - L.d / 2, z1: z + L.d / 2 };
     if (!clear(r, 0.6)) continue;
-    used.push(r); nL++;
+    used.push(r); nL++; placed.push({ L, x, z });
     H.floor(L.name, r3(x), floorY, r3(z), L.w, L.d, L.mat, { color: L.col });
     for (const [id, dx, dz, rot, params] of L.parts) { H.item(id, r3(x + dx), floorY, r3(z + dz), rot, params ? { params } : {}); nP++; }
   }
+  const freePre = used.slice(); // W5: ocupação antes do piso (o piso entra em `used` na fase B)
   // (B) o resto: grade de células de 2 m; retângulos gulosos (uma linha de células livres, depois estendidos para baixo)
   // cobrem as células livres. V7 (U-bairros, rodada 3): antes eram faixas de 2 m (~213 entidades de piso por mapa);
   // piso não tem colisão nem grama, e a região da quadra tem um só material/cor, então juntar retângulos não muda o visual.
@@ -274,6 +341,9 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   }
   if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, cs: [left.col, ALLEY_C], t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
   // (C) W2-C: letreiros emissivos por região, por último (sem tocar a ocupação das fases anteriores)
+  // W5: testa contra a ocupação ANTES do piso (freePre). Antes usava `used`, que já tinha os pisos da fase B (a quadra toda):
+  // quase nenhum letreiro/holograma/LED entrava (7 no mapa médio inteiro). Sem colisão: ficam sobre o piso, fora dos lotes.
+  const clearPre = (r, pad) => inside(r) && !freePre.some(u => overlap({ x0: r.x0 - pad, x1: r.x1 + pad, z0: r.z0 - pad, z1: r.z1 + pad }, u));
   // (A2) W2-C: letreiros emissivos por região (sem luz real). Peça = entidade 'cy-fx-part' (fundida por mergeFx). Ocupa a área.
   const FX_N = globalThis.__cyNoFx ? 0 : ({ corp: 2, neon: 4, docks: 2, industrial: 1, favela: 2, ruins: 1 }[region] || 1);
   // paleta compartilhada de 6 cores (cada cor = um material = uma chamada de desenho no mapa todo); cada região usa a sua
@@ -285,7 +355,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
     const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
     const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
     const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
-    if (!clear(r, 0) || mine.some(q => overlap(q, r))) continue;
+    if (!clearPre(r, 0) || mine.some(q => overlap(q, r))) continue;
     k++; nL++; mine.push(r); // (fica por último: não ocupa nada que as fases anteriores já usaram)
     const y = G.range(1.6, 2.6);
     ctx.ents.push(createEntity('prop', { name: 'Letreiro', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: r3(h) }, position: [r3(x), r3(y), r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
@@ -298,7 +368,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
       const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
       const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
       const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
-      if (clear(r, 0) && !mine.some(q => overlap(q, r))) {
+      if (clearPre(r, 0) && !mine.some(q => overlap(q, r))) {
         mine.push(r); nL++;
         ctx.ents.push(createEntity('prop', { name: 'Holograma', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: r3(h), kind: 1 }, position: [r3(x), r3(G.range(2.6, 3.6)), r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
       }
@@ -308,13 +378,20 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
       const fw = turn ? 0.3 : w, fd = turn ? w : 0.3;
       const x = G.range(I.x0 + fw / 2, I.x1 - fw / 2), z = G.range(I.z0 + fd / 2, I.z1 - fd / 2);
       const r = { x0: x - fw / 2 - 0.5, x1: x + fw / 2 + 0.5, z0: z - fd / 2 - 0.5, z1: z + fd / 2 + 0.5 };
-      if (clear(r, 0) && !mine.some(q => overlap(q, r))) {
+      if (clearPre(r, 0) && !mine.some(q => overlap(q, r))) {
         mine.push(r); nL++;
         ctx.ents.push(createEntity('prop', { name: 'Faixa de LED', primitive: 'cy-fx-part', params: { region, c: G.pick(fxCol), w: r3(w), h: 0.12, kind: 2 }, position: [r3(x), 0.3, r3(z)], rotation: [0, turn ? Math.PI / 2 : 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' }));
       }
     }
   }
-  const rep = { region, lots: nL, floors: nF, parts: nP, alley: alley ? 1 : 0, cover: Math.round(lotCover(b) * 1000) / 1000 };
+  // W5 (cyber, periferia): docas, industrial, favela e ruínas ganham brilho temático barato (peças 'cy-fx-part' fundidas por mergeFx)
+  let eg = 0;
+  if (EDGE.has(region) && !globalThis.__cyNoEdgeGlow) {
+    eg = edgeGlow(region, b, I, placed, freePre, floorY, ctx.o?.seed, H, (kind, x, y, z, w, h, rot, ci) => ctx.ents.push(createEntity('prop', { name: 'Brilho', primitive: 'cy-fx-part', params: { region, c: FX_COLS[ci], w, h, kind }, position: [x, y, z], rotation: [0, rot, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: 'stone' })));
+  }
+  // brilhos da quadra (medida de QA): letreiros/holograma/LED + peças de lote que brilham + fachada de borda + neon do beco + brilho de periferia
+  const glowBase = mine.length + (alley ? 1 : 0) + placed.reduce((a, q) => a + q.L.parts.filter(pt => GLOWY.has(pt[0])).length, 0);
+  const rep = { region, lots: nL, floors: nF, parts: nP, alley: alley ? 1 : 0, cover: Math.round(lotCover(b) * 1000) / 1000, glow: glowBase + eg, edgeGlow: eg, box: [r3(b.x0), r3(b.z0), r3(b.x1), r3(b.z1)] };
   ctx.report?.push({ type: b.type || 'livre', region, dist: r3(b.dist), ...rep });
   return rep;
 }

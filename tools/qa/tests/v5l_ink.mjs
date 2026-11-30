@@ -113,6 +113,6 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   out.errors = msgs.filter(m => /pageerror|\[error\]|P error/i.test(m)).slice(0, 20);
   const okJp = k => out[k].d.strokes === 2 && out[k].maxN >= 4 && out[k].d.drops > 5;
   out.pass = okJp('katana') && okJp('naginata') && okJp('nodachi') && okJp('wakizashi') && out.katana.err !== null && out.katana.err < 0.05 && out.naginata.err < 0.05
-    && out.espada.d.strokes === 0 && out.after.busy === 0 && out.player.strokes === 2 && out.player.samples >= 4 && out.off.strokes === 0 && !out.errors.length;
+    && out.espada.d.strokes === 1 && out.espada.d.drops === 0 /* W4 (44): espada de boneco = rastro de aço (sem gotas), não mais arco branco */ && out.after.busy === 0 && out.player.strokes === 2 && out.player.samples >= 4 && out.off.strokes === 0 && !out.errors.length;
   return out;
 };

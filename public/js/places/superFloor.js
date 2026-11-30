@@ -14,7 +14,7 @@ export const SUPER_SECTIONS = [
   { group: 'drinks', text: 'BEBIDAS', bg: '#1d3b5c' },
   { group: 'pantry', text: 'MERCEARIA', bg: '#5c3d1d' },
   { group: 'snacks', text: 'SNACKS E DOCES', bg: '#7a1d4d' },
-  { group: 'beer', text: 'ADEGA', bg: '#5c4a10', end: 'wine-rack' },
+  { group: 'beer', text: 'ADEGA', bg: '#5c4a10', end: 'super-wine-rack' },
   { group: 'hygiene', text: 'HIGIENE', bg: '#1d5c4d' },
   { group: 'meds', text: 'FARMÁCIA', bg: '#8a1d1d' },
   { group: 'frozen', text: 'CONGELADOS', bg: '#1d4f7a', end: 'freezer-chest' },

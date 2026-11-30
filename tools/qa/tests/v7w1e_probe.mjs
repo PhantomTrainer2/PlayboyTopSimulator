@@ -19,7 +19,7 @@ export default async ({ page, base, msgs }) => {
       const npcs = ents.filter(e => e.kind === 'token' && e.npc);
       const roles = npcs.reduce((a, e) => (a[e.npc.role] = (a[e.npc.role] || 0) + 1, a), {});
       const cnt = id => ents.filter(e => prim(e) === id).length;
-      return { n: ents.length, corridors: signs.filter(s => s.startsWith('CORREDOR')), sections: signs.filter(s => !s.startsWith('CORREDOR')), groups, shelves: shelves.length, roles, cnt: { tv: cnt('tv-wall'), bread: cnt('bread-rack'), oven: cnt('brick-oven'), baskets: cnt('basket-stack'), cams: cnt('camera-dome'), boxcart: cnt('box-cart'), pallet: cnt('pallet-jack'), wine: cnt('wine-rack'), pet: cnt('pet-cage'), fabric: cnt('fabric-rack'), meat: cnt('meat-cuts'), deli: cnt('deli-case') }, size: { W: m.W ?? null, D: m.D ?? null }, keys: Object.keys(m).slice(0, 12) };
+      return { n: ents.length, corridors: signs.filter(s => s.startsWith('CORREDOR')), sections: signs.filter(s => !s.startsWith('CORREDOR')), groups, shelves: shelves.length, roles, cnt: { tv: cnt('tv-wall'), bread: cnt('bread-rack'), oven: cnt('brick-oven'), baskets: cnt('basket-stack'), cams: cnt('camera-dome'), boxcart: cnt('box-cart'), pallet: cnt('pallet-jack'), wine: cnt('super-wine-rack'), pet: cnt('pet-cage'), fabric: cnt('fabric-rack'), meat: cnt('meat-cuts'), deli: cnt('deli-case') }, size: { W: m.W ?? null, D: m.D ?? null }, keys: Object.keys(m).slice(0, 12) };
     `);
   }
   const bad = msgs.filter(m => /pageerror/i.test(m));

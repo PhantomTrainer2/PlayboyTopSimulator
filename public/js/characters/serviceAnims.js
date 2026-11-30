@@ -9,7 +9,7 @@ const TAU = Math.PI * 2, PI = Math.PI;
 const sin = Math.sin, cos = Math.cos;
 
 export function serviceAnims(A, K) {
-  const { merge, fin, ft, SB, P, blinkAt, SIT } = K;
+  const { merge, fin, ft, SB, P, blinkAt, SIT, gait, WALK } = K;
   const STAND_W = { L: ft(0.064, 0.03), R: ft(-0.05, -0.012) };
   const stand = (o, c) => fin(merge(SB, { feet: STAND_W, ...o }), c);
   const seated = o => P({ ...SIT, ...o });
@@ -54,6 +54,17 @@ export function serviceAnims(A, K) {
       // V8 W2 G6: as duas mãos sob a bandeja (o item 'tray' é desenhado na direita, handProps.js)
       armR: { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1 } });
   }, face: t => ({ blink: blinkAt(t, [0.5], 0.05), expr: 'happy' }) };
+  // W4 (garçom, item 34): garçom ANDANDO com a bandeja — pernas/quadril do ciclo de passada do walk, braços e mãos na
+  // pose de svc_serve (as duas mãos sob a bandeja, item 'tray' em SVC_HELD) e tronco firme (pouco contra-giro) para a
+  // bandeja não balançar. 16 quadros a 13 fps = 1,23 s por ciclo de 2 passos (S = 0,74 altura ≈ 1,35 m): cadência de 1,1 m/s.
+  // Sem 'speed': o ritmo é fixo (o addon npcWalkers move só o desenho; a velocidade do token fica em 0).
+  A.svc_walk_tray = { frames: 16, fps: 13, loop: true, ik: true, pose: (t, c) => gait(t, c, { ...WALK, noArmed: true, pelvisYaw: 0.05, chest: 0.8, armSwing: 0, headPitch: -0.03,
+    extra: p => {
+      const arm = { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1, shrug: 0 };
+      p.armL = { ...p.armL, ...arm };
+      p.armR = { ...p.armR, ...arm };
+    } }),
+  face: t => ({ blink: blinkAt(t, [0.5], 0.05), expr: 'happy' }) };
   // barista: mexe o café no balcão (mão direita gira o copo, a esquerda aciona a máquina)
   A.svc_barista = { frames: 24, fps: 10, loop: true, ik: true, pose: t => {
     const ph = t * TAU, s = sin(ph), c = cos(ph);

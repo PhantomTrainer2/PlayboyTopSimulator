@@ -4,7 +4,10 @@
 //   up     token parado no térreo da escada 1 sobe até o andar de cima: tempo ~ (len+0,55−lz0)/0,45, y final = andar
 //   down   escada 2 com escalator.dir 'down': token no alto desce até o térreo
 //   walk   jogadora anda CONTRA o fluxo (drag real, 2,1 m/s por 1,5 s) em cima da escada 1; ao soltar, o ganho da
-//          esteira (0,45 m/s × tempo de arrasto) soma ao passo: posição final ≈ inicial − 2,1·T + 0,45·T
+//          esteira (0,45 m/s × tempo de arrasto) soma ao passo. Critério (W4): conservação medida no servidor, sem relógio
+//          do Node: enquanto há pendente, lz = clientEnd + 1,9·(ganho − pendente) (tol. 0,05 m); sem vazamento de drag/acc.
+//          THROTTLE_GM=N limita a CPU da aba da mestra (teste sob carga).
+//   off    (W4 S1) mestre tira o token da escada (3 m para o lado, piso de baixo): a esteira solta na hora ('left'), sem mexer
 //   dead   token morto na zona não é movido
 //   away   token ao lado da escada (fora da zona) não é movido
 //   npc    token sem dono na zona é levado (decisão V7-Z; informativo)
@@ -124,6 +127,19 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await wait(1000);
   const before = (await get(wk)).r;
   out.steps.walkBefore = before ? +lzOf(E0, before[0], before[2]).toFixed(3) : null;
+  const thrG = Number(process.env.THROTTLE_GM || 0);
+  const cdpG = thrG > 1 ? await page.context().newCDPSession(page) : null;
+  if (cdpG) await cdpG.send('Emulation.setCPUThrottlingRate', { rate: thrG });
+  await mainEval(page, `
+    window.__ws = []; window.__wsOn = true;
+    const id = ${JSON.stringify(wk)}, so = window.vtt.socket;
+    (async () => { while (window.__wsOn) {
+      let x = null; try { x = await so.request('escalator.stats', {}); } catch { }
+      const c = x?.dbg?.carried?.[id] || null, lg = x?.dbg?.lastGain;
+      window.__ws.push({ t: Date.now(), lz: c ? c.lz : null, pend: c ? (c.pend || 0) : null, drag: (x?.dbg?.drags || []).includes(id),
+        acc: x?.dbg?.accum?.[id] ?? null, why: x?.dbg?.why?.[id] ?? null, gain: lg && lg.id === id ? lg : null });
+      await new Promise(r => setTimeout(r, 80)); } })();
+    return 1;`);
   await mainEval(P.page, `
     window.__walkRes = null;
     const id = ${JSON.stringify(wk)}, it = window.vtt.interaction, st = window.vtt.store;
@@ -156,31 +172,49 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     await wait(250);
   }
   out.walkSamples = wsamp.filter((_, i) => i % 2 === 0).slice(0, 16);
-  // V8: o ganho do arrasto é medido no servidor (dbg.lastGain.acc, no instante do soltar). Antes, a taxa usava a posição
-  // lida 250 ms depois do soltar, e nesse intervalo a esteira já andava no ritmo normal (taxa inflada para 0,6).
-  const tCommit = Date.now();
-  const gainSrv = (await stats())?.dbg?.lastGain ?? null;
-  const immediate = (await get(wk)).r;
-  await wait(2500); // o ganho pendente é entregue a 0,5 m/s (servidor): em 2,5 s já foi todo entregue
-  const later = (await get(wk)).r;
-  const tLater = (Date.now() - tCommit) / 1000;
+  // W4 (item 33): sem relógio do Node. No mesmo tick o servidor anda 0,45·dt e entrega 0,5·dt do pendente, então
+  // enquanto há pendente: lz = clientEnd + 1,9·(ganho − pendente), com qualquer carga.
+  const K = 1 + 0.45 / 0.5;
+  const ws = (await mainEval(page, `
+    const t0 = Date.now();
+    const done = () => { const w = window.__ws; let g = null;
+      for (let i = w.length - 1; i >= 0 && !g; i--) g = w[i].gain;
+      if (!g) return false;
+      const post = w.filter(s => s.gain && s.gain.t === g.t);
+      return post.some(s => s.lz == null && /^exit@/.test(s.why || '')) || post.filter(s => s.pend === 0).length >= 3; };
+    while (Date.now() - t0 < 12000 && !done()) await new Promise(r => setTimeout(r, 100));
+    window.__wsOn = false; return window.__ws;`, 60000)).r || [];
+  if (cdpG) await cdpG.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const gRec = [...ws].reverse().find(s => s.gain)?.gain ?? null, gain = gRec?.acc ?? null;
   const lzEnd = walkRes ? lzOf(E0, walkRes.end[0], walkRes.end[2]) : null;
-  // o acumulado da esteira (servidor, durante o arrasto) é o que ela levou enquanto a jogadora andava
-  // o ganho da esteira no commit = posição gravada pelo servidor − posição do cliente. Esperado: 0,45 m/s × tempo
-  // real do arrasto (`secs`, medido na jogadora). A conta usa o tempo medido, não o número de passos enviados (o
-  // loop manda 1 amostra a cada ~33 ms, mas o intervalo real é maior: ~1,9 s para 1,5 s de passos).
-  const accLast = Math.max(0, ...wsamp.map(s => s.acc ?? 0)); // informativo (amostras da mestra, atrasadas)
-  const gain = gainSrv?.acc ?? null;
+  const post = gRec ? ws.filter(s => s.gain && s.gain.t === gRec.t) : [];
+  const deliv = post.filter(s => s.lz != null && s.pend > 0 && gain - s.pend > 1e-3);
+  const conserveErr = deliv.length && lzEnd != null ? Math.max(...deliv.map(s => Math.abs(s.lz - (lzEnd + K * (gain - s.pend))))) : null;
+  const firstDone = post.find(s => s.lz != null && s.pend === 0);
+  const afterErr = firstDone && lzEnd != null ? firstDone.lz - (lzEnd + K * gain) : null;
+  const exited = post.some(s => s.lz == null && /^exit@/.test(s.why || ''));
+  const leak = gRec ? post.some(s => s.t > gRec.t + 500 && (s.drag || s.acc != null)) : false;
+  const accLast = Math.max(0, ...wsamp.map(s => s.acc ?? 0));
   const accRate = walkRes?.secs && gain != null ? gain / walkRes.secs : null;
-  // esperado depois de tudo entregue: posição do soltar + ganho + 0,45 m/s durante o tempo decorrido desde o soltar
-  const expect = lzEnd != null && gain != null ? lzEnd + gain + 0.45 * tLater : null;
-  out.steps.walk = {
-    before: out.steps.walkBefore, clientEnd: lzEnd != null ? +lzEnd.toFixed(3) : null, secs: walkRes?.secs != null ? +walkRes.secs.toFixed(2) : null,
-    accLast: +accLast.toFixed(3), gainSrv: gain, accRate: accRate != null ? +accRate.toFixed(3) : null, afterCommit: immediate ? +lzOf(E0, immediate[0], immediate[2]).toFixed(3) : null,
-    tLater: +tLater.toFixed(2), expectLater: expect != null ? +expect.toFixed(3) : null,
-    later: later ? +lzOf(E0, later[0], later[2]).toFixed(3) : null,
-    netProgress: lzEnd != null && out.steps.walkBefore != null ? +(lzEnd + accLast - out.steps.walkBefore).toFixed(3) : null, // sem a esteira seria −3,15
-  };
+  out.steps.walk = { before: out.steps.walkBefore, clientEnd: lzEnd != null ? +lzEnd.toFixed(3) : null, secs: walkRes?.secs != null ? +walkRes.secs.toFixed(2) : null,
+    accLast: +accLast.toFixed(3), gainSrv: gain, accRate: accRate != null ? +accRate.toFixed(3) : null, nDeliv: deliv.length,
+    conserveErr: conserveErr != null ? +conserveErr.toFixed(4) : null, afterErr: afterErr != null ? +afterErr.toFixed(4) : null,
+    pendZeroS: firstDone ? +((firstDone.t - gRec.t) / 1000).toFixed(2) : null, exited, leak, thrG };
+
+  // ---- 3b) off (W4 S1): o mestre tira o token da escada (3 m para o lado, piso de baixo): a esteira solta na hora
+  const offId = (await mk('Fora', [ramp(E0, 3.0)[0], yOn(E0, 3.0) - 0.055, ramp(E0, 3.0)[1]])).r;
+  await wait(1000);
+  const pOff = (await get(offId)).r;
+  const lzO = lzOf(E0, pOff[0], pOff[2]);
+  const offTo = ramp(E0, lzO, 3.0);
+  await mainEval(page, `window.vtt.store.moveToken(${JSON.stringify(offId)}, [${offTo[0]}, ${+(E0.p[1] + 0.02).toFixed(3)}, ${offTo[1]}], 0); return 1;`);
+  await wait(400);
+  const o0 = (await get(offId)).r;
+  await wait(1500);
+  const o1 = (await get(offId)).r;
+  const so = await stats();
+  out.steps.off = { moved: o0 && o1 ? +Math.hypot(o1[0] - o0[0], o1[2] - o0[2]).toFixed(4) : null, dy: o1 ? +(o1[1] - (E0.p[1] + 0.02)).toFixed(4) : null,
+    why: so?.dbg?.why?.[offId] ?? null, carried: !!so?.dbg?.carried?.[offId] };
 
   // ---- 4) morto / fora da zona / sem dono (informativo)
   const dead = (await mk('Morto', [ramp(E0, 2.0)[0], yOn(E0, 2.0) - 0.055, ramp(E0, 2.0)[1]], { pose: 'dead' })).r;
@@ -196,7 +230,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   // ---- 5) custo: sem token na zona não há tick (cena com escada, ninguém na zona). Tira os tokens de teste da zona.
   await mainEval(page, `
     const sid = window.vtt.store.viewSceneId;
-    const ids = Object.values(window.vtt.store.scene.entities).filter(e => e.kind === 'token' && ['Subindo', 'Descendo', 'Contra', 'Morto', 'Ao lado', 'NPC da esteira'].includes(e.name)).map(e => e.id);
+    const ids = Object.values(window.vtt.store.scene.entities).filter(e => e.kind === 'token' && ['Subindo', 'Descendo', 'Contra', 'Morto', 'Ao lado', 'NPC da esteira', 'Fora'].includes(e.name)).map(e => e.id);
     await window.vtt.socket.request('entity.delete', { sceneId: sid, ids });
     return ids.length;`);
   await wait(1500);
@@ -226,10 +260,13 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const upOk = u.t != null && u.t >= uLo && u.t <= uHi && u.last && Math.abs(u.last[1] - (E0.p[1] + E0.hgt)) < 0.05
       && Math.hypot(u.last[0] - u.exit[0], u.last[2] - u.exit[2]) < 0.08;
     const dnOk = d.t != null && d.t >= dLo && d.t <= dHi && d.last && Math.abs(d.last[1] - E1.p[1]) < 0.05;
-    // andou contra o fluxo (ao menos 2 m para trás) e a esteira levou parte do caminho de volta (acumulado > 0,8 m)
-    // taxa do ganho no soltar: 0,45 m/s ideal; janela 0,3–0,6 (folga de ±0,15 para o relógio do cliente/servidor)
-    const walkOk = w.later != null && w.expectLater != null && Math.abs(w.later - w.expectLater) < 0.35
-      && w.clientEnd < w.before - 2 && w.accRate != null && w.accRate > 0.3 && w.accRate < 0.6;
+    // andou contra o fluxo (ao menos 2 m para trás) e o ganho entregue ao soltar conserva (medido no servidor, sem relógio do Node)
+    const TOL_W = 0.05;
+    // accRate só confere sanidade (ganho = Σdt do servidor com clamp; secs = relógio da jogadora; já se mediu 0,343)
+    const walkOk = w.gainSrv != null && w.clientEnd < w.before - 2 && w.accRate > 0.15 && w.accRate < 0.6 && !w.leak
+      && w.nDeliv >= 2 && w.conserveErr != null && w.conserveErr <= TOL_W && (w.afterErr != null ? w.afterErr >= -TOL_W : w.exited);
+    const offOk = out.steps.off.moved != null && out.steps.off.moved < 0.01 && out.steps.off.dy != null && Math.abs(out.steps.off.dy) < 0.05
+      && !out.steps.off.carried && /^left@/.test(out.steps.off.why || '');
     const deadOk = out.steps.dead.moved != null && out.steps.dead.moved < 0.01;
     const awayOk = out.steps.away.moved != null && out.steps.away.moved < 0.01;
     const costOk = out.steps.cost.ticks0 != null && out.steps.cost.ticks0 === out.steps.cost.ticks1;
@@ -237,8 +274,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     // sem rubber band: nada de recuo em y e nenhum salto > 12 cm entre amostras (~30 Hz; a esteira anda 1,5 cm por quadro)
     const smoothOk = out.steps.smooth.n > 100 && out.steps.smooth.backY < 0.02 && out.steps.smooth.maxJump < 0.12;
     const tickOk = out.steps.up.upMeanMs != null && out.steps.up.upMeanMs <= 1.0; // ≤ 1 ms médio por tick, janela com o token subindo
-    out.checks = { upOk, dnOk, walkOk, deadOk, awayOk, costOk, noStairsOk, smoothOk, tickOk, npcInfo: 'token sem dono é levado pela esteira (decisão V7-Z, ver agents.md)' };
-    return upOk && dnOk && walkOk && deadOk && awayOk && costOk && noStairsOk && smoothOk && tickOk;
+    out.checks = { upOk, dnOk, walkOk, deadOk, awayOk, costOk, noStairsOk, smoothOk, tickOk, offOk, npcInfo: 'token sem dono é levado pela esteira (decisão V7-Z, ver agents.md)' };
+    return upOk && dnOk && walkOk && deadOk && awayOk && costOk && noStairsOk && smoothOk && tickOk && offOk;
   })();
   const bad = msgs.filter(m => /pageerror|\[error\]/i.test(m) && !/favicon|ERR_|404/.test(m));
   return { pass: checks && !bad.length, out, bad: bad.slice(0, 5) };

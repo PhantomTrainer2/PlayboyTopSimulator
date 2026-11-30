@@ -46,7 +46,7 @@ const NOSE_HAND = { pitch: 0.88, roll: 0.04, twist: -0.56, elbow: 2.38, wrist: -
 /** Torce o tempo do ciclo de marcha: o passo sobre a perna direita (ferida) passa rápido. */
 const limpWarp = (t, k) => { const u = t - k * sin(TAU * (t - 0.3)) / TAU; return u - Math.floor(u); };
 
-function applyMods(p, t, tt, base, code, gaitLike, frames) {
+function applyMods(p, t, tt, base, code, gaitLike, frames, c) {
   const leg = code[0], weak = code[1] === 'W', arms = code[2], shiver = code[3] === 'S';
   // ---------------- perna
   if (leg === 'L' || leg === 'M') {
@@ -57,12 +57,19 @@ function applyMods(p, t, tt, base, code, gaitLike, frames) {
       const onR = phR < 0.6 ? sin(PI * phR / 0.6) : 0;   // apoio na ferida
       const phL = tt % 1;
       const onL = phL < 0.6 ? sin(PI * phL / 0.6) : 0;   // apoio na boa
-      p.root.y -= (0.022 * onL - 0.006 * onR) * k;       // cai com força na perna boa
+      p.root.y -= (0.06 * onL - 0.008 * onR) * k;        // W4 (14): cai com mais força na perna boa (visível de perfil)
+      p.spine.pitch += 0.12 * k * onL;                   // W4 (14): o tronco mergulha sobre a perna boa
       p.root.roll += 0.06 * k * (onR - 0.4 * onL);
-      p.spine.roll += -0.12 * k * onR;                   // inclina sobre a perna ferida (alivia)
-      p.head.pitch += 0.12 * k * onL;                    // a cabeça "acena" no passo bom
-      p.legR.knee = p.legR.knee * (1 - 0.5 * k);         // perna dura
-      if (leg === 'M') { p.legR.foot = (p.legR.foot || 0) * 0.3; p.legR.toe = 0; p.armL.roll = (p.armL.roll || 0) + 0.18; } // arrasta o pé, braço abre para equilibrar
+      // W4 (14): o tronco pende para o lado bom (+roll = esquerda) enquanto a perna ferida apoia, e a cabeça baixa nesse apoio
+      p.spine.roll += 0.2 * k * onR;
+      p.head.pitch += 0.15 * k * onL + 0.2 * k * onR;   // acena no passo bom e baixa no apoio da ferida
+      // W4 (14): nada de mexer no joelho/pé DEPOIS do IK (deixava os dois pés no ar / afundados): passo curto da ferida via `feet`
+      // e o IK roda de novo no fim (limpFeet)
+      if (p.feet && p.feet.R) {
+        const fR = { ...p.feet.R }; fR.z = (fR.z || 0) * (1 - 0.35 * k); fR.y = (fR.y || 0) * (1 - 0.3 * k);
+        if (leg === 'M') { fR.f = (fR.f || 0) * 0.3; fR.toe = 0; p.armL.roll = (p.armL.roll || 0) + 0.18; } // arrasta o pé, braço abre para equilibrar
+        p.feet = { ...p.feet, R: fR };
+      } else if (leg === 'M') { p.armL.roll = (p.armL.roll || 0) + 0.18; }
     } else {
       // parado: o peso na perna boa, a ferida dobrada na ponta do pé
       p.root.x = (p.root.x || 0) + 0.03 * k;
@@ -132,6 +139,8 @@ function applyMods(p, t, tt, base, code, gaitLike, frames) {
     p.head.roll = (p.head.roll || 0) - 0.07 * s;
     for (const k of ['armL', 'armR']) if (p[k]) { p[k].elbow = (p[k].elbow || 0) + 0.06 * s; p[k].shrug = (p[k].shrug || 0) + 0.2; }
   }
+  // W4 (14): mancar andando — com root/pés já alterados, refaz o IK das pernas (pés colados no chão, sem voar nem afundar)
+  if (gaitLike && (leg === 'L' || leg === 'M') && p.feet && _K && _K.fin) { p.clampRoot = true; _K.fin(p, c); p.clampRoot = false; }
   void base;
   return p;
 }
@@ -154,7 +163,7 @@ export function ensureCondAnim(name) {
   _A[name] = {
     ...B, cond: code, phase: B.phase || !gaitLike, asym: /[LMABHN]/.test(code),
     speed: B.speed ? B.speed * k * w : B.speed,
-    pose: (t, c) => { const tt = warp ? limpWarp(t, warp) : t; return applyMods(B.pose(tt, c), t, tt, base, code, gaitLike, B.frames); },
+    pose: (t, c) => { const tt = warp ? limpWarp(t, warp) : t; return applyMods(B.pose(tt, c), t, tt, base, code, gaitLike, B.frames, c); },
     face: shiver ? (t => { const f = baseFace ? baseFace(t) : {}; return { ...f, mouth: max(f.mouth || 0, 0.08 + 0.08 * Math.abs(sin(t * TAU * 6))) }; }) : baseFace,
   };
   return true;

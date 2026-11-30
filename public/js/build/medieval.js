@@ -288,7 +288,7 @@ T('great-hall', { label: 'Salão de banquetes', hub: true, windows: true, floor:
 } });
 T('castle-kitchen', { label: 'Cozinha do castelo', floor: { medieval: 'stone', modern: 'tiles' }, furnish(ctx) {
   const { F } = ctx;
-  walls(F, ['stove-old', 'cauldron', 'cupboard-old', 'barrel-wine', 'sack', 'crate-wood', 'keg', 'sack']);
+  walls(F, ['cauldron', 'cupboard-old', 'barrel-wine', 'sack', 'crate-wood', 'keg', 'sack']);
   F.tableSet('table-long', 'stool', 2, null, { food: ['food-roast-chicken', 'food-bread'] });
   hearth(ctx);
 } });
@@ -738,24 +738,57 @@ function genMedievalCity(o, R) {
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[-6, plaza.z], [6, plaza.z]], radius: 6, strength: 1 });
   ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[r3(-plaza.w / 2 + 6), r3(plaza.z)], [r3(plaza.w / 2 - 6), r3(plaza.z)]], radius: r3(plaza.d / 2 - 1), strength: 1 });
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[0, ch], [0, rc]], radius: 2.6, strength: 1 }); // portão do castelo → anel
-  item(ents, 'garden-fountain', plaza.x - 7.5, 0, plaza.z + 4.6, 0, { name: 'Chafariz da praça' });
+  // W4 (estabelecimentos): chafariz um pouco mais a oeste (x -10,4 em vez de -7,5): libera a fileira de tendas ao longo da rua norte-sul
+  item(ents, 'garden-fountain', plaza.x - 10.4, 0, plaza.z + 4.6, 0, { name: 'Chafariz da praça' });
   // V8-W2 C: nove tipos de tenda (cada uma com mostruário e mercadoria próprios); sorteio por cidade
   const tentGoods = [['Frutas e verduras', 'fruit', '🍎'], ['Pães e queijos', 'bread', '🧀'], ['Tecidos', 'cloth', '🧵'], ['Cerâmica', 'pots', '🏺'], ['Boticário: ervas e poções', 'apoth', '🌿'], ['Peixe fresco', 'fish', '🐟'], ['Açougue e linguiças', 'meat', '🥩'], ['Ferraria', 'smith', '⚒️'], ['Taverna ambulante', 'tavern', '🍺']];
   const tentKinds = R.shuffle(tentGoods);
   const nTents = [4, 6, 8][si];
-  const tentSpots = [[-10.5, -8.5, 0], [5, -9.2, 0], [-5, 9.2, PI], [10.5, 8.5, PI], [-5, -9.2, 0], [10.5, -8.5, 0], [-10.5, 8.5, PI], [5, 9.2, PI]];
-  const shoppers = [];
+  // W4 (estabelecimentos): as tendas formam um corredor de feira: duas fileiras frente a frente (frente voltada para a rua norte-sul, a
+  // 4,6 m do eixo, ~6 m entre as frentes), espaçadas de 4,6 m; abertura de ~6 m no meio para o cruzamento. Ordem: 4 centrais, +2 ao norte, +2 ao sul.
+  const tentSpots = [[-4.6, -4.6, PI / 2], [4.6, -4.6, -PI / 2], [-4.6, 4.6, PI / 2], [4.6, 4.6, -PI / 2], [-4.6, -9.2, PI / 2], [4.6, -9.2, -PI / 2], [-4.6, 9.2, PI / 2], [4.6, 9.2, -PI / 2]];
+  const shoppers = [], fairTents = [], FR = makeRng(`${o.seed}-feira`);
+  // W4 (estabelecimentos): NPCs extras da feira saem de uma fábrica própria (RNG próprio; NÃO entram na contagem de P, então o resto do
+  // mapa da mesma semente não muda de lugar). Cota: no máximo 2 por tenda e nunca acima do saldo do teto de P no momento.
+  const PF = new People(FR, ents, Math.max(0, Math.min(2 * nTents, P.max - P.n)));
   for (let k = 0; k < nTents; k++) {
     const [dx, dz, rot] = tentSpots[k];
     const x = plaza.x + dx, z = plaza.z + dz;
     const g = tentKinds[k % tentKinds.length];
     const tcol = R.pick(['#b3201f', '#2a3f7a', '#1f6b3a', '#c88a1a', '#6b1f5a']);
-    const tent = item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${g[0]}`, params: { color: tcol, goods: g[1] }, extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Tenda de ${g[0].toLowerCase()}`, style: 'medieval', items: stallGoods(g[0]) } } } });
-    const fx = Math.sin(rot), fz = Math.cos(rot);
+    const tent = item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${g[0]}`, params: { color: tcol, goods: g[1], tiers: 1 }, extra: { interact: { type: 'shop', state: 'closed', shop: { kind: 'general', name: `Tenda de ${g[0].toLowerCase()}`, style: 'medieval', items: stallGoods(g[0]) } } } });
+    const fx = Math.sin(rot), fz = Math.cos(rot), sx = Math.cos(rot), sz = -Math.sin(rot); // frente e lado (direita) da tenda
     // V8-W2 C: o feirante fica ATRÁS do balcão (balcão em +0,6 m; tampo de 0,2 a 1,0 m), não entre as caixas de trás
     const v = P.add(x - fx * 0.2, 0, z - fz * 0.2, { role: 'vendor', name: `${P.first(R.chance(0.5))} (feirante)`, show: true, facing: Math.atan2(fz, fx), force: true, extra: { shop: tent.interact.shop } });
     const c = R.chance(0.75) ? P.add(x + fx * 1.75, 0, z + fz * 1.75, { role: 'customer', name: `${P.first(R.chance(0.5))} (freguês)` }) : null;
+    // W4 (estabelecimentos): 2º freguês na rua da feira, na lateral do 1º (sorteio com RNG próprio: o resto do mapa não muda de lugar)
+    if (FR.chance(0.6)) PF.add(x + fx * 2.6 + sx * 0.7 * (FR.chance(0.5) ? 1 : -1), 0, z + fz * 2.6 + sz * 0.7 * (FR.chance(0.5) ? 1 : -1), { role: 'customer', name: `${PF.first(FR.chance(0.5))} (freguês)`, facing: Math.atan2(-fz, -fx) });
     if (v && c) { P.talk([v, c]); shoppers.push(c); }
+    fairTents.push({ x, z, rot, goods: g[1], fx, fz, sx, sz });
+  }
+  // W4 (estabelecimentos): mercadoria solta (barris, caixotes, sacos, carrinhos, cestos, gaiolas, fardos...) atrás e entre as tendas;
+  // cada peça é UMA malha (pack:market-clutter, castleAssets.js)
+  const CLUTTER_NAME = { barrels: 'Barris', crates: 'Caixotes de mercadoria', sacks: 'Sacos de grãos', barrow: 'Carrinho de mão', cages: 'Gaiolas de galinhas', bales: 'Fardos de feno', baskets: 'Cestos de mercadoria', weapons: 'Barril de armas e escudos', cloth: 'Varal de tecidos', pots: 'Ânforas e potes', fish: 'Tinas de peixe', handcart: 'Carrinho de mercadorias' };
+  const fairItem = (kind, x, z, rot) => item(ents, 'market-clutter', x, 0, z, rot, { name: CLUTTER_NAME[kind], params: { kind, seed: FR.int(0, 3) } });
+  const BACK = { fruit: ['crates', 'baskets'], bread: ['sacks', 'barrels'], cloth: ['cloth', 'crates'], pots: ['pots', 'handcart'], apoth: ['baskets', 'barrels'], fish: ['fish', 'barrels'], meat: ['cages', 'barrow'], smith: ['weapons', 'barrels'], tavern: ['barrels', 'barrels'] };
+  const GAPK = ['barrels', 'crates', 'sacks', 'barrow', 'cages', 'bales', 'baskets', 'handcart', 'crates', 'barrels'];
+  for (const t of fairTents) {
+    const bk = BACK[t.goods] || ['crates', 'barrels'];
+    fairItem(bk[0], t.x - t.fx * 2.2 - t.sx * 0.8, t.z - t.fz * 2.2 - t.sz * 0.8, t.rot);
+    if (FR.chance(0.7)) fairItem(bk[1], t.x - t.fx * 2.2 + t.sx * 0.8, t.z - t.fz * 2.2 + t.sz * 0.8, t.rot);
+  }
+  for (const side of [-1, 1]) {
+    const row = fairTents.filter(t => Math.sign(t.x) === side).sort((a, b) => a.z - b.z);
+    const at = (zz, back = 0.3) => { const t0 = row[0]; if (t0) fairItem(FR.pick(GAPK), t0.x - t0.fx * back, plaza.z + zz, t0.rot); };
+    for (let i = 0; i < row.length; i++) {
+      if (i < row.length - 1 && row[i + 1].z - row[i].z < 5) at((row[i].z + row[i + 1].z) / 2 - plaza.z);
+    }
+    if (row.length) { for (const zz of [row[0].z - plaza.z - 2.3, row[row.length - 1].z - plaza.z + 2.3]) if (Math.abs(zz) <= 11) at(zz); }
+  }
+  // W4 (estabelecimentos): fregueses passeando no corredor (pares conversando); respeita o teto de NPCs (P.full)
+  for (const [cx, cz] of [[0, -1.9], [0.2, 1.9], [0, -7.2]].slice(0, si + 1)) {
+    const pair = [-0.5, 0.5].map(d => PF.add(plaza.x + cx + d, 0, plaza.z + cz + FR.range(-0.3, 0.3), { role: 'citizen', name: `${PF.first(FR.chance(0.5))} (na feira)` }));
+    PF.talk(pair, 'pleasant');
   }
   // parque com sebes, canteiros, lago e árvores floridas
   // entre o anel do castelo e o do meio (ou entre o do meio e a muralha), longe das ruas e vielas
@@ -1013,6 +1046,7 @@ function genMedievalCity(o, R) {
       if (box) { px = clamp(px, box[0], box[1]); pz = clamp(pz, box[2], box[3]); }
       if (apts.some(a => Math.hypot(a[0] - px, a[1] - pz) < Math.max(sep, a[2]))) continue;
       apts.push([px, pz, sep]);
+      outside.discs.push({ x: px, z: pz, r: sep > 2 ? 1 : 0.6 }); // W5: o animal entra nas reservas (toco/arbusto/pedra sorteados depois não caem em cima)
       item(ents, id, px, 0, pz, rot, { params: { seed: R.int(0, 99) } });
       fauna[id]++;
       return true;
@@ -1023,6 +1057,7 @@ function genMedievalCity(o, R) {
       if (box && (px < box[0] || px > box[1] || pz < box[2] || pz > box[3])) continue;
       if (apts.some(a => Math.hypot(a[0] - px, a[1] - pz) < Math.max(sep, a[2]))) continue;
       apts.push([px, pz, sep]);
+      outside.discs.push({ x: px, z: pz, r: sep > 2 ? 1 : 0.6 });
       item(ents, id, px, 0, pz, rot, { params: { seed: Math.abs(Math.round(px * 7 + pz * 13)) % 100 } });
       fauna[id]++;
       return true;

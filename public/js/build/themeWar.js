@@ -12,6 +12,7 @@ import {
 import { createEntity } from '../shared/entities.js';
 import { randomRecipe, applyOutfit, normalize } from '../characters/catalog.js';
 import { warOrderSetId } from '../characters/warOrders.js'; // V8 W2 (H): conjuntos das ordens de guerra
+import { WAR_CREATURE_PRESETS, warCreatureToken } from './warCreatures.js'; // W4 (guerra, item 45): monstros alienígenas
 import './campAssets.js';   // torre de vigia, tendas, monte de saque
 import './castleAssets.js'; // ameias, tenda de feira, alvos de treino
 import './assetsFire.js';   // fogueira e fogo de barril
@@ -113,6 +114,9 @@ function genWar(o, R) {
   }
   // ---- barricadas e cavalos de frisa: fileiras na frente de cada trincheira (fora dela) e nas crateras
   const front = [zT[0] - 3.4, zT[1] + 3.4];
+  // W5: as fogueiras de campo (criadas mais abaixo) reservam o seu lugar ANTES das barricadas e das tendas: antes a barricada/tenda nascia por cima delas
+  const fires = [[-half * 0.22, -half * 0.32], [half * 0.2, half * 0.34]].slice(0, size >= 84 ? 2 : 1);
+  for (const [x, z] of fires) occ.take('fire-pit', r3(x), r3(z), 0, 0.3);
   for (const zf of front) for (let x = -half * 0.6; x <= half * 0.6; x += 5.5) if (!inRoad(x)) put('spike-barricade', r3(x), r3(zf), R.range(-0.2, 0.2), 0.2);
   add('barricade-wood', -half + 6, zT[0] - 6, n(5));
   add('barricade-wood', zT[1] + 6, half - 6, n(5));
@@ -137,7 +141,6 @@ function genWar(o, R) {
   for (const [x, z, rot] of vehicles.slice(0, size >= 84 ? 2 : 1)) B.vehicle(x > 0 ? 'war-tank' : 'pickup', r3(x), 0.02, r3(z), rot, { color: '#4f5a3c' }); // tanque de guerra (V7 Z, 45)
 
   // ---- fogueiras (emissores) e fumaça das crateras: sem luz nova, só partículas
-  const fires = [[-half * 0.22, -half * 0.32], [half * 0.2, half * 0.34]].slice(0, size >= 84 ? 2 : 1);
   for (const [x, z] of fires) {
     const f = B.item('fire-pit', r3(x), 0, r3(z), 0, { name: 'Fogueira de campo' });
     B.emitter(r3(x), 0.15, r3(z), { size: [0.8, 1.1, 0.8], intensity: 0.6, name: 'Fogo' });
@@ -179,6 +182,17 @@ function genWar(o, R) {
   // sul: bestiais em volta das crateras e atrás das barricadas
   const hostiles = Math.max(2, n(4));
   for (let k = 0; k < hostiles; k++) { const p = spot(zT[1] + 4, half - 6); if (p) place('beast', p[0], p[1], Math.PI, true); }
+  // W4 (guerra, item 45): 2 a 4 criaturas alienígenas (warCreatures.js) soltas no sul, voltadas para o norte. Sorteadas depois
+  // dos bestiais (o resto do mapa não muda); um token cada, sem luz nem emissor.
+  const cFace = (() => { const dx = Math.sin(Math.PI), dz = Math.cos(Math.PI); return r3(Math.atan2(-dx * B.s + dz * B.c, dx * B.c + dz * B.s)); })();
+  for (let k = 0, made = 0, want = bySize(o, [2, 3, 4]); k < 30 && made < want; k++) {
+    const p = spot(zT[1] + 4, half - 6); if (!p) continue;
+    const bx = { x0: p[0] - 0.8, x1: p[0] + 0.8, z0: p[1] - 0.8, z1: p[1] + 0.8 };
+    if (!occ.free(bx)) continue;
+    occ.add(bx);
+    const [X, Z] = B.P(p[0], p[1]);
+    B.push(warCreatureToken(R.pick(WAR_CREATURE_PRESETS).id, { x: X, y: B.baseY, z: Z, facing: cFace, groupId: B.groupId, hostile: true })); made++;
+  }
 
   return {
     entities: B.ents,

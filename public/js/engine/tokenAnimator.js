@@ -135,6 +135,8 @@ export class TokenAnimator {
     const camRight = new THREE.Vector3(toCam.z, 0, -toCam.x);
     const isModel = !!view.model && !view.mesh;
     const h = view.e.size?.[1] ?? 1.6;
+    // W4 (44): boneco pintado com esqueleto — o corpo já faz o golpe pelo quadro; o grupo avança metade, sem inclinar nem girar
+    const rig = !!view.custom?.controller?.handLocal;
 
     for (const tr of s.tracks) {
       tr.t += dt;
@@ -145,23 +147,28 @@ export class TokenAnimator {
         case 'attack-slash': case 'attack-thrust': {
           const thrust = tr.name === 'attack-thrust';
           const c = CONTACT[tr.name];
+          const pk = (thrust ? 0.85 : 0.6) * (rig ? 0.5 : 1); // W4 (44): pico do avanço ×0,5 no boneco com rig
           let off;
-          if (k < 0.3) off = -0.18 * ease.out(k / 0.3);
-          else if (k < c) off = THREE.MathUtils.lerp(-0.18, thrust ? 0.85 : 0.6, ease.out((k - 0.3) / (c - 0.3)));
-          else if (k < c + 0.1) off = thrust ? 0.85 : 0.6; // hit-stop
-          else off = (thrust ? 0.85 : 0.6) * (1 - ease.inOut((k - c - 0.1) / (1 - c - 0.1)));
+          if (k < 0.3) off = -0.18 * (rig ? 0.5 : 1) * ease.out(k / 0.3);
+          else if (k < c) off = THREE.MathUtils.lerp(-0.18 * (rig ? 0.5 : 1), pk, ease.out((k - 0.3) / (c - 0.3)));
+          else if (k < c + 0.1) off = pk; // hit-stop
+          else off = pk * (1 - ease.inOut((k - c - 0.1) / (1 - c - 0.1)));
           pos.addScaledVector(d, off);
-          lean(d, off * 0.35);
-          if (!thrust) q.multiply(_q.setFromAxisAngle(UP, Math.sin(k * Math.PI) * 0.35));
+          if (!rig) {
+            lean(d, off * 0.35);
+            if (!thrust) q.multiply(_q.setFromAxisAngle(UP, Math.sin(k * Math.PI) * 0.35));
+          }
           break;
         }
         case 'attack-overhead': {
           const c = CONTACT[tr.name];
+          const ok = rig ? 0.55 : 1; // W4 (44): boneco com rig — avanço ×0,55, sem subir nem inclinar (o quadro faz o arco)
           let off, rise, l;
           if (k < 0.35) { const u = ease.out(k / 0.35); off = -0.12 * u; rise = 0.28 * u; l = -0.3 * u; }
           else if (k < c) { const u = ease.out((k - 0.35) / (c - 0.35)); off = THREE.MathUtils.lerp(-0.12, 0.55, u); rise = THREE.MathUtils.lerp(0.28, -0.05, u); l = THREE.MathUtils.lerp(-0.3, 0.45, u); }
           else if (k < c + 0.1) { off = 0.55; rise = -0.05; l = 0.45; }
           else { const u = ease.inOut((k - c - 0.1) / (1 - c - 0.1)); off = 0.55 * (1 - u); rise = -0.05 * (1 - u); l = 0.45 * (1 - u); }
+          if (rig) { rise = 0; l = 0; off *= ok; }
           pos.addScaledVector(d, off); pos.y += rise; lean(d, l);
           break;
         }
@@ -181,13 +188,13 @@ export class TokenAnimator {
           pos.addScaledVector(d, -0.14 * Math.sin(k * Math.PI));
           pos.x += (Math.sin((tr.t + tr.seed) * 70) * 0.06) * u;
           pos.z += (Math.cos((tr.t + tr.seed) * 63) * 0.06) * u;
-          lean(d, -0.18 * Math.sin(k * Math.PI));
+          lean(d, -0.18 * (rig ? 0.3 : 1) * Math.sin(k * Math.PI)); // W4 (44): ×0,3 no boneco com rig
           break;
         }
         case 'hit-heavy': {
           const back = k < 0.25 ? ease.out(k / 0.25) : 1 - ease.inOut((k - 0.25) / 0.75);
           pos.addScaledVector(d, -0.65 * back); pos.y += 0.15 * Math.sin(Math.min(1, k / 0.4) * Math.PI);
-          lean(d, -0.45 * back);
+          lean(d, -0.45 * (rig ? 0.3 : 1) * back); // W4 (44)
           pos.x += Math.sin((tr.t + tr.seed) * 80) * 0.05 * (1 - k);
           break;
         }

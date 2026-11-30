@@ -58,7 +58,7 @@ v5t2_puzzle v5t2_ui v5t2_links
 v6a_bridge
 v7w2_church v7w2_church_back v7w2c_stalls
 v5t2_camp v5t2_city
-v7y2_city v7y3_tower v7y_cave
+v7y2_city v7y3_tower w4_torres_subida v7y_cave
 v6e_feudal v6e_eggs
 v6e_lineup"
 : > "$OUT/RESUMO.txt"

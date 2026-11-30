@@ -13,7 +13,7 @@ import { drawFairyWings } from './race.js';
 import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
 import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
 import { WAR_HATS, WAR_BACKS, WAR_GUNS, drawWarHat, drawWarBack, drawWarGun } from './war.js'; // V7 (45): capacete, mochila de energia e armas de guerra
-import { HEALTH_HATS, drawHealthHat, drawStethoscope } from './health.js'; // V7 (W2j, 30): touca cirúrgica, curativo, estetoscópio
+import { HEALTH_HATS, drawHealthHat, drawStethoscope, drawArmSling, drawArmCast } from './health.js'; // V7 (W2j, 30): touca cirúrgica, curativo, estetoscópio; W4 (item 30): tipoia, gesso
 
 const DEG = Math.PI / 180;
 
@@ -570,6 +570,7 @@ export function drawNeckAcc(S) {
   }
   if (id === 'neckerchief') { if (fv >= 0.15) drawNeckerchief(S, col, torsoSurf); return; } // V7 (W1d)
   if (id === 'stethoscope') { if (fv >= 0.15) drawStethoscope(S, col, torsoSurf); return; } // V7 (W2j, 30)
+  if (id === 'arm_sling') { if (fv >= 0.15) drawArmSling(S, col, torsoSurf); return; } // W4 (hospital, item 30): tipoia
   if (id === 'bowtie' || id === 'tie') {
     if (fv < 0.15) return;
     const p = torsoSurf(S, 1, 0, 1, 0.01, 0.004);
@@ -650,6 +651,8 @@ export function drawWrist(S, A) {
   if (!it || it.id === 'none' || A.side < 0) return;
   const ctx = S.ctx;
   if (it.id === 'cane') { drawCane(S, A, it.color); return; } // V7 (46): bengala (Dr. House)
+  if (it.id === 'arm_cast') { drawArmCast(S, A, it.color); return; } // W4 (hospital, item 30): gesso no antebraço
+  if (it.id === 'leg_cast') return; // W4 (hospital, item 30): gesso na perna é pintado em painter.js/drawLeg (health.js/drawLegCast)
   const p = S.pr(lerp3(A.E, A.W, 0.88)), q = S.pr(A.W);
   const d = norm(q.x - p.x, q.y - p.y);
   const w = S.D.wristW * 0.58;
@@ -804,7 +807,7 @@ function sectionEdgesLocal(S, c, hw, zf, zb) {
 
 // ---------------------------------------------------------------- armas
 /** Desenha a forma 2D da arma ao longo do segmento grip→tip (tela). */
-export function weaponShape(S, type, g, t, color, { sheathed = false } = {}) {
+export function weaponShape(S, type, g, t, color, { sheathed = false, hilt: hiltOv } = {}) {
   const ctx = S.ctx;
   const info = WEAPON_INFO[type] || { kind: 'blade' };
   const d = norm(t.x - g.x, t.y - g.y);
@@ -820,7 +823,7 @@ export function weaponShape(S, type, g, t, color, { sheathed = false } = {}) {
   switch (info.kind) {
     case 'blade': {
       const jp = type === 'katana' || type === 'wakizashi' || type === 'tanto' || type === 'mono_katana';
-      const hilt = Math.min(L * (jp ? 0.28 : 0.24), 0.08);
+      const hilt = hiltOv ?? Math.min(L * (jp ? 0.28 : 0.24), 0.08); // W5 (A1b): cabo mais longo quando a mão de apoio segura o pomo
       flatFill([P(-0.012, -w * 0.55), P(hilt, -w * 0.55), P(hilt, w * 0.55), P(-0.012, w * 0.55)], jp ? '#1c1c22' : leather);
       if (jp && S.detail > 0) { ctx.strokeStyle = rgba('#e8e2d6', 0.55); ctx.lineWidth = S.px; for (let k = 1; k < 6; k++) { const a = P(-0.012 + (hilt + 0.012) * k / 6, -w * 0.55), b = P(-0.012 + (hilt + 0.012) * (k + 0.5) / 6, w * 0.55); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); } }
       const guard = jp ? 1.5 : 2.6;
@@ -949,8 +952,11 @@ export function weaponShape(S, type, g, t, color, { sheathed = false } = {}) {
 export function mountedWeapons(S) {
   const out = [];
   if (S.noRecipeWeapons) return out;
+  // W4 (44): a arma que handHeld desenha na mão (armedDraw sem arma de mão = weapons[0]) não aparece também no cinto/costas
+  const heldDrawn = !S.prop && S.armedDraw && !(S.r.weapons || []).some(x => x.mount === 'hand') ? (S.r.weapons || [])[0] : null;
   for (const w of S.r.weapons || []) {
     if (w.mount === 'hand' || w.mount === 'offhand') continue;
+    if (w === heldDrawn) continue;
     const info = WEAPON_INFO[w.type];
     if (!info) continue;
     const J = S.J;
@@ -1028,8 +1034,8 @@ function offHand(S, A) {
   if (!info) return;
   if (info.kind === 'shield') { drawShield3D(S, A, w); return; }
   const grip = lerp3(A.W, A.T, 0.45);
-  let dir = app(A.Rw, info.kind === 'gun' ? [0, -0.15, 1] : info.kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]);
-  if (info.kind === 'pole') dir = sc3(dir, -1);
+  let dir = A.blade ? A.blade.slice() : app(A.Rw, info.kind === 'gun' ? [0, -0.15, 1] : info.kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]); // W4 (44): eixo do IK da lâmina
+  if (info.kind === 'pole' && !A.blade) dir = sc3(dir, -1);
   dir = sc3(dir, 1 / (Math.hypot(...dir) || 1));
   weaponShape(S, w.type, S.pr(grip), S.pr(add3(grip, sc3(dir, info.len))), w.color);
 }
@@ -1045,11 +1051,18 @@ export function handHeld(S, A) {
   if (!w) return;
   const info = WEAPON_INFO[w.type];
   if (!info) return;
-  let dir = app(A.Rw, info.kind === 'gun' ? [0, -0.15, 1] : info.kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]);
-  if (info.kind === 'pole') dir = sc3(dir, -1);
+  let dir = A.blade ? A.blade.slice() : app(A.Rw, info.kind === 'gun' ? [0, -0.15, 1] : info.kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]); // W4 (44): eixo do IK da lâmina
+  if (info.kind === 'pole' && !A.blade) dir = sc3(dir, -1);
   const n = Math.hypot(...dir) || 1;
   dir = sc3(dir, 1 / n);
   const tip = add3(grip, sc3(dir, info.len));
+  // W5 (A1b): com a mão de apoio no cabo (rig.js armL.gripTo → A.gripBack), o cabo se estende para trás da mão direita até cobrir a esquerda
+  // (a ponta não muda; hastes 'pole' já têm 0,35·L de haste atrás da mão)
+  if (A.gripBack && (info.kind === 'blade' || info.kind === 'axe' || info.kind === 'blunt')) {
+    const ext = A.gripBack + 0.03;
+    weaponShape(S, w.type, S.pr(add3(grip, sc3(dir, -ext))), S.pr(tip), w.color, { hilt: ext + 0.04 });
+    return;
+  }
   weaponShape(S, w.type, S.pr(grip), S.pr(tip), w.color);
 }
 

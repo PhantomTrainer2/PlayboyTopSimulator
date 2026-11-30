@@ -12,6 +12,8 @@
 import { registerRoomType, registerFootprints, defaultLights, stairCore, bySize, snapTo, r3, pickCar } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { serviceRecipe } from '../characters/serviceOutfits.js';
+import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
+import './schoolAssets.js'; // W4 (estabelecimentos): cortina do palco
 
 // todo cômodo da escola sai com pelo menos um objeto (o validador acusa cômodo vazio): sem parede livre, um vaso no centro
 // V7 (W2g): a faixa da porta (0,3 m de folga de cada lado e 1,2 m para dentro) fica reservada antes da mobília. Sem
@@ -77,6 +79,7 @@ const boardOn = (F, id, text, sides = ['back', 'left', 'right']) => {
 const SCHOOL_NAMES = ['Ana', 'Bruno', 'Carla', 'Denis', 'Helena', 'Igor', 'Júlia', 'Marcelo', 'Renata', 'Tiago', 'Vanessa', 'Caio', 'Lívia', 'Otávio'];
 function schoolNpc(ctx, x, z, rot, name, role, o = {}) {
   const { B, L, by, R } = ctx;
+  name = uniqueName(B, name); // W5: sem "Aluno Júlia" repetido no mesmo mapa (não consome R: o layout não muda)
   const [X, Z] = B.P(x, z);
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
@@ -96,6 +99,23 @@ function schoolFacing(ctx, x, z, tx, tz, name, role, anim) {
   return schoolNpc(ctx, x, z, Math.atan2(tx - x, tz - z), name, role, { anim });
 }
 
+// W4 (estabelecimentos): luzes de teto ao longo do lado maior do cômodo, uma a cada ~10 m (alcance 8 m). O defaultLights põe só 2 luzes
+// em qualquer cômodo > 60 m²: no corredor central de 52 m sobravam as pontas (e o meio) no escuro (print school_obl_c). Mesmo visual do
+// defaultLights (luz do teto + luminária), só mais luzes; o orçamento de luzes da cena limita as que renderizam por vez.
+function hallLightsLong(ctx, spacing = 11) {
+  const { B, modern, detail, L, by, circuit } = ctx;
+  if (!modern) return defaultLights(ctx);
+  const r = ctx.rect, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, long = (r.x1 - r.x0) >= (r.z1 - r.z0);
+  const len = long ? r.x1 - r.x0 : r.z1 - r.z0, n = Math.min(10, Math.max(2, Math.ceil(len / spacing)));
+  for (let k = 0; k < n; k++) {
+    const f = (k + 0.5) / n;
+    const x = long ? r.x0 + (r.x1 - r.x0) * f : cx, z = long ? cz : r.z0 + (r.z1 - r.z0) * f;
+    B.light(x, by + 2.65, z, { kelvin: 3800, intensity: 3.2, distance: 8, level: L, name: 'Luz do teto', circuit });
+    if (detail !== 'none') B.item('ceiling-lamp', x, by + 0.05, z, 0, { level: L, collider: 'none', circuit });
+  }
+  return ctx.room;
+}
+
 // ------------------------------------------------------------------ tipos de cômodo da escola
 T('school-lobby', { label: 'Saguão da escola', hub: true, floor: { modern: 'tiles' }, lights: defaultLights, furnish(ctx) {
   const { F } = ctx;
@@ -105,7 +125,7 @@ T('school-lobby', { label: 'Saguão da escola', hub: true, floor: { modern: 'til
   wallMany(F, ['sch-water-fountain', 'potted-plant', 'waiting-chairs'], 3);
 } });
 // corredor central: armários só nas paredes compridas (costas na parede), bebedouros e lixeira. Sem enchimento central.
-T('school-corridor', { label: 'Corredor central', hub: true, noFill: true, floor: { modern: 'tiles' }, lights: defaultLights, furnish(ctx) {
+T('school-corridor', { label: 'Corredor central', hub: true, noFill: true, floor: { modern: 'tiles' }, lights: hallLightsLong, furnish(ctx) {
   const { F } = ctx;
   wallRepeat(F, 'locker', ['back', 'front'], 16);
   wallMany(F, ['sch-water-fountain', 'trash-can'], 2);
@@ -130,6 +150,14 @@ T('school-office', { label: 'Secretaria', leaf: true, floor: { modern: 'tiles' }
   wallMany(F, ['waiting-chairs', 'potted-plant'], 2);
 } });
 // sala de aula da escola: lousa na parede livre, mesa do professor à frente, carteiras em fileiras voltadas para a lousa
+// W4: lousa numa parede livre (mesma busca da sala de aula); devolve a rotação para as carteiras (0 sem parede livre)
+function classBoard(ctx, text) {
+  const { F } = ctx;
+  const s = F.wallSpot(2.0, 0.1, false, ['back', 'front', 'left', 'right']);
+  if (!s) return 0;
+  F.deco('chalkboard', s.x, s.z, s.rot, { params: { text } });
+  return s.rot;
+}
 T('school-classroom', { label: 'Sala de aula', leaf: true, floor: { modern: 'parquet' }, lights: defaultLights, furnish(ctx) {
   const { F, R } = ctx;
   const i = F.inner;
@@ -139,7 +167,11 @@ T('school-classroom', { label: 'Sala de aula', leaf: true, floor: { modern: 'par
   const fx = Math.round(Math.sin(s.rot)), fz = Math.round(Math.cos(s.rot));
   F.place('teacher-desk', s.x + fx * 1.15, s.z + fz * 1.15, s.rot + Math.PI, { pad: 0.2 });
   schoolNpc(ctx, s.x + fx * 1.9, s.z + fz * 1.9, Math.atan2(fx, fz), 'Prof. ' + R.pick(SCHOOL_NAMES), 'teacher', { look: R.chance(0.5) ? 'school_teacher' : 'school_teacher_b', anim: 'sch_point' });
-  const desks = F.grid('school-desk', { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.5, z1: i.z1 - 0.5, rot: s.rot, gapX: 0.6, gapZ: 0.5, max: 20 });
+  // W4: faixa de 2,4 m livre na frente da lousa (mesa e professor ficam ali); antes a 1ª fileira ia a 1 m da lousa, de lado para ela
+  const g = { x0: i.x0 + 0.5, x1: i.x1 - 0.5, z0: i.z0 + 0.5, z1: i.z1 - 0.5 }, FREE = 2.4;
+  if (fx > 0) g.x0 = Math.max(g.x0, s.x + FREE); else if (fx < 0) g.x1 = Math.min(g.x1, s.x - FREE);
+  if (fz > 0) g.z0 = Math.max(g.z0, s.z + FREE); else if (fz < 0) g.z1 = Math.min(g.z1, s.z - FREE);
+  const desks = F.grid('school-desk', { ...g, rot: s.rot, gapX: 0.6, gapZ: 0.5, max: 20 });
   // V7 (W2g, 25): alunos sentados de frente para a lousa (até 4 por sala, espaçados; carteira a >= 3 m da lousa)
   const seats = desks.filter(d => (d.x - s.x) * fx + (d.z - s.z) * fz >= 3);
   for (const d of seats.filter((_, k) => k % 3 === 1).slice(0, 4)) schoolNpc(ctx, d.x + fx * 0.42, d.z + fz * 0.42, Math.atan2(-fx, -fz), 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit: { id: d.ents[0].id, kind: 'chair', h: 0.48 }, anim: 'clin_write' });
@@ -189,16 +221,19 @@ T('school-computer', { label: 'Laboratório de informática', leaf: true, floor:
 T('school-art', { label: 'Sala de artes', leaf: true, floor: { modern: 'concrete' }, lights: defaultLights, furnish(ctx) {
   const { F } = ctx;
   const i = F.inner, mid = (i.z0 + i.z1) / 2;
+  // W4: quadro branco próprio; carteiras viradas para ele (antes rot 0 fixo, de costas ou de lado para a lousa da sala vizinha)
+  const rot = classBoard(ctx, 'Artes');
   wallMany(F, ['commercial-sink', 'bookshelf-modern', 'potted-plant'], 3);
-  F.grid('sch-easel', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 2.2, z1: mid, rot: 0, gapX: 0.8, gapZ: 0.8, max: 8 });
-  F.grid('school-desk', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: mid + 0.4, z1: i.z1 - 0.6, rot: 0, gapX: 0.9, gapZ: 0.8, max: 10 });
+  F.grid('sch-easel', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 2.2, z1: mid, rot, gapX: 0.8, gapZ: 0.8, max: 8 });
+  F.grid('school-desk', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: mid + 0.4, z1: i.z1 - 0.6, rot, gapX: 0.9, gapZ: 0.8, max: 10 });
 } });
 T('school-music', { label: 'Sala de música', leaf: true, floor: { modern: 'parquet' }, lights: defaultLights, furnish(ctx) {
   const { F, R } = ctx;
   const i = F.inner;
+  const rot = classBoard(ctx, 'Música'); // W4: quadro (pauta) próprio; carteiras viradas para ele
   F.wallItem('sch-piano', { sides: ['back', 'left', 'right'] });
   F.wallItem('sch-drum-kit', { sides: ['left', 'right', 'back'] });
-  F.grid('school-desk', { x0: i.x0 + 0.6, x1: i.x1 - 0.6, z0: i.z0 + 2.6, z1: i.z1 - 0.6, rot: 0, gapX: 0.6, gapZ: 0.6, max: 12 });
+  F.grid('school-desk', { x0: i.x0 + 0.6, x1: i.x1 - 0.6, z0: i.z0 + 2.6, z1: i.z1 - 0.6, rot, gapX: 0.6, gapZ: 0.6, max: 12 });
   wallMany(F, R.chance(0.5) ? ['bookshelf-modern', 'potted-plant'] : ['bookshelf-modern', 'globe'], 2);
 } });
 T('school-study', { label: 'Sala de estudo', leaf: true, floor: { modern: 'carpet' }, lights: defaultLights, furnish(ctx) {
@@ -218,12 +253,19 @@ T('school-cafeteria', { label: 'Refeitório', hub: true, floor: { modern: 'tiles
   const { F, R } = ctx;
   const i = F.inner, cx = (i.x0 + i.x1) / 2;
   // balcão de bandejas na parede do fundo (lado da cozinha) e mesas longas no resto do salão
-  F.place('sch-lunch-counter', cx, i.z0 + 0.65, 0, {});
-  const tables = F.grid('sch-lunch-table', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 3.2, z1: i.z1 - 0.6, rot: 0, gapX: 1.0, gapZ: 0.8, max: 16 });
+  // W4 (estabelecimentos): balcão 1,75 m da parede (antes 0,65 m: colado, sem lugar para a merendeira), comida nas 3 bandejas
+  // (ensopado, pão, sopa, copo d'água, bolo e fruta) e a merendeira atrás do balcão (de avental e touca, servindo)
+  const cz0 = i.z0 + 1.75;
+  F.place('sch-lunch-counter', cx, cz0, 0, {});
+  const TY = 0.99; // topo das bandejas do balcão
+  for (const [dx, id, ox] of [[-1.2, 'food-stew', -0.2], [-1.2, 'food-bread', 0.25], [0, 'food-soup', -0.22], [0, 'food-water', 0.25], [1.2, 'food-cake', -0.2], [1.2, 'food-fruit', 0.25]]) F.deco(id, cx + dx + ox, cz0, 0, { y: TY });
+  schoolNpc(ctx, cx - 0.6, i.z0 + 0.75, 0, 'Merendeira ' + R.pick(['Cida', 'Rosa', 'Dona Neide', 'Lourdes']), 'cook', { look: 'cook', anim: 'svc_serve' });
+  const tables = F.grid('sch-lunch-table', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 3.6, z1: i.z1 - 0.6, rot: 0, gapX: 1.0, gapZ: 0.8, max: 16 });
   // V7 (W2g, 25): quatro alunos comendo na primeira mesa (dois de cada lado, sentados)
   const t0 = tables[0];
   if (t0) { const sit = { id: t0.ents[0].id, kind: 'chair', h: 0.48 }; for (const [dx, dz, rot] of [[-0.8, -0.75, 0], [0.8, -0.75, 0], [-0.8, 0.75, Math.PI], [0.8, 0.75, Math.PI]]) schoolNpc(ctx, t0.x + dx, t0.z + dz, rot, 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit, anim: 'svc_eat' }); }
-  wallMany(F, ['vending-machine', 'trash-can', 'potted-plant'], 3);
+  // W4 (estabelecimentos): fora da parede do balcão (a merendeira fica entre o balcão e essa parede)
+  for (const id of ['vending-machine', 'trash-can', 'potted-plant']) F.wallItem(id, { sides: ['left', 'right', 'front'] });
 } });
 T('school-locker-room', { label: 'Vestiário', leaf: true, floor: { modern: 'tiles' }, lights: defaultLights, furnish(ctx) {
   const { F } = ctx;
@@ -253,6 +295,8 @@ T('school-auditorium', { label: 'Auditório', leaf: true, floor: { modern: 'carp
   const { F } = ctx;
   const i = F.inner, cx = (i.x0 + i.x1) / 2;
   const st = F.place('sch-stage', cx, i.z0 + 1.6, 0, {});
+  // W4 (estabelecimentos): cortina de verdade no palco (valência, laterais com laço e dobras de fundo); o degrau já vem no modelo do palco
+  if (st) F.deco('sch-curtain', cx, i.z0 + 0.6, 0, { y: 0.6 });
   const zs = st ? i.z0 + 3.4 : i.z0 + 0.6;
   F.grid('cinema-rows', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: zs, z1: i.z1 - 0.6, rot: Math.PI, gapX: 1.2, gapZ: 0.8, max: 12, o: { params: { rows: 3, cols: 5 } } });
   wallMany(F, ['potted-plant', 'trash-can'], 2);

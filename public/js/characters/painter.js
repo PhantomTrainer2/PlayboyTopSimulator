@@ -17,10 +17,12 @@ import { drawBag } from './paint/accessories.js'; // V7 (C2b): bolsas e pochete
 import { skinPattern, hidesHumanNose, hasFeat, drawTail, drawShell, drawHorseBody, drawRaceLeg, raceHeadBack, raceHeadFront, drawSnout, drawTusks, drawGlow } from './paint/race.js';
 import { horrorPose, horrorPrep } from './paint/horror.js';
 import { HX_ZOOM } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
+import { twoHandedType, twoHandedDef } from './combatAnims.js'; // W5 (A1b): armas de duas mãos
 import { applyAimPose } from './aimPose.js'; // V7 (1): mira/olhar ("jogo de cintura")
 import { HAND_PROPS, heldPose } from './paint/handProps.js'; // V8 W2 G6: objetos na mão (copo, bandeja, vassoura...)
 import { isToon } from './rig.js'; // V7 (46): estilo Anime/Toon
 import { drawCyberLeg } from './paint/cyber.js'; // V7 (U-gente)
+import { drawLegCast } from './paint/health.js'; // W4 (hospital, item 30): gesso na perna
 
 /** Funções internas emprestadas ao pintor do terror (braços extras, segunda cabeça). */
 const HORROR_API = { drawArm: (S, A) => drawArm(S, A), makeHead, drawHead };
@@ -93,17 +95,25 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
   const W = opts.W || ctx.canvas.width, H = opts.H || ctx.canvas.height;
   const k = opts.transform?.k ?? (H / FRAME.units) * (r.horror ? HX_ZOOM : 1); // V5 (W): monstro a 88% do quadro
   const ox = opts.transform?.ox ?? W / 2, oy = opts.transform?.oy ?? H - FRAME.ground * k;
-  const fd = frameData(opts.anim || 'idle', opts.frame || 0, { armed: opts.armed || armedKind(r), D });
-  const pose = fd.pose;
+  // W5 (A1b): `armed` com sufixo '+2' (dollMedia) = arma de duas mãos com a mão esquerda livre → pose.twoHand (rig.js: armL.gripTo vale); sem o sufixo e sem `armed`, decide pela receita
+  let armedOpt = opts.armed;
   const limbs = parseLimbs(opts.limbs);
   const flash = typeof opts.flash === 'string' ? opts.flash : flashKey(opts.flash);
+  let twoHand = false;
+  if (typeof armedOpt === 'string' && armedOpt.endsWith('+2')) { armedOpt = armedOpt.slice(0, -2); twoHand = true; }
+  else if (!armedOpt) twoHand = gripTwoHand(r, null, flash, !!opts.noWeapons);
+  if (flash.startsWith('hl')) twoHand = false;
+  const armedK = armedOpt || armedKind(r);
+  const fd = frameData(opts.anim || 'idle', opts.frame || 0, { armed: armedK, D });
+  const pose = fd.pose;
+  if (twoHand) pose.twoHand = true;
   // lanterna na mão: o braço aponta para a frente nas animações de locomoção
   if ((flash.startsWith('hl') || flash.startsWith('hr')) && LOCO.has(fd.name)) {
     const k2 = flash.startsWith('hl') ? 'armL' : 'armR';
     pose[k2] = { ...pose[k2], pitch: fd.name === 'run' ? 1.05 : 1.32, roll: 0.06, elbow: fd.name === 'run' ? 0.6 : 0.22, twist: -0.25, wrist: -0.05, hand: 'grip', curl: 0.75, thumb: 0.8, spread: 0 };
   }
   // V8 W2 G6: objeto na mão (handProps.js). Só sem arma na mão, sem lanterna na mão e sem item próprio da animação.
-  const held = opts.held && (!fd.def.prop || fd.def.prop === 'item') && !(opts.armed || armedKind(r)) && flash !== 'hl' && flash !== 'hr' && HAND_PROPS[opts.held] ? opts.held : '';
+  const held = opts.held && (!fd.def.prop || fd.def.prop === 'item') && !armedK && flash !== 'hl' && flash !== 'hr' && HAND_PROPS[opts.held] ? opts.held : '';
   if (held) heldPose(pose, held, fd.name);
   // V7 (1): tronco/cabeça/braço para onde o token mira ou olha (código curto, só quando há mira)
   if (opts.aim) applyAimPose(pose, opts.aim);
@@ -126,7 +136,7 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     rand: () => rs(), randFixed: (s = 0) => rng(seed * 131 + s * 977 + 17),
     prop: held || (fd.def.prop && !(fd.def.propUntil && fd.t > fd.def.propUntil) ? fd.def.prop : null), // V8 W2 G6: 'item' (animação hold) cede ao objeto do token
     noRecipeWeapons: !!opts.noWeapons,
-    armedDraw: !!(opts.armed || armedKind(r)) && /attack|shoot|cast/.test(fd.name),
+    armedDraw: !!armedK && /attack|atk_|gk_|shoot|cast/.test(fd.name), // W4 (44): atk_*/gk_* também desenham a arma de receita na mão
     limbs, flash,
     toon: isToon(r), // V7 (46): estilo Anime/Toon (sombra em 2 tons, rosto de olhos grandes, contorno limpo)
   };
@@ -151,6 +161,20 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
   ctx.restore();
   rs = null;
   return { name: fd.name, seat: fd.def.seat || null, lying: !!fd.def.lying, anchor: fd.def.anchor || null, J, D };
+}
+
+/**
+ * W5 (A1b): a mão de apoio segura o cabo? Só com arma de DUAS MÃOS (lista em combatAnims.js) e a mão esquerda livre (sem escudo/segunda arma
+ * na receita nem lanterna na mão esquerda). wdef = arma do arsenal equipada (ela substitui as da receita); sem wdef usa a arma 'hand' da receita.
+ */
+export function gripTwoHand(r, wdef = null, flash = '', noWeapons = false) {
+  if ((flash || '').startsWith('hl')) return false;
+  if (wdef) return twoHandedDef(wdef);
+  if (noWeapons) return false;
+  const ws = r.weapons || [];
+  const w = ws.find(x => x.mount === 'hand');
+  if (!w || ws.some(x => x.mount === 'offhand')) return false;
+  return twoHandedType(w.type);
 }
 
 /** Tipo de arma empunhada pela receita (para poses armadas). */
@@ -499,6 +523,7 @@ function drawLeg(S, Lg) {
   if (!shoe || shoe.id === 'barefoot' || shoe.id === 'sandals' || shoe.id === 'geta') drawFootSkin(S, Lg);
   drawLegWear(S, Lg);
   drawCyberLeg(S, Lg); // V7 (U-gente): perna cibernética
+  drawLegCast(S, Lg); // W4 (hospital, item 30): gesso na perna (só com acc.wrist = leg_cast)
 }
 
 /** Tocos de membros perdidos (desmembramento). */

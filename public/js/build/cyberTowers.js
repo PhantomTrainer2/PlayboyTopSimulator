@@ -6,13 +6,17 @@
 // com a pele: um draw call por prédio em vez de ~10. Cada janela é um quad com UV de UMA célula (sem repetição de textura,
 // então nada vaza para a área de letreiros). Nenhum shader novo: os materiais são criados e pré-aquecidos com o objeto.
 import * as THREE from 'three';
-import { registerPrimitive } from '../engine/primitives.js';
+import { registerPrimitive, getPrimitive } from '../engine/primitives.js';
 import { PI, geo, mat, glow, M, grp, ctex, rng, cyl, finishStatic } from './kit3d.js';
 import './themeFootprints.js';
 
 const NEON = ['#ff2fb0', '#00e5ff', '#b6ff00', '#ffd23f', '#9b5cff', '#ff4d4d', '#2bffb8'];
 const NEON_HI = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#9b5cff', '#ffd23f'];
-const FLOOR_H = 3.4, WIN_W = 3.2; // metros por andar e por coluna de janela
+// W4 (cyber, item 2): a célula do atlas é UMA janela de ~1,6 m (antes 3,2 m = "cubo mágico"), com laje no alto e peitoril embaixo
+const FLOOR_H = 3.4, WIN_W = 1.6; // metros por andar da torre e por coluna de janela
+const FACADE_FH = 3.0;            // W4 (cyber, item 2): andar dos prédios de lote (themeCity.js: níveis a cada 3 m)
+export const SKIN_Z = 0.2;        // W4 (cyber, item 2): face da pele da fachada à frente da parede (parede mais grossa: 0,15 m)
+const SLAB = 0.125, SPAN = 0.3;   // W4 (cyber, item 2): fração da célula: laje no alto e peitoril embaixo (o vidro fica no meio)
 // atlas V7 (U3): 2048×1024. Janelas em x∈[0,1024) (16×16 células de 64 px); letreiros e LED em colunas de 128 px.
 const AW = 2048, AH = 1024, WIN_PX = 1024, SLOT_PX = 128, SIGN_SLOTS = 6, LED_SLOTS = 2;
 const SIGN_WORDS = ['電脳', 'ネオン', 'ホテル', '薬局', '医療', '武器', '夜', 'NEO', 'CYBER', 'HOTEL', 'ARMAS', '24H'];
@@ -38,47 +42,106 @@ function ledSlot(c, x0, color) {
   c.globalAlpha = 1;
 }
 
-/** W2-B: uma janela acesa com 1 ou 2 moradores (silhueta escura) e, às vezes, um implante de LED na têmpora ou na nuca. */
-function figureCell(c, x0, y0, cw, chh, rf) {
-  const warm = rf() < 0.6;
-  c.globalAlpha = 0.95; c.fillStyle = warm ? '#ffcf8a' : '#bfe6ff'; c.fillRect(x0 + 3, y0 + 2, cw - 6, chh - 5);
-  const n = rf() < 0.35 ? 2 : 1;
-  for (let k = 0; k < n; k++) {
-    const fx = x0 + (n === 1 ? cw / 2 + (rf() - 0.5) * 10 : cw * (k ? 0.7 : 0.3)), s = 0.85 + rf() * 0.25;
-    c.fillStyle = '#0a0b12';
-    c.beginPath(); c.arc(fx, y0 + chh * 0.36, 5.5 * s, 0, Math.PI * 2); c.fill(); // cabeça
-    c.beginPath(); c.moveTo(fx - 10 * s, y0 + chh); c.quadraticCurveTo(fx - 9 * s, y0 + chh * 0.6, fx - 4 * s, y0 + chh * 0.55); c.lineTo(fx + 4 * s, y0 + chh * 0.55); c.quadraticCurveTo(fx + 9 * s, y0 + chh * 0.6, fx + 10 * s, y0 + chh); c.fill(); // ombros
-    if (rf() < 0.5) { c.fillStyle = rf() < 0.5 ? '#00e5ff' : '#ff2fb0'; c.shadowColor = c.fillStyle; c.shadowBlur = 6; c.beginPath(); c.arc(fx + (rf() < 0.5 ? -4.5 : 4.5) * s, y0 + chh * 0.32, 1.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0; } // implante (LED)
+// W4 (cyber, item 2): atlas em DUAS texturas de mesmo desenho: albedo (vidro escuro azulado, laje e montantes de concreto: é o que se
+// vê de dia) e emissivo (preto, só com os vidros acesos, letreiros e LED). O brilho vem de UM emissiveIntensity compartilhado que o
+// relógio do dia atualiza (sem recompilar shader). 'hi' = ~12% dos vidros em brilho cheio; o resto fica a ~1/3: de dia (intensidade
+// baixa) só os 'hi' aparecem, à noite todos acendem em tons quentes/frios variados e alguns neon.
+const WARM = ['#ffcf8a', '#ffb96b', '#ffe2b0', '#ffd39c', '#ffc27a'];
+const COOL = ['#bfe6ff', '#9fd0ff', '#d4f0ff', '#a8f0e6', '#c9d8ff'];
+const ACC = ['#ff2fb0', '#00e5ff', '#b6ff00', '#9b5cff', '#ff7a1a', '#ff4d4d'];
+let PLAN = null;
+/** Plano das 256 células de janela (idêntico nas duas texturas e para os moradores 3D): { t:'lit'|'dim'|'off'|'dark', col, b, fig }. */
+function plan() {
+  if (PLAN) return PLAN;
+  const r = rng(9001), rf = rng(9002), N = 16;
+  PLAN = new Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const idx = j * N + i;
+    if (i === N - 1 && j === N - 1) { PLAN[idx] = { t: 'dark' }; continue; }
+    const roll = r();
+    if (roll < 0.56) {
+      const k = r(), pool = k < 0.44 ? WARM : k < 0.78 ? COOL : ACC;
+      const cell = { t: 'lit', col: pool[Math.floor(r() * pool.length)], b: r() < 0.12 ? 1 : 0.3 + r() * 0.2, fig: null };
+      if (rf() < 0.2) { // W2-B: 1 ou 2 moradores pintados (silhueta, às vezes com implante de LED)
+        const n = rf() < 0.35 ? 2 : 1, items = [];
+        for (let q = 0; q < n; q++) items.push({ fx: n === 1 ? 0.5 + (rf() - 0.5) * 0.25 : (q ? 0.7 : 0.3), s: 0.85 + rf() * 0.25, imp: rf() < 0.5 ? { col: rf() < 0.5 ? '#00e5ff' : '#ff2fb0', side: rf() < 0.5 ? -1 : 1 } : null });
+        cell.fig = items;
+      }
+      PLAN[idx] = cell;
+    } else PLAN[idx] = { t: roll < 0.66 ? 'dim' : 'off' };
   }
-  c.globalAlpha = 1;
+  return PLAN;
+}
+const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); return `rgb(${Math.round((n >> 16 & 255) * k)},${Math.round((n >> 8 & 255) * k)},${Math.round((n & 255) * k)})`; };
+
+/** Uma célula (64 px) = janela de ~1,6 m × andar: laje no alto, peitoril embaixo, montantes dos lados; vidro no meio. */
+function drawCell(c, emi, x0, y0, cw, chh, cell) {
+  const mx = Math.max(3, Math.round(cw * 0.065)), top = Math.round(chh * SLAB), bot = Math.round(chh * SPAN);
+  const px = x0 + mx, py = y0 + top, pw = cw - 2 * mx, ph = chh - top - bot;
+  if (cell.t === 'dark') { c.fillStyle = emi ? '#000000' : '#0b0e16'; c.fillRect(x0, y0, cw, chh); return; }
+  if (!emi) {
+    c.fillStyle = '#272d3b'; c.fillRect(x0, y0, cw, chh);                  // concreto/aço: laje, montantes e peitoril
+    c.fillStyle = '#343c4e'; c.fillRect(x0, y0 + top - 2, cw, 2);           // aresta clara da laje
+    c.fillStyle = '#1a1f2a'; c.fillRect(x0 + mx, y0 + chh - bot, cw - 2 * mx, bot - 1); // painel do peitoril
+    const gr = c.createLinearGradient(0, py, 0, py + ph); gr.addColorStop(0, '#6483ab'); gr.addColorStop(0.55, '#2c4262'); gr.addColorStop(1, '#162235'); // vidro espelhado: céu no alto
+    c.fillStyle = gr; c.fillRect(px, py, pw, ph);
+    return;
+  }
+  c.fillStyle = '#000000'; c.fillRect(x0, y0, cw, chh);
+  if (cell.t === 'dim') { c.fillStyle = '#1b2840'; c.fillRect(px, py, pw, ph); return; } // persiana/tela apagada
+  if (cell.t !== 'lit') return;
+  const gr = c.createLinearGradient(0, py, 0, py + ph); gr.addColorStop(0, shade(cell.col, cell.b * 0.75)); gr.addColorStop(1, shade(cell.col, cell.b));
+  c.fillStyle = gr; c.fillRect(px, py, pw, ph);
+  for (const f of cell.fig || []) { // moradores: silhueta preta no vidro aceso (cabeça e ombros; o píxel é 2× mais alto que largo)
+    const fx = px + pw * f.fx, s = f.s, base = py + ph, hy = base - ph * 0.42;
+    c.fillStyle = '#000000';
+    c.beginPath(); c.ellipse(fx, hy, 4 * s, 2.4 * s, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.moveTo(fx - 11 * s, base); c.quadraticCurveTo(fx - 10 * s, hy + 3 * s, fx - 4 * s, hy + 2.6 * s); c.lineTo(fx + 4 * s, hy + 2.6 * s); c.quadraticCurveTo(fx + 10 * s, hy + 3 * s, fx + 11 * s, base); c.fill();
+    if (f.imp) { c.fillStyle = f.imp.col; c.fillRect(fx + f.imp.side * 4.6 * s - 1, hy - 1, 2, 2); }
+  }
 }
 
-/** Atlas único da pele: janelas (16×16 células, a última escura), letreiros (6) e painéis de LED (2). */
-function atlas() {
-  const t = ctex('cybertower-atlas-u3', AW, AH, (c) => {
-    c.fillStyle = '#05060a'; c.fillRect(0, 0, AW, AH);
-    const r = rng(9001), N = 16, cw = WIN_PX / N, chh = AH / N, lit = new Uint8Array(N * N);
-    const COLS = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#cfe8ff', '#9b5cff', '#ffd23f', '#ffffff'];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const roll = r();
-      if (i === N - 1 && j === N - 1) { c.globalAlpha = 1; c.fillStyle = '#0b0e16'; c.fillRect(i * cw, j * chh, cw, chh); continue; }
-      if (roll < 0.62) { c.globalAlpha = 0.8 + r() * 0.2; c.fillStyle = COLS[Math.floor(r() * COLS.length)]; lit[j * N + i] = 1; }
-      else if (roll < 0.72) { c.globalAlpha = 0.45; c.fillStyle = '#3a4a66'; } // persiana/tela
-      else { c.globalAlpha = 1; c.fillStyle = '#0b0e16'; }
-      c.fillRect(i * cw + 3, j * chh + 2, cw - 6, chh - 5);
-    }
-    c.globalAlpha = 1;
-    // W2-B: moradores nas janelas acesas (silhueta com implante): só pintura da célula, mesmo material e mesma malha
-    const rf = rng(9002);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (lit[j * N + i] && rf() < 0.16) figureCell(c, i * cw, j * chh, cw, chh, rf);
+/** Atlas da pele: janelas (16×16 células, a última escura), letreiros (6) e painéis de LED (2). emi=false: albedo; true: emissivo. */
+function atlas(emi = false) {
+  return ctex('cybertower-atlas-w4-' + (emi ? 'emi' : 'alb'), AW, AH, (c) => {
+    c.fillStyle = emi ? '#000000' : '#05060a'; c.fillRect(0, 0, AW, AH);
+    const N = 16, cw = WIN_PX / N, chh = AH / N, P = plan();
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) drawCell(c, emi, i * cw, j * chh, cw, chh, P[j * N + i]);
     for (let s = 0; s < SIGN_SLOTS; s++) signSlot(c, WIN_PX + s * SLOT_PX, s);
     for (let s = 0; s < LED_SLOTS; s++) ledSlot(c, WIN_PX + (SIGN_SLOTS + s) * SLOT_PX, NEON_HI[(s * 2 + 1) % NEON_HI.length]);
   });
-  return t;
 }
 // V7 (Z, item 2 bairros): cor da fachada por prédio (p.wall, uma por bairro): o material é um por cor, compartilhado
 let TOWER_WALL = null;
-const facadeMat = () => { const c = TOWER_WALL || '#1d2230'; return mat('cybertower-facade-u3' + (TOWER_WALL ? '-' + c : ''), () => new THREE.MeshStandardMaterial({ color: c, map: atlas(), emissiveMap: atlas(), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 3.6, roughness: 0.55, metalness: 0.1 })); };
+// W4 (cyber, item 2): brilho da pele por hora do dia. Um emissiveIntensity compartilhado por todos os materiais da pele, relido a
+// cada 500 ms de app.environment.daylight (como cyberPedestrians.js faz com uAmb) e só escrito quando muda: nenhum programa novo.
+// Dia ≈ 0,2 (só os vidros 'hi' aparecem, sem bloom); noite ≈ 2,2 (janelas, letreiros e LED fortes).
+const SKIN_DAY = 0.2, SKIN_NIGHT = 2.2;
+const SKIN_MATS = new Set();
+let skinTimer = 0, skinLast = -1;
+function skinIntensity() {
+  const d = globalThis.vtt?.environment?.daylight;
+  if (typeof d !== 'number') return skinLast >= 0 ? skinLast : SKIN_NIGHT;
+  const k = Math.min(1, Math.max(0, d));
+  return SKIN_NIGHT + (SKIN_DAY - SKIN_NIGHT) * k * k * (3 - 2 * k);
+}
+function updateSkinLight() {
+  const v = skinIntensity();
+  if (Math.abs(v - skinLast) < 0.02) return;
+  skinLast = v;
+  for (const m of SKIN_MATS) m.emissiveIntensity = v;
+}
+const facadeMat = () => {
+  const c = TOWER_WALL || '#1d2230';
+  return mat('cybertower-facade-w4' + (TOWER_WALL ? '-' + c : ''), () => {
+    if (!skinTimer && typeof setInterval === 'function') { skinTimer = setInterval(updateSkinLight, 500); skinTimer?.unref?.(); }
+    const tint = new THREE.Color('#ffffff').lerp(new THREE.Color(c), 0.35); // cor do bairro tinge o vidro/concreto (o atlas é escuro)
+    const m = new THREE.MeshStandardMaterial({ color: tint, map: atlas(false), emissiveMap: atlas(true), emissive: new THREE.Color('#ffffff'), emissiveIntensity: skinIntensity(), roughness: 0.32, metalness: 0.4 });
+    if (skinLast < 0) skinLast = m.emissiveIntensity;
+    SKIN_MATS.add(m);
+    return m;
+  });
+};
 const fireMat = () => glow('#ff7a1a', 2.2, '#140800');
 
 /** Geometria com todas as UVs na célula escura (aço, fuligem): usa o material da pele sem brilho. */
@@ -102,30 +165,42 @@ function slotGeo(slot, sw, sh) {
   });
 }
 
+/** W4 (cyber, item 2): plano das janelas de uma fachada (uma célula do atlas por quad). Função pura e determinística: a mesma conta
+ *  desenha a pele (facadeGeo) e diz aos moradores 3D onde há vidro aceso (skinLayout). w/h/d já arredondados a 2 casas.
+ *  fh = altura do andar; front = só a face +z (fachada de lote). Retorna, por face: { nx, ny, nz, half, span, nc, nr, quads:[{c,r,ci,rj}] }. */
+function cellLayout(w, h, d, fh, front) {
+  const rr = rng(Math.round(w * 31 + d * 17 + h * 3) + 7);
+  const sides = [[0, 0, 1, d / 2], [0, 0, -1, d / 2], [1, 0, 0, w / 2], [-1, 0, 0, w / 2]];
+  return (front ? sides.slice(0, 1) : sides).map(([nx, ny, nz, half]) => {
+    const span = nx ? d : w, nc = Math.max(1, Math.round(span / WIN_W)), nr = Math.max(1, Math.round(h / fh)), quads = [];
+    for (let c = 0; c < nc; c++) for (let r = 0; r < nr; r++) quads.push({ c, r, ci: Math.floor(rr() * 16), rj: Math.floor(rr() * 16) });
+    return { nx, ny, nz, half, span, nc, nr, quads };
+  });
+}
+const r2 = v => +v.toFixed(2);
+
 /** Fachada em grade: um quad por janela (cada um com UMA célula aleatória do atlas), e o topo na célula escura.
  *  Origem = centro da base; faces com normal para fora; y ∈ [0, h]. */
-function facadeGeo(w, h, d) {
-  return geo(`ctowq|${w.toFixed(2)}|${h.toFixed(2)}|${d.toFixed(2)}`, () => {
-    const P = [], N = [], U = [], I = [], rr = rng(Math.round(w * 31 + d * 17 + h * 3) + 7);
+function facadeGeo(w, h, d, fh = FLOOR_H, front = false) {
+  w = r2(w); h = r2(h); d = r2(d);
+  return geo(`ctowq2|${w}|${h}|${d}|${fh}|${front ? 1 : 0}`, () => {
+    const P = [], N = [], U = [], I = [];
     const quad = (c0, c1, c2, c3, n, u0, u1, v0, v1, flip) => {
       const b = P.length / 3;
       for (const c of [c0, c1, c2, c3]) { P.push(c[0], c[1], c[2]); N.push(n[0], n[1], n[2]); }
       U.push(u0, v0, u1, v0, u1, v1, u0, v1);
       if (flip) I.push(b, b + 2, b + 1, b, b + 3, b + 2); else I.push(b, b + 1, b + 2, b, b + 2, b + 3);
     };
-    const sides = [[0, 0, 1, d / 2], [0, 0, -1, d / 2], [1, 0, 0, w / 2], [-1, 0, 0, w / 2]];
-    for (const [nx, ny, nz, half] of sides) {
-      const span = nx ? d : w, nc = Math.max(1, Math.round(span / WIN_W)), nr = Math.max(1, Math.round(h / FLOOR_H));
+    for (const { nx, ny, nz, half, span, nc, nr, quads } of cellLayout(w, h, d, fh, front)) {
       const R = [nz, 0, -nx]; // direita vista de fora (up × n)
       const pt = (s, y) => [nx * half + R[0] * s, y, nz * half + R[2] * s];
-      for (let c = 0; c < nc; c++) for (let r = 0; r < nr; r++) {
+      for (const { c, r, ci, rj } of quads) {
         const s0 = -span / 2 + c * span / nc, s1 = s0 + span / nc, y0 = r * h / nr, y1 = (r + 1) * h / nr;
-        const ci = Math.floor(rr() * 16), rj = Math.floor(rr() * 16);
         quad(pt(s0, y0), pt(s1, y0), pt(s1, y1), pt(s0, y1), [nx, ny, nz], ci / 32, (ci + 1) / 32, 1 - (rj + 1) / 16, 1 - rj / 16, false);
       }
     }
-    // topo: célula escura (a borda superior fica com o neon do próprio prédio)
-    quad([-w / 2, h, -d / 2], [-w / 2, h, d / 2], [w / 2, h, d / 2], [w / 2, h, -d / 2], [0, 1, 0], DARK[0] - 0.015, DARK[0] + 0.015, DARK[1] - 0.02, DARK[1] + 0.02, false);
+    // topo: célula escura (a borda superior fica com o neon do próprio prédio); a pele de lote só tem a face da frente
+    if (!front) quad([-w / 2, h, -d / 2], [-w / 2, h, d / 2], [w / 2, h, d / 2], [w / 2, h, -d / 2], [0, 1, 0], DARK[0] - 0.015, DARK[0] + 0.015, DARK[1] - 0.02, DARK[1] + 0.02, false);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
@@ -135,11 +210,44 @@ function facadeGeo(w, h, d) {
   });
 }
 
+/** W4 (cyber, item 2): letreiro vertical e LED da fachada de lote (mesma conta para a pele e para os moradores). Local: u = ao longo
+ *  da fachada (+x), y = altura, centro e meia-extensão. O letreiro mantém a proporção do slot do atlas (1:8) para o texto não esticar. */
+function facadeSigns(w, h) {
+  const skinH = h - FACADE_FH, out = { sign: null, led: null };
+  if (skinH >= 8) {
+    const key = Math.round(w * 5 + h);
+    let sh = Math.min(15, skinH * 0.7), sw = Math.min(2.6, w * 0.2);
+    sh = Math.min(sh, sw * 7); sw = sh / 7;
+    out.sign = { slot: key % SIGN_SLOTS, u: -w * 0.26, y: FACADE_FH + skinH * 0.55, sw, sh };
+    out.led = { slot: SIGN_SLOTS + (key & 1), u: w * 0.22, y: h - 2.2, sw: w * 0.4, sh: 1.8 };
+  }
+  return out;
+}
+
+/** W4 (cyber, item 2): para os moradores 3D (mods/cyberResidents.js): janelas da pele 'cyber-facade' de largura pw e altura ph.
+ *  Retorna { w, floorH, nc, nr, y0, cells:[{ u, y, lit, fig }], rects:[{u,y,hw,hh}] }. u/y locais ao centro da fachada, no nível da rua
+ *  (y = base do andar); lit = vidro aceso sem morador pintado; rects = letreiro/LED a evitar. null se a fachada não tem pele. */
+export function skinLayout(pw, ph) {
+  const w = Math.max(3, +pw || 10), h = Math.max(FACADE_FH, +ph || FACADE_FH), skinH = h - FACADE_FH;
+  if (!(skinH > 0.5)) return null;
+  const sw = r2(w * 0.96), sh = r2(skinH), L = cellLayout(sw, sh, 0, FACADE_FH, true)[0], P = plan(), cells = [];
+  for (const q of L.quads) {
+    const cell = P[q.rj * 16 + q.ci];
+    if (cell.t !== 'lit') continue;
+    cells.push({ u: -L.span / 2 + (q.c + 0.5) * L.span / L.nc, y: FACADE_FH + q.r * sh / L.nr, lit: !cell.fig, fig: !!cell.fig });
+  }
+  const sg = facadeSigns(w, h), rects = [];
+  for (const k of [sg.sign, sg.led]) if (k) rects.push({ u: k.u, y: k.y, hw: k.sw / 2, hh: k.sh / 2 });
+  return { w, floorH: sh / L.nr, nc: L.nc, nr: L.nr, cells, rects };
+}
+
 function neonGlowMat(color) { return glow(color, 1.6, '#050505'); }
 function neonEdges(g, x0, z0, w, d, h, color) {
   const m = neonGlowMat(color);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(g, geo('ctow-nb|' + h.toFixed(1), () => new THREE.BoxGeometry(0.14, h, 0.14)), m, x0 + sx * (w / 2), h / 2, z0 + sz * (d / 2));
-  M(g, geo(`ctow-nr|${w.toFixed(1)}|${d.toFixed(1)}`, () => new THREE.BoxGeometry(w + 0.3, 0.22, d + 0.3)), m, x0, h, z0);
+  // W4 (cyber, item 2): o anel do topo era uma PLACA maciça emissiva cobrindo o telhado (vista de cima = tampa ciano estourada): agora 4 barras
+  for (const sz of [-1, 1]) M(g, geo(`ctow-nrx|${w.toFixed(1)}`, () => new THREE.BoxGeometry(w + 0.3, 0.22, 0.22)), m, x0, h, z0 + sz * (d / 2));
+  for (const sx of [-1, 1]) M(g, geo(`ctow-nrz|${d.toFixed(1)}`, () => new THREE.BoxGeometry(0.22, 0.22, d + 0.3)), m, x0 + sx * (w / 2), h, z0);
 }
 
 /** Corpo de um volume (pele + letreiro + LED + aço/fuligem, todos no material da pele). */
@@ -148,7 +256,9 @@ function volume(g, x, z, w, d, h, neon, dmg) {
   neonEdges(g, x, z, w, d, h, neon);
   const key = Math.round(w * 7 + d * 3 + h);
   if (w >= 8 && h >= 20) {
-    const sw = Math.min(5, w * 0.4), sh = Math.min(16, h * 0.22);
+    // W4 (cyber, item 2): letreiro vertical com a proporção do slot do atlas (1:8; antes esticava o texto 2,5×) e menor
+    let sh = Math.min(14, h * 0.2), sw = Math.min(2.8, w * 0.2);
+    sh = Math.min(sh, sw * 7); sw = sh / 7;
     M(g, slotGeo(key % SIGN_SLOTS, sw, sh), facadeMat(), x + w * 0.2, h * 0.6, z + d / 2 + 0.12);
     M(g, slotGeo(SIGN_SLOTS + (key & 1), w * 0.5, 2.2), facadeMat(), x - w * 0.2, h * 0.32, z + d / 2 + 0.1);
   }
@@ -238,18 +348,20 @@ registerPrimitive('cyber-facade', {
   defaults: { w: 10, h: 7, base: 0, neon: '#ff2fb0', sign: 'NEON', glow: 4 },
   build: p => {
     const g = grp();
-    const w = Math.max(3, +p.w || 10), h = Math.max(FLOOR_H, +p.h || FLOOR_H), base = +p.base || 0;
-    const neon = p.neon || NEON_HI[0], skinH = h - FLOOR_H;
+    const w = Math.max(3, +p.w || 10), h = Math.max(FACADE_FH, +p.h || FACADE_FH), base = +p.base || 0;
+    const neon = p.neon || NEON_HI[0], skinH = h - FACADE_FH;
     if (skinH > 0.5) {
-      M(g, facadeGeo(w * 0.96, skinH, 0.12), facadeMat(), 0, FLOOR_H, 0.06);
-      M(g, geo(`ctow-top|${w.toFixed(1)}`, () => new THREE.BoxGeometry(w, 0.2, 0.24)), neonGlowMat(neon), 0, h, 0.06); // faixa de neon no topo
-      for (const sx of [-1, 1]) M(g, geo('ctow-q|' + skinH.toFixed(1), () => new THREE.BoxGeometry(0.14, skinH, 0.16)), neonGlowMat(neon), sx * w * 0.48, FLOOR_H + skinH / 2, 0.08); // quinas
+      // W4 (cyber, item 2): a pele ficava ENTERRADA na parede (z 0..0,12; a parede do lote tem 0,25-0,3 m centrada na linha da fachada,
+      // face externa em +0,15): só letreiro e neon apareciam. Agora só a face da frente, em SKIN_Z (0,20), com andares de 3 m como o prédio.
+      // Só a frente: de dentro do prédio (token no andar de cima) a pele some pelo culling e as janelas reais continuam visíveis.
+      M(g, facadeGeo(w * 0.96, skinH, 0, FACADE_FH, true), facadeMat(), 0, FACADE_FH, SKIN_Z);
+      M(g, geo(`ctow-top|${w.toFixed(1)}`, () => new THREE.BoxGeometry(w, 0.2, 0.24)), neonGlowMat(neon), 0, h, SKIN_Z); // faixa de neon no topo
+      for (const sx of [-1, 1]) M(g, geo('ctow-q|' + skinH.toFixed(1), () => new THREE.BoxGeometry(0.14, skinH, 0.16)), neonGlowMat(neon), sx * w * 0.48, FACADE_FH + skinH / 2, SKIN_Z); // quinas
     }
-    if (skinH >= 8) { // letreiro vertical e painel de LED (mesmo material da pele)
-      const key = Math.round(w * 5 + h);
-      const sw = Math.min(3.4, w * 0.32), sh = Math.min(15, skinH * 0.7);
-      M(g, slotGeo(key % SIGN_SLOTS, sw, sh), facadeMat(), -w * 0.26, FLOOR_H + skinH * 0.55, 0.16);
-      M(g, slotGeo(SIGN_SLOTS + (key & 1), w * 0.4, 1.8), facadeMat(), w * 0.22, h - 2.2, 0.15);
+    const sg = facadeSigns(w, h);
+    if (sg.sign) { // letreiro vertical e painel de LED (mesmo material da pele), à frente da pele
+      M(g, slotGeo(sg.sign.slot, sg.sign.sw, sg.sign.sh), facadeMat(), sg.sign.u, sg.sign.y, SKIN_Z + 0.07);
+      M(g, slotGeo(sg.led.slot, sg.led.sw, sg.led.sh), facadeMat(), sg.led.u, sg.led.y, SKIN_Z + 0.06);
     }
     // brilho de cor no chão, em frente (sobre a calçada: topo em 0.06; fica acima dela)
     const r = Math.min(6, Math.max(2, +p.glow || 4));
@@ -257,3 +369,7 @@ registerPrimitive('cyber-facade', {
     return { object: finishStatic(g) };
   },
 });
+
+// W4: os geradores (city.js item(), Builder.item) criam as entidades como 'pack:<id>'; sem estes nomes a view não achava
+// a primitiva e desenhava só uma caixinha: os arranha-céus e as fachadas cyberpunk nunca apareciam no mapa.
+for (const id of ['cyber-tower', 'cyber-facade']) { const d = getPrimitive(id); if (d) registerPrimitive('pack:' + id, { ...d, hidden: true }); }

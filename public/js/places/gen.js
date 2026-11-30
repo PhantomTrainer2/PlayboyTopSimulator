@@ -7,7 +7,7 @@ import {
   registerRoomType, makeRng, snapTo, clamp, r3, bySize, Builder, buildFromPlan, PACK_FOOTPRINTS as PACK, registerFootprints,
   EXTRA_BUILDINGS, FOOD, POWERED, terrainEntity, Occupancy, generateMap, ROOM_TYPES, circlePts,
 } from '../engine/generators.js';
-import { assemble, MALL_STORES, registerEstablishment } from '../build/establishments.js';
+import { assemble, MALL_STORES, registerEstablishment, spreadGrid, spreadPick } from '../build/establishments.js';
 import '../build/themes.js'; // konbini/cyberpunk registrados antes (prateleiras de produtos e boate no cyberpunk)
 import '../build/garage.js'; // V7 (X3, 42): oficina mecânica (🏠 'garage')
 import '../build/cyberGarage.js'; // V7 (X3, 42): garagem cyberpunk (🏠 'cybergarage')
@@ -101,31 +101,38 @@ function counterAt(ctx, id, opts = {}, sides = ['back', 'left', 'right']) {
   }
   return null;
 }
-/** Mesinhas com cadeiras no espaço livre (retângulo r), até max. */
+/**
+ * Mesinhas com cadeiras no espaço livre (retângulo r = área dos corpos), até max.
+ * W4 (estabelecimentos): antes a grade era preenchida coluna a coluna até `max` (cafeteria 15 × 14 m: 10 mesas só nas 2 colunas da
+ * esquerda) e a caixa 1,2 × 1,9 m deixava as mesas coladas na fileira (corredor 0). Agora o corpo real (mesa + 2 cadeiras: 0,8 × 1,96 m,
+ * ou girado 90°) é espalhado pelo retângulo inteiro com corredor ≥ 1,2 m e os `max` lugares são escolhidos bem distribuídos.
+ */
 function bistroTables(ctx, r, { max = 6, color = '#f8c8dc', chair = '#f8c8dc', food = [] } = {}) {
   const { F } = ctx;
+  const g0 = spreadGrid(r, 0.8, 1.96, 1.2), g90 = spreadGrid(r, 1.96, 0.8, 1.2);
+  const use90 = g90.nx * g90.nz > g0.nx * g0.nz;
+  const g = use90 ? g90 : g0, bw = use90 ? 1.96 : 0.8, bd = use90 ? 0.8 : 1.96, rot = use90 ? Math.PI / 2 : 0;
+  const cells = [];
+  for (const z of g.zs) for (const x of g.xs) { const box = { x0: x - bw / 2, x1: x + bw / 2, z0: z - bd / 2, z1: z + bd / 2 }; if (F.fits(box)) cells.push({ x, z, box }); }
   let n = 0;
   const placed = []; // V7 (36/37): mesas colocadas
-  const nx = Math.max(1, Math.floor((r.x1 - r.x0) / 1.9)), nz = Math.max(1, Math.floor((r.z1 - r.z0) / 1.9));
-  for (let a = 0; a < nx && n < max; a++) for (let b = 0; b < nz && n < max; b++) {
-    const x = r.x0 + (a + 0.5) * (r.x1 - r.x0) / nx, z = r.z0 + (b + 0.5) * (r.z1 - r.z0) / nz;
-    const box = { x0: x - 0.6, x1: x + 0.6, z0: z - 0.95, z1: z + 0.95 };
-    if (!F.fits(box)) continue;
+  for (const { x, z, box } of spreadPick(cells, max)) {
     F.reserve(box);
-    const rot90 = (a + b) % 2 === 1;
-    const tr = F.tableSet('bistro-table', 'bistro-chair', 2, { x, z, rot: rot90 ? Math.PI / 2 : 0, rot90 }, { tableParams: { color }, seatParams: { color: chair }, food: n < food.length ? [food[n]] : [], tableTop: 0.75 });
-    if (tr) { n++; placed.push({ x, z, rot: rot90 ? Math.PI / 2 : 0, seats: (tr.ents || []).filter(en => /bistro-chair/.test(en?.primitive || '')) }); }
+    const tr = F.tableSet('bistro-table', 'bistro-chair', 2, { x, z, rot, rot90: use90 }, { tableParams: { color }, seatParams: { color: chair }, food: n < food.length ? [food[n]] : [], tableTop: 0.75 });
+    if (tr) { n++; placed.push({ x, z, rot, seats: (tr.ents || []).filter(en => /bistro-chair/.test(en?.primitive || '')) }); }
   }
   return placed;
 }
-/** V7 (36/37): clientes sentados nas mesinhas (de frente para a mesa), até `max` pessoas. */
-function seatDiners(ctx, tables, { max = 4, off = 0.725 } = {}) {
+/**
+ * V7 (36/37): clientes sentados nas mesinhas (de frente para a mesa), até `max` pessoas.
+ * W4 (estabelecimentos): cada cadeira tem chance `fill` (~65%) de estar ocupada (antes: 1 cliente por mesa, 60%).
+ */
+function seatDiners(ctx, tables, { max = 4, off = 0.725, fill = 0.65 } = {}) {
   const { R } = ctx;
   let n = 0;
-  for (const t of tables) {
-    if (n >= max) break;
-    if (!R.chance(0.6)) continue;
-    const side = R.chance(0.5) ? 1 : -1;
+  for (const t of tables) for (const side of [1, -1]) {
+    if (n >= max) return n;
+    if (!R.chance(fill)) continue;
     const x = t.x + Math.sin(t.rot) * off * side, z = t.z + Math.cos(t.rot) * off * side;
     const face = t.rot + (side > 0 ? Math.PI : 0);
     // a cadeira de verdade (a do lado escolhido): o cliente fica ligado a ela (furniture.id), como ao sentar
@@ -182,8 +189,8 @@ function furnishIceCream(ctx) {
   const m = F.wallSpot(1.2, 0.05, false, ['left', 'right']);
   if (m) F.deco('menu-board', m.x, m.z, m.rot, { params: { title: 'Sorvetes', text: 'Casquinha  R$ 9\nCopinho  R$ 11\nSundae  R$ 18\nMilkshake  R$ 16', color: strong } });
   const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
-  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 10 : 6, color: pastel, chair: R.chance(0.5) ? pastel : '#ffffff', food: ['food-icecream-cup', 'food-icecream-cone', 'food-icecream-cup', 'food-icecream-cone'] });
-  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 5 : 3 });
+  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 14 : 8, color: pastel, chair: R.chance(0.5) ? pastel : '#ffffff', food: ['food-icecream-cup', 'food-icecream-cone', 'food-icecream-cup', 'food-icecream-cone'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 12 : 5 }); // W4: ~65% das cadeiras (antes 5/3)
   F.wallItem('potted-plant'); if (ctx.area > 30) F.wallItem('trash-can');
 }
 function iceCreamLights(ctx) {
@@ -228,8 +235,8 @@ function furnishCafe(ctx) {
     if (s) { const [fx, fz] = fwd(s.rot); F.place('coffee-table', s.x + fx * 1.0, s.z + fz * 1.0, s.rot, { pad: 0.05 }); const [sx, sz] = side(s.rot); F.place('armchair', s.x + sx * 1.6 + fx * 0.9, s.z + sz * 1.6 + fz * 0.9, s.rot - Math.PI / 2, { pad: 0.02 }); }
   }
   const z0 = p ? (p.rot === 0 ? p.c.z + 1.0 : i.z0 + 0.6) : i.z0 + 0.6;
-  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 10 : 6, color: '#6b4a2e', chair: '#2b2b2b', food: ['food-coffee-cappuccino', 'food-croissant', 'food-coffee-latte', 'food-croissant', 'food-coffee-latte', 'food-coffee-cappuccino'] });
-  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 5 : 3 });
+  const tabs = bistroTables(ctx, { x0: i.x0 + 0.4, x1: i.x1 - 0.4, z0, z1: i.z1 - 0.9 }, { max: ctx.area > 60 ? 14 : 8, color: '#6b4a2e', chair: '#2b2b2b', food: ['food-coffee-cappuccino', 'food-croissant', 'food-coffee-latte', 'food-croissant', 'food-coffee-latte', 'food-coffee-cappuccino'] });
+  seatDiners(ctx, tabs, { max: ctx.area > 60 ? 12 : 5 }); // W4: ~65% das cadeiras (antes 5/3)
   F.wallItem('potted-plant');
 }
 function cafeLights(ctx) {

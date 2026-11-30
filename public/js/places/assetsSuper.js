@@ -112,13 +112,20 @@ def('camera-dome', {
   },
 });
 
-/** Rack de adega: garrafas de vinho em prateleiras de madeira escura. */
-def('wine-rack', {
-  label: 'Rack de adega', category: 'Mercado', icon: '🍷', collider: 'box', defaults: {},
+/**
+ * Rack de adega: garrafas de vinho em prateleiras de madeira escura.
+ * W4 (estabelecimentos): id renomeado de 'wine-rack' para 'super-wine-rack' — o id colidia com a adega de parede do restaurante
+ * (engine/assetPack2.js, 1,2 × 2,0 m), e esta (registrada depois, em mods/places.js) vencia: o restaurante italiano ganhava uma laje de
+ * 1,8 m. Também: o corpo era uma caixa maciça 1,8 × 2,0 × 0,5 m com a base em y = 1 (flutuando de 1 a 3 m, garrafas escondidas dentro);
+ * agora é estante aberta (fundo, laterais, prateleiras) no chão, com as garrafas à vista.
+ */
+def('super-wine-rack', {
+  label: 'Rack de adega (mercado)', category: 'Mercado', icon: '🍷', collider: 'box', defaults: {},
   build: () => {
     const g = grp();
     CM(g, 'pp-winerack', (a, k) => {
-      k.box(1.8, 2.0, 0.5, '#3d2616', 0, 1.0, 0);
+      k.box(1.8, 2.0, 0.04, '#3d2616', 0, 0, -0.23);                       // fundo
+      for (const x of [-0.88, 0.88]) k.box(0.04, 2.0, 0.5, '#3d2616', x, 0, 0); // laterais
       for (const y of [0.3, 0.8, 1.3, 1.8]) {
         k.box(1.7, 0.05, 0.44, '#5a3a22', 0, y, 0);
         for (let i = 0; i < 6; i++) k.cyl(0.045, 0.045, 0.3, i % 3 ? '#2a4a1e' : '#4a0f1c', -0.75 + i * 0.3, y + 0.06, 0.02, 8);
@@ -168,6 +175,6 @@ def('fabric-rack', {
 // Pegadas (m): largura (x), profundidade (z), 1 = encostado na parede (mesmo formato de PACK_FOOTPRINTS).
 registerFootprints({
   'tv-wall': [1.3, 0.4, 1], 'bread-rack': [1.6, 0.6, 1], 'basket-stack': [0.5, 0.4, 0], 'box-cart': [0.95, 0.65, 0],
-  'pallet-jack': [1.2, 0.8, 0], 'camera-dome': [0.2, 0.2, 1], 'wine-rack': [1.8, 0.5, 1], 'pet-cage': [1.8, 0.5, 1],
+  'pallet-jack': [1.2, 0.8, 0], 'camera-dome': [0.2, 0.2, 1], 'super-wine-rack': [1.8, 0.5, 1], 'pet-cage': [1.8, 0.5, 1],
   'fabric-rack': [1.8, 0.55, 0],
 });

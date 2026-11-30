@@ -2068,6 +2068,9 @@ function genGraveyard(o, R) {
   fenceLine([inner, -inner], [inner, inner]);
   fenceLine([inner, inner], [-inner, inner]);
   fenceLine([-inner, inner], [-inner, -inner]);
+  // W5: a cerca também reserva o seu lugar (antes um caixão de canto nascia por cima dela)
+  occ.add({ x0: -inner - 0.2, x1: inner + 0.2, z0: -inner - 0.2, z1: -inner + 0.2 }); occ.add({ x0: -inner - 0.2, x1: inner + 0.2, z0: inner - 0.2, z1: inner + 0.2 });
+  occ.add({ x0: -inner - 0.2, x1: -inner + 0.2, z0: -inner, z1: inner }); occ.add({ x0: inner - 0.2, x1: inner + 0.2, z0: -inner, z1: inner });
   // mausoléu (área reservada)
   occ.add({ x0: -10, x1: -1, z0: -10, z1: -1 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {

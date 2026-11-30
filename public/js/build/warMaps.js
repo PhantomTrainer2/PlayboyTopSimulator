@@ -10,6 +10,7 @@ import {
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { warRoleRecipe } from './themeWar.js';
+import { WAR_CREATURE_PRESETS, warCreatureToken } from './warCreatures.js'; // W4 (guerra, item 45): monstros alienígenas
 import './campAssets.js';      // torre de vigia, tendas, monte de saque
 import './castleAssets.js';    // ameias, tenda de feira, alvos de treino
 import './assetsFire.js';      // fogueira
@@ -27,6 +28,7 @@ const NAMES = {
  * Variantes: ground (camada do relevo), craters (nº base), roads (cruz de ruas ou estrada única), structs ([id, nº, zona]),
  * walls ('ruins' | 'fort' | 'fence' | 'none'), orders (ordem da tropa do norte), env (céu, névoa, fundo) e a legenda.
  * zona: 'N' (lado norte, tropa), 'S' (lado sul, bestiais) ou 'A' (qualquer lugar fora das ruas).
+ * W4 (guerra, item 45): creatures = [[mín, máx] pequeno, médio, grande] de criaturas alienígenas (padrão 2–3 / 3–5 / 5–7).
  */
 const VARIANTS = {
   war_cidade: {
@@ -92,8 +94,9 @@ function genVariant(V, o, R) {
     return null;
   };
   // ---- muros: ruínas (prédios com vãos), cerca de arame ou muralha de fortaleza com portões
+  const ruinWalls = V.walls === 'ruins' ? [[-half * 0.55, -half * 0.45, -half * 0.12, -half * 0.45], [half * 0.12, -half * 0.5, half * 0.55, -half * 0.5], [-half * 0.5, half * 0.42, -half * 0.1, half * 0.42], [half * 0.1, half * 0.45, half * 0.5, half * 0.45]] : []; // W4 (guerra, item 45): também usados para afastar as criaturas dos muros
   if (V.walls === 'ruins') {
-    for (const [x0, z0, x1, z1] of [[-half * 0.55, -half * 0.45, -half * 0.12, -half * 0.45], [half * 0.12, -half * 0.5, half * 0.55, -half * 0.5], [-half * 0.5, half * 0.42, -half * 0.1, half * 0.42], [half * 0.1, half * 0.45, half * 0.5, half * 0.45]]) {
+    for (const [x0, z0, x1, z1] of ruinWalls) {
       B.wall([r3(x0), r3(z0)], [r3(x1), r3(z1)], { name: 'Muro quebrado', height: 2.4, thickness: 0.4, bottom: 0, color: '#6f6a62', material: 'plaster' });
     }
   } else if (V.walls === 'fence') {
@@ -159,6 +162,33 @@ function genVariant(V, o, R) {
     const p3 = spot('N'); if (p3) place('medic', p3[0], p3[1], 0);
   }
   for (let k = 0; k < V.beasts; k++) { const p = spot(V.walls === 'fort' ? 'A' : 'S'); if (p) place('beast', p[0], p[1], Math.PI, true); }
+  // W4 (guerra, item 45): criaturas alienígenas (warCreatures.js) em bandos de 1 a 3 no lado inimigo, voltadas para a tropa (norte).
+  // Sorteadas pelo mesmo R depois dos bestiais (não muda o resto do mapa). Fora da rua (com folga), da fortaleza, dos muros
+  // quebrados e de qualquer prop já colocado; cada criatura reserva sua área em `occ`. Um token por criatura, sem luz nem emissor.
+  const [cLo, cHi] = bySize(o, V.creatures || [[2, 3], [3, 5], [5, 7]]);
+  let left = R.int(cLo, cHi);
+  const cFace = (() => { const dx = Math.sin(Math.PI), dz = Math.cos(Math.PI); return r3(Math.atan2(-dx * B.s + dz * B.c, dx * B.c + dz * B.s)); })();
+  const cOk = (x, z, hw) => {
+    if (Math.abs(x) > half - 5 || Math.abs(z) > half - 5 || roadX(Math.abs(x) - 0.8) || roadZ(Math.abs(z) - 0.8)) return false;
+    if (V.walls === 'fort' ? (Math.abs(x) < fortHalf + 1.5 && Math.abs(z - fortZ) < fortHalf + 1.5) : z < 1) return false;
+    if (ruinWalls.some(([x0, z0, x1, z1]) => x >= Math.min(x0, x1) - 1 && x <= Math.max(x0, x1) + 1 && Math.abs(z - z0) < 1.2)) return false;
+    return occ.free({ x0: x - hw, x1: x + hw, z0: z - hw, z1: z + hw });
+  };
+  for (let guard = 0; left > 0 && guard < 60; guard++) {
+    const c = spot(V.walls === 'fort' ? 'A' : 'S'); if (!c) continue;
+    const pr = R.pick(WAR_CREATURE_PRESETS), big = pr.id === 'war_colosso' || pr.id === 'war_brutamontes';
+    const hw = big ? 1 : 0.6;
+    const pack = big ? 1 : Math.min(left, R.int(1, 3));
+    let made = 0;
+    for (let m = 0; m < pack * 8 && made < pack; m++) {
+      const x = r3(c[0] + (made ? R.range(-2, 2) : 0)), z = r3(c[1] + (made ? R.range(-2, 2) : 0));
+      if (!cOk(x, z, hw)) { if (!made) break; continue; }
+      occ.add({ x0: x - hw, x1: x + hw, z0: z - hw, z1: z + hw });
+      const [X, Z] = B.P(x, z);
+      B.push(warCreatureToken(pr.id, { x: X, y: B.baseY, z: Z, facing: cFace, groupId: B.groupId, hostile: true }));
+      made++; left--;
+    }
+  }
   return {
     entities: B.ents,
     scene: {

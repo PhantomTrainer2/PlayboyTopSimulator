@@ -16,11 +16,20 @@ import { airSignals } from '../airSignals.js'; // V7 (14): rampa/ponte/degrau n�
 import { applyAimPose } from '../aimPose.js'; // V7 (1): mira/olhar ("jogo de cintura")
 import { attackAnimFor, hurtAnimFor } from '../combatAnims.js'; // V7 (44)
 import { weaponCategory } from '../../gore/config.js';
+import { CONTACT, animDuration } from '../../engine/tokenAnimator.js'; // W4 (44): sincronia do impacto
 
 export const PUPPET_POSES = ['crouch', 'sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry'];
 export const FRAME = { units: 1.25, ground: 0.025 };
 export const LODS = [128, 256, 448, 768];
 export const DIR_THETA = [0, 45, 90, 135, 180, -135, -90, -45].map(d => d * Math.PI / 180);
+// W4 (44): sincronia do golpe — o evento de impacto do TokenAnimator (CONTACT × duração) cai no meio do quadro de contato da animação do boneco
+const SYNC_TRACKS = new Set(['attack-slash', 'attack-thrust', 'attack-overhead']);
+function syncRate(track, anim, dur) {
+  const def = ANIMS[resolveAnim(anim)], ev = (CONTACT[track] || 0) * (dur || animDuration(track)); // dur = duração da trilha (carry.js usa 0,42)
+  if (!def || def.contact == null || !(ev > 0)) return 1;
+  const at = (Math.round(def.contact * (def.frames - 1)) + 0.5) / def.fps;
+  return Math.max(0.4, Math.min(2.3, at / ev)); // W4 (44): 0,4–2,3 cobre lança por cima (bruto 0,42 com contato q3) e heavy+thrust (2,20)
+}
 const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', cast: 'cast', hit: 'hurt', 'hit-heavy': 'hurt', dodge: 'dodge', victory: 'cheer', fear: 'hurt', bow: 'wave' };
 const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
 const _v = new THREE.Vector3();
@@ -199,7 +208,7 @@ export class PuppetController {
     const pose = e.pose || '';
     const moving = !v._gkFly && (this.speed > 0.25 || (v.dragging && this.speed > 0.05)); // V7 (44): arremessado na finalização não anda
     const st = this.app.arms?.animator?.state?.get?.(e.id);
-    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m) this.play(m); } // V7 (44)
+    if (st?.tracks) for (const tr of st.tracks) if (!this.seenTracks.has(tr)) { this.seenTracks.add(tr); const m = attackAnimFor(tr.name, this.weaponCat) || hurtAnimFor(tr.name, tr.dir, e.facing) || TRACK_MAP[tr.name]; if (m) this.play(m, SYNC_TRACKS.has(tr.name) ? { rate: syncRate(tr.name, m, tr.dur) } : undefined); } // V7 (44) · W4 (44): rate = quadro de contato no instante do impacto
     const animatorDown = !!st?.down && st.down.target === 1;
     let jumpTrigger = false;
     if (v.oneShot && v.animState && !['death', 'idle', 'walk'].includes(v.animState)) {

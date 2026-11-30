@@ -1,6 +1,9 @@
 // V9 (W3): pedestres visuais nas calçadas do cyberpunk. Só no cliente: nada é salvo, nada vai para a rede, nenhuma
-// entidade é criada. Um único InstancedMesh (um draw call) de billboards com um atlas 128×256 gerado em código (2 quadros
-// de passada: corpo em vermelho no canal R, LED do implante em verde no canal G, lido como ciano).
+// entidade é criada. Um único InstancedMesh (um draw call) de billboards com um atlas gerado em código.
+// W4 (cyber, item 2): atlas 256×1024 = 4 roupas (jaqueta, capuz, sobretudo, macacão) × 4 quadros de passada. Canais:
+// R = roupa (sombreada, × cor da roupa × luz), B = pele, G = brilho (LED do implante e frisos, × cor de neon do pedestre,
+// sem luz), A = silhueta. A luz vem da cena (hemisfério e luz do dia, 2×/s): à noite viram silhuetas escuras com contorno
+// e frisos de neon. Roupa e quadro vão juntos no atributo aFrame (roupa × 4 + quadro).
 // Posição = função pura do relógio do cliente: cada pedestre tem um anel (calçada = retângulo das quadras com inset 1,5 m,
 // vindo de scene.traffic.walks, gerado por build/cyberGraph.js) e fase, velocidade e cor fixas pelo índice (hash).
 // Sem estado de simulação: o que muda a cada quadro é só a conta da posição. Cada pedestre some (escala 0) além de 60 m.
@@ -19,25 +22,91 @@ const DEFAULT_ON = true;              // padrão do ajuste 'walk': ligado (a med
 const DEFAULT_DENS = 0.2;             // padrão da densidade (cfg.walk_int)
 const FLOOR_Y = 0.06;                 // altura do piso da calçada (build/city.js)
 const QUAD_W = 0.5, QUAD_H = 1.8;     // m: largura e altura do billboard
-const FRAME_HZ = 2;                   // troca de quadro de passada (vezes por segundo)
-const TINTS = ['#2b2f3a', '#7a1c22', '#1f5c6b', '#c9ccd1', '#5a2a7a', '#d8a51c', '#3a2a22', '#0d0d10'].map(c => new THREE.Color(c));
+const FRAME_HZ = 4;                   // troca de quadro de passada (vezes por segundo; 4 quadros = ciclo de 1 s)
+// W4 (cyber, item 2): atlas de 4 roupas × 4 quadros; células de 64×256 px
+const FRAMES = 4, OUTFITS = 4, CELL_W = 64, CELL_H = 256;
+const ATLAS_W = CELL_W * FRAMES, ATLAS_H = CELL_H * OUTFITS;
+const LIGHT_MS = 500;                 // W4 (cyber, item 2): a luz da cena é relida 2×/s (não por quadro)
+// W4 (cyber, item 2): cores urbanas escuras (a roupa); o neon fica no friso, no LED e no contorno
+const TINTS = ['#1d2230', '#2a1f2d', '#17313a', '#3a3f4a', '#4a1d26', '#22262e', '#3b3226', '#101014', '#2d3b2f', '#4b3a58', '#7d8590', '#8a2b34'].map(c => new THREE.Color(c));
+const NEONS = ['#00e5ff', '#ff2fb0', '#b6ff00', '#ffd23f', '#9b5cff', '#ff7a1a'].map(c => new THREE.Color(c));
 
 /** Hash 0..1 de (índice, canal): determinístico, sem gastar nenhum gerador. */
 function H(i, k) { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }
 
-/** Atlas 128×256: dois quadros de passada (64 px cada). R = corpo, G = LED do implante; alpha = silhueta. */
+/** W4 (cyber, item 2): atlas 256×1024. Linha = roupa, coluna = quadro de passada (contato, passando, contato, passando).
+ *  R = roupa (com sombreado pintado), B = pele, G = brilho (LED/friso), alpha = silhueta. Margem de 4 px em cada célula. */
 function makeAtlas() {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const c = document.createElement('canvas'); c.width = ATLAS_W; c.height = ATLAS_H;
   const g = c.getContext('2d');
-  for (let f = 0; f < 2; f++) {
-    const ox = f * 64, dl = f === 0 ? 0 : -4, dr = f === 0 ? 0 : 4; // quadro 1: pernas abertas
-    g.fillStyle = 'rgb(255,0,0)';
-    g.beginPath(); g.arc(ox + 32, 26, 12, 0, Math.PI * 2); g.fill();      // cabeça
-    g.fillRect(ox + 19, 42, 26, 86);                                       // torso
-    g.fillRect(ox + 12, 48, 7, 74); g.fillRect(ox + 45, 48, 7, 74);        // braços
-    g.fillRect(ox + 20 + dl, 126, 10, 114); g.fillRect(ox + 34 + dr, 126, 10, 114); // pernas
-    g.fillStyle = 'rgb(0,255,0)';
-    g.fillRect(ox + 39, 22, 4, 3);                                         // LED na têmpora
+  const R = v => `rgb(${v},0,0)`, GL = 'rgb(0,255,0)', SK = 'rgb(0,0,255)';
+  const poly = (pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
+  const ell = (x, y, rx, ry, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); };
+  for (let o = 0; o < OUTFITS; o++) for (let f = 0; f < FRAMES; f++) {
+    g.save(); g.translate(f * CELL_W, o * CELL_H);
+    g.beginPath(); g.rect(0, 0, CELL_W, CELL_H); g.clip();
+    const contact = f % 2 === 0, spread = contact ? 7 : 0;
+    const aLx = 25 - spread, aRx = 39 + spread, ayL = 242 - (f === 1 ? 6 : 0), ayR = 242 - (f === 3 ? 6 : 0);
+    const swing = f === 0 ? 4 : f === 2 ? -4 : 0, bob = contact ? 0 : -2;
+    const coat = o === 2, suit = o === 3;
+    // pernas (calça) e sapatos
+    const pants = suit ? 95 : coat ? 85 : 135, pw = suit ? 5 : 6;
+    poly([[suit ? 20 : 18, 124], [31, 124], [aLx + pw, ayL], [aLx - pw, ayL]], R(pants));
+    poly([[33, 124], [suit ? 44 : 46, 124], [aRx + pw, ayR], [aRx - pw, ayR]], R(pants));
+    poly([[28, 124], [31, 124], [aLx + pw, ayL], [aLx + pw - 3, ayL]], R(pants - 35)); // vinco interno (sombra)
+    ell(aLx, ayL + 5, 8, 5, R(suit ? 70 : 45)); ell(aRx, ayR + 5, 8, 5, R(suit ? 70 : 45));
+    if (suit) {
+      g.fillStyle = GL; g.fillRect(aLx - 8, ayL + 8, 16, 1.6); g.fillRect(aRx - 8, ayR + 8, 16, 1.6);   // sola de neon
+      poly([[21, 126], [23, 126], [aLx + 1, ayL], [aLx - 1, ayL]], GL); poly([[41, 126], [43, 126], [aRx + 1, ayR], [aRx - 1, ayR]], GL); // costura nas pernas
+    }
+    g.save(); g.translate(0, bob);
+    // tronco
+    if (coat) {
+      poly([[13, 48], [51, 48], [53, 62], [57, 198], [7, 198]], R(205));
+      poly([[40, 62], [53, 62], [57, 198], [44, 198]], R(150));             // lado em sombra
+      g.fillStyle = R(70); g.fillRect(31, 150, 2, 48);                      // abertura do sobretudo
+      poly([[22, 48], [32, 74], [42, 48], [42, 44], [22, 44]], R(235));     // gola alta
+      g.fillStyle = GL; g.fillRect(8, 192, 48, 2.2);                        // friso na barra
+    } else if (suit) {
+      poly([[16, 50], [48, 50], [47, 128], [17, 128]], R(120));
+      poly([[38, 54], [48, 50], [47, 128], [40, 128]], R(80));
+      g.fillStyle = GL; g.fillRect(31, 52, 2, 74);                          // costura de neon no peito
+      ell(15, 53, 8, 5, R(200)); ell(49, 53, 8, 5, R(200));                 // ombreiras
+    } else {
+      poly([[12, 50], [52, 50], [53, 64], [49, 128], [15, 128]], R(o === 1 ? 215 : 230));
+      poly([[40, 56], [52, 50], [49, 128], [41, 128]], R(o === 1 ? 150 : 165)); // lado em sombra
+      if (o === 1) {                                                        // moletom: bolso canguru e cordões
+        g.strokeStyle = GL; g.lineWidth = 1.6; g.strokeRect(21, 96, 22, 16);
+        g.fillStyle = GL; g.fillRect(28, 52, 1.6, 14); g.fillRect(34, 52, 1.6, 14);
+      } else {                                                              // jaqueta: zíper e friso na barra
+        g.fillStyle = R(110); g.fillRect(31, 52, 2, 74);
+        g.fillStyle = GL; g.fillRect(16, 123, 32, 2.2);
+      }
+    }
+    // braços (mangas), mãos e frisos
+    const cl = suit ? 110 : coat ? 190 : o === 1 ? 190 : 205;
+    const armL = suit ? [[8, 52], [15, 49], [15, 124 + swing], [8, 126 + swing]] : [[4, 52], [13, 49], [14, 124 + swing], [5, 126 + swing]];
+    const armR = [[CELL_W - armL[0][0], 52], [CELL_W - armL[1][0], 49], [CELL_W - armL[2][0], 124 - swing], [CELL_W - armL[3][0], 126 - swing]];
+    poly(armL, R(cl)); poly(armR, R(cl - 40));
+    const hx = suit ? 11.5 : 9.5;
+    ell(hx, 132 + swing, 4.6, 5.4, SK); ell(CELL_W - hx, 132 - swing, 4.6, 5.4, SK);
+    if (!suit && !coat) { poly([[4, 52], [6.4, 50], [7, 124 + swing], [5, 126 + swing]], GL); poly([[60, 52], [57.6, 50], [57, 124 - swing], [59, 126 - swing]], GL); } // friso nas mangas
+    if (o === 0) { g.fillStyle = GL; g.fillRect(6, 104 + swing, 4, 12); }   // implante no antebraço
+    if (o === 1) { g.strokeStyle = GL; g.lineWidth = 1.4; g.beginPath(); g.arc(CELL_W - hx, 132 - swing, 5.4, 0, Math.PI * 2); g.stroke(); } // aro na mão (mão ciborgue)
+    // pescoço, cabeça
+    g.fillStyle = SK; g.fillRect(28, 38, 8, 12);
+    if (o === 1) { ell(32, 25, 17, 18, R(215)); ell(32, 28, 9, 12, R(40)); ell(32, 29, 8, 11, SK); }       // capuz levantado
+    else ell(32, 24, 11, 14, SK);
+    if (o === 0) { g.fillStyle = R(35); g.beginPath(); g.ellipse(32, 20, 12.5, 14, 0, Math.PI, Math.PI * 2); g.fill(); g.fillRect(19.5, 18, 3, 9); g.fillRect(41.5, 18, 3, 9); } // cabelo curto
+    if (o === 2) { g.fillStyle = R(30); g.beginPath(); g.ellipse(32, 19, 12, 12.5, 0, Math.PI, Math.PI * 2); g.fill(); } // cabelo penteado para trás
+    if (o === 3) { g.fillStyle = R(35); g.beginPath(); g.ellipse(32, 18, 11.5, 11, 0, Math.PI, Math.PI * 2); g.fill(); poly([[28, 9], [36, 9], [34, 1], [30, 1]], GL); g.fillStyle = GL; g.fillRect(21, 22, 22, 4.4); } // moicano de neon + viseira
+    if (o !== 3) { g.fillStyle = R(0); g.fillRect(27, 25, 2.4, 2.4); g.fillRect(35, 25, 2.4, 2.4); }        // olhos
+    g.fillStyle = GL;
+    if (o === 0) g.fillRect(41, 22, 3.5, 3.5);        // LED na têmpora
+    if (o === 1) g.fillRect(38, 36, 4, 2.6);          // LED no queixo
+    if (o === 2) g.fillRect(43, 24, 3, 6);            // implante na orelha
+    g.restore();
+    g.restore();
   }
   return c;
 }
@@ -45,24 +114,45 @@ function makeAtlas() {
 const VERT = `
 attribute float aFrame;
 attribute vec3 aTint;
+attribute vec3 aNeon;
 varying vec2 vUv;
 varying vec3 vTint;
+varying vec3 vNeon;
+varying float vH;
 void main() {
   vec4 c = viewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
   float s = length(instanceMatrix[0].xyz);          // escala 0 = longe (cull)
   c.xy += position.xy * s;                          // billboard: quad alinhado à tela, base no ponto
-  vUv = vec2((aFrame + position.x / ${QUAD_W} + 0.5) / 2.0, position.y / ${QUAD_H});
-  vTint = aTint;
+  float row = floor(aFrame / ${FRAMES}.0);             // W4 (cyber, item 2): roupa (linha) e quadro de passada (coluna)
+  float col = aFrame - row * ${FRAMES}.0;
+  vH = position.y / ${QUAD_H};
+  vUv = vec2((col + position.x / ${QUAD_W} + 0.5) / ${FRAMES}.0, (${OUTFITS - 1}.0 - row + vH) / ${OUTFITS}.0);
+  vTint = aTint; vNeon = aNeon;
   gl_Position = projectionMatrix * c;
 }`;
+// W4 (cyber, item 2): R = roupa × cor × luz da cena; B = pele × luz; G = brilho (LED/friso) na cor de neon, sem luz.
+// Contorno de neon (2 amostras do alfa dos vizinhos) e reflexo do chão na parte de baixo, mais fortes à noite (uNight).
 const FRAG = `
 uniform sampler2D uTex;
+uniform vec3 uAmb;
+uniform float uNight;
 varying vec2 vUv;
 varying vec3 vTint;
+varying vec3 vNeon;
+varying float vH;
 void main() {
   vec4 t = texture2D(uTex, vUv);
   if (t.a < 0.5) discard;
-  gl_FragColor = vec4(t.r * vTint * 0.9 + t.g * vec3(0.0, 0.9, 1.0) * 1.6, 1.0);
+  vec3 skin = mix(vec3(0.60, 0.40, 0.30), vec3(0.28, 0.17, 0.12), fract(dot(vTint, vec3(137.0, 71.0, 33.0))));
+  vec3 col = (t.r * vTint + t.b * skin) * uAmb;
+  float dx = 2.0 / ${ATLAS_W}.0;
+  float aL = texture2D(uTex, vUv - vec2(dx, 0.0)).a;
+  float aR = texture2D(uTex, vUv + vec2(dx, 0.0)).a;
+  float k = 0.12 + 0.88 * uNight;
+  col += (vNeon * (1.0 - aL) * 0.38 + vNeon.bgr * (1.0 - aR) * 0.28) * k;    // contorno de neon (luz da rua dos dois lados)
+  col += vNeon * (1.0 - vH) * (1.0 - vH) * 0.10 * k;                        // reflexo do chão molhado de neon
+  col += t.g * vNeon * 1.7;                                                  // LED e frisos (emissivo)
+  gl_FragColor = vec4(col, 1.0);
 }`;
 
 /** Lista de pedestres da cena: anel, posição inicial no anel, velocidade, quadro, cor (fixos por índice). */
@@ -75,15 +165,16 @@ function buildList(walks) {
     let k = 0, acc = 0;
     while (k < rings.length - 1 && acc + rings[k].per <= target) { acc += rings[k].per; k++; }
     const col = TINTS[Math.floor(H(i, 4) * TINTS.length)];
-    peds.push({ k, s0: H(i, 2) * rings[k].per, v: SPEED * (0.85 + 0.3 * H(i, 3)), ph: H(i, 5) * 10, col });
+    // W4 (cyber, item 2): roupa e cor de neon fixas por índice
+    peds.push({ k, s0: H(i, 2) * rings[k].per, v: SPEED * (0.85 + 0.3 * H(i, 3)), ph: H(i, 5) * 10, col, outfit: Math.floor(H(i, 6) * OUTFITS), neon: NEONS[Math.floor(H(i, 7) * NEONS.length)] });
   }
   return { rings, total, peds };
 }
 
 export function install(app) {
   const S = {
-    sid: null, key: '', list: null, N: 0, mesh: null, geo: null, mat: null, aFrame: null, aTint: null,
-    msSum: 0, msN: 0, ms: 0, on: false,
+    sid: null, key: '', list: null, N: 0, mesh: null, geo: null, mat: null, aFrame: null, aTint: null, aNeon: null,
+    msSum: 0, msN: 0, ms: 0, on: false, uAmb: new THREE.Color(0.2, 0.2, 0.3), uNight: { value: 1 }, lightT: -1e9,
   };
 
   /** Cria o mesh uma vez (geometria, atlas, material). Nunca descartado (como os moradores). */
@@ -92,11 +183,13 @@ export function install(app) {
     const geo = new THREE.PlaneGeometry(QUAD_W, QUAD_H).translate(0, QUAD_H / 2, 0);
     S.aFrame = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1);
     S.aTint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
+    S.aNeon = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);   // W4 (cyber, item 2)
     geo.setAttribute('aFrame', S.aFrame);
     geo.setAttribute('aTint', S.aTint);
+    geo.setAttribute('aNeon', S.aNeon);
     const tex = new THREE.CanvasTexture(makeAtlas());
     tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-    S.mat = new THREE.ShaderMaterial({ uniforms: { uTex: { value: tex } }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false });
+    S.mat = new THREE.ShaderMaterial({ uniforms: { uTex: { value: tex }, uAmb: { value: S.uAmb }, uNight: S.uNight }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false });
     S.geo = geo;
     S.mesh = new THREE.InstancedMesh(geo, S.mat, MAX);
     S.mesh.name = 'pedestres-cyber';
@@ -132,6 +225,17 @@ export function install(app) {
     // teto de espera: se a compilação demorar, o pedestre aparece mesmo assim (não trava a mesa)
     const cap = new Promise(r => setTimeout(r, 4000));
     Promise.race([p ? p.catch(() => { }) : Promise.resolve(), cap]).then(() => { S.ready = true; });
+  }
+
+  /** W4 (cyber, item 2): luz da cena para os pedestres (2×/s): cor e nível do hemisfério e quanto é noite. Só valores de
+   *  uniform: não muda o programa. Sem ambiente (testes), fica o último valor. */
+  function updateLight() {
+    const env = app.environment || app.engine?.environment;
+    const hemi = env?.hemi;
+    if (!hemi) return;
+    const k = Math.min(1.5, Math.max(0.25, hemi.intensity / 0.45)) * 0.95;
+    S.uAmb.copy(hemi.color).multiplyScalar(k).addScalar(0.03);
+    S.uNight.value = 1 - Math.min(1, Math.max(0, env.daylight ?? 1));
   }
 
   function hide() {
@@ -178,7 +282,9 @@ export function install(app) {
     if (!S.mesh.parent) app.engine.scene.add(S.mesh);
     S.mesh.visible = true; S.mesh.count = N; S.N = N; S.on = true;
     const cam = app.engine.camera?.position;
-    const t = performance.now() / 1000;   // relógio do cliente: a posição é função pura de t
+    const now = performance.now();
+    if (now - S.lightT >= LIGHT_MS) { S.lightT = now; updateLight(); }
+    const t = now / 1000;   // relógio do cliente: a posição é função pura de t
     const M = S.mesh.instanceMatrix.array;
     for (let i = 0; i < N; i++) {
       const p = peds[i], R = rings[p.k];
@@ -191,11 +297,12 @@ export function install(app) {
       M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
       M[o + 8] = 0; M[o + 9] = 0; M[o + 10] = s; M[o + 11] = 0;
       M[o + 12] = x; M[o + 13] = FLOOR_Y; M[o + 14] = z; M[o + 15] = 1;
-      S.aFrame.array[i] = Math.floor(t * FRAME_HZ + p.ph) & 1;
+      S.aFrame.array[i] = p.outfit * FRAMES + (Math.floor(t * FRAME_HZ + p.ph) % FRAMES);
       S.aTint.array[i * 3] = p.col.r; S.aTint.array[i * 3 + 1] = p.col.g; S.aTint.array[i * 3 + 2] = p.col.b;
+      S.aNeon.array[i * 3] = p.neon.r; S.aNeon.array[i * 3 + 1] = p.neon.g; S.aNeon.array[i * 3 + 2] = p.neon.b;
     }
     S.mesh.instanceMatrix.needsUpdate = true;
-    S.aFrame.needsUpdate = true; S.aTint.needsUpdate = true;
+    S.aFrame.needsUpdate = true; S.aTint.needsUpdate = true; S.aNeon.needsUpdate = true;
   }
 
   app.cyberPedestrians = {

@@ -177,6 +177,8 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
 
   Mapas e personagens de guerra:
   • Gerador de mapas: o tipo "Campo de guerra" (pequeno, médio ou grande).
+  • Os mapas de guerra (Campo de guerra, Cidade em ruínas, Planeta industrial, Deserto com fortaleza)
+    trazem criaturas alienígenas hostis no lado inimigo (de 2 a 7, conforme o tamanho), em bandos.
   • Criador de personagem: a época "Guerra futurista" sorteia roupas de guerra.
 
   Rostos novos (anime) nos NPCs gerados:

@@ -4,6 +4,8 @@
 // implante LED na têmpora, com atividade: olhando pela janela, fumando, dançando, cozinhando ou consertando implante.
 // Despawn ao passar de 42 m (histerese). Determinístico por prédio e janela: a mesma pessoa aparece no mesmo lugar.
 // Zero custo longe: nenhum objeto existe fora do raio. Materiais padrão compartilhados (mesmo programa dos prédios).
+// W4 (cyber, item 2): moradores só nas janelas acesas de verdade (entidades 'window' com lit, geradas por themeCity.js) ou nas
+// células acesas da pele 'cyber-facade' que as cobre, dos andares de cima (o térreo é vitrine/loja), sem encostar em letreiro/LED/AC.
 import * as THREE from 'three';
 
 const NEAR = 35, FAR = 42, MAX = 12;   // m e número máximo de figuras ao mesmo tempo
@@ -31,7 +33,7 @@ export function install(app) {
     if (S.geo) return S;
     const boxG = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return g; };
     S.geo = {
-      torso: boxG(0.42, 0.5, 0.26, 0, 0.25, 0),
+      torso: boxG(0.42, 1.05, 0.26, 0, -0.025, 0),   // W4 (cyber, item 2): desce até o peitoril da janela (antes 0,5 flutuava)
       head: new THREE.SphereGeometry(0.13, 10, 8).translate(0, 0.72, 0),
       hair: boxG(0.28, 0.08, 0.26, 0, 0.84, -0.01),
       arm: boxG(0.1, 0.42, 0.1, 0, -0.21, 0),       // articulada no ombro (origem = ombro)
@@ -39,41 +41,100 @@ export function install(app) {
       ember: boxG(0.02, 0.02, 0.02, 0, 0, 0),
     };
     S.mats = {
-      skin: new THREE.MeshStandardMaterial({ color: '#c69076', roughness: 0.6 }),
-      shirt: SHIRTS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })),
-      hair: HAIR.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 })),
+      // W4 (cyber, item 2): leve emissivo da própria cor = luz de fundo da janela acesa (sem luz nova, mesmo programa)
+      skin: new THREE.MeshStandardMaterial({ color: '#c69076', roughness: 0.6, emissive: '#c69076', emissiveIntensity: 0.08 }),
+      shirt: SHIRTS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: c, emissiveIntensity: 0.1 })),
+      hair: HAIR.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, emissive: c, emissiveIntensity: 0.03 })),
       implant: IMPLANT.map(c => new THREE.MeshStandardMaterial({ color: '#000', emissive: c, emissiveIntensity: 2.2, roughness: 0.4 })),
       ember: new THREE.MeshStandardMaterial({ color: '#300', emissive: '#ff7a1a', emissiveIntensity: 2.4, roughness: 0.9 }),
     };
     return S;
   }
 
-  /** Prédios baixos/médios com pele de janelas acesas (entidade 'pack:cyber-facade'): janelas ocupadas por moradores. */
+  /** Janelas acesas dos andares de cima (entidade 'window' com lit, level >= 1; o térreo é vitrine/loja e fica de fora).
+   *  W4 (cyber, item 2): a pele 'pack:cyber-facade' agora é desenhada à frente da parede (cyberTowers.js, SKIN_Z) e cobre as janelas
+   *  reais dessa face a partir do 1º andar. Nessas faces os moradores usam as células acesas da PRÓPRIA pele (skinLayout, a mesma
+   *  conta que desenha a pele), em pé à frente do vidro; as janelas reais cobertas pela pele são descartadas. Nas demais paredes
+   *  (sem pele) valem as janelas reais, no plano da parede. O busto fica no vão, logo à frente do vidro (o vidro aceso é quase
+   *  opaco: atrás dele o morador sumiria) e com o torso terminando no peitoril (a parede abaixo fecha o corpo, sem flutuar).
+   *  Normal para fora = perpendicular do segmento, virada para longe do centro do prédio (caixa das paredes do mesmo
+   *  groupId); só janelas na borda dessa caixa (parede externa). Sem encostar em letreiro, LED, holograma ou ar-condicionado. */
   function scanScene(sc) {
-    const slots = [];
-    for (const e of Object.values(sc.entities || {})) {
-      if (e.primitive !== 'pack:cyber-facade') continue;
-      const h = +e.params?.h || 0, w = +e.params?.w || 0;
-      const floors = Math.round(h / 3);
-      if (floors < 1 || floors > FLOORS_MAX || w < 3) continue;
-      const ry = e.rotation?.[1] || 0, n = [Math.sin(ry), Math.cos(ry)], t = [Math.cos(ry), -Math.sin(ry)];
-      const base = +e.params.base || e.position[1] || 0;
-      const cols = Math.max(1, Math.floor(w / 3)), sp = w / cols;
-      for (let f = 0; f < floors; f++) for (let i = 0; i < cols; i++) {
-        const key = e.id + ':' + f + ':' + i;
-        const r = rngOf(hashStr(key));
+    const slots = [], ents = Object.values(sc.entities || {});
+    const obst = [];   // letreiros animados, letreiros/LED/hologramas de quadra e ar-condicionado: { x, y, z, hw, hh }
+    const box = new Map();   // groupId -> caixa das paredes
+    for (const e of ents) {
+      if (e.primitive === 'pack:neon-anim') obst.push({ x: e.position[0], y: e.position[1] + (+e.params?.y || 3.5), z: e.position[2], hw: (+e.params?.w || 3.2) / 2 + 0.3, hh: 0.7 });
+      else if (e.primitive === 'pack:ac-unit') obst.push({ x: e.position[0], y: e.position[1] + 0.4, z: e.position[2], hw: 0.9, hh: 0.6 });
+      else if (e.primitive === 'pack:cy-blockfx' && Array.isArray(e.params?.items)) { const it = e.params.items; for (let k = 0; k + 7 < it.length; k += 8) obst.push({ x: it[k], y: it[k + 1], z: it[k + 2], hw: it[k + 3] / 2 + 0.3, hh: it[k + 4] / 2 + 0.3 }); }
+      else if (e.kind === 'wall' && e.groupId && e.a && e.b) {
+        const b = box.get(e.groupId) || { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+        for (const p of [e.a, e.b]) { b.x0 = Math.min(b.x0, p[0]); b.x1 = Math.max(b.x1, p[0]); b.z0 = Math.min(b.z0, p[1]); b.z1 = Math.max(b.z1, p[1]); }
+        box.set(e.groupId, b);
+      }
+    }
+    const blocked = (mx, mz, nx, nz, wy) => { const tx = -nz, tz = nx; return obst.some(o => Math.abs((o.x - mx) * nx + (o.z - mz) * nz) < 1.6 && Math.abs((o.x - mx) * tx + (o.z - mz) * tz) < o.hw + 0.55 && Math.abs(o.y - (wy + 0.2)) < o.hh + 1.0); };
+    // W4 (cyber, item 2): peles de fachada (mesma geometria de cyberTowers.js); sem o módulo carregado ainda, só as janelas reais
+    const skins = [];
+    const facades = ents.filter(e => e.primitive === 'pack:cyber-facade' && (+e.params?.h || 0) >= 6.5);
+    if (facades.length && !S.skinMod) loadSkinMod();
+    if (S.skinMod) for (const e of facades) {
+      const L = S.skinMod.skinLayout(e.params?.w, e.params?.h);
+      if (!L) continue;
+      const ry = e.rotation?.[1] || 0, n = [Math.sin(ry), Math.cos(ry)], t = [Math.cos(ry), -Math.sin(ry)], y0 = (+e.position[1] || 0) + 0.0;
+      skins.push({ e, L, n, t, y0 });
+      const front = S.skinMod.SKIN_Z + 0.14;   // à frente do vidro da pele
+      for (const c of L.cells) {
+        if (!c.lit) continue;
+        const key = e.id + ':' + c.u.toFixed(2) + ':' + c.y.toFixed(1), r = rngOf(hashStr(key));
         if (r() >= OCC) continue;
-        const u = (i - (cols - 1) / 2) * sp;
-        const x = e.position[0] + t[0] * u + n[0] * 0.14, z = e.position[2] + t[1] * u + n[1] * 0.14;
+        const wy = y0 + c.y + 0.9 + 0.5;   // base do torso: peitoril da pele (30% do andar) + meio busto, igual às janelas reais
+        const mx = e.position[0] + t[0] * c.u + n[0] * front, mz = e.position[2] + t[1] * c.u + n[1] * front;
+        // letreiro/LED da própria fachada
+        if (L.rects.some(q => Math.abs(q.u - c.u) < q.hw + 0.9 && Math.abs((y0 + q.y) - (wy + 0.2)) < q.hh + 1.0)) continue;
+        if (blocked(mx, mz, n[0], n[1], wy)) continue;
         const act = ACTS[Math.floor(r() * ACTS.length)];
         slots.push({
-          key, x, z, y: base + f * 3 + 1.0, ry,
+          key, x: mx, z: mz, y: wy, ry,
           act, shirt: Math.floor(r() * SHIRTS.length), hair: Math.floor(r() * HAIR.length), imp: Math.floor(r() * IMPLANT.length),
           ph: r() * 6.283, tilt: r() * 0.4 - 0.2,
         });
       }
     }
+    for (const e of ents) {
+      if (e.kind !== 'window' || !e.lit || (e.level | 0) < 1 || !e.a || !e.b) continue;
+      if (e.state === 'broken' || e.state === 'destroyed') continue;
+      const b = box.get(e.groupId);
+      if (!b) continue;
+      const dx = e.b[0] - e.a[0], dz = e.b[1] - e.a[1], len = Math.hypot(dx, dz);
+      if (len < 1.0) continue;
+      const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;
+      let nx = -dz / len, nz = dx / len;
+      if (nx * (mx - (b.x0 + b.x1) / 2) + nz * (mz - (b.z0 + b.z1) / 2) < 0) { nx = -nx; nz = -nz; }
+      // parede externa: o meio da janela fica na borda da caixa do prédio
+      if (Math.min(Math.abs(mx - b.x0), Math.abs(mx - b.x1), Math.abs(mz - b.z0), Math.abs(mz - b.z1)) > 0.6) continue;
+      const key = e.id;
+      const r = rngOf(hashStr(key));
+      if (r() >= OCC) continue;
+      const sill = e.sill ?? 0.9, wy = (e.bottom || 0) + sill + 0.5;   // base do torso na altura do peitoril
+      // W4 (cyber, item 2): janela real coberta por uma pele de fachada (mesmo plano, dentro da largura, do 1º andar para cima): a pele é o que se vê
+      if (skins.some(k => { const dx = mx - k.e.position[0], dz = mz - k.e.position[2]; return Math.abs(dx * k.n[0] + dz * k.n[1]) < 0.6 && Math.abs(dx * k.t[0] + dz * k.t[1]) < k.L.w / 2 && (e.bottom || 0) > k.y0 + 2.5; })) continue;
+      if (blocked(mx, mz, nx, nz, wy)) continue;
+      const act = ACTS[Math.floor(r() * ACTS.length)];
+      slots.push({
+        key, x: mx + nx * 0.06, z: mz + nz * 0.06, y: wy, ry: Math.atan2(nx, nz),
+        act, shirt: Math.floor(r() * SHIRTS.length), hair: Math.floor(r() * HAIR.length), imp: Math.floor(r() * IMPLANT.length),
+        ph: r() * 6.283, tilt: r() * 0.4 - 0.2,
+      });
+    }
     return slots;
+  }
+
+  /** W4 (cyber, item 2): carrega cyberTowers.js só quando a cena tem peles de fachada (o mod não puxa o módulo no início do app). */
+  function loadSkinMod() {
+    if (S.skinLoading) return;
+    S.skinLoading = true;
+    import('../build/cyberTowers.js').then(m => { S.skinMod = m; S.count = -1; }).catch(() => { S.skinLoading = false; });
   }
 
   function makeFigure(s) {
@@ -124,6 +185,14 @@ export function install(app) {
     const n = Object.keys(sc.entities || {}).length;
     if (S.scanT >= SCAN_MS && (st.viewSceneId !== S.sid || n !== S.count)) {
       S.scanT = 0; S.sid = st.viewSceneId; S.count = n; S.slots = scanScene(sc); clearAll();
+      // W4: pré-compila os materiais dos moradores (uma vez) antes do 1º aparecer: sem isso o 1º morador compilava os
+      // programas no quadro em que surgia (pico; v9_pedestres_progs pegava junto com os pedestres)
+      if (S.slots.length && !S.warmed) {
+        S.warmed = true; shared();
+        const M = S.mats, dummy = new THREE.Group();
+        for (const m of [M.skin, M.ember, ...M.shirt, ...M.hair, ...M.implant]) dummy.add(new THREE.Mesh(S.geo.implant, m));
+        try { app.scenes?.warmObject?.(dummy); } catch { }
+      }
     }
     if (!S.slots.length) return;
     if (!S.group || !S.group.parent) { S.group = new THREE.Group(); S.group.name = 'moradores-cyber'; app.engine.scene.add(S.group); }

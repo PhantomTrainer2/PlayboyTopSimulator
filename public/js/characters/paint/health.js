@@ -3,8 +3,9 @@
 // são peças de tronco do catálogo (AR, catalog.js) e usam o desenho de tronco que já existe (clothes.js).
 // Este módulo não importa gear.js (evita ciclo): quem chama passa os auxiliares que precisa.
 // Também guarda a tabela de uniforme por papel de saúde (HEALTH_LOOK) e a mídia pronta do NPC (healthMedia).
-import { rgba } from './util.js';
+import { rgba, shade, deepen, outline } from './util.js';
 import { randomRecipe, applyOutfit } from '../catalog.js';
+import { tubeFrom, paintTube, armSamples, legSamples, torsoSurf as torsoSurfBody } from './body.js'; // W4 (hospital, item 30): tipoia e gesso
 
 /** Chapéus deste módulo (gear.js desvia para cá). */
 export const HEALTH_HATS = new Set(['surgical_cap', 'head_bandage']);
@@ -52,6 +53,86 @@ export function drawStethoscope(S, col, torsoSurf) {
   ctx.fillStyle = '#c9ced6'; ctx.fill(); ctx.strokeStyle = rgba('#000', 0.3); ctx.lineWidth = S.px; ctx.stroke();
 }
 
+// W4 (hospital, item 30): tipoia (pescoço) e gesso (slot de pulso: 'arm_cast' = antebraço esquerdo, 'leg_cast' = canela esquerda).
+// Só desenham quando o id está presente: bonecos sem eles ficam pixel-idênticos.
+export const HEALTH_CASTS = new Set(['arm_cast', 'leg_cast']);
+
+/**
+ * W4 (hospital, item 30): tipoia. Faixa de pano do pescoço até o antebraço dobrado na frente do peito: duas alças (nuca → peito)
+ * e o triângulo de tecido sobre o lado esquerdo do tronco, com nó no pescoço. Só aparece de frente (quem chama filtra fv).
+ */
+export function drawArmSling(S, col, torsoSurf = torsoSurfBody) {
+  const nR = torsoSurf(S, 1, -0.38, 1, 0.012), nL = torsoSurf(S, 1, 0.38, 1, 0.012);
+  const t1 = torsoSurf(S, 3, -0.3, 1, 0.014), t2 = torsoSurf(S, 3, 0.95, 1, 0.014), t3 = torsoSurf(S, 6, 0.9, 1, 0.014), t4 = torsoSurf(S, 5, 0.05, 1, 0.014);
+  if (Math.max(t1.vis || 0, t2.vis || 0, t3.vis || 0) < 0.15) return;
+  const ctx = S.ctx, dark = rgba(deepen(col, 0.55), 0.85);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // alças: do pescoço (dois lados) até as pontas do triângulo
+  ctx.strokeStyle = dark; ctx.lineWidth = S.px * 1.6 + 0.0075;
+  ctx.beginPath(); ctx.moveTo(nR.x, nR.y); ctx.lineTo(t1.x, t1.y); ctx.moveTo(nL.x, nL.y); ctx.lineTo(t2.x, t2.y); ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = 0.0075;
+  ctx.beginPath(); ctx.moveTo(nR.x, nR.y); ctx.lineTo(t1.x, t1.y); ctx.moveTo(nL.x, nL.y); ctx.lineTo(t2.x, t2.y); ctx.stroke();
+  // bolsa de tecido: triângulo (ponta perto do esterno, base no lado do braço, cotovelo embaixo)
+  const poly = c => { c.beginPath(); c.moveTo(t1.x, t1.y); c.lineTo(t2.x, t2.y); c.quadraticCurveTo(t3.x + 0.006, t3.y - 0.004, t3.x, t3.y); c.quadraticCurveTo(t4.x, t4.y + 0.012, t1.x, t1.y); c.closePath(); };
+  poly(ctx); ctx.fillStyle = col; ctx.fill();
+  ctx.save(); poly(ctx); ctx.clip();
+  const g = ctx.createLinearGradient(t1.x, t1.y, t3.x, t3.y);
+  g.addColorStop(0, rgba('#ffffff', 0.18)); g.addColorStop(1, rgba('#000000', 0.2));
+  ctx.fillStyle = g; ctx.fillRect(Math.min(t1.x, t3.x) - 0.05, Math.min(t1.y, t3.y) - 0.05, 0.3, 0.3);
+  // dobras do tecido (do cotovelo para a ponta)
+  ctx.strokeStyle = rgba(deepen(col, 0.6), 0.45); ctx.lineWidth = S.px;
+  for (const k of [0.35, 0.65]) { ctx.beginPath(); ctx.moveTo(t3.x, t3.y); ctx.lineTo(t1.x + (t2.x - t1.x) * k, t1.y + (t2.y - t1.y) * k); ctx.stroke(); }
+  ctx.restore();
+  poly(ctx); outline(ctx, S, col);
+  // nó no pescoço
+  ctx.fillStyle = shade(col, -0.12); ctx.beginPath(); ctx.arc(nL.x, nL.y, 0.0075, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = dark; ctx.lineWidth = S.px; ctx.stroke();
+  ctx.restore();
+}
+
+/** Manga de gesso: tubo grosso off-white com faixas diagonais de atadura, bordas e (com detalhe) rabiscos de assinatura. */
+function paintCast(S, pts, col, seed) {
+  if (pts.length < 2) return;
+  const first = pts[0], last = pts[pts.length - 1];
+  first.l += 0.003; first.r += 0.003; last.l += 0.003; last.r += 0.003; // bordas arredondadas, um pouco mais grossas
+  paintTube(S, pts, col, { gloss: 0.1, k: 0.9, capStart: true, capEnd: true, after: c => {
+    // faixas de atadura: riscos diagonais ao longo do tubo
+    c.strokeStyle = rgba(deepen(col, 0.5), 0.3); c.lineWidth = S.px * 1.1;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      for (const t of [0.25, 0.75]) {
+        const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, w = (a.l + a.r) / 2;
+        c.beginPath(); c.moveTo(x - w, y - 0.004); c.lineTo(x + w, y + 0.004); c.stroke();
+      }
+    }
+    // rabiscos de assinatura (cores de caneta), determinísticos pela semente
+    if (S.detail > 0) {
+      const m = pts[Math.floor(pts.length / 2)], w = (m.l + m.r) / 2 * 0.5;
+      c.lineWidth = S.px * 0.9; c.lineCap = 'round';
+      c.strokeStyle = rgba(seed % 2 ? '#2d5f8e' : '#8e1d22', 0.7);
+      c.beginPath(); c.moveTo(m.x - w, m.y - 0.004); c.quadraticCurveTo(m.x - w * 0.2, m.y - 0.014, m.x, m.y - 0.004); c.quadraticCurveTo(m.x + w * 0.3, m.y + 0.006, m.x + w, m.y - 0.006); c.stroke();
+    }
+  } });
+}
+
+/** W4 (hospital, item 30): gesso no antebraço esquerdo (do cotovelo até perto do pulso; a mão fica de fora). */
+export function drawArmCast(S, A, col) {
+  if (A.side < 0) return;
+  const fu = S.D.upper / (S.D.upper + S.D.fore);
+  const pts = tubeFrom(S, armSamples(S, A), fu + (1 - fu) * 0.05, 0.93, 0.0045);
+  paintCast(S, pts, col || '#f1efe9', S.r.seed || 0);
+}
+
+/** W4 (hospital, item 30): gesso na perna esquerda (do joelho até o tornozelo; o pé e o calçado ficam de fora). Chamado por painter.js/drawLeg. */
+export function drawLegCast(S, Lg) {
+  const it = S.r.acc?.wrist;
+  if (!it || it.id !== 'leg_cast' || Lg.side < 0) return;
+  const fk = S.D.thigh / (S.D.thigh + S.D.shin);
+  const pts = tubeFrom(S, legSamples(S, Lg), fk * 0.98, fk + (1 - fk) * 0.9, 0.0055);
+  paintCast(S, pts, it.color || '#f1efe9', S.r.seed || 0);
+}
+
 // ------------------------------------------------------------------ uniforme por papel (saúde)
 const L = (top, armor, bottom, shoes, extra = {}) => ({ clothes: { top, armor, bottom, shoes, outer: { id: 'none' } }, ...extra });
 const SCRUB = c => L({ id: 'shirt', color: c }, { id: 'none' }, { id: 'pants', color: c }, { id: 'sneakers', color: '#f1efe9' });
@@ -91,6 +172,12 @@ export function healthRecipe(role, seed, name = '', opts = {}) {
   if (look) r = { ...applyOutfit(r, look), acc: { ...(r.acc || {}), hat: { id: 'none' }, ...(look.acc || {}) } };
   // paciente: uma em cada três com curativo na cabeça
   if (role === 'patient' && seed % 3 === 0) r = { ...r, acc: { ...(r.acc || {}), hat: { id: 'head_bandage', color: '#f1efe9' } } };
+  // W4 (hospital, item 30): ~25% dos pacientes de tipoia e ~20% de gesso (braço ou perna), sorteio pela semente; nunca os dois
+  if (role === 'patient') {
+    const h = Math.imul((seed >>> 0) ^ 0x9e3779b9, 2654435761) >>> 0, roll = (h >>> 8) % 100;
+    if (roll < 25) r = { ...r, acc: { ...(r.acc || {}), neck: { id: 'arm_sling', color: '#f1efe9' } } };
+    else if (roll < 45) r = { ...r, acc: { ...(r.acc || {}), wrist: { id: h & 1 ? 'arm_cast' : 'leg_cast', color: '#f1efe9' } } };
+  }
   return { ...r, name };
 }
 

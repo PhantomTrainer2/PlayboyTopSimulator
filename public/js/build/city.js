@@ -412,6 +412,9 @@ function tree(ents, R, x, z, species, season = 'summer', o = {}) {
 // V7 W3 (16): mercadoria da feira da praça → tipo de mostruário da tenda (castleAssets.js, tentStock); cores de toldo
 const TENT_GOODS = { 'Frutas e verduras': 'fruit', 'Pães e queijos': 'bread', 'Tecidos': 'cloth', 'Ferramentas': 'smith', 'Ervas e poções': 'apoth', 'Peixe fresco': 'fish' };
 const TENT_COLORS = ['#b3201f', '#2a3f7a', '#1f6b3a'];
+// W4 (estabelecimentos): mercadoria solta da feira da praça (pack:market-clutter, castleAssets.js) por tipo de barraca
+const FAIR_CLUTTER = { 'Frutas e verduras': ['crates', 'baskets'], 'Pães e queijos': ['sacks', 'baskets'], 'Tecidos': ['cloth', 'crates'], 'Ferramentas': ['weapons', 'barrels'], 'Ervas e poções': ['baskets', 'barrels'], 'Peixe fresco': ['fish', 'barrels'] };
+const FAIR_CLUTTER_NAME = { barrels: 'Barris', crates: 'Caixotes de mercadoria', sacks: 'Sacos de grãos', baskets: 'Cestos de mercadoria', weapons: 'Barril de armas e escudos', cloth: 'Varal de tecidos', fish: 'Tinas de peixe' };
 function item(ents, id, x, y, z, rot = 0, o = {}) {
   const m = PACK[id] || [1, 1, 0, id];
   const e = createEntity('prop', { name: o.name || m[3], primitive: 'pack:' + id, params: o.params || {}, position: [r3(x), r3(y), r3(z)], rotation: [0, r3(rot), 0], scale: [1, 1, 1], collider: o.collider || m[4] || 'box', noCompanions: true, ...(o.extra || {}) });
@@ -1206,7 +1209,7 @@ function genVillageV5(o, R) {
     const isTent = !!tentGoods && k % 2 === 1;
     const shop = { kind: 'general', name: `${isTent ? 'Tenda' : 'Barraca'} de ${goods[0].toLowerCase()}`, style: 'medieval', items: stallGoods(goods[0]) };
     const st = isTent
-      ? item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${goods[0]}`, params: { goods: tentGoods, color: TENT_COLORS[k % TENT_COLORS.length] }, extra: { interact: { type: 'shop', state: 'closed', shop } } })
+      ? item(ents, 'market-tent', x, 0, z, rot, { name: `Tenda: ${goods[0]}`, params: { goods: tentGoods, color: TENT_COLORS[k % TENT_COLORS.length], tiers: 1 }, extra: { interact: { type: 'shop', state: 'closed', shop } } })
       : item(ents, 'market-stall', x, 0, z, rot, { name: `Barraca: ${goods[0]}`, params: stallParamsAt(x, z, 'medieval', goods[0]), extra: horror ? {} : { interact: { type: 'shop', state: 'closed', shop } } });
     if (horror) continue;
     // feirante atrás da barraca e freguês na frente (tenda: atrás do balcão, como as tendas da praça do mercado)
@@ -1215,6 +1218,13 @@ function genVillageV5(o, R) {
     const c = R.chance(0.7) ? F.add(x + fx * 1.4, 0, z + fz * 1.4, { role: 'customer', name: `${F.first(R.chance(0.5))} (freguês)` }) : null;
     if (v && c) F.talk([v, c]);
     fair.push(st);
+    // W4 (estabelecimentos): mercadoria solta coerente com o que a barraca vende, atrás e ao lado (UMA malha cada; sem sorteio: o RNG da
+    // vila não muda). Só no estilo comum (o castelo de horror fica como está).
+    if (!horror) {
+      const sx = Math.cos(rot), sz = -Math.sin(rot), kinds = FAIR_CLUTTER[goods[0]] || ['crates', 'barrels'], bk = isTent ? 2.2 : 2.4, sd = isTent ? 2.4 : 2.1;
+      item(ents, 'market-clutter', x - fx * bk, 0, z - fz * bk, rot, { name: FAIR_CLUTTER_NAME[kinds[0]], params: { kind: kinds[0], seed: k % 4 } });
+      item(ents, 'market-clutter', x + sx * sd - fx * 0.3, 0, z + sz * sd - fz * 0.3, rot, { name: FAIR_CLUTTER_NAME[kinds[1]], params: { kind: kinds[1], seed: (k + 1) % 4 } });
+    }
   }
   // rio com ponte
   if (net.river) {

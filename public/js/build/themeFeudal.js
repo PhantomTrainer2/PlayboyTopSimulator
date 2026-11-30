@@ -283,8 +283,11 @@ function genFeudalV6(o, R) {
       patches.push({ x: r3(x), z: r3(z), r: r3(rr), colors: PATCH_COLORS[patches.length % PATCH_COLORS.length] });
     }
     // queda perto da câmera (engine/mods nature.js): pétalas de sakura e folhas de momiji (vermelho) e ginkgo (amarelo)
-    const fall = { rate: 2, items: [{ k: 'petal', c: ['#f8c3d6', '#f4a6c2', '#ffd6e4'] }, { k: 'leaf', c: ['#c8432a', '#e0782c'] }, { k: 'leaf', c: ['#e8c23a', '#f2d45a'] }] };
-    ents[0].grass = { ...ents[0].grass, flowerPatches: patches, fall };
+    // W4 (Japão): a estação manda no que cai — primavera/verão (padrão: as cerejeiras estão em flor) só pétalas rosa e brancas;
+    // folhas de momiji e ginkgo só no outono; no inverno nada cai (neve no clima).
+    const PETALS = [{ k: 'petal', c: ['#f8c3d6', '#f4a6c2', '#ffd6e4'] }, { k: 'petal', c: ['#ffffff', '#fdeef4', '#fbd9e6'] }];
+    const fall = o.winter ? null : { rate: 2, items: o.season === 'autumn' ? [...PETALS.slice(0, 1), { k: 'leaf', c: ['#c8432a', '#e0782c'] }, { k: 'leaf', c: ['#e8c23a', '#f2d45a'] }] : PETALS };
+    ents[0].grass = { ...ents[0].grass, flowerPatches: patches, ...(fall ? { fall } : {}) };
   }
   // ---- santuário: honden, pagode, jardim zen, torii com lanternas, monge, miko e fiéis
   const shrine = jpHouse(o, { origin: [0, shrineZ], rotation: 0, seed: `${o.seed}-santuario`, W: 7.5, D: 6, kind: 'shrine' });
@@ -459,7 +462,7 @@ function genFeudalV6(o, R) {
     k++;
   }
   // V7 (bloco 1): pétalas caindo sobre a vila (emissor de partículas já existente, efeito 'petals')
-  ents.push(B.emitter(0, 3, 0, { effect: 'petals', size: [half * 1.1, 6, half * 1.1], intensity: 0.45, name: 'Pétalas de cerejeira' }));
+  B.emitter(0, 3, 0, { effect: 'petals', size: [half * 1.1, 6, half * 1.1], intensity: 0.45, name: 'Pétalas de cerejeira' }); // W4 (Japão): B.emitter já empurra a entidade em B.ents (= ents); o ents.push extra duplicava o emissor
   for (let k = 0, t = 0; k < Math.round(nTrees * 0.6) && t < 400; t++) {
     const x = R.range(-half + 2, half - 2), z = R.range(-half + 2, half - 2), id = R.pick(['bush', 'flowers', 'rock', 'bush']);
     if (roadDist(x, z) < 2.6) continue;
@@ -592,7 +595,7 @@ function genFeudalV6(o, R) {
       // V7 (Z, 2): preset de inverno (o.winter): neve já acumulada no chão (as pegadas de neve aparecem ao andar)
       weather: o.winter
         ? { type: 'snow', intensity: 0.7, layers: [], snowCover: { enabled: true, maxHeight: 0.25, accumulateMinutes: 1, startedAt: Date.now() - 3600000 } }
-        : { type: 'none', intensity: 0.5, layers: [{ type: 'leaves', intensity: 0.35 }] },
+        : { type: 'none', intensity: 0.5, layers: o.season === 'autumn' ? [{ type: 'leaves', intensity: 0.35 }] : [] }, // W4 (Japão): a camada 'leaves' é laranja; só no outono (na primavera as pétalas vêm do emissor)
       background: { color: o.winter ? '#dfe7ee' : '#4a6b34' }, grid: { size: 1.5, unit: 'm', type: 'square' },
       bounds: { minX: -S / 2, minZ: -S / 2, size: S },
     },

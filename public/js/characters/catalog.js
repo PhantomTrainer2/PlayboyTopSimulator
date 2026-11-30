@@ -472,6 +472,7 @@ export const ACCESSORIES = [
   A('mask', 'domino', 'Máscara de baile', { color: '#14161c' }), A('mask', 'ninja', 'Máscara ninja', { color: '#14161c' }),
   A('hat', 'surgical_cap', 'Touca cirúrgica', { color: '#3aa6a0', era: 'moderno' }), A('hat', 'head_bandage', 'Curativo na cabeça', { color: '#f1efe9', era: 'todos' }), // V7 (W2j, 30)
   A('neck', 'stethoscope', 'Estetoscópio', { color: '#2a2e35', era: 'moderno' }), // V7 (W2j, 30)
+  A('neck', 'arm_sling', 'Tipoia (braço esquerdo)', { color: '#f1efe9', era: 'todos' }), // W4 (hospital, item 30): paint/health.js
   A('neck', 'none', 'Nenhum'), A('neck', 'pendant', 'Pingente', { color: '#d9b04a' }), A('neck', 'chain', 'Corrente', { color: '#d9b04a' }),
   A('neck', 'amulet', 'Amuleto', { color: '#d9b04a' }), A('neck', 'choker', 'Gargantilha', { color: '#14161c' }), A('neck', 'pearls', 'Colar de pérolas', { color: '#f1efe9' }),
   A('neck', 'dogtags', 'Plaquinhas militares', { color: '#a7adb6', era: 'moderno' }), A('neck', 'cross', 'Crucifixo', { color: '#d4d8de' }),
@@ -487,6 +488,7 @@ export const ACCESSORIES = [
   A('belt', 'pouches', 'Bolsas no cinto', { color: '#5a3a22', era: 'medieval' }), A('belt', 'sash', 'Faixa', { color: '#8e1d22' }),
   A('bag', 'none', 'Nenhuma'), A('bag', 'shoulder', 'Bolsa transversal', { color: '#5a3a22', era: 'moderno' }), A('bag', 'messenger', 'Bolsa carteiro', { color: '#14161c', era: 'moderno' }), A('bag', 'fanny', 'Pochete', { color: '#3c4a3a', era: 'moderno' }), // V7 (C2b)
   A('wrist', 'none', 'Nenhum'), A('wrist', 'watch', 'Relógio', { color: '#d4d8de', era: 'moderno' }), A('wrist', 'bracelets', 'Pulseiras', { color: '#d9b04a' }), A('wrist', 'cane', 'Bengala (mão esquerda)', { color: '#3a2418' }), // V7 (46)
+  A('wrist', 'arm_cast', 'Gesso no antebraço (esquerdo)', { color: '#f1efe9', era: 'todos' }), A('wrist', 'leg_cast', 'Gesso na perna (esquerda)', { color: '#f1efe9', era: 'todos' }), // W4 (hospital, item 30): paint/health.js
   // Japão feudal
   A('hat', 'kabuto', 'Kabuto (elmo samurai)', { color: '#1a1416', era: 'feudal' }), A('hat', 'jingasa', 'Jingasa (chapéu cônico)', { color: '#c8a868', era: 'feudal' }), A('hat', 'hachimaki', 'Hachimaki (faixa)', { color: '#f1efe9', era: 'feudal' }),
   A('mask', 'oni', 'Máscara oni', { color: '#b3121b', era: 'feudal' }), A('mask', 'menpo', 'Menpō (meia-máscara samurai)', { color: '#1a1416', era: 'feudal' }), A('mask', 'kitsune', 'Máscara kitsune', { color: '#f1efe9', era: 'feudal' }),
@@ -1133,6 +1135,7 @@ function randomRecipeBase(seed = Math.floor(Math.random() * 1e9), opts = {}) {
 /** A receita é simétrica (pode espelhar o lado oposto do billboard)? */
 export function isSymmetric(r) {
   if (r.weapons?.length) return false;
+  if (r.acc?.neck?.id === 'arm_sling') return false; // W4 (hospital, item 30): a tipoia é só do lado esquerdo
   if ((r.marks || []).some(m => /_(l|r)$|scar_cheek|scar_eye|scar_lip|tat_face|tat_neck|stitches|burn|mole|sigil|scar_arm|scar_chest/.test(m))) return false;
   if (['eyepatch_l', 'eyepatch_r', 'monocle'].includes(r.acc?.glasses?.id) || /eyepatch/.test(r.acc?.mask?.id || '')) return false;
   if (['sidepart', 'bob_side', 'pixie', 'emo', 'long_wavy', 'undercut', 'fauxhawk', 'crew'].includes(r.hair?.style)) return false;

@@ -198,9 +198,12 @@ def('sakura', {
       const a = (i / F.nB) * PI * 2 + r() * 0.7, t0 = 0.55 + r() * 0.4, [tx, tz] = trunkAt(t0), y0 = H * 0.62 * t0 + 0.2;
       const dx = Math.cos(a), dz = Math.sin(a), reach = R * (0.75 + r() * 0.3);
       const mid = [tx + dx * reach * 0.55, y0 + R * 0.3, tz + dz * reach * 0.55];
-      const tip = F.weep ? [tx + dx * reach, y0 - R * 0.35, tz + dz * reach] : [tx + dx * reach, y0 + R * (0.35 + r() * 0.2), tz + dz * reach];
-      branches.push({ s: [tx, y0, tz], mid, tip });
+      const tip = [tx + dx * reach, y0 + R * (0.35 + r() * 0.2), tz + dz * reach];
+      // W4 (Japão): chorão = galho que sobe pouco, arqueia e desce (pontos do arco); os demais seguem s→mid→tip
+      const pts = F.weep ? [0, 1 / 3, 2 / 3, 1].map(f => [tx + dx * reach * f, y0 + R * f * (1 - 1.1 * f), tz + dz * reach * f]) : [[tx, y0, tz], mid, tip];
+      branches.push({ s: [tx, y0, tz], mid, tip, pts });
     }
+    const ptAt = (P, f) => { const w = f * (P.length - 1), i = Math.min(P.length - 2, Math.floor(w)), u = w - i; return [0, 1, 2].map(c => P[i][c] + (P[i + 1][c] - P[i][c]) * u); };
     // V8 (B, item 1): tronco, galhos, copa e tapete de pétalas numa malha só (antes 3 desenhos por cerejeira).
     // Copa com degradê: tufos de baixo mais escuros (sombra) e de cima mais claros; mais tons de rosa.
     const per = Math.ceil(F.tufts / F.nB);
@@ -210,6 +213,7 @@ def('sakura', {
         k.cyl(rad, rad * 0.93, segH * 1.06, i % 2 ? BARK : BARK2, path[i][0], i * segH, path[i][1], 7);
       }
       for (const b of branches) {
+        if (F.weep) { for (let j = 0; j < b.pts.length - 1; j++) k.rod(b.pts[j], b.pts[j + 1], rt * 0.42 * (1 - 0.55 * j / (b.pts.length - 1)), j % 2 ? BARK2 : BARK); continue; }
         k.rod(b.s, b.mid, rt * 0.42, BARK);
         k.rod(b.mid, b.tip, rt * 0.22, BARK2);
         // ramo fino na ponta: ajuda a ler a silhueta de longe
@@ -217,12 +221,35 @@ def('sakura', {
         k.rod(b.mid, [b.mid[0] + t[2] * 0.4, b.mid[1] + 0.35, b.mid[2] - t[0] * 0.4], rt * 0.12, BARK);
       }
       const q = rng(90 + v * 7 + F.nB);
-      for (const b of branches) {
+      // W4 (Japão): chorão — tufos de copa sobre o galho e cortinas de tufos pendentes presas a ele (o tufo mais baixo fica a ≥ 0,6 m do chão)
+      if (F.weep) {
+        for (const b of branches) {
+          for (const f of [0.4, 0.75]) { const [x, y, z] = ptAt(b.pts, f); k.sph(0.25 + q() * 0.1, SAK_PINK[Math.floor(q() * SAK_PINK.length)], x + (q() - 0.5) * 0.2, y + 0.06, z + (q() - 0.5) * 0.2, 1.25, 0.8, 1.25, 6, 4); }
+          for (const f of [0.55, 0.78, 1.0]) {
+            const [x, y, z] = ptAt(b.pts, f), bottom = Math.max(0.9, y - (0.9 + q() * 0.7)), len = y - bottom, n = Math.max(2, Math.round(len / 0.36));
+            const ex = x + (q() - 0.5) * 0.1, ez = z + (q() - 0.5) * 0.1;
+            k.rod([x, y, z], [ex, bottom, ez], 0.014, BARK2, 4);
+            for (let j = 0; j < n; j++) {
+              const t = (j + 0.5) / n, rad = 0.21 * (1 - 0.25 * t) + q() * 0.04;
+              k.sph(rad, q() < 0.25 ? SAK_DEEP[Math.floor(q() * SAK_DEEP.length)] : SAK_PINK[Math.floor(q() * SAK_PINK.length)], x + (ex - x) * t + (q() - 0.5) * 0.08, y - len * t, z + (ez - z) * t + (q() - 0.5) * 0.08, 0.95, 1.35, 0.95, 6, 4);
+            }
+          }
+        }
+      }
+      // W4 (Japão): amostras ao longo dos galhos; todo tufo é puxado até encostar no galho mais próximo (nada flutua solto)
+      const samples = []; for (const b of branches) for (const P of [[b.s, b.mid], [b.mid, b.tip]]) for (const u of [0, 0.25, 0.5, 0.75, 1]) samples.push([0, 1, 2].map(c => P[0][c] + (P[1][c] - P[0][c]) * u));
+      const touch = (x, y, z, rad) => {
+        let bd = 1e9, bp = null;
+        for (const sp of samples) { const d = Math.hypot(x - sp[0], (y - sp[1]) * 1.7, z - sp[2]); if (d < bd) { bd = d; bp = sp; } }
+        const lim = rad * 0.9; if (bd <= lim) return [x, y, z];
+        const f = lim / bd; return [bp[0] + (x - bp[0]) * f, bp[1] + (y - bp[1]) * f, bp[2] + (z - bp[2]) * f];
+      };
+      for (const b of F.weep ? [] : branches) {
         for (let j = 0; j < per; j++) {
           const f = q(), ox = (q() - 0.5) * R * 0.7, oz = (q() - 0.5) * R * 0.7;
           let x = b.mid[0] + (b.tip[0] - b.mid[0]) * f + ox, y = b.mid[1] + (b.tip[1] - b.mid[1]) * f + q() * R * 0.35, z = b.mid[2] + (b.tip[2] - b.mid[2]) * f + oz;
-          if (F.weep) y -= q() * R * 0.9;
           const rad = 0.2 + q() * 0.18;
+          [x, y, z] = touch(x, y, z, rad);
           // degradê: o miolo (baixo) em rosa mais forte; as bordas de cima em branco/rosa claro
           const low = (y - H * 0.4) / (H * 0.8 + R * 0.5), c = low < 0.4 ? SAK_DEEP[Math.floor(q() * SAK_DEEP.length)] : SAK_PINK[Math.floor(q() * SAK_PINK.length)];
           k.sph(rad, c, x, y, z, 1.25, 0.72, 1.25, 6, 4);
@@ -636,6 +663,9 @@ def('castle-jp', {
       // torre central de 3 telhados curvos
       k.box(3.2, 2.6, 3.2, '#e8dcc0', 0, Y, 0);
       for (let i = 0; i < 3; i++) k.box(4.4 - i * 0.9, 0.22, 4.4 - i * 0.9, '#2c2f33', 0, Y + 2.6 + i * 1.2, 0);
+      // W4 (Japão): andares entre os telhados (antes os 2º e 3º telhados flutuavam sem parede embaixo)
+      for (let i = 1; i < 3; i++) k.box(3.2 - i * 0.75, 0.98, 3.2 - i * 0.75, '#e8dcc0', 0, Y + 2.6 + (i - 1) * 1.2 + 0.22, 0);
+      k.box(0.5, 0.5, 0.5, '#2c2f33', 0, Y + 2.6 + 2 * 1.2 + 0.22, 0); // remate no topo
     }, 0.9);
     return g;
   },
@@ -750,19 +780,42 @@ def('manhole', {
 def('pachinko-row', {
   label: 'Fileira de pachinko', category: 'Tóquio', icon: '🎰', collider: 'box', defaults: { n: 6, c: '#e8e4dc', glow: '#ff4fd8' },
   build: p => {
-    const g = grp(); const n = Math.max(2, Math.min(8, +p.n || 6)), W = 0.9, body = String(p.c || '#e8e4dc');
-    CM(g, 'pachb' + n + body, (add, k) => {
+    const g = grp(); const n = Math.max(2, Math.min(8, +p.n || 6)), W = 0.9, body = String(p.c || '#e8e4dc'), glw = String(p.glow || '#ff4fd8');
+    // W4 (Japão): k.box usa y = BASE da caixa (antes o corpo flutuava a 0,8 m e a moldura ficava na frente da tela, que sumia).
+    // Agora: base apoiada no chão, corpo, moldura cromada (face em z=0.33), tela de canvas por cima (z=0.335), bandeja de bolinhas.
+    CM(g, 'pachb2' + n + body + glw, (add, k) => {
       for (let i = 0; i < n; i++) {
         const x = (i - (n - 1) / 2) * W;
-        k.box(W - 0.06, 1.6, 0.6, body, x, 0.8, 0);       // caixa da máquina
-        k.box(W - 0.1, 0.3, 0.08, '#2b2d31', x, 0.85, 0.32); // moldura da tela
-        k.box(W - 0.06, 0.2, 0.7, '#3a3d42', x, 0.1, 0.05); // base
+        k.box(W - 0.06, 0.3, 0.7, '#3a3d42', x, 0, 0.05);            // base
+        k.box(W - 0.06, 1.68, 0.6, body, x, 0.3, 0);                // caixa da máquina
+        k.box(W - 0.04, 0.08, 0.64, glw, x, 1.98, 0);               // tampa colorida no topo
+        k.box(W - 0.08, 1.08, 0.04, '#d9dde4', x, 0.88, 0.31);      // moldura cromada (face em z=0.33)
+        k.box(W - 0.16, 0.07, 0.24, '#c4c9d2', x, 0.78, 0.4);       // bandeja
+        k.box(W - 0.16, 0.05, 0.02, '#e9edf3', x, 0.85, 0.51);      // borda da bandeja
+        k.box(0.2, 0.04, 0.02, '#ffcc33', x - 0.2, 0.5, 0.305);     // entrada de moedas
+        k.cyl(0.07, 0.07, 0.05, '#d4a017', x + 0.2, 0.43, 0.325, 12, PI / 2); // manete
+        for (const [bx, bz] of [[-0.22, 0.42], [-0.07, 0.46], [0.08, 0.42], [0.2, 0.47], [0.0, 0.38]]) k.sph(0.022, '#eef1f6', x + bx, 0.867, bz, 1, 1, 1, 6, 4); // bolinhas
       }
-    }, 0.6);
-    // telas: uma malha emissiva só (sem luz real), uma por máquina no painel frontal
-    const pl = []; for (let i = 0; i < n; i++) { const a = new THREE.PlaneGeometry(W - 0.22, 0.46); a.translate((i - (n - 1) / 2) * W, 0.92, 0.335); pl.push(a); }
-    const scr = mergeGeometries(pl, false); pl.forEach(q => q.dispose());
-    const sm = M(g, scr, glow(String(p.glow || '#ff4fd8'), 1.6, '#2a0a20'), 0, 0, 0);
+    }, 0.45);
+    // telas: uma malha só (sem luz real), uma por máquina no painel frontal, com a mesma textura de canvas (painel com pinos, visor e cabeçalho)
+    const tex = ctex('pachscr' + glw, 192, 288, (c, w, h) => {
+      c.fillStyle = '#0c0f2a'; c.fillRect(0, 0, w, h);
+      const hd = c.createLinearGradient(0, 0, w, 0); hd.addColorStop(0, glw); hd.addColorStop(0.5, '#ffffff'); hd.addColorStop(1, glw);
+      c.fillStyle = hd; c.fillRect(0, 0, w, 40);
+      c.fillStyle = '#0c0f2a'; for (let i = 0; i < 9; i++) c.fillRect(8 + i * 21, 12, 10, 16);
+      const bg = c.createLinearGradient(0, 40, 0, h); bg.addColorStop(0, '#1b2a6a'); bg.addColorStop(1, '#2a0f3f');
+      c.fillStyle = bg; c.fillRect(0, 40, w, h - 40);
+      c.fillStyle = '#d7dce6'; for (let r = 0; r < 14; r++) for (let q = 0; q < 10; q++) { const px = 10 + q * 18 + (r % 2 ? 9 : 0), py = 52 + r * 16; if (px < w - 6 && !(px > 38 && px < w - 38 && py > 78 && py < 168)) { c.beginPath(); c.arc(px, py, 2.2, 0, 7); c.fill(); } }
+      c.strokeStyle = '#e8ecf4'; c.lineWidth = 4; c.beginPath(); c.moveTo(10, 262); c.quadraticCurveTo(10, 60, w / 2, 56); c.quadraticCurveTo(w - 10, 60, w - 10, 262); c.stroke();
+      c.fillStyle = '#05060f'; c.fillRect(34, 76, w - 68, 96);
+      const lcd = c.createLinearGradient(0, 80, 0, 168); lcd.addColorStop(0, '#ff3d9a'); lcd.addColorStop(0.5, '#ffd23f'); lcd.addColorStop(1, '#2bd4ff');
+      c.fillStyle = lcd; c.fillRect(40, 82, w - 80, 84);
+      c.fillStyle = '#fff'; c.font = 'bold 54px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('777', w / 2, 126);
+      for (const [lx, ly, lc] of [[26, 70, '#ff3b30'], [w - 26, 70, '#30d158'], [26, 180, '#0a84ff'], [w - 26, 180, '#ffd23f'], [w / 2, 190, '#ff4fd8']]) { c.fillStyle = lc; c.beginPath(); c.arc(lx, ly, 7, 0, 7); c.fill(); }
+      c.fillStyle = '#05060f'; c.fillRect(w / 2 - 14, 258, 28, 22); c.fillStyle = '#ffd23f'; c.fillRect(w / 2 - 10, 264, 20, 4);
+    });
+    const sg = geo('pachscrg' + n, () => { const pl = []; for (let i = 0; i < n; i++) { const a = new THREE.PlaneGeometry(W - 0.16, 1.0); a.translate((i - (n - 1) / 2) * W, 1.42, 0.335); pl.push(a); } const m = mergeGeometries(pl, false); pl.forEach(q => q.dispose()); return m; });
+    const sm = M(g, sg, mat('pachsm' + glw, () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.1, roughness: 0.5 })), 0, 0, 0);
     sm.castShadow = false;
     return g;
   },

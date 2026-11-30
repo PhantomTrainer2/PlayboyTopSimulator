@@ -15,6 +15,7 @@ import { furnishSupermarket } from '../places/superFloor.js'; // V7 (W1e, 28): s
 import { schoolPlan } from './school.js'; // V7 (W2g, 25): escola americana (formação completa, área externa)
 import { hospitalPlan } from './hospital.js'; // V7 (W2f, 30): hospital de vários andares (planta, salas e decoração)
 import { uid } from '../core/util.js';
+import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 
 export const CULTURES = [
@@ -49,6 +50,8 @@ export function hallLights(ctx, maxLights = 3) {
 /** NPC (vendedor, cabeleireiro, garçom…) virado para +Z local da sala. */
 function npc(ctx, x, z, rot, name, role, shop = null, extra = {}) {
   const { B, L, by } = ctx;
+  const name0 = name; name = uniqueName(B, name0);
+  if (name !== name0 && extra.media?.recipe?.name === name0) extra = { ...extra, media: { ...extra.media, recipe: { ...extra.media.recipe, name } } };
   const [X, Z] = B.P(x, z);
   const dx = Math.sin(rot), dz = Math.cos(rot);
   const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
@@ -101,6 +104,22 @@ function counterWithClerk(ctx, counterId, kind, { name = null, role = 'vendor', 
   return p.c;
 }
 export const wallMany = (F, ids, n = 99) => { let k = 0; for (const id of ids) { if (k >= n) break; if (F.wallItem(id)) k++; } return k; };
+/**
+ * W4 (estabelecimentos): centros de mesas espalhados pelo retângulo inteiro r (área para os CORPOS: mesa + cadeiras), de ponta a ponta,
+ * com folga mínima `gap` (corredor) entre os corpos. bw × bd = corpo de uma mesa com cadeiras. → { nx, nz, xs[], zs[] }.
+ * (Antes: grade de células com caixa maior que a célula e preenchimento em colunas: só as colunas da esquerda eram usadas.)
+ */
+export function spreadGrid(r, bw, bd, gap = 0.9) {
+  const w = r.x1 - r.x0, h = r.z1 - r.z0;
+  const nx = Math.max(0, Math.floor((w + gap) / (bw + gap))), nz = Math.max(0, Math.floor((h + gap) / (bd + gap)));
+  const line = (a, len, k, size) => Array.from({ length: k }, (_, j) => (k === 1 ? a + len / 2 : a + size / 2 + j * (len - size) / (k - 1)));
+  return { nx, nz, xs: line(r.x0, w, nx, bw), zs: line(r.z0, h, nz, bd) };
+}
+/** W4 (estabelecimentos): escolhe até `max` itens de `list` bem espalhados (índices uniformes), mantendo a ordem. */
+export function spreadPick(list, max) {
+  if (list.length <= max) return list.slice();
+  return Array.from({ length: max }, (_, j) => list[Math.floor((j + 0.5) * list.length / max)]);
+}
 
 // ------------------------------------------------------------------ tipos de cômodo
 const T = (type, def) => registerRoomType(type, def);
@@ -294,8 +313,21 @@ T('store-clothes', { label: 'Loja de roupas', vitrine: true, floor: { modern: 'p
 } });
 T('store-weapons', { label: 'Loja de armas', vitrine: true, floor: { modern: 'concrete', medieval: 'stone' }, furnish(ctx) {
   const { F, modern } = ctx;
-  counterWithClerk(ctx, modern ? 'weapon-display' : 'shop-counter', 'weapons', { role: 'gunsmith' });
+  const cc = counterWithClerk(ctx, modern ? 'weapon-display' : 'shop-counter', 'weapons', { role: 'gunsmith' });
   wallMany(F, modern ? ['weapon-rack', 'locker', 'weapon-rack', 'filing-cabinet'] : ['weapon-rack', 'armor-stand', 'weapon-rack', 'anvil', 'armor-stand']);
+  // W5 (lojas): o centro ficava vazio (só balcão + paredes). Dois blocos de expositores (como a loja de roupas), um de cada lado do
+  // corredor central de 1,5 m (porta → balcão): fileira do fundo = vitrines (moderno) ou suportes de armas (medieval); fileira da
+  // frente = suportes de armas (moderno) ou armaduras em pedestal (medieval). Cada F.grid só põe o que cabe (balcão, paredes e portas já reservados).
+  const i = F.inner, cx = (i.x0 + i.x1) / 2, za = i.z0 + 2.4, zb = i.z1 - 1.5, two = zb - za >= 2.2;
+  // frente do balcão livre (1,2 m) e ligada ao corredor central: o balcão pode cair no fundo ou numa lateral
+  const cb = cc?.box;
+  if (cb) F.reserve(cc.rot === Math.PI / 2 ? { x0: cb.x1, x1: Math.max(cb.x1 + 1.2, cx - 0.75), z0: cb.z0 - 0.3, z1: cb.z1 + 0.3 }
+    : cc.rot === -Math.PI / 2 ? { x0: Math.min(cb.x0 - 1.2, cx + 0.75), x1: cb.x0, z0: cb.z0 - 0.3, z1: cb.z1 + 0.3 }
+    : { x0: Math.min(cb.x0, cx - 0.75), x1: Math.max(cb.x1, cx + 0.75), z0: cb.z1, z1: cb.z1 + 1.2 });
+  for (const [x0, x1] of [[i.x0 + 0.9, cx - 0.75], [cx + 0.75, i.x1 - 0.9]]) {
+    F.grid(modern ? 'weapon-display' : 'weapon-rack', { x0, x1, z0: za, z1: two ? za + 1.1 : zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: modern ? 1 : 2 });
+    if (two) F.grid(modern ? 'weapon-rack' : 'armor-stand', { x0, x1, z0: zb - 1.1, z1: zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: 2 }); // W5: medieval 3→2 por lado (armadura tem muitas malhas: +31% draw calls com 6)
+  }
 } });
 T('store-accessories', { label: 'Joalheria', vitrine: true, floor: { modern: 'marble', medieval: 'planks' }, furnish(ctx) {
   const { F, modern } = ctx;
@@ -347,53 +379,54 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: hallLights, fur
   if (pc) npc(ctx, pc.nx, pc.nz, pc.rot, `${cul === 'medieval' ? 'Taverneiro(a)' : 'Garçom/garçonete'} ${R.pick(['Bento', 'Carla', 'Dino', 'Elisa', 'Fábio', 'Gina', 'Hugo', 'Ivo'])}`, 'waiter', shop);
   const zc = pc && pc.rot === 0 ? pc.c.z : i.z0 + 0.2;
   // mesas com assentos (e alguns pratos servidos, com vapor)
-  const tm = D.table === 'round-table' ? 2.4 : D.table === 'low-table' ? 2.2 : D.table === 'table-long' ? 3.2 : 2.0;
-  const zs = c ? zc + 1.4 : i.z0 + 0.8;
-  const spots = [];
-  const nx = Math.max(1, Math.floor((i.x1 - i.x0 - 0.6) / tm)), nz = Math.max(1, Math.floor((i.z1 - 1.3 - zs) / (D.table === 'table-long' ? 2.4 : 2.2)));
-  for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) spots.push([i.x0 + 0.3 + (a + 0.5) * (i.x1 - i.x0 - 0.6) / nx, zs + (b + 0.5) * (i.z1 - 1.3 - zs) / nz]);
-  let served = 0, diners = 0; // V7 (34): clientes sentados (até 6 por salão)
-  for (const [x, z] of spots.slice(0, 8)) {
+  // W4 (estabelecimentos): mesas espalhadas pelo salão inteiro. Antes: grade de células de 2,0 m com caixa de 2,3 m (só metade das mesas
+  // cabia: 3 mesas em 13,5 × 8 m), 1 só fileira e `spots.slice(0, 8)` em ordem de coluna. Agora o corpo real (mesa + cadeiras) é
+  // espalhado de ponta a ponta com corredor ≥ 1,0 m, na orientação (0° ou 90°) que couber mais mesas.
+  const FP = { 'restaurant-table': [1.2, 1.95], 'round-table': [1.6, 2.5], 'low-table': [1.4, 2.1], 'table-long': [2.4, 2.4] }[D.table] || [1.2, 1.95];
+  // W5 (lojas): mesa redonda (chinês) — antes o corpo era 1,6 × 2,75 m com corredor de 1,0 m (só 4 mesas em 12 × 3,8 m, contra 8 do italiano).
+  // Agora as cadeiras ficam 0,15 m mais perto da borda (encaixadas sob a mesa, corpo 2,5 × 1,6 m), corredor de 0,6 m e o salão começa 0,3 m antes.
+  const roundT = D.table === 'round-table', gapT = roundT ? 0.6 : 1.0;
+  const zs = c ? zc + (roundT ? 1.0 : 1.3) : i.z0 + 0.8;
+  const rect = { x0: i.x0 + 0.6, x1: i.x1 - 0.6, z0: zs, z1: i.z1 - 1.3 };
+  const g0 = spreadGrid(rect, FP[0], FP[1], gapT), g90 = spreadGrid(rect, FP[1], FP[0], gapT);
+  const use90 = g90.nx * g90.nz > g0.nx * g0.nz;
+  const gg = use90 ? g90 : g0, bw = use90 ? FP[1] : FP[0], bd = use90 ? FP[0] : FP[1], trot = use90 ? Math.PI / 2 : 0;
+  const cells = [];
+  for (const z of gg.zs) for (const x of gg.xs) { const box = { x0: x - bw / 2, x1: x + bw / 2, z0: z - bd / 2, z1: z + bd / 2 }; if (F.fits(box)) cells.push([x, z, box]); }
+  const spots = spreadPick(cells, ctx.area > 120 ? 12 : 10);
+  let served = 0, diners = 0; // V7 (34): clientes sentados
+  const maxDiners = ctx.area > 120 ? 20 : ctx.area > 70 ? 16 : 8; // W4: ~65% das cadeiras (antes: até 10, 1 por mesa)
+  for (const [x, z, box] of spots) {
     const dishes = served < 5 && R.chance(0.8) ? [R.pick(DISHES[cul]), R.pick(DISHES[cul])].filter((v, k, arr) => arr.indexOf(v) === k) : [];
     const tp = { style: cul };
     const m = { round: D.table === 'round-table', low: D.table === 'low-table' };
-    const w = m.round ? 1.6 : m.low ? 1.4 : D.table === 'table-long' ? 2.4 : 1.2, d = m.round ? 1.6 : m.low ? 0.9 : D.table === 'table-long' ? 1.0 : 0.8;
-    const box = { x0: x - w / 2 - 0.55, x1: x + w / 2 + 0.55, z0: z - d / 2 - 0.6, z1: z + d / 2 + 0.6 };
-    if (!F.fits(box)) continue;
     F.reserve(box);
-    const r = F.tableSet(D.table, D.seat, m.round ? 4 : 4, { x, z, rot: 0, rot90: false }, { tableParams: tp, seatParams: D.seat === 'floor-cushion' ? { color: R.pick(['#7a1f24', '#2f5d8c', '#c9a227', '#3a5a40']) } : undefined, food: dishes, tableTop: m.low ? 0.37 : 0.76 });
+    const r = F.tableSet(D.table, roundT ? null : D.seat, 4, { x, z, rot: trot, rot90: use90 }, { tableParams: tp, seatParams: D.seat === 'floor-cushion' ? { color: R.pick(['#7a1f24', '#2f5d8c', '#c9a227', '#3a5a40']) } : undefined, food: dishes, tableTop: m.low ? 0.37 : 0.76 });
+    if (r && roundT) for (const lz of [1.0, -1.0]) for (const lx of [-0.45, 0.45]) { // W5: 4 cadeiras da mesa redonda (mesmo giro do tableSet, 1,0 m do centro)
+      const sx = use90 ? x + lz : x + lx, sz = use90 ? z - lx : z + lz;
+      r.ents.push(F.B.item(D.seat, sx, F.room.y, sz, (lz > 0 ? Math.PI : 0) + (use90 ? Math.PI / 2 : 0), { level: F.room.level, extra: { castShadow: false } }));
+    }
     if (r && dishes.length) served++;
     // V7 (34/2, W1b): restaurante caro — mesa posta (vela acesa e taças) em cada mesa do salão moderno
-    if (r && ctx.modern && (cul === 'italian' || cul === 'modern')) F.deco('table-setting', x, z, 0, { y: m.low ? 0.37 : 0.76 });
-    // V7 (34): cliente sentado de frente para a mesa (um lado), jantando; só mesas de cadeira (não de almofada)
-    // V8 (D2): salão mais cheio (80% das mesas com clientes, até 10 sentados; antes 55% e 6)
-    if (ctx.modern && r && diners < 10 && R.chance(0.8) && (D.table === 'restaurant-table' || D.table === 'table-long') && D.seat !== 'floor-cushion') {
-      // na cadeira de verdade: as duas cadeiras de cada lado ficam nas pontas da mesa (tableSet)
-      // banco de madeira (taverna medieval): assento no centro, a 0,95 m da mesa; cadeira: nas pontas
-      const bench = D.seat === 'bench-wood', long = D.table === 'table-long' ? 2.4 : 1.2;
-      const off = bench ? 0.95 : D.table === 'table-long' ? 0.85 : 0.75, side = R.chance(0.5) ? 1 : -1;
-      const along = bench ? 0 : (R.chance(0.5) ? 1 : -1) * (long / 2 - 0.35), tx = x + along;
-      // ligado à cadeira do lado e da ponta escolhidos (ordem de tableSet: ponta −, lado +/−)
-      const seats = (r.ents || []).filter(en => en?.primitive === 'pack:' + D.seat);
-      const j = bench ? 0 : along < 0 ? 0 : 1, seat = seats[bench ? (side > 0 ? 0 : 1) : j * 2 + (side > 0 ? 0 : 1)];
-      const nm = `Cliente ${R.pick(['Bruna', 'Caio', 'Dora', 'Enzo', 'Fátima', 'Hélio', 'Iris', 'Jonas'])}`, sd = Math.floor(R.next() * 1e9);
-      if (seat) seat.id ||= uid('seat');
-      // V7 (W1c): altura do assento (furniture.h) — sem ela o boneco senta no chão e a cabeça fica abaixo do encosto
-      if (seat) { npc(ctx, tx, z + side * off, side > 0 ? Math.PI : 0, nm, 'customer', null, { pose: 'sit', furniture: { id: seat.id, kind: 'chair', h: D.seat === 'chair-modern' ? 0.48 : 0.5 }, media: serviceMedia('customer', sd, nm, { force: true }) }); diners++; } // sem cadeira ligada: ninguém senta
-    }
-    // V8 (D4): culturas de assento baixo (japonesa e árabe: almofada no chão, pose sit_floor) e mesa redonda
-    // (chinesa: cadeira real ligada ao NPC, pose sit). O lugar é a entidade do assento gerado pelo tableSet;
-    // npc() recebe coordenadas de plano (inverso de B.P) e o NPC olha para a mesa.
-    if (ctx.modern && r && diners < 10 && (D.seat === 'floor-cushion' || D.table === 'round-table') && R.chance(0.8)) {
+    if (r && ctx.modern && (cul === 'italian' || cul === 'modern')) F.deco('table-setting', x, z, trot, { y: m.low ? 0.37 : 0.76 });
+    // V7 (34 / V8 D2 / D4) + W4: clientes sentados nas cadeiras (ou almofadas) de verdade da mesa, de frente para ela; cada lugar tem ~65%
+    // de chance de estar ocupado (cadeira: pose sit com furniture.id e altura do assento; almofada: pose sit_floor). Banco medieval: ninguém.
+    // O lugar é a entidade do assento gerado pelo tableSet; npc() recebe coordenadas de plano (inverso de B.P) e o NPC olha para a mesa.
+    if (ctx.modern && r && D.seat !== 'bench-wood') {
       const seatEnts = (r.ents || []).filter(en => en?.primitive === 'pack:' + D.seat);
-      const sEnt = seatEnts.length ? seatEnts[Math.floor(R.next() * seatEnts.length)] : null;
-      if (sEnt) {
+      for (const sEnt of seatEnts) {
+        if (diners >= maxDiners) break;
+        if (!R.chance(0.65)) continue;
         const dX = sEnt.position[0] - B.ox, dZ = sEnt.position[2] - B.oz;
         const sx = B.c * dX - B.s * dZ, sz = B.s * dX + B.c * dZ;
         const nm = `Cliente ${R.pick(['Bruna', 'Caio', 'Dora', 'Enzo', 'Fátima', 'Hélio', 'Iris', 'Jonas'])}`, sd = Math.floor(R.next() * 1e9);
         const rot = Math.atan2(x - sx, z - sz);
         if (D.seat === 'floor-cushion') npc(ctx, sx, sz, rot, nm, 'customer', null, { pose: 'sit_floor', media: serviceMedia('customer', sd, nm, { force: true }) });
-        else { sEnt.id ||= uid('seat'); npc(ctx, sx, sz, rot, nm, 'customer', null, { pose: 'sit', furniture: { id: sEnt.id, kind: 'chair', h: 0.5 }, media: serviceMedia('customer', sd, nm, { force: true }) }); }
+        else {
+          sEnt.id ||= uid('seat');
+          // V7 (W1c): altura do assento (furniture.h) — sem ela o boneco senta no chão e a cabeça fica abaixo do encosto
+          npc(ctx, sx, sz, rot, nm, 'customer', null, { pose: 'sit', furniture: { id: sEnt.id, kind: 'chair', h: D.seat === 'chair-modern' ? 0.48 : 0.5 }, media: serviceMedia('customer', sd, nm, { force: true }) });
+        }
         diners++;
       }
     }
@@ -466,6 +499,7 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
   const [W, D] = res.size;
   const B = new Builder({ groupId: res.groupId });
   B.ents = ents;
+  if (res.builder) B.npcNames = (res.builder.npcNames ||= new Set()); // W5: nomes únicos por mapa também nos NPCs do átrio/cobertura (decorate)
   const big = Math.max(W, D) + 12;
   if (style === 'modern') {
     B.prop('floor', 0, 0.006, D / 2 + 3, 0, { name: 'Calçada', collider: 'none', surface: 'stone', params: { w: W + 8, d: 6, thickness: 0.05, material: 'concrete' } });
@@ -548,6 +582,7 @@ function assemblePlaced(o, R, plan, title, style) {
   const [W, D] = res.size;
   const B = new Builder({ groupId: res.groupId, ...at });
   B.ents = res.entities;
+  if (res.builder) B.npcNames = (res.builder.npcNames ||= new Set()); // W5: nomes únicos por mapa
   const name = plan.title || title;
   if (style === 'modern') { if (!applyFacade(B, plan.facade, { W, D, text: name, signColor: plan.signColor })) B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: String(name).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } }); }
   else {

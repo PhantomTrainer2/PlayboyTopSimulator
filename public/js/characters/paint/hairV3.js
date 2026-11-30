@@ -7,6 +7,7 @@ import { headPath } from './head.js';
 import { sectionEdges } from '../rig.js';
 
 const DEG = Math.PI / 180;
+const BRIM_HATS = new Set(['fedora', 'cowboy', 'straw', 'bucket', 'tophat', 'wizard', 'witch', 'panama']); // W4 (cabelo): chapéus com aba (gear.js)
 const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lum01 = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16 & 255) * 0.299 + (n >> 8 & 255) * 0.587 + (n & 255) * 0.114) / 255; };
 const boxOf = pts => pts.reduce((a, p) => ({ x0: Math.min(a.x0, p.x), x1: Math.max(a.x1, p.x), y0: Math.min(a.y0, p.y), y1: Math.max(a.y1, p.y) }), { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 });
@@ -260,10 +261,14 @@ function drawFringeV3(S, HC, H, inf, tab) {
 
 // ---------------------------------------------------------------- laterais, costeleta, massa de trás
 /** Mechas laterais caindo na frente da orelha (costeleta quando curta). */
-function sideLocksV3(S, HC, H, lenY, inf, { w = 1, from = 0.26, light = false } = {}) {
+function sideLocksV3(S, HC, H, lenY, inf, { w = 1, from = 0.26, light = false, slim = false } = {}) {
   for (const s of [-1, 1]) {
     const near = HC.sin * s;
+    // W4 (cabelo): bob_side e curly_medium em perfil: a mecha lateral (vista de frente, larga) cobria a bochecha. Mais fina (profundidade zf/zb, que é a
+    // largura vista de lado) conforme a vista vira para o perfil. Só com slim; os outros estilos não mudam.
+    const prof = slim ? ss((Math.abs(HC.sin) - 0.5) / 0.35) * (near > 0 ? 1 : 0) : 0;
     if (Math.abs(HC.sin) > 0.35 && near < 0) continue;
+    if (prof > 0.85) continue; // W4 (cabelo): perfil quase total: a calota já cobre a lateral; a mecha fina virava uma vareta na bochecha
     if (HC.cos < -0.3) continue;
     const rows = [];
     const steps = 6;
@@ -277,7 +282,7 @@ function sideLocksV3(S, HC, H, lenY, inf, { w = 1, from = 0.26, light = false } 
       // curva: bojo para fora no meio e pontinha que arrebita (não barra reta)
       const bulge = s * 0.07 * Math.sin(Math.min(1, t * 1.3) * Math.PI) + s * 0.1 * t * t * (light ? 0 : 1);
       const taper = Math.pow(1 - t, 1.1) * 0.8 + 0.05;
-      rows.push({ x: x + bulge + sw.x * 0.5, y: y + sw.y, z: z + sw.z * 0.3, hw: hw * w * taper, zf: 0.18, zb: 0.18 });
+      rows.push({ x: x + bulge + sw.x * 0.5, y: y + sw.y, z: z + sw.z * 0.3, hw: hw * w * taper, zf: 0.18 * (1 - 0.8 * prof), zb: 0.18 * (1 - 0.8 * prof) });
     }
     const o = loftEdges(S, HC, rows);
     const build = loftPath(o, light ? 0.14 : 0.0);
@@ -587,6 +592,9 @@ export function drawHairV3Front(S, HC, H) {
   let tab = hairlineTable(p);
   // V7 cabelo curto sem mechas nas laterais: a orelha aparece (têmpora sobe um pouco, em rampa)
   if (!p.sides || p.sides === 'none') tab = tab.map(([a, y]) => [a, a >= 60 && a <= 110 ? y + 0.05 * Math.sin((a - 60) / 50 * Math.PI) : y]);
+  // W4 (cabelo): curly_short com chapéu de aba: as mechas laterais (sideLocksV3) desciam como tiras escuras ao lado do rosto,
+  // abaixo da aba. Isolado por camada (w4_cabelo_camadas): sumiam só sem 'side'. Com aba, as laterais ficam presas sob o chapéu.
+  const tuckSides = H.st?.id === 'curly_short' && BRIM_HATS.has(S.r.acc?.hat?.id);
   const infAt = capInfV3(S, inf, 0.025);
   if (ex === 'horseshoe') {
     // calvície em ferradura (V3): a coroa fica de fora (recorte elíptico), só laterais e nuca têm cabelo
@@ -624,9 +632,10 @@ export function drawHairV3Front(S, HC, H) {
   if (ex === 'afro_puff' || ex === 'puff') { /* volume já na camada de trás */ }
   if (H.st?.id === 'cyber_undercut') spikesV3(S, HC, H, 'crest', 'front');
   drawFringeV3(S, HC, H, inf, tab);
-  if (p.sides && p.sides !== 'none' && ex !== 'dreads' && ex !== 'boxbraids') {
+  if (tuckSides) { /* W4 (cabelo): sem mechas laterais sob a aba */ }
+  else if (p.sides && p.sides !== 'none' && ex !== 'dreads' && ex !== 'boxbraids') {
     const LEN = { ear: -0.12, neck: -0.42, jaw: -0.36, chin: -0.52, shoulder: -0.95, chest: -1.6, midback: -2.3, waist: -3.1 };
-    sideLocksV3(S, HC, H, LEN[p.sides] ?? -0.4, inf);
+    sideLocksV3(S, HC, H, LEN[p.sides] ?? -0.4, inf, { slim: H.st?.id === 'bob_side' || H.st?.id === 'curly_medium' });
   } else if (!ex || !['undercut', 'mohawk', 'buzz', 'cornrows', 'afro', 'puff'].includes(ex)) {
     // costeleta: mechas curtas de têmpora (anime) em cabelo sem laterais
     if ((!p.back || p.back === 'none') && p.line !== 'receding' && HC.cos > 0.45 && Math.abs(HC.sin) < 0.4) sideLocksV3(S, HC, H, -0.16, inf * 0.8, { w: HC.cos > 0.75 ? 0.45 : 0.28, from: 0.2, light: true });

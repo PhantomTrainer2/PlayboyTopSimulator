@@ -401,6 +401,15 @@ def('cy-blockfx', {
     for (let i = 0; i + 8 <= it.length; i += 8) {
       const [x, y, z, w, h, rot, ci, kind] = it.slice(i, i + 8);
       const holo = kind === 1;
+      // W5 (periferia): kind 3 = lâmpada/brasa/poste (caixa w × h × w), 4 = faixa deitada no piso (w × h no plano), 5 = tubo (w × 0,1 × 0,1).
+      // Mesmo material emissivo dos letreiros (GLOW da cor, 1,8): nenhum material novo, e a fusão por material mantém os draw calls.
+      if (kind >= 3) {
+        const gm = GLOW(cs[ci] || '#ff2fb0', 1.8);
+        if (kind === 3) M(g, box(w, h, w), gm, x, y, z, 0, rot, 0);
+        else if (kind === 4) M(g, box(w, 0.04, h), gm, x, y, z, 0, rot, 0);
+        else M(g, box(w, 0.1, 0.1), gm, x, y, z, 0, rot, 0);
+        continue;
+      }
       const material = holo
         ? mat('cy-holo', () => new THREE.MeshStandardMaterial({ color: '#7fe9ff', emissive: '#7fe9ff', emissiveIntensity: 1.2, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }))
         : GLOW(cs[ci] || '#ff2fb0', 1.8);

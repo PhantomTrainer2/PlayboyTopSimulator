@@ -126,6 +126,12 @@ class Marks {
 }
 
 // ---------------------------------------------------------------- efeitos sincronizados
+// W4 (44): boneco/PNG com esqueleto (handLocal) e arma 3D (não sprite) na mão, com ponta conhecida
+function rigHeldWeapon(app, tokenId, view) {
+  if (!view?.custom?.controller?.handLocal) return false;
+  const h = app.arms?.attachments?.get?.(tokenId)?.holder;
+  return !!(h && !h.userData.sprite && h.userData.tip);
+}
 function onWeaponFx(app, arms, fx) {
   const view = fx.tokenId ? app.scenes.view(fx.tokenId) : null;
   const at = view?.displayPos?.toArray();
@@ -136,6 +142,9 @@ function onWeaponFx(app, arms, fx) {
       // V5 (41): arma japonesa → pincelada de tinta sumi-e seguindo a lâmina (no lugar do arco branco)
       const ink = fx.ink !== undefined ? fx.ink : inkOf(view ? tokenWeapon(app, view.e) : null);
       if (ink && app.inkTrails?.swing?.(fx.tokenId, { dur: fx.dur, contact: fx.contact, style: fx.style, color: ink, targetPoint: fx.targetPoint })) break;
+      // W4 (44): boneco segurando arma 3D pelo esqueleto → rastro de aço seguindo a ponta (o arco branco fica só de reserva
+      // para imagem comum e modelo 3D, onde não há ponta presa ao esqueleto)
+      if (view && rigHeldWeapon(app, fx.tokenId, view) && app.inkTrails?.swing?.(fx.tokenId, { dur: fx.dur, contact: fx.contact, style: fx.style, color: fx.trail || '#e8f0ff', targetPoint: fx.targetPoint, steel: true })) break;
       setTimeout(() => {
         const v = app.scenes.view(fx.tokenId);
         if (!v) return;

@@ -94,10 +94,15 @@ registerRoomType('pachinko', {
     // fileiras de máquinas (até duas): primeiro na parede de trás (viradas para a sala), depois na lateral esquerda.
     // Cada uma tenta várias posições ao longo da parede (a porta do salão reserva faixa no fundo) e ganha 3 banquetas
     // com jogadores sentados (75%) do lado da sala, de frente para as telas.
+    // W4 (Japão): as portas dos fundos (cozinha/banheiro) reservam a faixa do fundo e a fileira de 5,4 m nunca cabia ali;
+    // a parede da direita entra como 2ª opção (as duas laterais ficam livres) e os deslocamentos são pequenos (a sala só tem ~8 m).
     const spots = [
       ...[0, -1.8, 1.8, -3.2, 3.2].map(d => ({ x: cx + d, z: i.z0 + 0.7, rot: 0, along: [1, 0], off: [0, 1.4], face: Math.PI })),
-      ...[0, -2.2, 2.2].map(d => ({ x: i.x0 + 0.7, z: cz + d, rot: Math.PI / 2, along: [0, 1], off: [1.4, 0], face: -Math.PI / 2 })),
+      ...[0, -1, 1].map(d => ({ x: i.x0 + 0.7, z: cz + d, rot: Math.PI / 2, along: [0, 1], off: [1.4, 0], face: -Math.PI / 2 })),
+      ...[0, -1, 1].map(d => ({ x: i.x1 - 0.7, z: cz + d, rot: -Math.PI / 2, along: [0, 1], off: [-1.4, 0], face: Math.PI / 2 })),
     ];
+    // W4 (Japão): nomes sem repetir no mesmo salão
+    const names = R.shuffle(['Haruka', 'Kenji', 'Daiki', 'Mio', 'Tomo', 'Ryo', 'Aiko', 'Shun', 'Natsu', 'Goro']);
     let rows = 0;
     for (const s of spots) {
       if (rows >= 2) break;
@@ -111,7 +116,7 @@ registerRoomType('pachinko', {
         const seat = st?.ents?.[0];
         if (!seat || !R.chance(0.75)) continue;
         seat.id ||= uid('seat');
-        const t = npc(ctx, sx, sz, s.face, `${R.pick(['Haruka', 'Kenji', 'Daiki', 'Mio', 'Tomo', 'Ryo'])} (jogador)`, 'customer', null, 'moderno');
+        const t = npc(ctx, sx, sz, s.face, `${names.pop() || 'Jogador'} (jogador)`, 'customer', null, 'moderno');
         if (t) { t.pose = 'sit'; t.furniture = { id: seat.id, kind: 'chair', h: 0.5 }; }
       }
     }
@@ -124,14 +129,25 @@ registerRoomType('ramen-counter', {
   label: 'Balcão de lámen', hub: true, floor: { modern: 'tiles', medieval: 'stone' }, lights: ctx => panels(ctx), furnish(ctx) {
     const { F, R } = ctx;
     const i = F.inner;
-    for (let x = i.x0 + 1.4; x < i.x1 - 1.0; x += 2.4) F.place('bar-counter', x, i.z0 + 1.2, 0, {});
-    npc(ctx, F.cx, i.z0 + 0.35, 0, `${R.pick(['Takumi', 'Hiro', 'Genji', 'Susumu'])} (cozinheiro)`, 'cook', null, 'moderno');
-    for (let x = i.x0 + 1.2; x < i.x1 - 0.8; x += 1.1) {
-      const st = F.place('stool', x, i.z0 + 2.4, 0, {});
+    // W4 (Japão): as portas dos fundos (cozinha/banheiro) reservam a faixa até ~1,1 m da parede e o balcão a 1,2 m nunca
+    // cabia em algumas lojas (cozinheiro e banquetas ficavam soltos). Tenta 1,2 m e, se nenhum couber, recua para 1,6 m
+    // (varrendo o x em passos de 0,4 m); banquetas e clientes só nascem diante dos balcões que couberam.
+    let cz0 = 1.2; const counters = [];
+    for (const dz of [1.2, 1.6]) {
+      for (let x = i.x0 + 1.4; x < i.x1 - 1.0 && counters.length < (dz > 1.2 ? 2 : 9);) { if (F.place('bar-counter', x, i.z0 + dz, 0, {})) { counters.push(x); x += 2.4; } else x += 0.4; } // a 1,6 m no máximo 2 balcões (deixa passagem até as portas dos fundos)
+      if (counters.length) { cz0 = dz; break; }
+    }
+    if (!counters.length) { F.tableSet('restaurant-table', 'chair-modern', 4); return; } // sem balcão: salão com mesa comum e ninguém no balcão
+    const mid = counters.reduce((b, x) => (Math.abs(x - F.cx) < Math.abs(b - F.cx) ? x : b), counters[0]);
+    npc(ctx, mid, i.z0 + 0.35, 0, `${R.pick(['Takumi', 'Hiro', 'Genji', 'Susumu'])} (cozinheiro)`, 'cook', null, 'moderno');
+    const names = R.shuffle(['Ana', 'Ken', 'Lia', 'Osamu', 'Yuki', 'Sho', 'Mika', 'Taiga', 'Rina', 'Jun']); // sem repetir na mesma loja
+    for (const cxm of counters) for (const k of [-0.9, 0, 0.9]) {
+      const x = cxm + k;
+      const st = F.place('stool', x, i.z0 + cz0 + 1.2, 0, {});
       const seat = st?.ents?.[0];
-      if (!seat || !R.chance(0.6)) continue;
+      if (!seat || !names.length || !R.chance(0.6)) continue;
       seat.id ||= uid('seat');
-      const t = npc(ctx, x, i.z0 + 2.4, 0, `${R.pick(['Ana', 'Ken', 'Lia', 'Osamu', 'Yuki', 'Sho'])} (cliente)`, 'customer', null, 'moderno');
+      const t = npc(ctx, x, i.z0 + cz0 + 1.2, 0, `${names.pop()} (cliente)`, 'customer', null, 'moderno');
       if (t) { t.pose = 'sit'; t.furniture = { id: seat.id, kind: 'chair', h: 0.5 }; }
     }
   },
