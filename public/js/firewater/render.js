@@ -9,7 +9,9 @@
 //     (iguais em todos os clientes) sobre terra/grama perto da câmera quando o chão está molhado; opacidade por uniform.
 import * as THREE from 'three';
 import { logLimited } from '../core/util.js';
-import { isTap, isHydrant, isFireTruck, hydrantLeak, TAP_SPOUT, hoseStart, sourcePoint, propPoint, jetEnds, fwCfg, HYD, MUD_SURF, mudHash } from './model.js';
+import { isTap, isHydrant, isFireTruck, hydrantLeak, TAP_SPOUT, hoseStart, sourcePoint, propPoint, jetEnds, jetTrace, fwCfg, HYD, MUD_SURF, mudHash, wetFade, wetRadius, WET_MAX } from './model.js';
+import { SURF_U } from '../engine/groundCover.js';
+import { noPointShadow } from '../engine/optimize.js';
 
 const MAX_HOSE = 10, SEG = 30, RAD = 6, MAX_MUD = 260;
 export const COL = {
@@ -139,7 +141,7 @@ export function installFwRender(app) {
     const c = cfg();
     for (const e of tokens) {
       const nz = e.nozzle, src = nz && ents[nz.src];
-      if (!src) continue;
+      if (!src || nz.cannon) continue; // V8 (B2): o canhão do teto é encanado no caminhão (sem tubo até a mão)
       const v = app.scenes.view(e.id);
       if (!v?.root?.visible) continue;
       want.push({ key: 'n' + e.id, src, a: hoseStart(src), ga: src.position[1], tok: e, view: v, len: c.hoseLen });
@@ -172,11 +174,11 @@ export function installFwRender(app) {
   }
 
   // ---------------------------------------------------------------- lista de objetos da cena (refeita só quando muda)
-  let tokens = [], trucks = [], hydrants = [], taps = [];
+  let tokens = [], trucks = [], hydrants = [], taps = [], hosedToks = [];
   const scan = () => {
-    tokens = []; trucks = []; hydrants = []; taps = [];
+    tokens = []; trucks = []; hydrants = []; taps = []; hosedToks = [];
     for (const e of Object.values(st.scene?.entities || {})) {
-      if (e.kind === 'token') { if (e.nozzle) tokens.push(e); }
+      if (e.kind === 'token') { if (e.nozzle) tokens.push(e); if (e.hosed) hosedToks.push(e); }
       else if (e.kind === 'prop') { if (isTap(e)) taps.push(e); else if (isHydrant(e)) hydrants.push(e); else if (isFireTruck(e)) trucks.push(e); }
     }
   };
@@ -187,7 +189,8 @@ export function installFwRender(app) {
   st.on('entity.updated', (sid, e, ch) => {
     if (sid !== st.viewSceneId || !e || !ch) return;
     const keys = Object.keys(ch);
-    if (e.kind === 'token') { if (keys.some(k => k.startsWith('nozzle')) || (e.nozzle && !tokens.includes(e))) scan(); return; }
+    // V8 (B2): a mira livre (nozzle.dir, ~8×/s) não refaz a lista; derrubado pelo jato (hosed) sim
+    if (e.kind === 'token') { if (keys.some(k => (k.startsWith('nozzle') && k !== 'nozzle.dir') || k === 'hosed') || (e.nozzle && !tokens.includes(e)) || (e.hosed && !hosedToks.includes(e))) scan(); return; }
     if (e.kind === 'prop' && (isTap(e) || isHydrant(e) || isFireTruck(e)) && keys.some(k => FIELDS.test(k))) scan();
   });
 
@@ -207,6 +210,44 @@ export function installFwRender(app) {
   }
   function splash(p, n, col, up = 2.4, out = 1.2, size = 1.1) {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, sp = rnd(0.2, out); emit(p[0], p[1] + 0.03, p[2], Math.cos(a) * sp, rnd(0.6, up), Math.sin(a) * sp, p[1] - 0.02, col, size, 1); }
+  }
+  // ---- V8 (B2): estado por jato (direção suavizada, candidatos a parede perto, peças do canhão)
+  const localDir = new Map(); // tokenId → { yaw, pitch } (ui.js: prévia imediata de quem mira)
+  const jstate = new Map();
+  const _se = { position: [0, 0, 0], rotation: [0, 0, 0], scale: null };
+  const wrapA = a => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
+  function jetStateOf(id) {
+    let s = jstate.get(id);
+    if (!s) jstate.set(id, s = { dir: null, nz: { aim: null, dir: null, cannon: false }, cand: [], candAt: -1e9, cx: 1e9, cz: 1e9, yawG: null, gun: null, gunOwner: null, splT: 0 });
+    return s;
+  }
+  function smoothDir(e, nz, JS, step) {
+    const loc = localDir.get(e.id);
+    const tgt = nz.aim ? null : (loc || nz.dir);
+    if (!tgt || !Number.isFinite(tgt.yaw)) JS.dir = null;
+    else if (!JS.dir) JS.dir = { yaw: tgt.yaw, pitch: tgt.pitch };
+    else { const k = loc ? 1 : Math.min(1, step * 12); JS.dir.yaw = wrapA(JS.dir.yaw + wrapA(tgt.yaw - JS.dir.yaw) * k); JS.dir.pitch += (tgt.pitch - JS.dir.pitch) * k; }
+    JS.nz.aim = nz.aim || null; JS.nz.dir = JS.dir; JS.nz.cannon = !!nz.cannon;
+  }
+  /** Gira o canhão do teto: cabeça (yaw, relativo ao caminhão) e cano (pitch). */
+  function aimBarrel(JS, sv, yaw, pitch) {
+    if (JS.gunOwner !== sv) { JS.gunOwner = sv; JS.yawG = sv.root.getObjectByName('ftCannon'); JS.gun = sv.root.getObjectByName('ftCannonGun'); }
+    if (!JS.yawG || !JS.gun) return;
+    const ly = Math.PI / 2 - yaw - sv.root.rotation.y, lp = -pitch;
+    if (Math.abs(wrapA(JS.yawG.rotation.y - ly)) > 0.002 || Math.abs(JS.gun.rotation.x - lp) > 0.002) { JS.yawG.rotation.y = ly; JS.gun.rotation.x = lp; JS.yawG.updateMatrixWorld(true); }
+  }
+  let structs = [], structAt = -1e9;
+  /** Paredes/portas/janelas perto do jato (5×/s ou quando a origem anda), para o jetTrace de cada quadro olhar poucos candidatos. */
+  function candsFor(JS, J, ents, c, now) {
+    if (now - JS.candAt < 250 && Math.hypot(J.from[0] - JS.cx, J.from[2] - JS.cz) < 2.5) return;
+    if (now - structAt > 1000) { structs = Object.values(ents).filter(o => (o.kind === 'wall' || o.kind === 'door' || o.kind === 'window') && o.a && o.b); structAt = now; }
+    JS.candAt = now; JS.cx = J.from[0]; JS.cz = J.from[2];
+    const r = c.jetRange + 3, x0 = J.from[0] - r, x1 = J.from[0] + r, z0 = J.from[2] - r, z1 = J.from[2] + r;
+    JS.cand.length = 0;
+    for (const o of structs) {
+      if (Math.max(o.a[0], o.b[0]) < x0 || Math.min(o.a[0], o.b[0]) > x1 || Math.max(o.a[1], o.b[1]) < z0 || Math.min(o.a[1], o.b[1]) > z1) continue;
+      JS.cand.push(o);
+    }
   }
   function frame(dt) {
     emitT += dt;
@@ -243,17 +284,33 @@ export function installFwRender(app) {
       }
     }
     // jatos das mangueiras: tubo d'água + gotas soltas + respingos onde cai
+    // V8 (B2): a direção vem da mira livre (nozzle.dir; quem mira vê a prévia local sem esperar o servidor) e o arco é o balístico de jetEnds
     let nj = 0;
     const tNow = performance.now() / 1000;
+    const ents = st.scene?.entities;
     for (const e of tokens) {
-      if (!e.nozzle?.on) continue;
+      const nz = e.nozzle;
       const v = app.scenes.view(e.id);
       if (!v?.root?.visible) continue;
+      const JS = jetStateOf(e.id);
+      smoothDir(e, nz, JS, step);
+      let src = null;
+      if (nz.cannon) {
+        const sv = ents?.[nz.src] && app.scenes.view(nz.src);
+        const se = ents?.[nz.src];
+        if (!se || !sv?.root) continue;
+        _se.position[0] = sv.root.position.x; _se.position[1] = sv.root.position.y; _se.position[2] = sv.root.position.z;
+        _se.rotation[1] = sv.root.rotation.y; _se.scale = se.scale;
+        src = _se;
+        aimBarrel(JS, sv, JS.dir ? JS.dir.yaw : Math.PI / 2 - sv.root.rotation.y, JS.dir ? JS.dir.pitch : 0.45);
+      }
+      if (!nz.on) continue;
       _je.position[0] = v.displayPos.x; _je.position[1] = v.displayPos.y; _je.position[2] = v.displayPos.z;
-      _je.facing = e.facing; _je.collider = e.collider; _je.nozzle = e.nozzle;
-      const J = jetEnds(_je, c, _j);
+      _je.facing = e.facing; _je.collider = e.collider; _je.nozzle = JS.nz;
+      const J = jetEnds(_je, c, _j, src);
       if (!near(J.from[0], J.from[1], J.from[2], 70)) continue;
-      const T = 0.32 + J.d / 17;
+      if (ents) { candsFor(JS, J, ents, c, performance.now()); jetTrace(J, ents, JS.cand); } // parede/porta/janela fechada para o jato
+      const T = J.T;
       if (nj < jets.length) {
         const apex = 9.8 * T * T / 8, w = Math.sin(tNow * 23) * 0.03;
         for (let i = 0; i <= SEG; i++) {
@@ -266,6 +323,8 @@ export function installFwRender(app) {
       }
       arc(J.from, J.to, Math.round(step * 300), T, COL.water, 0.32, 2.0);
       if (Math.random() < step * 16) splash(J.to, 7, COL.foam, 2.8, 1.8, 2.0);
+      // respingo da poça/chão (app.water.splash: gotas + ondas), ~3×/s só onde o jato cai no chão e perto da câmera
+      if (!J.wall && (JS.splT = (JS.splT || 0) + step) > 0.33 && near(J.to[0], J.to[1], J.to[2], 40)) { JS.splT = 0; try { app.water?.splash?.([J.to[0], J.ground + 0.01, J.to[2]], { strength: 0.8, silent: true }); } catch { } }
     }
     for (let i = nj; i < jets.length; i++) if (jets[i].m.visible) jets[i].m.visible = false;
     // curtos (enchendo / jogando)
@@ -353,10 +412,77 @@ export function installFwRender(app) {
   const refreshPatches = () => { center = null; };
   app.scenes?.on?.('loaded', refreshPatches);
 
+  // ---------------------------------------------------------------- V8 (B2): molhado local (pontos do jato) + poças brilhantes + tremor de quem o jato derrubou
+  // scene.fwWet = até 16 { x, y, z, r, t (ms do servidor), g } — mensagem 'fw.wet' do servidor. Os valores vão para o uniform array
+  // SURF_U.uVttWetSpots (já no shader desde o carregamento: nunca recompila); o chão ganha uma poça brilhante (malha do pool abaixo).
+  app.socket?.on?.('fw.wet', m => { const sc = st.state?.scenes?.[m.sceneId]; if (sc) sc.fwWet = Array.isArray(m.spots) ? m.spots : []; wetT = 1; });
+  let pool = null, wetT = 0;
+  const gyCache = new Map();
+  const groundY = s => {
+    const k = s.x + '|' + s.z;
+    let y = gyCache.get(k);
+    if (y === undefined) { try { y = app.scenes.surfaceHeightAt?.(s.x, s.z, s.y + 1.2); } catch { y = undefined; } if (!Number.isFinite(y) || Math.abs(y - s.y) > 1.5) y = s.y; gyCache.set(k, y); if (gyCache.size > 200) gyCache.delete(gyCache.keys().next().value); }
+    return y;
+  };
+  /** 16 poças (Mesh + material da poça do mestre, compilado e aquecido junto com a água) criadas UMA vez, invisíveis. */
+  async function makePool() {
+    const pud = app.water?.puddles, mat = pud?.manualMat?.(), geo = pud?.mesh?.geometry;
+    if (!mat || !geo) return false;
+    const list = [];
+    for (let i = 0; i < WET_MAX; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false; m.frustumCulled = false; m.renderOrder = 2; m.receiveShadow = true; m.raycast = () => { };
+      m.position.set(0, -9999, 0);
+      Object.assign(m.userData, { noPick: true, noCover: true, isPuddle: true, isWater: true, noMerge: true, key: '' });
+      try { noPointShadow(m); } catch { }
+      scene.add(m);
+      list.push(m);
+    }
+    list[0].visible = true;
+    try { await app.scenes.warmObject?.(list[0]); } catch { }
+    list[0].visible = false;
+    pool = list;
+    return true;
+  }
+  let poolTry = 0;
+  const tryPool = () => { if (pool || poolTry++ > 20) return; makePool().then(ok => { if (!ok) setTimeout(tryPool, 1500); }).catch(() => setTimeout(tryPool, 1500)); };
+  setTimeout(tryPool, 4200);
+  function wetFrame(dt) {
+    // tremor: só a posição visual da raiz (displayPos não muda → nada de passos nem de "andar")
+    for (const t of hosedToks) {
+      const v = app.scenes.view(t.id);
+      if (!v?.root || v.dragging) continue;
+      v.root.position.x += (Math.random() - 0.5) * 0.06; v.root.position.z += (Math.random() - 0.5) * 0.06; v.root.position.y += Math.random() * 0.02;
+    }
+    if ((wetT += dt) < 0.12) return;
+    wetT = 0;
+    const arr = st.scene?.fwWet, U = SURF_U.uVttWetSpots.value, c = cfg();
+    const now = app.socket?.serverNow?.() ?? Date.now();
+    let n = 0, p = 0;
+    if (Array.isArray(arr)) for (const s of arr) {
+      if (n >= WET_MAX) break;
+      const f = wetFade(s, now, c), r = wetRadius(s, f);
+      if (r < 0.08) continue;
+      U[n].set(s.x, s.y, s.z, r); n++;
+      if (s.g && pool && p < pool.length) {
+        const m = pool[p++], pr = r * 0.5, gy = groundY(s);
+        const key = s.x + '|' + s.z + '|' + pr.toFixed(2);
+        if (m.userData.key !== key) {
+          m.userData.key = key;
+          m.position.set(s.x, gy + 0.012, s.z); m.scale.set(pr * 1.1, 1, pr * 1.1);
+          m.updateMatrixWorld(true);
+        }
+        m.visible = pr > 0.18;
+      }
+    }
+    for (let i = p; pool && i < pool.length; i++) if (pool[i].visible) pool[i].visible = false;
+    SURF_U.uVttWetSpotN.value = n;
+  }
+
   // ---------------------------------------------------------------- por quadro
   app.frameHooks.push(dt => {
     if (!st.state) return;
-    try { syncHoses(); frame(dt); updatePatches(dt); } catch (err) { logLimited('warn', '[bombeiros] quadro', err); }
+    try { syncHoses(); frame(dt); updatePatches(dt); wetFrame(dt); } catch (err) { logLimited('warn', '[bombeiros] quadro', err); }
   });
 
   // pré-compilação (§4): mangueira e manchas nascem invisíveis — aquecidas antes de aparecer
@@ -373,7 +499,8 @@ export function installFwRender(app) {
 
   return {
     get tokens() { return tokens; }, get taps() { return taps; }, get hydrants() { return hydrants; }, get trucks() { return trucks; },
-    hoses, patches, mudLevel, inPatch, groundKind, splash, arc, emit,
+    hoses, patches, mudLevel, inPatch, groundKind, splash, arc, emit, localDir,
+    get hosed() { return hosedToks; },
     /** Efeito curto: fio do ponto a até b por ms (enchendo / água jogada). */
     stream(from, to, ms, { rate = 160, T = 0.35, col = COL.water, size } = {}) { streams.push({ from, to, until: performance.now() + ms, rate, T, col, size }); },
     later(ms, p, n, col = COL.foam, o = {}) { later.push({ at: performance.now() + ms, p, n, col, ...o }); },

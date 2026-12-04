@@ -10,7 +10,12 @@
 //     (api.destruction.hurt → ficha pelo anfitrião).
 // Mensagens (mestre): puzzle.edit { sceneId, id, changes } · puzzle.reset { sceneId, id } · puzzle.solve { sceneId, id }
 // Para todos: { t: 'puzzle.fx', sceneId, kind: 'solved'|'fail'|'reset', pos, title } (som/efeito local).
+// V8 (D1, 5.1a): encadeamento e condições — `puzzle.requires` (peças inertes até os enigmas pedidos estarem resolvidos; no tipo
+//   'gate' são os operandos E/OU), `puzzle.timerSec` (conta a partir do 1º toque; estourou -> volta ao começo), peças 'decoy'
+//   (isca: conta como erro) e pistas acumuladas (placas-fragmento reveladas por efeitos).
+//   api.puzzles = { solve, resetCtrl, checkGates, runEffects, effectChanges, requiresMet, isCtrl, isPiece, ctrlsIn }.
 import { traceBeam, sanitizeEdit, PUZZLE_KINDS, WIRES, symName } from '../../public/js/build/puzzleDefs.js';
+import { allLiveRooms } from '../rooms.js';
 
 const REACH = 2.7;        // m (centro da peça ↔ token)
 const PLATE_R = 0.75;     // em cima da placa
@@ -27,6 +32,11 @@ export function register(api) {
   const ctrlOf = (sc, e) => { const c = sc.entities[e?.interact?.puzzle]; return isCtrl(c) ? c : null; };
   const piecesOf = (sc, c, role = null) => (Array.isArray(c.puzzle.pieces) ? c.puzzle.pieces : []).map(id => sc.entities[id]).filter(p => isPiece(p) && (!role || p.interact.role === role)).sort((a, b) => (a.interact.idx ?? 99) - (b.interact.idx ?? 99));
   const set = (client, room, sid, e, ch) => applyEntityChanges(client || SYS, room, sid, e, ch);
+  const ctrlsIn = sc => Object.values(sc.entities).filter(isCtrl);
+  /** operandos (controladores) de `requires` que existem na cena */
+  const reqCtrls = (sc, P) => (Array.isArray(P.requires) ? P.requires : []).map(i => sc.entities[i]).filter(isCtrl);
+  const requiresMet = (sc, P) => { const l = reqCtrls(sc, P); return l.length === 0 || l.every(c => c.puzzle.solved); };
+  const gateOk = (sc, g) => { const l = reqCtrls(sc, g.puzzle); if (!l.length) return false; return g.puzzle.mode === 'or' ? l.some(c => c.puzzle.solved) : l.every(c => c.puzzle.solved); };
   const dead = (room, t) => { try { return !!api.isDeadToken?.(room, t) || t.pose === 'dead'; } catch { return false; } };
   const fx = (room, sid, kind, pos, title = '') => broadcast(room, { t: 'puzzle.fx', sceneId: sid, kind, pos, title });
 
@@ -80,10 +90,12 @@ export function register(api) {
     if (t.kind === 'prop' && t.interact?.type === 'chest' && action === 'open') return { 'interact.state': 'open', 'interact.locked': false };
     try { const r = actionChanges(t, action === 'disarm' ? 'off' : action, { fromLink: true }, true, ctx); return r?.changes || null; } catch { return null; }
   }
-  function applyEffects(client, room, sid, c) {
+  function applyEffects(client, room, sid, c) { return runEffects(client, room, sid, c.puzzle.effects || [], c.id); }
+  /** aplica uma lista { targetId, action } e devolve o desfazer [{ id, changes }] (enigmas, gatilhos e testes do construtor) */
+  function runEffects(client, room, sid, effects, by = null) {
     const sc = sceneOf(room, sid);
     const undo = [];
-    for (const f of c.puzzle.effects || []) {
+    for (const f of effects || []) {
       const t = sc.entities[f.targetId];
       if (!t) continue;
       const ch = effectChanges(t, f.action, { client: client || SYS, room, sceneId: sid, linked: true });
@@ -92,7 +104,7 @@ export function register(api) {
       for (const k of Object.keys(ch)) { const v = get(t, k); prev[k] = v === undefined ? null : JSON.parse(JSON.stringify(v)); }
       undo.push({ id: t.id, changes: prev });
       set(client, room, sid, t, ch);
-      broadcast(room, null, cl => (api.canSeeEntity(cl, t) || isGM(cl) ? { t: 'interact', sceneId: sid, entityId: t.id, action: f.action, result: f.action, by: client?.user?.id || 'sistema', linked: c.id } : null));
+      broadcast(room, null, cl => (api.canSeeEntity(cl, t) || isGM(cl) ? { t: 'interact', sceneId: sid, entityId: t.id, action: f.action, result: f.action, by: client?.user?.id || 'sistema', linked: by } : null));
       // alavanca/botão/baú com vínculos da V4 (circuitos): o enigma dispara a corrente deles também
       if (t.kind === 'prop' && t.interact?.links?.length && api.runLinks) {
         const s2 = t.interact.state;
@@ -108,11 +120,62 @@ export function register(api) {
     const undo = applyEffects(client, room, sid, c);
     for (const p of piecesOf(sc, c, 'rune')) set(client, room, sid, p, { 'interact.lit': true });
     if (c.puzzle.kind === 'traps') for (const p of piecesOf(sc, c, 'panel')) set(client, room, sid, p, { 'interact.state': 'disarmed' });
-    set(client, room, sid, c, { 'puzzle.solved': true, 'puzzle.solvedAt': Date.now(), 'puzzle.solvedBy': who || client?.user?.name || null, 'puzzle.undo': [...(c.puzzle.undo || []), ...undo] });
-    postSystem(room, `🧩 **${title(c)}** — enigma resolvido${who ? ` por ${who}` : ''}! Ouve-se um mecanismo destravando…`, client?.user?.id || null);
+    set(client, room, sid, c, { 'puzzle.solved': true, 'puzzle.solvedAt': Date.now(), 'puzzle.solvedBy': who || client?.user?.name || null, 'puzzle.undo': [...(c.puzzle.undo || []), ...undo], 'puzzle.timerEnd': null });
+    postSystem(room, `🧩 **${title(c)}** — ${c.puzzle.kind === 'gate' ? 'condição cumprida' : 'enigma resolvido'}${who ? ` por ${who}` : ''}! Ouve-se um mecanismo destravando…`, client?.user?.id || null);
     const pl = sc.entities[c.puzzle.plaque];
     fx(room, sid, 'solved', (pl || c).position, title(c));
+    checkGates(client, room, sid);
   }
+
+  // ---------------------------------------------------------------- condições compostas (E / OU) e cascata
+  let inGates = false;
+  /** Resolve as condições cujos operandos estão cumpridos; desfaz as resolvidas cujos operandos deixaram de estar. */
+  function checkGates(client, room, sid) {
+    if (inGates) return;
+    inGates = true;
+    try {
+      const sc = sceneOf(room, sid);
+      for (let round = 0; round < 6; round++) {
+        let changed = false;
+        for (const g of ctrlsIn(sc)) {
+          if (g.puzzle.kind !== 'gate') continue;
+          const ok = gateOk(sc, g);
+          if (ok && !g.puzzle.solved) { inGates = false; try { solve(client, room, sid, g, 'a condição'); } finally { inGates = true; } changed = true; }
+          else if (!ok && g.puzzle.solved) { resetCtrl(client, room, sid, sc, g, { quiet: true }); changed = true; }
+        }
+        if (!changed) break;
+      }
+    } finally { inGates = false; }
+  }
+
+  // ---------------------------------------------------------------- tempo (começa no 1º toque; estourou -> volta ao começo)
+  const timed = new Map(); // sala|cena -> Set(ids dos controladores com contagem)
+  function startTimer(client, room, sid, c) {
+    const T = Number(c.puzzle.timerSec) | 0;
+    if (T <= 0 || c.puzzle.solved || c.puzzle.timerEnd) return;
+    set(client, room, sid, c, { 'puzzle.timerEnd': Date.now() + T * 1000 });
+    const k = idxKey(room, sid); let l = timed.get(k); if (!l) { l = new Set(); timed.set(k, l); } l.add(c.id);
+    postSystem(room, `⏳ **${title(c)}** — o mecanismo começou a contar: ${T} s!`, client?.user?.id || null);
+  }
+  function tickTimers(room) {
+    const now = Date.now();
+    for (const [sid, sc] of Object.entries(room.state.scenes || {})) {
+      const k = idxKey(room, sid);
+      let l = timed.get(k);
+      if (!l) { l = new Set(ctrlsIn(sc).filter(c => c.puzzle.timerEnd).map(c => c.id)); timed.set(k, l); if (timed.size > 200) timed.clear(); }
+      for (const id of [...l]) {
+        const c = sc.entities[id];
+        if (!isCtrl(c) || !c.puzzle.timerEnd || c.puzzle.solved) { l.delete(id); continue; }
+        if (now < c.puzzle.timerEnd) continue;
+        l.delete(id);
+        resetCtrl(SYS, room, sid, sc, c, { quiet: true });
+        postSystem(room, `⏳ **${title(c)}** — o tempo acabou! O mecanismo volta ao começo.`, null);
+        fx(room, sid, 'fail', c.position, title(c));
+      }
+    }
+  }
+  const timerHandle = setInterval(() => { for (const room of allLiveRooms()) { if (!room.clients?.size) continue; try { tickTimers(room); } catch (err) { console.warn('[enigmas] tempo', err?.message || err); } } }, 1000);
+  timerHandle.unref?.();
 
   function fail(client, room, sid, c, e, t, text) {
     const n = (c.puzzle.attempts | 0) + 1;
@@ -176,7 +239,15 @@ export function register(api) {
     }
     const P = c.puzzle;
     if (P.solved && P.locked !== false && !gm) return { changes: null, result: 'solved' };
+    if (!gm && !fromLink && !requiresMet(sc, P)) return { changes: null, result: 'inert' };
     const who = t?.name || client?.user?.name || null;
+    if (role === 'decoy') { // isca: parece parte do enigma e conta como erro
+      set(client, room, sid, e, { 'interact.state': 'on' });
+      fail(client, room, sid, c, e, t, `**${title(c)}**: era uma isca! O mecanismo estala e tudo volta ao começo.`);
+      set(client, room, sid, e, { 'interact.state': 'off' });
+      return { changes: null, result: 'wrong' };
+    }
+    if (P.timerSec > 0 && !P.solved && !P.timerEnd && role !== 'plaque') startTimer(client, room, sid, c);
     switch (P.kind) {
       case 'levers': case 'plates': {
         const on = role === 'lever' ? 'on' : 'down', off = role === 'lever' ? 'off' : 'up';
@@ -313,11 +384,25 @@ export function register(api) {
     const counts = { main: main ? piecesOf(sc, c, main).length : 0, wires: panel?.interact?.wires || P.wires || 3, start: P.kind === 'mirrors' ? piecesOf(sc, c, 'mirror').length : undefined };
     const ch = sanitizeEdit(P, msg.changes || {}, counts);
     if (ch.effects) ch.effects = ch.effects.filter(f => sc.entities[f.targetId] && f.targetId !== c.id);
+    if (ch.requires) {
+      // só controladores desta cena, sem a si mesmo e sem ciclo (A pede B que pede A travaria os dois para sempre)
+      if (ch.requires.some(i => !isCtrl(sc.entities[i]))) throw new Error('Pré-requisito não é um enigma desta cena');
+      if (ch.requires.includes(c.id)) throw new Error('Um enigma não pode pedir a si mesmo');
+      const seen = new Set();
+      const reaches = id => { if (id === c.id) return true; if (seen.has(id)) return false; seen.add(id); return (sc.entities[id]?.puzzle?.requires || []).some(reaches); };
+      if (ch.requires.some(reaches)) throw new Error('Ciclo de pré-requisitos');
+    }
+    if (ch.fragments) { // pistas acumuladas: cada texto vai para a placa-fragmento correspondente
+      const ids = Array.isArray(P.fragmentIds) ? P.fragmentIds : [];
+      ch.fragments.forEach((txt, i) => { const pl = sc.entities[ids[i]]; if (pl && isPiece(pl)) set(client, room, msg.sceneId, pl, { 'interact.text': txt }); });
+    }
     const out = {};
     for (const [k, v] of Object.entries(ch)) out['puzzle.' + k] = v;
     if (ch.solution || ch.mode) out['puzzle.progress'] = 0;
+    if (ch.timerSec === 0) out['puzzle.timerEnd'] = null;
     if (!Object.keys(out).length) return { ok: true };
     set(client, room, msg.sceneId, c, out);
+    if (ch.requires || ch.mode) checkGates(client, room, msg.sceneId);
     if (ch.hint !== undefined) { const pl = sc.entities[P.plaque]; if (pl && isPiece(pl)) set(client, room, msg.sceneId, pl, { 'interact.text': ch.hint }); }
     if (ch.target !== undefined && P.kind === 'scale') { const s = scaleOf(sc, c); if (s) set(client, room, msg.sceneId, s, { 'interact.target': ch.target, 'params.target': ch.target }); }
     // levers/plates: solução nova começa do zero
@@ -329,9 +414,9 @@ export function register(api) {
     solve(client, room, msg.sceneId, c, 'o mestre');
     return { ok: true };
   };
-  handlers['puzzle.reset'] = (client, room, msg) => {
-    const { sc, c } = ctrlFor(client, room, msg);
-    const sid = msg.sceneId, P = c.puzzle;
+  /** Desfaz os efeitos e devolve as peças ao começo. quiet = sem mensagem de "volta ao começo" (tempo / cascata). */
+  function resetCtrl(client, room, sid, sc, c, o = {}) {
+    const P = c.puzzle;
     // desfaz os efeitos (ordem inversa)
     for (const u of [...(P.undo || [])].reverse()) { const t = sc.entities[u.id]; if (t && u.changes && typeof u.changes === 'object') set(client, room, sid, t, u.changes); }
     const start = Array.isArray(P.start) ? P.start : [];
@@ -345,13 +430,20 @@ export function register(api) {
       else if (it.role === 'weight' && it.state === 'scale' && Array.isArray(it.home)) set(client, room, sid, p, { position: it.home, 'interact.state': 'shelf', 'interact.slot': null });
       else if (it.role === 'scale') set(client, room, sid, p, { 'interact.load': 0, 'interact.state': '0' });
       else if (it.role === 'panel') set(client, room, sid, p, { 'interact.cut': [], 'interact.state': 'armed' });
+      else if (it.role === 'decoy' && it.state !== 'off') set(client, room, sid, p, { 'interact.state': 'off' });
     }
     if (P.kind === 'mirrors') beamUpdate(client, room, sid, c);
     if (P.kind === 'traps') for (const z of P.zones || []) { const t = sc.entities[z]; if (t?.kind === 'zone' && t.trap && !t.trap.armed) set(client, room, sid, t, { 'trap.armed': true }); }
     if (P.kind === 'keys') resetKeys(client, room, sid, sc, c);
-    set(client, room, sid, c, { 'puzzle.solved': false, 'puzzle.progress': 0, 'puzzle.undo': [], 'puzzle.solvedBy': null });
-    postSystem(room, `🧩 **${title(c)}** — o mecanismo volta ao começo.`, client.user.id);
+    set(client, room, sid, c, { 'puzzle.solved': false, 'puzzle.progress': 0, 'puzzle.undo': [], 'puzzle.solvedBy': null, 'puzzle.timerEnd': null });
+    if (!o.quiet) postSystem(room, `🧩 **${title(c)}** — o mecanismo volta ao começo.`, client?.user?.id || null);
     fx(room, sid, 'reset', (sc.entities[P.plaque] || c).position, title(c));
+    // cascata: condições (E/OU) que dependiam deste enigma deixam de valer
+    checkGates(client, room, sid);
+  }
+  handlers['puzzle.reset'] = (client, room, msg) => {
+    const { sc, c } = ctrlFor(client, room, msg);
+    resetCtrl(client, room, msg.sceneId, sc, c);
     return { ok: true };
   };
   /** Portas trancadas de novo; chaves tiradas de quem pegou e devolvidas aos lugares. */
@@ -376,6 +468,8 @@ export function register(api) {
       handlers['entity.create'](client, room, { sceneId: sid, entities: [{ kind: 'prop', name: `🗝️ ${k.item?.name || 'Chave'}`, primitive: 'key:drop', params: { color: '#c9a24a' }, position: k.home, rotation: [0, Math.random() * 6.28, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, inventory: { slots: 4, items: [{ ...k.item, id: newId('it') }], dropped: true } }] });
     }
   }
+
+  api.puzzles = { solve, resetCtrl, checkGates, runEffects, effectChanges, requiresMet, isCtrl, isPiece, ctrlsIn };
 
   // ---------------------------------------------------------------- permissões: jogador nunca muda peça nem controlador
   permissionHooks.push((client, room, e) => ((isPiece(e) || isCtrl(e)) && !isGM(client) ? false : undefined));

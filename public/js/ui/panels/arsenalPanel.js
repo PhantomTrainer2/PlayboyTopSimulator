@@ -184,7 +184,7 @@ export function renderArsenalPanel(app, el) {
       const row = h('div.row',
         h('button', { onclick: () => toggleDrawn(app, t.id) }, eq.drawn === false ? '✋ Sacar' : '🫳 Guardar'),
         def.magazine ? h('button', { onclick: () => app.arms?.action?.reload(t.id) }, '🔄 Recarregar') : null,
-        h('button', { onclick: () => app.arms?.action?.toggle(t.id) }, '⚔️ Modo ação (F)'),
+        h('button', { onclick: () => app.arms?.action?.toggle(t.id) }, `⚔️ Modo ação (${app.keys?.label('act.mode') || '—'})`),
         h('button', { onclick: () => app.arms?.attackDialog?.(t.id) }, '🎯 Atacar…'),
         h('button', { onclick: () => unequipWeapon(app, t.id) }, '✖ Desequipar'),
       );
@@ -231,7 +231,7 @@ export function renderArsenalPanel(app, el) {
     if (lib.length) { list.append(h('div.ars-sec', st.isGM ? 'Armas da mesa' : 'Armas disponíveis')); lib.forEach(d => list.append(card(d))); }
     else if (!st.isGM) list.append(h('div.ars-tip', 'O mestre ainda não liberou armas para os jogadores.'));
     if (tpl.length) { list.append(h('div.ars-sec', 'Modelos prontos')); tpl.forEach(d => list.append(card(d))); }
-    if (st.isGM) list.append(h('div.ars-tip', { style: { marginTop: '8px' } }, 'Dica: botão direito em um token → ⚔️ Atacar / 🎬 Animação. Com uma arma equipada, F entra no modo ação (3ª pessoa); Z alterna para mira livre.'));
+    if (st.isGM) list.append(h('div.ars-tip', { style: { marginTop: '8px' } }, `Dica: botão direito em um token → ⚔️ Atacar / 🎬 Animação. Com uma arma equipada, ${app.keys?.label('act.mode') || '—'} entra no modo ação (3ª pessoa); ${app.keys?.label('act.style') || '—'} alterna para mira livre.`));
   };
 
   const drawAll = () => { if (!st.state) return; drawHead(); drawCur(); drawList(); };
@@ -512,7 +512,7 @@ export function openWeaponEditor(app, w, reuseId = null) {
     { path: 'blast.fire', label: 'Área de fogo (m) — molotov', type: 'range', min: 0, max: 6, step: 0.1, show: o => o.kind === 'throwable' },
     { path: 'blast.smoke', label: 'Nuvem de fumaça (m)', type: 'range', min: 0, max: 12, step: 0.5, show: o => o.kind === 'throwable' },
     { path: 'blast.sticky', label: 'Gruda onde cai (carga)', type: 'checkbox', show: o => o.kind === 'throwable' },
-    { path: 'blast.remote', label: 'Detonação remota pelo dono (tecla X)', type: 'checkbox', show: o => o.kind === 'throwable' },
+    { path: 'blast.remote', label: `Detonação remota pelo dono (tecla ${app.keys?.label('act.detonate') || '—'})`, type: 'checkbox', show: o => o.kind === 'throwable' },
     { path: 'blast.rocket', label: 'Velocidade do foguete (m/s)', type: 'number', min: 5, max: 200, step: 1, show: o => o.kind === 'launcher' },
     { path: 'zoom', label: 'Luneta (zoom ao mirar)', type: 'checkbox', show: isGun },
     { path: 'crosshair', label: 'Mira', type: 'select', options: CROSSHAIRS, show: isGun },

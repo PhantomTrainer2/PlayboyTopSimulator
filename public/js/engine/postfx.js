@@ -362,6 +362,11 @@ const AtmosphereShader = {
     boundsSize: { value: 100 },
     globalLight: { value: 1 },
     exploredBrightness: { value: 0.28 },
+    // V8 (3.2): editor de névoa — estilo (0 tático, 1 volumétrico, 2 desfoque), cor, densidade e suavidade da borda (m); só uniforms
+    fowStyle: { value: 0 },
+    fowColor: { value: new THREE.Color(0, 0, 0) },
+    fowDensity: { value: 1 },
+    fowSoft: { value: 0.75 },
     // contorno (cel-shading)
     outline: { value: 0 },
     outlineColor: { value: new THREE.Color(0.06, 0.05, 0.08) },
@@ -379,7 +384,7 @@ const AtmosphereShader = {
     uniform float fowEnabled; uniform float fowGM;
     uniform sampler2D tVision; uniform sampler2D tLight; uniform sampler2D tExplored; uniform sampler2D tHeat;
     uniform float heatEnabled; uniform vec2 boundsMin; uniform float boundsSize; uniform float globalLight;
-    uniform float exploredBrightness;
+    uniform float exploredBrightness; uniform float fowStyle; uniform vec3 fowColor; uniform float fowDensity; uniform float fowSoft;
     uniform float outline; uniform vec3 outlineColor; uniform vec2 resolution;
     varying vec2 vUv;
     ${HDR_SAFE_GLSL}
@@ -450,6 +455,13 @@ const AtmosphereShader = {
         vec2 off = normalize(vec2(toCam.x, toCam.z) + 1e-5) * 0.12;
         vec2 muv = (world.xz + off - boundsMin) / boundsSize;
         float inside = step(0.0, muv.x) * step(0.0, muv.y) * step(muv.x, 1.0) * step(muv.y, 1.0);
+        // V8 (3.2, estilo volumétrico): a amostra da máscara é deformada por ruído animado → borda fofa, como fumaça
+        float fogN = 0.0;
+        if (fowStyle > 0.5 && fowStyle < 1.5) {
+          fogN = noise(vec3(world.x * 0.22, world.y * 0.45 + time * 0.07, world.z * 0.22 + time * 0.05));
+          vec2 wp = vec2(noise(vec3(world.xz * 0.55, time * 0.16)), noise(vec3(world.zx * 0.55 + 7.3, time * 0.13))) - 0.5;
+          muv += wp * (fowSoft * 1.8 / boundsSize);
+        }
         vec4 vis = texture2D(tVision, muv) * inside;
         float light = clamp(texture2D(tLight, muv).r + globalLight, 0.0, 1.0);
         float explored = texture2D(tExplored, muv).r * inside;
@@ -458,8 +470,25 @@ const AtmosphereShader = {
         float seeNormal = clamp(vis.r * light, 0.0, 1.0);
         float seeDark = clamp(vis.g, 0.0, 1.0);
         float seeThermal = clamp(vis.b, 0.0, 1.0);
-        vec3 memory = gray * exploredBrightness * explored;
-        if (fowGM > 0.5) memory = mix(col * 0.35, memory, 0.5);
+        vec3 memory;
+        if (fowStyle < 0.5) {
+          // 1 = tático clássico: o escurecimento de sempre (cor e densidade; padrão = preto, densidade 1)
+          memory = fowColor + gray * exploredBrightness * explored;
+          if (fowGM > 0.5) memory = mix(col * 0.35, memory, 0.5);
+          memory = mix(col, memory, fowDensity);
+        } else if (fowStyle < 1.5) {
+          // 2 = névoa volumétrica: neblina densa e animada fora do campo de visão (a área explorada fica mais rala)
+          float seeAny = max(max(seeNormal, seeDark), seeThermal);
+          float amt = (1.0 - seeAny) * fowDensity * (0.74 + 0.26 * fogN) * (1.0 - clamp(exploredBrightness * 2.0, 0.0, 0.9) * explored);
+          amt *= mix(1.0, 0.7, smoothstep(0.0, 8.0, world.y));
+          if (fowGM > 0.5) amt *= 0.55;
+          memory = mix(col, fowColor * (0.85 + 0.3 * fogN), clamp(amt, 0.0, 1.0));
+        } else {
+          // 3 = desfoque: o passe de desfoque (FowBlurPass) borra o que está fora do alcance; aqui só escurece de leve
+          float shade = fowDensity * (1.0 - 0.45 * explored);
+          memory = mix(col, fowColor, 0.28 * shade) * (1.0 - 0.34 * shade);
+          if (fowGM > 0.5) memory = mix(memory, col, 0.4);
+        }
         vec3 outc = memory;
         outc = mix(outc, gray * 1.15 + vec3(0.0, 0.01, 0.02), seeDark * (1.0 - seeNormal));
         outc = mix(outc, col, seeNormal);
@@ -476,6 +505,89 @@ const AtmosphereShader = {
     }
   `,
 };
+
+/**
+ * V8 (2.4g): lente do OLHO MÁGICO — passe próprio (NÃO mexe no GradeShader): fisheye (as bordas encolhem), vinheta escura
+ * CIRCULAR, anel metálico, leve aberração e reflexo curvo de vidro. RawShaderMaterial: o programa não depende do alvo de
+ * desenho (cor/tonemapping), então o que se compila no ócio (precompilePeephole) é exatamente o que roda na tela — ativar
+ * é só ligar o passe e subir o uniform `amount`; nenhum programa novo no meio do jogo.
+ */
+const PEEP_VERT = `
+precision highp float;
+attribute vec3 position; attribute vec2 uv;
+uniform mat4 modelViewMatrix; uniform mat4 projectionMatrix;
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const PEEP_FRAG = `
+precision highp float;
+uniform sampler2D tDiffuse; uniform float aspect; uniform float amount; uniform float time;
+varying vec2 vUv;
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  vec2 ar = vec2(aspect, 1.0);
+  vec2 p = (vUv - 0.5) * ar * 2.0;            // y em [-1,1]; x em [-aspect, aspect]
+  const float R = 0.93;                        // raio do círculo da lente (fração da meia-altura)
+  float r = length(p), rn = r / R;
+  vec3 col;
+  if (rn < 1.0) {
+    float s = rn * (0.6 + 0.4 * rn * rn);      // fisheye: centro ampliado, bordas comprimidas
+    vec2 dir = r > 1e-4 ? p / r : vec2(0.0);
+    vec2 q = dir * s * R;
+    vec2 uvq = q / (ar * 2.0) + 0.5;
+    float ca = 0.006 * rn * rn;                // aberração cromática nas bordas
+    vec2 off = dir / (ar * 2.0) * ca * R;
+    col = vec3(texture2D(tDiffuse, uvq + off).r, texture2D(tDiffuse, uvq).g, texture2D(tDiffuse, uvq - off).b);
+    col *= 1.0 - 0.88 * smoothstep(0.5, 1.0, rn);       // vinheta circular escura
+    col = mix(col, col * vec3(0.93, 0.98, 1.04), 0.6);   // vidro levemente frio
+    vec2 g = p / R;
+    float spot = smoothstep(0.5, 0.0, length((g - vec2(-0.36, 0.40)) * vec2(1.0, 2.4)));   // reflexo curvo do vidro
+    float arc = exp(-pow((length(g) - 0.80) * 22.0, 2.0)) * smoothstep(0.55, 0.95, dot(normalize(g + 1e-4), vec2(-0.707, 0.707)));
+    col += vec3(0.55, 0.65, 0.78) * (spot * 0.14 + arc * 0.16);
+    col = mix(vec3(0.0), col, smoothstep(1.0, 0.975, rn)); // borda interna suave
+  } else {
+    col = vec3(0.0);
+    float ring = smoothstep(1.0, 1.006, rn) * (1.0 - smoothstep(1.018, 1.034, rn)); // anel metálico do olho mágico
+    col += vec3(0.30, 0.30, 0.33) * ring;
+  }
+  gl_FragColor = vec4(mix(src.rgb, col, amount), 1.0);
+}`;
+
+/**
+ * V8 (3.2, estilo "desfoque"): passe DEDICADO da névoa de guerra — borra o que está fora do alcance visual (usa as mesmas
+ * máscaras do AtmosphereShader, por profundidade → posição no mundo → máscara). RawShaderMaterial (o programa não depende do
+ * alvo) pré-compilado no ócio (precompileFowBlur, modelo do olho mágico); ligar/desligar é só `enabled` + uniform `amount`.
+ */
+const FOWB_FRAG = `
+precision highp float;
+uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D tVision; uniform sampler2D tLight; uniform sampler2D tExplored;
+uniform mat4 projInv; uniform mat4 camWorld; uniform vec3 cameraPos; uniform vec2 boundsMin; uniform float boundsSize; uniform float globalLight;
+uniform vec2 resolution; uniform float amount; uniform float maxPx;
+varying vec2 vUv;
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  float depth = texture2D(tDepth, vUv).x;
+  if (depth >= 0.999999) { gl_FragColor = src; return; }
+  vec4 view = projInv * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0); view /= view.w;
+  vec3 world = (camWorld * vec4(view.xyz, 1.0)).xyz;
+  vec3 toCam = cameraPos - world;
+  vec2 muv = (world.xz + normalize(toCam.xz + 1e-5) * 0.12 - boundsMin) / boundsSize;
+  float inside = step(0.0, muv.x) * step(0.0, muv.y) * step(muv.x, 1.0) * step(muv.y, 1.0);
+  vec4 vis = texture2D(tVision, muv) * inside;
+  float light = clamp(texture2D(tLight, muv).r + globalLight, 0.0, 1.0);
+  float see = max(max(clamp(vis.r * light, 0.0, 1.0), clamp(vis.g, 0.0, 1.0)), clamp(vis.b, 0.0, 1.0));
+  float expl = texture2D(tExplored, muv).r * inside;
+  float r = (1.0 - see) * (1.0 - 0.3 * expl) * amount * maxPx;
+  if (r < 0.5) { gl_FragColor = src; return; }
+  float rot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  vec3 acc = src.rgb; float wsum = 1.0;
+  for (int i = 0; i < 16; i++) {
+    float fi = float(i) + 0.5;
+    float a = fi * 2.39996323 + rot;
+    vec2 o = vec2(cos(a), sin(a)) * (sqrt(fi / 16.0) * r) / resolution;
+    acc += texture2D(tDiffuse, vUv + o).rgb; wsum += 1.0;
+  }
+  gl_FragColor = vec4(acc / wsum, src.a);
+}`;
 
 export class PostFX {
   constructor(renderer, scene, camera, settings) {
@@ -549,8 +661,59 @@ export class PostFX {
     gu.impactColor.value = new THREE.Vector3(1, 1, 1);
     this.composer.addPass(this.gradePass);
     this.setGrade(this._grade || {});
-    this.volPass = null; this.dofPass = null;
+    this.volPass = null; this.dofPass = null; this.peepPass = null; this.fowBlurPass = null;
     this.applyExtras();
+  }
+
+  /**
+   * V8 (2.4g): passe do olho mágico — criado junto com os extras (build() refaz tudo quando os gráficos mudam), DESLIGADO e
+   * depois da gradação (a lente age sobre a imagem já em sRGB). precompilePeephole() compila o programa no ócio.
+   */
+  _ensurePeephole() {
+    if (this.peepPass || !this.composer) return;
+    const mat = new THREE.RawShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, aspect: { value: 1.78 }, amount: { value: 0 }, time: { value: 0 } },
+      vertexShader: PEEP_VERT, fragmentShader: PEEP_FRAG, depthTest: false, depthWrite: false,
+    });
+    const pass = new ShaderPass(mat);
+    pass.enabled = false;
+    this.peepPass = pass;
+    this.composer.addPass(pass);
+    const idle = globalThis.requestIdleCallback || (fn => setTimeout(fn, 1500));
+    idle(() => this.precompilePeephole(), { timeout: 6000 });
+  }
+  /**
+   * Compila no ócio TUDO que o olho mágico faz o pipeline usar: o programa da lente e a variante do GradeShader que passa a
+   * desenhar num alvo (quando a lente vira o último passe, o grade deixa de ir à tela). Sem desenhar nada: só renderer.compile
+   * com cada alvo (tela / alvo interno) — a chave do programa depende do alvo atual, então se compila nos dois.
+   */
+  precompilePeephole() {
+    const pass = this.peepPass;
+    if (!pass || pass._ready) return;
+    const r = this.renderer, prev = r.getRenderTarget();
+    // mesma geometria/câmera do FullScreenQuad (só position+uv): a chave do programa depende dos atributos da malha
+    const rt = new THREE.WebGLRenderTarget(2, 2), geo = new THREE.BufferGeometry(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+    try {
+      for (const mat of [pass.material, this.gradePass?.material]) {
+        if (!mat) continue;
+        const m = new THREE.Mesh(geo, mat); // como o FullScreenQuad: a própria malha é a "cena"
+        m.frustumCulled = false;
+        for (const tgt of [null, rt]) { r.setRenderTarget(tgt); r.compile(m, cam); }
+      }
+      pass._ready = true;
+    } catch (err) { console.warn('[olho mágico] pré-compilação falhou', err); }
+    finally { r.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
+  }
+  /** v (0..1): intensidade da lente; 0 desliga o passe (nada é desenhado). */
+  setPeephole(v) {
+    if (!this.peepPass) this._ensurePeephole();
+    const p = this.peepPass;
+    if (!p) return;
+    if (v > 0.001 && !p._ready) this.precompilePeephole();
+    p.uniforms.amount.value = Math.max(0, Math.min(1, v));
+    p.enabled = v > 0.001;
   }
 
   /**
@@ -576,6 +739,58 @@ export class PostFX {
       this._prepPass(this.dofPass);
     } else if (!s.dof && this.dofPass) { this._drop(this.dofPass); this.dofPass = null; }
     this.dofPass?.setParams(s.dofStrength ?? 0.45, s.dofRange ?? 0.35);
+    this._ensurePeephole(); // V8 (2.4g)
+    this._ensureFowBlur(); // V8 (3.2)
+  }
+
+  /**
+   * V8 (3.2): passe de desfoque da névoa — criado DESLIGADO logo depois da atmosfera, compartilhando os uniforms de máscara/profundidade
+   * dela (mesmos objetos: atualizam sozinhos). Pré-compila no ócio; sem estar pronto, o estilo "desfoque" cai no tático.
+   */
+  _ensureFowBlur() {
+    if (this.fowBlurPass || !this.composer || !this.atmosphere) return;
+    const au = this.atmosphere.uniforms;
+    const mat = new THREE.RawShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null }, tDepth: au.tDepth, tVision: au.tVision, tLight: au.tLight, tExplored: au.tExplored,
+        projInv: au.projInv, camWorld: au.camWorld, cameraPos: au.cameraPos, boundsMin: au.boundsMin, boundsSize: au.boundsSize,
+        globalLight: au.globalLight, resolution: au.resolution, amount: { value: 0 }, maxPx: { value: 14 },
+      },
+      vertexShader: PEEP_VERT, fragmentShader: FOWB_FRAG, depthTest: false, depthWrite: false,
+    });
+    const pass = new ShaderPass(mat);
+    pass.enabled = false;
+    this.fowBlurPass = pass;
+    this.composer.insertPass(pass, this.composer.passes.indexOf(this.atmosphere) + 1);
+    const idle = globalThis.requestIdleCallback || (fn => setTimeout(fn, 1500));
+    idle(() => this.precompileFowBlur(), { timeout: 6000 });
+  }
+  /** Compila o programa do desfoque nas duas chaves (tela / alvo interno), como a lente do olho mágico (sem desenhar nada). */
+  precompileFowBlur() {
+    const pass = this.fowBlurPass;
+    if (!pass || pass._ready) return;
+    const r = this.renderer, prev = r.getRenderTarget();
+    const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }), geo = new THREE.BufferGeometry(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+    try {
+      const m = new THREE.Mesh(geo, pass.material);
+      m.frustumCulled = false;
+      for (const tgt of [null, rt]) { r.setRenderTarget(tgt); r.compile(m, cam); }
+      pass._ready = true;
+    } catch (err) { console.warn('[névoa] pré-compilação do desfoque falhou', err); }
+    finally { r.setRenderTarget(prev); rt.dispose(); geo.dispose(); }
+  }
+  /** amount 0..1 (0 desliga o passe). Devolve true se o passe está pronto (pré-compilado); falso = o chamador usa o estilo tático. */
+  setFowBlur(amount) {
+    const p = this.fowBlurPass;
+    if (!p) return false;
+    if (amount <= 0.001) { if (p.enabled) p.enabled = false; return !!p._ready; }
+    if (!p._ready) { this.precompileFowBlur(); if (!p._ready) return false; }
+    p.uniforms.amount.value = Math.min(1, amount);
+    p.uniforms.maxPx.value = Math.max(6, (this._size?.[1] || 1080) * 0.013);
+    p.enabled = true;
+    return true;
   }
 
   /**
@@ -725,6 +940,7 @@ export class PostFX {
     this.gtaoPass?.setSceneDepth?.(this.depthTexture, !!this.ssrPass?.enabled);
     if (this.volPass) { this.volPass.shared.tDepth.value = u.tDepth.value; this.volPass.shared.uTime.value = elapsed; }
     if (this.dofPass) this.dofPass.common.tDepth.value = u.tDepth.value;
+    if (this.peepPass?.enabled) { this.peepPass.uniforms.aspect.value = (this._size?.[0] || 16) / (this._size?.[1] || 9); this.peepPass.uniforms.time.value = elapsed; }
     try { this.composer.render(dt); }
     finally { if (this._gbufEarly) { this._gbufEarly = false; this.gtaoPass._renderGBuffer = true; } }
   }

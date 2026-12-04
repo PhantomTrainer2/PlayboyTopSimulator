@@ -479,15 +479,37 @@ export function createInventoryUI(app) {
   // ---------------------------------------------------------------- soltar item no mapa
   const canvas = app.engine?.canvas;
   if (canvas) {
-    canvas.addEventListener('dragover', ev => { if (dragInfo) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; } });
+    const HELD_MIME = 'application/x-vtt-held'; // V8 (2.4c): o item da MÃO (mods/stow.js) também pode ser arrastado sobre objetos
+    canvas.addEventListener('dragover', ev => { if (dragInfo || ev.dataTransfer?.types?.includes?.(HELD_MIME)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; } });
     canvas.addEventListener('drop', ev => {
-      const d = dragInfo;
-      if (!d) return;
+      let d = dragInfo;
+      let fromHand = false;
+      if (!d) {
+        const tid = ev.dataTransfer?.getData?.(HELD_MIME);
+        const tk = tid && st.entity(tid);
+        if (!tk?.held?.item) return;
+        d = { ref: tid, itemId: 'held', qty: 1 };
+        fromHand = true;
+      }
       dragInfo = null;
       ev.preventDefault();
       let hit = null;
       try { hit = app.scenes.pick(app.interaction.ndc(ev)); } catch { }
       const t = hit?.entity;
+      // V8 (2.4c): alvos registrados (chave → porta, tábuas → porta/janela, fusível → gerador, controle → ar-condicionado…)
+      if (inv.dropTargets?.length) {
+        const item = fromHand ? st.entity(d.ref)?.held?.item : (inv.get(d.ref)?.items || []).find(x => x.id === d.itemId);
+        const fromEnt = !isActorRef(d.ref) ? st.entity(d.ref) : null;
+        const actTok = fromHand ? fromEnt : fromEnt?.kind === 'token' ? fromEnt : inv.actingToken(d.ref);
+        let point = null;
+        try { point = app._dropPoint?.(ev) || null; } catch { }
+        if (item) {
+          for (const fn of inv.dropTargets) {
+            try { if (fn(item, t || null, { app, ref: d.ref, itemId: d.itemId, qty: d.qty, held: fromHand, token: actTok, hit, point, ev })) return; } catch (err) { console.warn('[inventário] alvo de soltar', err); }
+          }
+        }
+      }
+      if (fromHand) return; // o que está na mão só tem os alvos acima (guardar é pela mochila)
       if (t && t.id !== d.ref && (inv.isContainer(t) || t.kind === 'token')) {
         moveItem(d.ref, t.id, d.itemId, d.qty, { as: inv.actingToken(t.id)?.id });
         return;

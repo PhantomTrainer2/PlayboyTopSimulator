@@ -44,7 +44,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   out.afterB = await ev(pp, `const st = window.vtt.store; const t = st.entity('${tok}'); return { left: [${JSON.stringify(c1)}, ${JSON.stringify(c2)}, ${JSON.stringify(c3)}].filter(id => st.entity(id)).length, items: (t.inventory?.items || []).map(i => i.name + '×' + i.qty + (i.weight ? ' ' + i.weight + 'kg' : '')), held: t.held?.name || null };`);
   out.toastB = await toasts();
   // 3) E pega na mão → etiqueta; abre a mochila; arrasta a etiqueta para dentro
-  await pp.keyboard.press('KeyE');
+  await pp.keyboard.press('KeyF');
   await pp.waitForTimeout(1600);
   out.held = await ev(pp, `const t = window.vtt.store.entity('${tok}'); const c = document.querySelector('.stow-chip'); return { held: t.held?.name || null, chip: c && c.style.display !== 'none' ? c.textContent : null };`);
   await pp.screenshot({ path: `${outDir}/v6c-stow-chip.png` });

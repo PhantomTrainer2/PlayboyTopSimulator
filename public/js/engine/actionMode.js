@@ -10,6 +10,8 @@ import { resolveWeapon, getDamageType, playWeaponSound, findAmmo, consumeAmmo, r
 import { playTokenAnimation, animDuration, CONTACT, DOWN_CONDITIONS } from './tokenAnimator.js';
 import { accuracySpread, blastOf } from '../destruction/rules.js';
 import { throwOrdnance, throwVelocity } from '../destruction/ordnance.js';
+import { FOLLOW_PITCH } from './cameras.js';
+import { freeRule, toastFreeOff, rollToHit, rangeGate } from './combatRules.js'; // V8 (2.1a/2.1c)
 
 const UNARMED = { id: 'unarmed', name: 'Desarmado', kind: 'melee', base: 'adaga', damage: '1d3', damageType: 'contundente', range: 1.4, arc: 90, attacks: ['slash'], fx: { sound: 'whoosh' } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -185,6 +187,9 @@ async function rollDamage(app, formula, token, visible, flavor) {
   }
 }
 
+/** V8 (2.1d): morto, ou Caído (vivo) para quem não é o mestre — não ataca, não recarrega, não entra no modo ação. */
+const noAct = (app, e) => !!e && (app.scenes.isDead?.(e) || (!app.store.isGM && app.scenes.isDown?.(e)));
+
 /** V5 (37): token morto não ataca nem usa armas, sob nenhuma circunstância (o servidor também recusa). */
 function deadWeapon(app, token) {
   const msg = token && (app.deadGate?.(token, { weapon: true }) || (app.scenes.isDead?.(token) ? '☠️ Morto não ataca nem usa armas.' : null));
@@ -277,6 +282,8 @@ export async function meleeStrike(app, tokenId, opts = {}) {
   if (!view) return null;
   const token = view.e;
   if (deadWeapon(app, token)) return null;
+  const rule = freeRule(app, tokenId, opts); // V8 (2.1c): ação livre desligada → nenhum golpe causa dano
+  if (rule === 'block') { toastFreeOff(app); return null; }
   const def0 = opts.def || tokenWeapon(app, token) || UNARMED;
   const def = opts.damageType ? { ...def0, damageType: opts.damageType } : def0;
   const eq = token.equipped || {};
@@ -289,6 +296,8 @@ export async function meleeStrike(app, tokenId, opts = {}) {
   const dir = (opts.dir || new THREE.Vector3(Math.cos(f), 0, Math.sin(f))).clone().setY(0).normalize();
   let hit = opts.targetHit || meleeTarget(app, view, dir, def.range || 1.8, def.arc || 100);
   if (!hit) { const w = windowInReach(app, view, dir, def.range || 1.8); if (w) hit = { kind: 'window', id: w.id, point: w.point, distance: w.distance }; }
+  // V8 (2.1a): alvo token dado de fora (menu/diálogo) além do alcance → aviso e nenhum dado
+  if (opts.targetHit?.kind === 'token') { const far = rangeGate(app, tokenId, opts.targetHit.id, def.range || 1.4, { slack: 0.6 }); if (far) { app.toast(far, 'error'); return null; } }
   const animName = style === 'thrust' ? 'attack-thrust' : style === 'overhead' ? 'attack-overhead' : 'attack-slash';
   const targetPoint = hit?.point ? hit.point.toArray() : view.displayPos.clone().addScaledVector(dir, 1.2).toArray();
   playTokenAnimation(app, tokenId, animName, hit?.kind === 'token' ? { targetId: hit.id } : { targetPoint });
@@ -296,8 +305,17 @@ export async function meleeStrike(app, tokenId, opts = {}) {
   app.playFx({ type: 'weapon', act: 'swing', tokenId, style, dur, sound: def.fx?.sound || 'sword', trail: def.fx?.trail || '#ffffff', ink: inkOf(def), targetPoint, contact: CONTACT[animName] * dur });
   await sleep(CONTACT[animName] * dur * 1000);
   if (!hit) return { hit: null };
+  // V8 (2.1c): ação livre ligada → d20 + ataque contra a CA (estrutura = acerto automático); só se acertar rola o dano
+  let d20 = null;
+  if (rule === 'roll') {
+    d20 = await rollToHit(app, token, hit, { melee: true });
+    if (!d20.hit) {
+      if (hit.kind === 'token') playTokenAnimation(app, hit.id, 'dodge', { targetId: tokenId });
+      return { hit, damage: 0, missed: true };
+    }
+  }
   const roll = await rollDamage(app, opts.formula || def.damage, token, !!opts.visibleRoll, `${def.name} — dano`);
-  await applyHit(app, token, def, hit, { amount: roll.total, crit: roll.crit, forceKill: opts.forceKill, forceBreak: opts.forceBreak, heavy: style === 'overhead', style });
+  await applyHit(app, token, def, hit, { amount: roll.total, crit: roll.crit || !!d20?.crit, forceKill: opts.forceKill, forceBreak: opts.forceBreak, heavy: style === 'overhead', style });
   // desgaste da arma branca
   if (def.durability && typeof eq.durability === 'number' && def.id !== 'unarmed' && def.id === eq.weaponId) {
     const nd = Math.max(0, eq.durability - (def.durability.perHit || 1));
@@ -316,6 +334,8 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
   if (deadWeapon(app, token)) return null;
   const def0 = opts.def || tokenWeapon(app, token);
   if (!def0 || def0.kind === 'melee') return meleeStrike(app, tokenId, opts);
+  const rule = freeRule(app, tokenId, opts); // V8 (2.1c)
+  if (rule === 'block') { toastFreeOff(app); return null; }
   if (def0.kind === 'throwable' || def0.kind === 'launcher') return fireOrdnance(app, tokenId, aimPoint, { ...opts, def: def0 });
   const def = opts.damageType ? { ...def0, damageType: opts.damageType } : def0;
   const borrowed = !!opts.def && opts.def.id !== eq0(token).weaponId;
@@ -328,6 +348,8 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
     app.arms?.action?.tryAutoReload(tokenId);
     return null;
   }
+  // V8 (2.1a): alvo token dado de fora (menu/diálogo) além do alcance da arma → aviso e nenhum dado
+  if (opts.targetHit?.kind === 'token' && def.kind !== 'magic') { const far = rangeGate(app, tokenId, opts.targetHit.id, def.range || 40, { slack: 0.6 }); if (far) { app.toast(far, 'error'); return null; } }
   const atk = app.arms?.attachments;
   const origin = atk?.muzzleWorld(tokenId) || chest(view);
   const base = aimPoint.clone().sub(origin);
@@ -339,16 +361,24 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
   const accMul = accuracySpread(acc) * (1 + (app.arms?.action?.tokenId === tokenId ? app.arms.action.spreadBloom * 0.8 : 0));
   const spread = THREE.MathUtils.degToRad((def.spread || 0) * accMul);
   let targetHit = opts.targetHit || null;
+  const rolled = new Set(); // V8 (2.1c): alvos que já tiveram o d20 (o mesmo alvo não rola de novo depois do raio)
   if (targetHit && def.kind !== 'magic') {
     const dist = targetHit.distance ?? origin.distanceTo(targetHit.point);
     const chance = Math.max(0.05, Math.min(0.97, 0.3 + acc * 0.065 - (dist / Math.max(5, def.range || 40)) * 0.35 + (opts.aimed ? 0.1 : 0)));
-    if (Math.random() > chance) {
+    let missed;
+    if (rule === 'roll') {
+      // ação livre: o d20 substitui o sorteio da chance — a penalidade de distância (e a precisão do token) viram modificador do d20
+      const d20 = await rollToHit(app, token, targetHit, { melee: false, mod: -Math.floor((dist / Math.max(5, def.range || 40)) * 7) + (opts.aimed ? 2 : 0) + Math.round((acc - 5) * 0.65) });
+      missed = !d20.hit;
+      if (d20.hit) rolled.add(targetHit.kind + ':' + targetHit.id);
+    } else missed = Math.random() > chance;
+    if (missed) {
       // errou: o tiro passa ao lado do alvo (pode acertar outra coisa)
       const side = new THREE.Vector3().crossVectors(base, new THREE.Vector3(0, 1, 0)).normalize();
       const miss = targetHit.point.clone().addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.8)).add(new THREE.Vector3(0, (Math.random() - 0.3) * 0.6, 0));
       base.copy(miss.sub(origin).normalize());
       targetHit = null;
-      if (opts.visibleRoll) app.toast(`💨 ${token.name} errou o disparo (chance ${Math.round(chance * 100)}%).`, 'info');
+      if (opts.visibleRoll && rule !== 'roll') app.toast(`💨 ${token.name} errou o disparo (chance ${Math.round(chance * 100)}%).`, 'info');
     }
   }
   const results = [];
@@ -385,12 +415,21 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
     if (!groups.has(key)) groups.set(key, { hit: r, n: 0 });
     groups.get(key).n++;
   }
-  const anyDamage = [...groups.values()].some(g => g.hit.kind !== 'ground');
+  // V8 (2.1c): ação livre — um d20 por alvo atingido (não por projétil de chumbo); errou = sem dano naquele alvo
+  if (rule === 'roll') {
+    for (const [key, g] of groups) {
+      if (g.hit.kind === 'ground' || rolled.has(key)) continue;
+      const d20 = await rollToHit(app, token, g.hit, { melee: false, mod: -Math.floor(((g.hit.distance || 0) / Math.max(5, def.range || 40)) * 7) + (opts.aimed ? 2 : 0) });
+      if (!d20.hit) g.miss = true; else g.crit = !!d20.crit;
+    }
+  }
+  const anyDamage = [...groups.values()].some(g => g.hit.kind !== 'ground' && !g.miss);
   const roll = anyDamage ? await rollDamage(app, opts.formula || def.damage, token, !!opts.visibleRoll, `${def.name} — dano`) : { total: 0, crit: false };
   const maxDist = Math.max(...results.map(r => r.distance || 0), 1);
   await sleep(Math.min(600, (maxDist / (def.kind === 'firearm' ? 300 : 18)) * 1000) + travel * 0.1);
   for (const g of groups.values()) {
-    await applyHit(app, token, def, g.hit, { amount: roll.total, crit: roll.crit, forceKill: opts.forceKill && g.hit.kind === 'token', forceBreak: opts.forceBreak, share: g.n / pellets });
+    if (g.miss) continue; // errou no d20 (ação livre)
+    await applyHit(app, token, def, g.hit, { amount: roll.total, crit: roll.crit || !!g.crit, forceKill: opts.forceKill && g.hit.kind === 'token', forceBreak: opts.forceBreak, share: g.n / pellets });
   }
   if (def.kind === 'bow' && def.magazine && !borrowed) app.arms?.action?.tryAutoReload(tokenId);
   return { results, damage: roll.total };
@@ -405,6 +444,7 @@ export async function fireOrdnance(app, tokenId, aimPoint, opts = {}) {
   if (deadWeapon(app, token)) return null;
   const def = opts.def || tokenWeapon(app, token);
   if (!def) return null;
+  if (freeRule(app, tokenId, opts) === 'block') { toastFreeOff(app); return null; } // V8 (2.1c): sem dano em ninguém nem no cenário
   const eq = token.equipped || {};
   const borrowed = !!opts.def && opts.def.id !== eq.weaponId;
   const gate = app.arms?.ignoreGate ? { ok: true } : (app.combatGate?.(tokenId) || { ok: true });
@@ -460,7 +500,7 @@ export function detonateCharges(app, tokenId) {
 export async function reloadWeapon(app, tokenId) {
   const view = app.scenes.view(tokenId);
   const token = view?.e;
-  if (token && app.scenes.isDead?.(token)) return false; // morto não recarrega
+  if (token && noAct(app, token)) return false; // morto (ou Caído, V8 2.1d) não recarrega
   const def = tokenWeapon(app, token);
   if (!def?.magazine) return false;
   const eq = token.equipped;
@@ -576,7 +616,7 @@ export class ActionMode {
     const def = t && tokenWeapon(this.app, t);
     const eq = t?.equipped || {};
     const reserve = def?.magazine ? reserveCount(this.app, t, def) : null;
-    const key = JSON.stringify([t?.id, def?.id, def?.name, eq, reserve, this.active, this.style, [...this.reloading]]);
+    const key = JSON.stringify([t?.id, def?.id, def?.name, eq, reserve, this.active, this.style, [...this.reloading], ['act.mode', 'act.draw', 'act.reload', 'act.style', 'act.detonate'].map(k => this._keyLabel(k))]);
     if (key === this._barKey) return;
     this._barKey = key;
     clear(this.bar);
@@ -592,12 +632,13 @@ export class ActionMode {
       const pct = Math.max(0, Math.min(100, ((eq.durability ?? def.durability.max) / def.durability.max) * 100));
       this.bar.append(h('span.act-dur', { title: `Durabilidade ${eq.durability ?? def.durability.max}/${def.durability.max}` }, h('i', { style: { width: pct + '%' } })));
     }
+    const KL = id => this._keyLabel(id); // V8 (1.4): dicas de tecla vêm do registro (seguem as trocas feitas em Ajustes)
     this.bar.append(...[
-      h('button' + (this.active ? '.on' : ''), { title: 'Modo ação (F)', onclick: () => this.toggle(t.id) }, this.active ? '⏹ Sair (Esc)' : '⚔️ Modo ação (F)'),
-      h('button', { title: 'Sacar/guardar (Q)', onclick: () => toggleDrawn(this.app, t.id) }, eq.drawn !== false ? '🫳 Guardar (Q)' : '✋ Sacar (Q)'),
-      def.magazine ? h('button', { title: 'Recarregar (R)', onclick: () => this.reload(t.id) }, '🔄 Recarregar (R)') : null,
-      h('button', { title: 'Alternar 3ª pessoa / mira livre (Z)', onclick: () => this.switchStyle(t.id) }, this.style === 'tps' ? '🎯 Mira livre (Z)' : '🎥 3ª pessoa (Z)'),
-      def.base === 'c4' || blastOf(def)?.remote ? h('button', { title: 'Detonar as cargas plantadas (X)', onclick: () => detonateCharges(this.app, t.id) }, '💥 Detonar (X)') : null,
+      h('button' + (this.active ? '.on' : ''), { title: `Modo ação (${KL('act.mode')})`, onclick: () => this.toggle(t.id) }, this.active ? '⏹ Sair (Esc)' : `⚔️ Modo ação (${KL('act.mode')})`),
+      h('button', { title: `Sacar/guardar (${KL('act.draw')})`, onclick: () => toggleDrawn(this.app, t.id) }, eq.drawn !== false ? `🫳 Guardar (${KL('act.draw')})` : `✋ Sacar (${KL('act.draw')})`),
+      def.magazine ? h('button', { title: `Recarregar (${KL('act.reload')})`, onclick: () => this.reload(t.id) }, `🔄 Recarregar (${KL('act.reload')})`) : null,
+      h('button', { title: `Alternar 3ª pessoa / mira livre (${KL('act.style')})`, onclick: () => this.switchStyle(t.id) }, this.style === 'tps' ? `🎯 Mira livre (${KL('act.style')})` : `🎥 3ª pessoa (${KL('act.style')})`),
+      def.base === 'c4' || blastOf(def)?.remote ? h('button', { title: `Detonar as cargas plantadas (${KL('act.detonate')})`, onclick: () => detonateCharges(this.app, t.id) }, `💥 Detonar (${KL('act.detonate')})`) : null,
     ].filter(Boolean));
   }
 
@@ -634,31 +675,41 @@ export class ActionMode {
   _bind() {
     const canvas = () => this.app.engine.canvas;
     const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
+    // V8 (1.4): Esc é tecla FIXA; as demais vêm do registro único de teclas (act.mode / act.draw / act.reload / act.style / act.detonate)
     window.addEventListener('keydown', ev => {
       if (typing() || !this.app.store?.state || this.app.store.isSpectator) return;
-      const k = ev.code;
-      if (k === 'KeyF' && !ev.ctrlKey && !ev.altKey) {
-        const t = this.barToken();
-        if (t) { ev.preventDefault(); this.toggle(t.id); }
-        return;
-      }
-      if (!this.active) {
-        if (k === 'KeyQ' && this.barToken() && this.app.cameras.mode !== 'orbit' && this.app.cameras.mode !== 'iso') toggleDrawn(this.app, this.barToken().id);
-        return;
-      }
-      if (k === 'Escape') { this.exit(); return; }
-      if (k === 'KeyR') { ev.stopPropagation(); this.reload(this.tokenId); }
-      if (k === 'KeyQ') { toggleDrawn(this.app, this.tokenId); }
-      if (k === 'KeyZ') { this.switchStyle(this.tokenId); }
-      if (k === 'KeyX') { detonateCharges(this.app, this.tokenId); }
+      if (this.active && ev.code === 'Escape') this.exit();
     }, true);
+    const K = this.app.keys;
+    const ok = () => !typing() && !!this.app.store?.state && !this.app.store.isSpectator;
+    K?.on('act.mode', () => {
+      if (!ok()) return false;
+      const t = this.barToken();
+      if (!t) return false;
+      this.toggle(t.id);
+      return true;
+    });
+    K?.on('act.draw', () => {
+      if (!ok()) return false;
+      if (!this.active) {
+        const t = this.barToken();
+        if (!t || this.app.cameras.mode === 'orbit' || this.app.cameras.mode === 'iso') return false;
+        toggleDrawn(this.app, t.id);
+        return true;
+      }
+      toggleDrawn(this.app, this.tokenId);
+      return true;
+    });
+    K?.on('act.reload', () => { if (!ok() || !this.active) return false; this.reload(this.tokenId); return true; });
+    K?.on('act.style', () => { if (!ok() || !this.active) return false; this.switchStyle(this.tokenId); return true; });
+    K?.on('act.detonate', () => { if (!ok() || !this.active) return false; detonateCharges(this.app, this.tokenId); return true; });
     window.addEventListener('mousedown', ev => {
       if (!this.active || ev.target !== canvas()) return;
       if (ev.button === 0) { this.firing = true; this._attackOnce(); }
       if (ev.button === 2 && this.style === 'tps') this.aiming = true;
     }, true);
     window.addEventListener('mouseup', ev => {
-      if (ev.button === 0) this.firing = false;
+      if (ev.button === 0) { this.firing = false; this._burst = null; }
       if (ev.button === 2) this.aiming = false;
     });
     window.addEventListener('mousemove', ev => {
@@ -667,7 +718,7 @@ export class ActionMode {
         const cam = this.app.cameras;
         const sens = this.aiming ? 0.0012 : 0.0024;
         cam.followYaw -= ev.movementX * sens;
-        cam.followPitch = Math.max(-0.45, Math.min(1.1, cam.followPitch + ev.movementY * sens * 0.8));
+        cam.followPitch = Math.max(FOLLOW_PITCH.min, Math.min(FOLLOW_PITCH.max, cam.followPitch + ev.movementY * sens * 0.8)); // V8 (1.6b): pitch quase vertical
       } else if (this.style === 'aim') {
         const r = canvas().getBoundingClientRect();
         this.mouseNdc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
@@ -678,6 +729,14 @@ export class ActionMode {
       if (this.active && this.style === 'tps' && document.pointerLockElement !== canvas()) this.exit();
     });
     canvas()?.addEventListener?.('contextmenu', ev => { if (this.active) ev.preventDefault(); });
+  }
+
+  /** V8 (1.6a): solta o gatilho/mira (janela sem foco, aba oculta, pointercancel, veículo) — o mouseup nunca chegaria. */
+  resetInput() {
+    this.firing = false;
+    this._burst = null;
+    this.aiming = false;
+    this._mouseClient = null;
   }
 
   toggle(tokenId) { if (this.active) this.exit(); else this.enter(tokenId); }
@@ -706,6 +765,9 @@ export class ActionMode {
     if (v?.drawPlate) { v._plateKey = ''; v.drawPlate(); }
   }
 
+  /** V8 (1.4): nome da tecla atual de uma ação (registro único em engine/keys.js). */
+  _keyLabel(id) { return this.app.keys?.label(id) || '—'; }
+
   _applyStyle(view) {
     const app = this.app;
     const cam = app.cameras;
@@ -715,13 +777,13 @@ export class ActionMode {
       cam.setMode('follow', { view });
       cam.followDist = Math.min(cam.followDist, 3.4);
       app.engine.canvas.requestPointerLock?.()?.catch?.(() => { });
-      this.hint.textContent = 'MODO AÇÃO · mouse mira · botão esq. ataca · botão dir. mira · R recarrega · Q guarda · Z mira livre · Esc sai';
+      this.hint.textContent = `MODO AÇÃO · mouse mira · botão esq. ataca · botão dir. mira · ${this._keyLabel('act.reload')} recarrega · ${this._keyLabel('act.draw')} guarda · ${this._keyLabel('act.style')} mira livre · Esc sai`;
     } else {
       if (document.pointerLockElement) document.exitPointerLock();
       cam.setMode('orbit');
       cam.keysBlocked = true; // WASD move o token, não a câmera
       cam.focusOn(view.displayPos);
-      this.hint.textContent = 'MIRA LIVRE · aponte com o mouse · botão esq. ataca/atira · WASD move · R recarrega · Z 3ª pessoa · Esc sai';
+      this.hint.textContent = `MIRA LIVRE · aponte com o mouse · botão esq. ataca/atira · WASD move · ${this._keyLabel('act.reload')} recarrega · ${this._keyLabel('act.style')} 3ª pessoa · Esc sai`;
     }
     this.hint.classList.add('show');
     this.xhair.classList.add('show');
@@ -810,7 +872,7 @@ export class ActionMode {
     const app = this.app;
     const view = app.scenes.view(this.tokenId);
     if (!view) return this.exit();
-    if (app.scenes.isDead?.(view.e)) { deadWeapon(app, view.e); return this.exit(); } // morreu no modo ação
+    if (noAct(app, view.e)) { deadWeapon(app, view.e); return this.exit(); } // morreu (ou caiu, V8 2.1d) no modo ação
     return this.attackWith(this.tokenId, null, { aimed: this.aiming });
   }
 
@@ -822,7 +884,7 @@ export class ActionMode {
     const app = this.app;
     const view = app.scenes.view(tokenId);
     if (!view) return null;
-    if (app.scenes.isDead?.(view.e)) { deadWeapon(app, view.e); return null; }
+    if (noAct(app, view.e)) { deadWeapon(app, view.e); return null; }
     const def = tokenWeapon(app, view.e);
     if (!def) return null;
     if (view.e.equipped?.drawn === false) { await toggleDrawn(app, view.e.id); return null; }
@@ -832,6 +894,14 @@ export class ActionMode {
     if (this.reloading.has(view.e.id)) return null;
     this.lastShot = now;
     this.lastAttackT = now;
+    // V8 (2.1b): em combate tático (restringir ligado) cada ataque gasta a ação do turno — arma automática: um gatilho pressionado = 1 ação
+    const dry = def.magazine && !((view.e.equipped?.ammo ?? 0) > 0); // pente vazio só "clica": não custa a ação
+    if (!dry && !(def.automatic && this.firing && this._burst === view.e.id)) {
+      if (def.automatic && this.firing) this._burst = view.e.id; // marcado antes da espera: os próximos quadros do mesmo gatilho não pagam de novo
+      const spent = await app.combatSpend(view.e.id, 'action');
+      if (!spent.ok) { this._burst = null; this.firing = false; app.toast(spent.reason, 'error'); return null; }
+    }
+    app.strikeStamina?.(view.e.id); // V8 (2.1e): atacar escalando gasta fôlego (0,25 por golpe); em 0 solta da parede
     aim ||= this.aimPoint(view);
     this._faceTowards(view, aim);
     if (def.kind === 'melee') {

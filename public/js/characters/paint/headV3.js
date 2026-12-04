@@ -11,9 +11,9 @@ const NL = 26; // níveis do perfil denso (suavidade)
 
 // Formas de rosto: multiplicadores de mandíbula, queixo, maçã e altura (y).
 const SHAPE_V3 = {
-  oval: {}, round: { cheek: 1.06, y: 0.97 }, square: { jaw: 1.14, chin: 1.1 }, heart: { jaw: 0.88, chin: 0.88, cheek: 1.05 },
-  long: { y: 1.1 }, diamond: { cheek: 1.12, jaw: 0.86, chin: 0.9 }, triangle: { jaw: 1.22, cheek: 0.92 },
-  pear: { jaw: 1.2, cheek: 0.9, chin: 1.05 }, vshape: { jaw: 0.84, chin: 0.8, cheek: 1.02 },
+  oval: {}, round: { cheek: 1.018, y: 0.991 }, square: { jaw: 1.042, chin: 1.03 }, heart: { jaw: 0.964, chin: 0.964, cheek: 1.015 },
+  long: { y: 1.03 }, diamond: { cheek: 1.036, jaw: 0.958, chin: 0.97 }, triangle: { jaw: 1.066, cheek: 0.976 },
+  pear: { jaw: 1.06, cheek: 0.97, chin: 1.015 }, vshape: { jaw: 0.952, chin: 0.94, cheek: 1.006 },
 };
 // Olhos: abertura (open), tamanho (r), inclinação extra (tilt), pálpebra caída (hood), pálpebra achatada (flat), fundo (inset).
 const EYE_V3 = {

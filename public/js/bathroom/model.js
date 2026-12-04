@@ -118,6 +118,36 @@ export const isShower = e => e?.kind === 'prop' && (prim(e) === 'shower' || RX_S
 export const isTub = e => e?.kind === 'prop' && (prim(e) === 'bathtub' || RX_TUB.test(prim(e)));
 /** Onde banha: chuveiro ou banheira. */
 export const isWasher = e => isShower(e) || isTub(e);
+/** V8 (2.4d): pia/lavatório (para vazar quando quebra). Louça sanitária = vaso, pia. */
+const RX_SINK = /(^|-)sink(-|$)|^pia|lavat[óo]rio|wash-?basin/i;
+export const isSink = e => e?.kind === 'prop' && !isToilet(e) && (RX_SINK.test(prim(e)) || (!e.primitive?.startsWith?.('pack:') && RX_SINK.test(String(e.name || ''))) || e.bath?.sink === true);
+/** V8 (2.4d): objetos de louça/cerâmica que deixam cacos persistentes ao quebrar (vaso, pia, banheira, vasos de enfeite). */
+const RX_CERAMIC = /toilet|sink|bathtub|banheira|pottery|vase|urn|porcelain|porcelana|cer[âa]mica|ceramic|jar|jarro/i;
+export const isCeramic = e => e?.kind === 'prop' && (isToilet(e) || isSink(e) || isTub(e) || RX_CERAMIC.test(`${prim(e)} ${e.name || ''}`));
+
+/**
+ * V8 (2.4d): o TOCO DE CANO que sobra quando o vaso/pia quebra — uma só definição usada pela malha do cano (mods/leaks.js),
+ * pelo jato de água (render.js: sai da PONTA do cano) e pela inundação do servidor.
+ * Local ao objeto: base (x,y,z) e direção (dx,dy,dz); len em m. Devolve base/ponta/direção no MUNDO.
+ */
+const PIPES = {
+  toilet: { base: [0, 0, -0.1], dir: [0, 1, 0], len: 0.3, r: 0.034, flange: 0.1 },                 // cano de esgoto no chão atrás da bacia
+  sink: { base: [0, 0.55, -0.24], dir: [0, 0.22, 0.975], len: 0.2, r: 0.016, flange: 0.045 },       // cano de água saindo da parede
+  kitchen: { base: [0, 0.5, -0.25], dir: [0, 0.22, 0.975], len: 0.22, r: 0.018, flange: 0.05 },
+};
+export function pipeOf(e) {
+  const c = isToilet(e) ? PIPES.toilet : /kitchen|commercial/i.test(prim(e)) ? PIPES.kitchen : PIPES.sink;
+  const ry = Array.isArray(e.rotation) ? Number(e.rotation[1]) || 0 : 0;
+  const cs = Math.cos(ry), sn = Math.sin(ry);
+  const sc = scaleOf(e);
+  const k = (Math.abs(sc[0] || 1) + Math.abs(sc[1] || 1) + Math.abs(sc[2] || 1)) / 3;
+  const dl = Math.hypot(...c.dir) || 1;
+  const dx = c.dir[0] / dl, dy = c.dir[1] / dl, dz = c.dir[2] / dl;
+  const dir = [dx * cs + dz * sn, dy, -dx * sn + dz * cs];
+  const base = propPoint(e, c.base[0], c.base[1], c.base[2]);
+  const len = c.len * k;
+  return { kind: c === PIPES.toilet ? 'floor' : 'wall', base, dir, len, r: c.r * k, flange: c.flange * k, local: c, tip: [base[0] + dir[0] * len, base[1] + dir[1] * len, base[2] + dir[2] * len] };
+}
 
 /** Escala e giro de um objeto (rotation[1] em rad). */
 const scaleOf = e => (Array.isArray(e.scale) ? e.scale : [1, 1, 1]);

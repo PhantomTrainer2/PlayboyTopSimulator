@@ -12,6 +12,10 @@ export const AIM_TORSO = [-70, -45, -22, 0, 22, 45, 70].map(d => d * Math.PI / 1
 export const AIM_PITCH = [-60, -40, -20, 0, 20, 40, 60].map(d => d * Math.PI / 180);
 export const AIM_LEGS = [-60, -30, 0, 30, 60].map(d => d * Math.PI / 180);
 const CH = 'abcdefg';
+// V8 (2.1h): olhar só com a CABEÇA (conversa sentado) — 9 níveis de −70° a +70° (+ = para a esquerda do personagem); código 'H' + nível + 'h'
+export const HEAD_LEVELS = [-70, -52.5, -35, -17.5, 0, 17.5, 35, 52.5, 70].map(d => d * Math.PI / 180);
+const CHH = 'abcdefghi';
+export const headCode = i => (i === 4 ? '' : 'H' + CHH[i] + 'h');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** Índice do nível mais próximo com histerese (fica no anterior até passar 60% do caminho para o vizinho). */
@@ -33,6 +37,7 @@ export function aimCode(ti, pi, li, arm, aiming) {
 }
 
 export function parseAim(code) {
+  if (code && code[0] === 'H' && code.length === 3) { const i = CHH.indexOf(code[1]); return i < 0 ? null : { torso: HEAD_LEVELS[i], pitch: 0, legs: 0, arm: '-', aim: false, headOnly: true }; } // V8 (2.1h)
   if (!code || code[0] !== 'A' || code.length < 6) return null;
   const ti = CH.indexOf(code[1]), pi = CH.indexOf(code[2]), li = CH.indexOf(code[3]);
   if (ti < 0 || pi < 0 || li < 0) return null;
@@ -60,6 +65,7 @@ const dirOf = (yaw, el) => [Math.cos(el) * Math.sin(yaw), Math.sin(el), Math.cos
 export function applyAimPose(pose, code) {
   const A = parseAim(code);
   if (!A || !pose) return pose;
+  if (A.headOnly) { pose.head = { ...(pose.head || {}), yaw: ((pose.head || {}).yaw || 0) + A.torso }; return pose; } // V8 (2.1h): só a cabeça gira
   const root = { ...(pose.root || {}) }, spine = { ...(pose.spine || {}) }, head = { ...(pose.head || {}) };
   // pernas para o lado do movimento, tronco de volta para a mira
   if (A.legs) { root.yaw = (root.yaw || 0) + A.legs; spine.yaw = (spine.yaw || 0) - A.legs; }

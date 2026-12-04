@@ -963,7 +963,7 @@ function marketPlaza(ents, ops, R, F, poly, cen, o) {
     const c = R.chance(0.7) ? F.add(x + fx * 1.4, 0, z + fz * 1.4, { role: 'customer', name: `${F.first(R.chance(0.5))} (freguês)` }) : null;
     if (v && c) F.talk([v, c]);
   }
-  for (let k = 0; k < 2; k++) { const a = R.range(0, PI * 2), x = px + Math.cos(a) * rr * 0.5, z = pz + Math.sin(a) * rr * 0.5; if (pointInPoly(x, z, poly)) cityItem(ents, o.medieval ? 'bench-wood' : 'bench-park', x, 0, z, -a, {}); }
+  for (let k = 0; k < 2; k++) { const a = R.range(0, PI * 2), x = px + Math.cos(a) * rr * 0.5, z = pz + Math.sin(a) * rr * 0.5; if (pointInPoly(x, z, poly)) cityItem(ents, o.medieval ? 'bench-wood' : 'bench-park', x, 0, z, Math.atan2(-Math.cos(a), -Math.sin(a)), {}); } // V8 (1.6h): frente (+Z) para o centro da praça (antes ficava de lado)
   if (o.lights !== false && (o.night || o.horror)) cityLight(ents, px + 1.5, 2.2, pz + 1.5, o.medieval ? { kelvin: 1900, intensity: 4, distance: 12, animation: 'flicker', name: 'Lampião' } : { name: 'Poste da praça' });
 }
 /** Cemitério pequeno (área menor que o mausoléu): cerca, fileiras de lápides, árvore morta. */

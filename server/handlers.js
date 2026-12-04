@@ -260,6 +260,53 @@ function isDeadToken(room, e) {
   return typeof cur === 'number' && cur <= 0 && (hp.max ?? hp.maximo ?? 1) > 0;
 }
 
+// ---- V8 (1.1c): condições (efeitos) são só do mestre e das regras do servidor.
+// Escritas de origem de regra que continuam passando pelo cliente do jogador (não dá para mover tudo para o servidor
+// sem reescrever actionMode/death): SÓ acrescentar uma condição de MORTE/queda (morto, inconsciente, caído…) quando
+// (a) o alvo está com PV zerado/morto (verificado aqui, ex.: golpe do modo ação que abate) ou (b) é o próprio token do
+// jogador ("Morrer"). Nunca remover nem alterar condições; qualquer outra condição aplicada por jogador (habilidade,
+// macro, botão do chat, edição na ficha) é recusada. Os módulos do servidor (fome, banheiro, itens, quedas…) usam
+// applyEntityChanges/sendActorChange direto e não passam por aqui. `playersApplyEffects` deixa de valer para condições.
+const DEATH_CONDS = new Set(['morto', 'dead', 'morte', 'inconsciente', 'morrendo', 'caido', 'caído', 'prone', 'unconscious', 'dying']);
+const fxKey = f => `${f?.id}|${f?.conditionId}|${f?.rounds ?? ''}`;
+function actorHpDead(a) {
+  const hp = a?.data?.pv ?? a?.data?.hp ?? a?.data?.vida;
+  const cur = hp && typeof hp === 'object' ? hp.value ?? hp.atual ?? hp.current : null;
+  return typeof cur === 'number' && cur <= 0 && (hp.max ?? hp.maximo ?? 1) > 0;
+}
+/**
+ * V8 (1.1c): contagem regressiva por rodada (ui/combat.js _tickEffects roda no cliente do DONO ao fim do turno): a lista nova é
+ * EXATAMENTE um tique — cada efeito com `rounds` numérico vira rounds-1 (demais campos iguais) ou some se rounds <= 1; efeitos
+ * sem `rounds` ficam intocados; nada é acrescentado. Só com combate ativo.
+ */
+function isRoundTick(oldList, nextList, room) {
+  if (!room.state.combat?.active || !Array.isArray(nextList)) return false;
+  const old = Array.isArray(oldList) ? oldList : [];
+  const want = [];
+  for (const f of old) {
+    if (typeof f?.rounds !== 'number') { want.push(f); continue; }
+    if (f.rounds - 1 > 0) want.push({ ...f, rounds: f.rounds - 1 });
+  }
+  return want.length === nextList.length && want.every((f, i) => JSON.stringify(sortKeys(f)) === JSON.stringify(sortKeys(nextList[i])));
+}
+const sortKeys = o => (o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]])) : o);
+/** Jogador só pode ACRESCENTAR condição de morte/queda (ver acima) ou fazer o tique de rodada (dono, mesmo com a ficha travada). */
+function playerEffectsOk(oldList, nextList, owns, dead, room = null, ownsRaw = owns) {
+  if (!Array.isArray(nextList)) return false;
+  const old = Array.isArray(oldList) ? oldList : [];
+  if (room && ownsRaw && isRoundTick(old, nextList, room)) return true;
+  const nextKeys = new Set(nextList.map(fxKey));
+  if (old.some(f => !nextKeys.has(fxKey(f)))) return false; // nada removido nem alterado
+  const oldKeys = new Set(old.map(fxKey));
+  const added = nextList.filter(f => !oldKeys.has(fxKey(f)));
+  if (!added.length) return true;
+  if (!(owns || dead)) return false;
+  return added.every(f => f && DEATH_CONDS.has(String(f.conditionId || '').toLowerCase()));
+}
+const isFxKey = k => k === 'effects' || k.startsWith('effects.') || k.startsWith('effects[');
+const sheetLockedOf = (room, e) => !!(e?.actorId && room.state.actors[e.actorId]?.sheetLocked);
+const NO_COND_MSG = 'Só o mestre aplica ou remove condições.';
+
 function playerMayChange(client, room, e, changes) {
   const keys = Object.keys(changes);
   const top = k => k.split('.')[0];
@@ -340,7 +387,7 @@ function sortCombat(c) {
 
 function resetTurnMovement(c) {
   const cur = c.combatants?.[c.turn];
-  if (cur) cur.moved = 0;
+  if (cur) { cur.moved = 0; cur.acted = 0; cur.bonus = 0; } // V8 (2.1b): nova vez = ação e ação bônus de volta
 }
 
 // ---------------------------------------------------------------- handlers
@@ -359,6 +406,12 @@ handlers['entity.create'] = (client, room, msg) => {
       const okTemplate = e.kind === 'template';
       const okToken = e.kind === 'token' && room.state.settings.allowPlayerTokens !== false && e.actorId && ownsActor(client, room.state.actors[e.actorId]);
       if (!okTemplate && !okToken) throw new Error('Sem permissão para criar este objeto');
+      // V8 (1.3a): jogador não cria personagens novos — só COLOCA o token da própria ficha (o "♟️ Token" da ficha / arrastar a ficha para a cena),
+      // uma vez por cena; se esta ficha já tem token NESTA cena, um segundo token só o mestre cria. Token sem ficha: só o mestre.
+      if (okToken && Object.values(scene.entities).some(t => t.kind === 'token' && t.actorId === e.actorId)) {
+        throw new Error('Só o mestre cria novos personagens/tokens — o seu já está nesta cena.');
+      }
+      if (okToken) e.effects = []; // V8 (1.1c): sem condições de nascença escolhidas pelo jogador
       if (foreignModel(room, mediaIn(raw, 'media'))) throw new Error(FOREIGN_MSG); // V7 (Z)
       e.hidden = false;
       e.ownerIds = [client.user.id];
@@ -380,6 +433,15 @@ function updateEntity(client, room, sceneId, id, changes, extra = {}) {
   if (!e) return; // pode ter sido removida
   if (!changes || typeof changes !== 'object') throw new Error('Alterações inválidas');
   delete changes.id; delete changes.kind;
+  if (!isGM(client) && e.kind === 'token') {
+    // V8 (1.1c): condições do token só pelas regras acima; ficha travada também trava os efeitos do token
+    const fxKeys = Object.keys(changes).filter(isFxKey);
+    if (fxKeys.length) {
+      const mine = ownsEntity(client, room, e);
+      const ok = fxKeys.length === 1 && fxKeys[0] === 'effects' && playerEffectsOk(e.effects, changes.effects, mine && !sheetLockedOf(room, e), isDeadToken(room, e), room, mine);
+      if (!ok) throw new Error(NO_COND_MSG);
+    }
+  }
   if (!isGM(client) && !playerMayChange(client, room, e, changes)) throw new Error('Sem permissão');
   const before = clone(e);
   applyChanges(e, changes);
@@ -776,7 +838,7 @@ handlers['actor.create'] = (client, room, msg) => {
     ownerIds: isGM(client) ? (raw.ownerIds || []) : [client.user.id],
     visibility: isGM(client) ? (raw.visibility || 'owners') : 'owners', // V7 (8): ficha nova de jogador é privada
     data: raw.data || {},
-    effects: raw.effects || [],
+    effects: isGM(client) ? raw.effects || [] : [], // V8 (1.1c): ficha nova de jogador nasce sem condições
     folder: raw.folder || '',
     createdAt: Date.now(),
   };
@@ -790,15 +852,23 @@ handlers['actor.create'] = (client, room, msg) => {
 handlers['actor.update'] = (client, room, msg) => {
   const a = room.state.actors[msg.id];
   if (!a) throw new Error('Ficha não encontrada');
-  if (!isGM(client) && !ownsActor(client, a)) {
-    // não-donos só podem alterar efeitos (ex.: macro aplicando condição) se a sala permitir
+  if (!isGM(client)) {
+    const owner = ownsActor(client, a);
     const keys = Object.keys(msg.changes || {});
-    const allowedFx = room.state.settings.playersApplyEffects !== false && keys.every(k => k.startsWith('effects'));
-    if (!allowedFx) throw new Error('Sem permissão para alterar esta ficha');
+    const fxKeys = keys.filter(isFxKey);
+    const onlyFx = fxKeys.length > 0 && fxKeys.length === keys.length;
+    // não-donos só podem alterar efeitos (V8: só a morte/queda por regra — ver playerEffectsOk)
+    if (!owner && !onlyFx) throw new Error('Sem permissão para alterar esta ficha'); // (V8: `playersApplyEffects` não vale mais — playerEffectsOk é o guarda)
+    // V8 (1.1c): condições só pelas regras; V8 (1.1c): ficha travada pelo mestre não aceita edição do jogador
+    if (fxKeys.length) {
+      const ok = fxKeys.length === 1 && fxKeys[0] === 'effects' && playerEffectsOk(a.effects, msg.changes.effects, owner && !a.sheetLocked, actorHpDead(a), room, owner);
+      if (!ok) throw new Error(NO_COND_MSG);
+    }
+    if (a.sheetLocked && !onlyFx) throw new Error('🔒 O mestre travou esta ficha — peça para liberar a edição.');
   }
   const changes = msg.changes || {};
   delete changes.id;
-  if (!isGM(client)) { delete changes.ownerIds; delete changes.visibility; delete changes.barsPublic; delete changes.pubBars; }
+  if (!isGM(client)) { delete changes.ownerIds; delete changes.visibility; delete changes.barsPublic; delete changes.pubBars; delete changes.sheetLocked; }
   if (!isGM(client) && foreignModel(room, mediaIn(changes, 'tokenMedia'))) throw new Error(FOREIGN_MSG); // V7 (Z)
   const before = clone(a);
   applyChanges(a, changes);
@@ -820,6 +890,9 @@ handlers['actor.applyDelta'] = (client, room, msg) => {
   const a = room.state.actors[msg.id];
   if (!a) throw new Error('Ficha não encontrada');
   if (!isGM(client) && !ownsActor(client, a) && room.state.settings.playersApplyDamage === false) throw new Error('Sem permissão');
+  // V8 (1.1c): ficha travada — o dono só gasta recursos (delta negativo, ex.: mana de magia); curar a si mesmo é do mestre.
+  // Dano/cura de OUTROS jogadores (não-donos) segue a regra normal de playersApplyDamage.
+  if (!isGM(client) && a.sheetLocked && ownsActor(client, a) && !(Number(msg.delta) < 0)) throw new Error('🔒 O mestre travou esta ficha.');
   const path = String(msg.path || '');
   if (!/^data\.[\w.]+$/.test(path)) throw new Error('Caminho inválido');
   const cur = Number(path.split('.').reduce((o, k) => (o == null ? o : o[k]), a)) || 0;
@@ -945,6 +1018,32 @@ handlers['combat.player'] = (client, room, msg) => {
   if (turnChanged) resetTurnMovement(combat);
   scheduleSave(room);
   broadcastCombat(room, { turnChanged, by: client.user.id });
+};
+
+// V8 (2.1b): economia de ações do combate tático — 1 ação (settings.attacksPerAction, padrão 1) + 1 ação bônus por turno. Só conta com combate
+// ativo e "restringir" ligado; só o dono do combatente da vez gasta (o mestre é isento e nunca é recusado). kind: 'action' | 'bonus'.
+handlers['combat.spend'] = (client, room, msg) => {
+  const combat = room.state.combat;
+  if (!combat?.active || !combat.settings?.restrict || isGM(client)) return { ok: true, free: true };
+  const cur = combat.combatants[combat.turn];
+  const isCur = cur && cur.tokenId === msg.tokenId;
+  if (!isCur) {
+    // token de outro combatente: não é a vez dele; quem nem está no combate não tem economia
+    if (combat.combatants.some(c => c.tokenId === msg.tokenId)) throw new Error('Aguarde o seu turno — o combate está em andamento.');
+    return { ok: true, free: true };
+  }
+  if (!ownsCombatant(client, room, cur)) throw new Error('Sem permissão');
+  if (msg.kind === 'bonus') {
+    if ((cur.bonus || 0) >= 1) throw new Error('Ação bônus já usada neste turno');
+    cur.bonus = 1;
+  } else {
+    const lim = Math.max(1, Math.min(10, Math.round(Number(combat.settings.attacksPerAction)) || 1));
+    if ((cur.acted || 0) >= lim) throw new Error('Ação já usada neste turno');
+    cur.acted = (cur.acted || 0) + 1;
+  }
+  scheduleSave(room);
+  broadcastCombat(room);
+  return { ok: true, acted: cur.acted || 0, bonus: cur.bonus || 0 };
 };
 
 handlers['combat.join'] = (client, room, msg) => {

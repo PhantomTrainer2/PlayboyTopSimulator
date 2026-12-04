@@ -7,6 +7,7 @@ import { SKY_PRESETS } from '../../engine/sky.js';
 import { FILTERS, TONE_MAPPERS, DEFAULT_GRADE, TOON_STYLES, isHorrorScene } from '../../engine/grading.js';
 import { seasonLabel, BLOSSOM_COLORS } from '../../engine/nature.js';
 import { skyPresetChanges } from './scenePanel.js';
+import { skyControls } from './skyPanel.js';
 
 const QUICK_TIMES = [['🌑', 'Madrugada', 3], ['🌅', 'Amanhecer', 6.2], ['🌤️', 'Manhã', 9], ['☀️', 'Meio-dia', 12], ['🌇', 'Tarde', 16.5], ['🌆', 'Pôr do sol', 18], ['🌙', 'Noite', 21.5]];
 const SLIDERS = [
@@ -92,6 +93,8 @@ export function renderLighting(app, el) {
       onclick: () => st.updateScene(st.viewSceneId, skyPresetChanges(p.id, sc)).then(draw).catch(e => app.toast(e.message, 'error')),
     }, h('span', p.label.split(' ')[0]), h('small', p.label.replace(/^\S+\s/, ''))))));
     el.append(h('label.check-row', h('input', { type: 'checkbox', checked: env.sky !== false, onchange: e => set('environment.sky', e.target.checked) }), 'Céu aberto (desmarque para interiores e masmorras)'));
+    // V8 (S, 3.1b): cobertura de nuvens, cor do céu e clima em 1 clique (a hora já está acima)
+    skyControls(app, el, { hours: false, redraw: draw });
 
     // ---- escuridão (apaga céu, sol, lua e luz ambiente; só as luzes da cena continuam acendendo)
     const dkNow = typeof env.darkness === 'number' ? env.darkness : (isHorrorScene(sc) ? 0.12 : 0);
@@ -138,6 +141,10 @@ export function renderLighting(app, el) {
     }
     el.append(h('label.form-row', h('span.form-label', 'Luz ambiente'), h('input', { type: 'range', min: 0, max: 3, step: 0.01, value: env.ambient ?? 1, oninput: e => set('environment.ambient', Number(e.target.value)) })));
     el.append(h('label.form-row', h('span.form-label', 'Intensidade do sol'), h('input', { type: 'range', min: 0, max: 6, step: 0.05, value: env.sunIntensity ?? 2.2, oninput: e => set('environment.sunIntensity', Number(e.target.value)) })));
+    // V8 (S, 3.3a): altura máxima do sol ao meio-dia (45° = luz oblíqua; 85° = sol a pino)
+    const elOut = h('span.range-val', Math.round(env.sunElevationMax ?? 45) + '°');
+    el.append(h('label.form-row', h('span.form-label', 'Altura máxima do sol'), h('div.range-wrap', h('input', { type: 'range', min: 15, max: 85, step: 1, value: env.sunElevationMax ?? 45, title: 'Elevação do sol ao meio-dia. Menor = sombras mais compridas e luz oblíqua (cinematográfica)', dataset: { sky: 'sunElev' },
+      oninput: e => { const v = Number(e.target.value); elOut.textContent = v + '°'; if (st.scene.environment) st.scene.environment.sunElevationMax = v; set('environment.sunElevationMax', v); } }), elOut)));
   };
   // valores ainda não enviados (pré-visualização imediata)
   const pendingGrade = () => {

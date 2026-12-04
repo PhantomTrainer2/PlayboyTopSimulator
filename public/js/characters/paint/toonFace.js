@@ -37,7 +37,7 @@ export function shadeToonHead(S, HC) {
   const W = HC.W, H = HC.H;
   // V7 (46/C3a2): sombra suave do lado oposto à luz (gradiente curto e borda macia; antes o crescente de
   // borda dura deixava uma emenda vertical na testa e na bochecha)
-  const sideSh = Math.sign(HC.ax?.x || 1) > 0 ? 1 : -1;
+  const sideSh = Math.sign((HC.f.fv >= 2 ? HC.axs : HC.ax?.x) || 1) > 0 ? 1 : -1; // V8 P-FACE (A2a): sinal estável no perfil (fv >= 2)
   const xa = sideSh > 0 ? xl : xr, xb = sideSh > 0 ? xr : xl;
   const gs = ctx.createLinearGradient(xa, 0, xb, 0);
   // V8 G7: sombra em 2 tons com borda mais nítida (cel): claro até 0,62, degrau suave, tom de sombra no lado escuro
@@ -141,6 +141,8 @@ function emoOv(d, side) {
   return { ...d.eye, ...(r ? d.eyeR : null), brow: r && d.browR ? d.browR : d.brow };
 }
 
+/** V8 P-FACE (A2a): 0 até ~54° de giro, sobe a 1 no perfil puro (sin de 0,8 a 1). */
+const profW = HC => clamp((Math.abs(HC.sin) - 0.8) / 0.2, 0, 1);
 /** Rosto toon completo (chamado por head.drawHead no lugar do rosto pintado). */
 export function drawToonFace(S, HC, f, E0) {
   const { ctx } = S;
@@ -150,7 +152,7 @@ export function drawToonFace(S, HC, f, E0) {
   const sideFirst = HC.sin > 0 ? -1 : 1;
   ctx.save();
   // V7 face11 (fv 2): o recorte era 0,01 MAIOR que a silhueta pintada (headPath(HC) + traço), e o olho de trás em ¾ passava da borda. fv 2 recorta por dentro do contorno; fv 1 igual.
-  headPath(HC, f.fv === 2 ? -0.012 : 0.01)(ctx); ctx.clip();
+  headPath(HC, f.fv === 2 ? -0.012 * (1 - profW(HC)) : 0.01)(ctx); ctx.clip(); // V8 P-FACE (A2a): o recuo de 0,012 comia o olho no perfil
   marksUnder(S, HC);
   if (d?.tint) emoTint(S, HC, d.tint);
   if (!S.noHumanNose) toonNose(S, HC, f);
@@ -319,7 +321,8 @@ function toonEye(S, HC, side, f, E, ov = null) {
   const { ctx } = S;
   // V7 face11 (fv 2): o olho de trás em ¾ é puxado para dentro conforme o giro (a borda da silhueta come o canto dele)
   const far = side * HC.sin < 0;
-  const ex = toonEyeX(f) * (f.fv === 2 && far ? 1 - 0.3 * Math.abs(HC.sin) : 1);
+  // V8 P-FACE (A2a): no perfil (|sin| de 0,8 a 1) o olho de perto vai um pouco para o lado (a superfície recua) e fica dentro do contorno
+  const ex = toonEyeX(f) * (f.fv === 2 && far ? 1 - 0.3 * Math.abs(HC.sin) : 1) * (f.fv === 2 && !far ? 1 + 0.25 * profW(HC) : 1);
   const p = HC.surf(side * ex, EYE_Y, 0.02);
   if (p.vis < 0.06) return;
   const fxs = HC.fx(side * ex, EYE_Y) * side;
@@ -339,7 +342,7 @@ function toonEye(S, HC, side, f, E, ov = null) {
   const outSign = Math.sign(fxs) || 1;
   featureFrame(S, HC, p, afx, outSign);
   // lado da tela para onde aponta o -x local (os brilhos ficam sempre no alto-esquerda da tela)
-  const sL = Math.sign(HC.ax.x * outSign) || 1;
+  const sL = Math.sign((f.fv >= 2 ? HC.axs : HC.ax.x) * outSign) || 1; // V8 P-FACE (A2a): estável no perfil (fv >= 2)
   const sexH = 0.84 + 0.22 * fem;
   let open = clamp(E.lid, 0, 1.35) * (E.blink ? 1 - E.blink : 1);
   if (f.fv === 2 && (E.inner || 0) < -0.3) open *= 0.72; // V7 face4: raiva aperta os olhos (fv 2)
@@ -511,7 +514,7 @@ function toonNose(S, HC, f) {
   const nw = f.fv === 2 ? (0.85 + 0.35 * f.noseWidth) * (NOSE_V2[f.nose]?.w ?? 1) : (0.85 + 0.35 * f.noseWidth) * (f.nose === 'wide' || f.nose === 'broad' ? 1.3 : f.nose === 'pointed' ? 0.8 : 1);
   const crook = f.nose === 'crooked' ? 0.05 : 0;
   const zf = HC.at(-0.12)[2];
-  const sR = Math.sign(HC.ax.x) || 1; // lado da tela oposto à luz, em x local
+  const sR = Math.sign(HC.f.fv >= 2 ? HC.axs : HC.ax.x) || 1; // V8 P-FACE (A2a): estável no perfil (fv >= 2) // lado da tela oposto à luz, em x local
   const ty = -0.165 + (f.nose === 'button' ? 0.02 : 0);
   const T = HC.P(crook, ty, zf + len);
   const B1 = HC.surf(sR * 0.1 * nw + crook, ty - 0.03, 0.02), B2 = HC.surf(sR * 0.035 + crook * 0.5, -0.04, 0.03);

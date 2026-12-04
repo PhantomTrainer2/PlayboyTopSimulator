@@ -250,11 +250,30 @@ export function buildDoorParts(typeId, { len = 1, h = 2.2, t = 0.08, fd = 0.2, c
       leaves.push({ obj: p, mode: 'rot', sign: swing, max: PI / 2 });
     }
   }
+  // V8 (2.4g): olho mágico (anel metálico + lente escura) nos DOIS lados das folhas cheias (madeira, velha, metal)
+  let peep = null;
+  if (PEEP_TYPES.has(T.id) && leaves.length === 1 && L >= 0.6) {
+    const py = Math.min(1.55, H * 0.72), px = L / 2;
+    peep = { x: px, y: py };
+    mesh(leaves[0].obj, sharedGeometry('dv|peepR' + TT + '|' + px + '|' + py, () => {
+      const gs = [];
+      for (const s of [-1, 1]) { const g = new THREE.TorusGeometry(0.017, 0.0055, 8, 18); g.translate(px, py, s * (TT / 2 + 0.003)); gs.push(g); }
+      const m = mergeGeometries(gs, false); gs.forEach(x => x.dispose()); return m;
+    }), steel);
+    mesh(leaves[0].obj, sharedGeometry('dv|peepL' + TT + '|' + px + '|' + py, () => {
+      const gs = [];
+      for (const s of [-1, 1]) { const g = new THREE.CircleGeometry(0.0125, 14); if (s < 0) g.rotateY(PI); g.translate(px, py, s * (TT / 2 + 0.0035)); gs.push(g); }
+      const m = mergeGeometries(gs, false); gs.forEach(x => x.dispose()); return m;
+    }), dark);
+  }
   // V7 (V4, 3): menos malhas por porta (batente e cada folha, por metalicidade)
   fuseOpaque(frame);
   for (const lf of leaves) fuseOpaque(lf.obj);
-  return { frame, leaves, type: T, panelMat: wood };
+  return { frame, leaves, type: T, panelMat: wood, peep };
 }
+
+/** V8 (2.4g): tipos de porta com folha cheia (têm olho mágico). */
+export const PEEP_TYPES = new Set(['wood', 'old', 'metal']);
 
 /** Aplica a abertura k (0..1) às folhas. */
 export function applyDoorOpen(parts, k, typeId) {
@@ -266,6 +285,30 @@ export function applyDoorOpen(parts, k, typeId) {
     else if (lf.mode === 'lift') lf.obj.scale.y = Math.max(0.04, 1 - lf.dist * kk);
   }
   parts.frame.traverse(o => { if (o.userData.ledOn) o.visible = k > 0.02; if (o.userData.ledOff) o.visible = k <= 0.02; });
+}
+
+/**
+ * V8 (2.4c): tábuas da barricada — um grupo por LADO (front = +z local, back = −z), até 3 por lado, pregadas na face do
+ * batente. bar = { front: { planks, hp }, back: {…} }; x0/len = vão ao longo do eixo local x; ys = alturas das 3 tábuas;
+ * off = distância do plano central até a face. Geometria/material compartilhados (nada a descartar por instância).
+ */
+export function buildBarricade(bar, { x0, len, ys, off, entityId }) {
+  const g = new THREE.Group();
+  g.name = 'barricade';
+  const wood = std('barricade', '#8a6038', 0.85);
+  const geo = sharedGeometry(`dv|barp|${r2(len)}`, () => boxesGeometry([[len + 0.18, 0.2, 0.04, 0, 0, 0]]));
+  for (const side of ['front', 'back']) {
+    const n = Math.min(3, Math.max(0, Math.round(bar?.[side]?.planks || 0)));
+    const sg = side === 'front' ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const m = mesh(g, geo, wood);
+      m.position.set(x0 + len / 2, ys[i], sg * (off + i * 0.014));
+      m.rotation.z = ((i * 37 + (side === 'front' ? 3 : 11)) % 7 - 3) * 0.011;
+      m.userData.entityId = entityId;
+      m.userData.part = true;
+    }
+  }
+  return g;
 }
 
 // ------------------------------------------------------------------ porta
@@ -326,6 +369,16 @@ export class DoorView {
       this.lock.userData.helper = true;
       this.root.add(this.lock);
     }
+    // V8 (2.4c): barricada (tábuas por lado)
+    const barKey = JSON.stringify(e.barricade || null);
+    if (barKey !== this._barKey || key !== this._barBuilt) {
+      this._barKey = barKey; this._barBuilt = key;
+      this._bar?.removeFromParent(); this._bar = null;
+      if (e.barricade && !destroyed) {
+        this._bar = buildBarricade(e.barricade, { x0: 0, len, ys: [h * 0.5, h * 0.28, h * 0.72], off: fd / 2 + 0.025, entityId: e.id });
+        this.root.add(this._bar);
+      }
+    }
     tagPick(this.root, e.id);
     if (prevState && prevState !== e.state) {
       const pos = [(e.a[0] + e.b[0]) / 2, (e.bottom || 0) + 1.2, (e.a[1] + e.b[1]) / 2];
@@ -374,7 +427,35 @@ export class DoorView {
     }
   }
 
+  /**
+   * V8 (2.4g): batida forte — tremor transitório da folha (sem trocar material). hits = instantes (s) das pancadas.
+   * Soma um deslocamento ao ângulo/posição da folha em tick(); a porta continua como estava depois.
+   */
+  shake(power = 1, hits = [0, 0.45, 0.95]) {
+    this._shk = { t: 0, power, hits, end: (hits[hits.length - 1] || 0) + 0.9 };
+  }
+  _shakeOff() {
+    const S = this._shk;
+    if (!S) return 0;
+    let v = 0;
+    for (const h of S.hits) { const d = S.t - h; if (d >= 0) v += Math.exp(-d * 9) * Math.sin(d * 46); }
+    return v * 0.045 * S.power;
+  }
   tick(dt) {
+    if (this._shk) {
+      this._shk.t += dt;
+      const off = this._shakeOff();
+      const T = doorTypeOf(this.e);
+      applyDoorOpen(this.parts, this.angle, T.id);
+      for (const lf of this.parts.leaves) {
+        if (lf.mode === 'rot') lf.obj.rotation.y += off * lf.sign;
+        else if (lf.mode === 'slide') lf.obj.position.x += off * 0.4;
+        else if (lf.mode === 'lift') lf.obj.position.y += off * 0.3;
+      }
+      if (this._modelLeaf) this.hinge.rotation.y = this.angle * (PI / 2) * (this.e.swing === -1 ? -1 : 1) + off;
+      if (this._shk.t >= this._shk.end) { this._shk = null; applyDoorOpen(this.parts, this.angle, T.id); if (this._modelLeaf) this.hinge.rotation.y = this.angle * (PI / 2) * (this.e.swing === -1 ? -1 : 1); }
+      if (this._shk) return;
+    }
     const target = this.e.state === 'open' ? 1 : 0;
     if (this.angle === target) return;
     const T = doorTypeOf(this.e);
@@ -389,7 +470,17 @@ export class DoorView {
     if (!blocking) return [];
     const see = !!doorTypeOf(e).see;
     const b0 = e.bottom || 0;
-    return [{ id: e.id, door: true, a: e.a, b: e.b, bottom: b0, top: b0 + (e.height ?? 2.2), thickness: e.thickness ?? 0.08, move: true, vision: !see, light: !see, sound: true }];
+    const view = this;
+    // V8 (1.5c): `open` (0..1) é lido na hora pelo áudio: enquanto a porta fecha/abre ainda vaza som (leak = fração que passa)
+    return [{ id: e.id, door: true, a: e.a, b: e.b, bottom: b0, top: b0 + (e.height ?? 2.2), thickness: e.thickness ?? 0.08, move: true, vision: !see, light: !see, sound: true, leak: 0.85, get open() { return view.angle; } }];
+  }
+  /** V8 (1.5c): porta ABERTA não bloqueia (fora de `segments`), mas deixa só parte do som passar: o áudio usa esta lista. */
+  soundPortal() {
+    const e = this.e;
+    if (e.state === 'closed' || e.state === 'locked') return null;
+    if (this._portal) return this._portal;
+    const view = this;
+    return (this._portal = { id: e.id, door: true, get a() { return view.e.a; }, get b() { return view.e.b; }, leak: 0.85, get open() { return view.angle; } });
   }
   dispose() {
     this.root.traverse(o => {

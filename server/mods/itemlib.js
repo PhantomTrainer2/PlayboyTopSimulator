@@ -107,6 +107,12 @@ export function register(api) {
     const m = actor ? MONEY[sys] : null;
     const getP = (o, p) => p.split('.').reduce((x, k) => x?.[k], o);
     const setP = (o, p, v) => { const ks = p.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = (x[k] ||= {}); x[ks[ks.length - 1]] = v; };
+    // V8 (1.3e): token com ficha → SEMPRE a carteira única (api.invLink: campos de moeda da ficha + notas/moedas do inventário,
+    // o mesmo que a mochila do token espelha). Os ramos abaixo só valem sem o inventário único.
+    if (actor && api.invLink) {
+      const L = api.invLink;
+      return { where: L.moneyFields(room, actor).length ? 'ficha' : 'inventário', total: () => L.total(room, actor), add: amount => L.add(room, actor, amount), pay: amount => L.pay(room, actor, amount) };
+    }
     if (actor && m?.coins) {
       const base = m.base;
       return {
@@ -155,17 +161,23 @@ export function register(api) {
     return { total, text: formatValue(total, c), currency: c, rate: room.state.settings?.economy?.sellRate ?? 0.5 };
   };
 
-  handlers['npc.sell'] = (client, room, msg) => {
+  // V8 (1.3d): NINGUÉM é forçado a vender — a venda do jogador a um NPC/loja só acontece depois que o MESTRE aceita
+  // (pedido na fila de shops.js → mestre recebe `sell.request` e responde com shop.decide). Mestre vende direto.
+  // `approved` = o mestre já aceitou: refaz a validação (item ainda existe, NPC ainda tem dinheiro) sem exigir
+  // proximidade/visão de novo.
+  handlers['npc.sell'] = (client, room, msg) => sellImpl(client, room, msg, false);
+
+  function sellImpl(client, room, msg, approved) {
     const sc = sceneOf(room, msg.sceneId);
     const tok = sc.entities[msg.tokenId];
     if (!tok || tok.kind !== 'token') throw new Error('Escolha o seu personagem');
     if (!isGM(client) && !ownsEntity(client, room, tok)) throw new Error('Você não controla este token');
     if (!isGM(client) && api.isDeadToken?.(room, tok)) throw new Error('Personagem morto não negocia');
     const npc = sc.entities[msg.targetId];
-    if (!npc || npc.id === tok.id || !isTrader(room, npc) || (!isGM(client) && !canSeeEntity(client, npc))) throw new Error('Ninguém para negociar');
+    if (!npc || npc.id === tok.id || !isTrader(room, npc) || (!isGM(client) && !approved && !canSeeEntity(client, npc))) throw new Error('Ninguém para negociar');
     if (npc.kind === 'token' && api.isDeadToken?.(room, npc)) throw new Error(`${npc.name || 'O NPC'} não pode negociar agora`);
-    if (!isGM(client) && npc.kind === 'token' && npc.disposition === 'hostile') throw new Error(`${npc.name || 'O NPC'} não quer negociar com você`);
-    if (!isGM(client) && dist(tok.position, npc.position) > (npc.kind === 'prop' ? 4.5 : 3.5)) throw new Error('Chegue mais perto para negociar');
+    if (!isGM(client) && !approved && npc.kind === 'token' && npc.disposition === 'hostile') throw new Error(`${npc.name || 'O NPC'} não quer negociar com você`);
+    if (!isGM(client) && !approved && dist(tok.position, npc.position) > (npc.kind === 'prop' ? 4.5 : 3.5)) throw new Error('Chegue mais perto para negociar');
     // de onde sai o item: mochila do token (padrão) ou a ficha dele
     const fromRef = msg.from && msg.from !== tok.id ? String(msg.from) : tok.id;
     if (fromRef !== tok.id && !(fromRef.startsWith('actor:') && fromRef.slice(6) === tok.actorId)) throw new Error('Venda itens do seu personagem');
@@ -181,6 +193,25 @@ export function register(api) {
     // o NPC precisa ter o dinheiro (e espaço para o item)
     const have = funds(room, msg.sceneId, npc);
     if (have + 1e-6 < price) throw new Error(`${npc.kind === 'prop' ? shopOf(npc)?.name || npc.name || 'A loja' : npc.name || 'O NPC'} não tem dinheiro para isso (tem ${formatValue(have, c)}; pede ${formatValue(price, c)}).`);
+    const npcName = npc.kind === 'prop' ? shopOf(npc)?.name || npc.name || 'a loja' : npc.name || 'um NPC';
+    if (!isGM(client) && !approved) {
+      // jogador: fila do mestre (nada sai do inventário até ele aceitar)
+      const label = `${qty > 1 ? qty + '× ' : ''}${src.icon || ''} ${src.name}`.replace(/\s+/g, ' ').trim();
+      const text = formatValue(price, c);
+      const buyer = client;
+      const reqId = api.shops?.queue?.(room, { kind: 'sell', label, who: tok.name || client.user.name, price: text, shopName: npcName, userId: client.user.id, actorId: tok.actorId || null }, (gmClient, approve) => {
+        const tell = (ok, note) => { if ([...room.clients].includes(buyer)) api.send?.(buyer, { t: 'sell.result', approved: ok, label, price: text, shopName: npcName, note: note || null }); };
+        if (!approve) { tell(false); postSystem(room, `💰 O mestre recusou a venda de ${label} de ${tok.name || 'alguém'} para ${npcName}.`); return { ok: true }; }
+        try {
+          if (![...room.clients].includes(buyer)) throw new Error('O jogador saiu da mesa');
+          const r = sellImpl(buyer, room, msg, true);
+          tell(true);
+          return { ok: true, price: r.price };
+        } catch (err) { tell(false, err.message); throw err; }
+      });
+      if (!reqId) throw new Error('Venda indisponível agora');
+      return { ok: true, pending: true, text: 'aguardando o mestre aceitar', price, requestId: reqId };
+    }
     let moved = I().take(client, room, from, src.id, qty);
     if (from.type === 'entity') moved = I().unequipIfGear(client, room, from, src.id, moved);
     const { slot, ...item } = moved;
@@ -201,9 +232,9 @@ export function register(api) {
     const w = tokenWallet(room, msg.sceneId, tok);
     w.add(price);
     const label = `${qty > 1 ? qty + '× ' : ''}${src.icon || ''} ${src.name}`.replace(/\s+/g, ' ').trim();
-    postSystem(room, `💰 ${tok.name || 'Alguém'} vendeu ${label} para ${npc.kind === 'prop' ? shopOf(npc)?.name || npc.name || 'a loja' : npc.name || 'um NPC'} por ${formatValue(price, c)}.`, client.user.id);
+    postSystem(room, `💰 ${tok.name || 'Alguém'} vendeu ${label} para ${npcName} por ${formatValue(price, c)}${approved && !isGM(client) ? ' (aceito pelo mestre)' : ''}.`, client.user.id);
     return { ok: true, price, text: formatValue(price, c), where: w.where, left: funds(room, msg.sceneId, npc, { seed: false }) };
-  };
+  }
 
   handlers['npc.wallet'] = (client, room, msg) => {
     if (!isGM(client)) throw new Error('Apenas o mestre');

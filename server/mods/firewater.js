@@ -19,14 +19,17 @@
 // Mensagens: fw.tap {id, on?, tokenId?} · fw.sip {id?, tokenId} · fw.fill {tokenId, itemId, srcId?, at?} ·
 //   fw.drink {tokenId, itemId} · fw.pour {tokenId, itemId, at?, mode: 'throw'|'water'|'empty'} ·
 //   fw.hydrant {id, op: 'open'|'close'|'shut'|'unshut'|'repair'|'dry'|'detach', tokenId?} ·
-//   fw.hose {tokenId, op: 'take'|'drop'|'attach'|'detach'|'jet'|'aim', srcId?, hydrantId?, on?, aim?} ·
+//   fw.hose {tokenId, op: 'take'|'drop'|'attach'|'detach'|'jet'|'aim', srcId?, hydrantId?, on?, aim?, dir?: {yaw, pitch}, cannon?} ·
+//   V8 (B2): dir = mira livre (yaw/pitch do app.aim) · cannon = operar o canhão do teto do caminhão · fw.wet (mestre) {op:'age'|'clear'} +
+//   servidor → todos { t: 'fw.wet', sceneId, spots } (pontos molhados da cena: scene.fwWet) ·
 //   fw.link {truckId, hydrantId|null, tokenId?} · fw.mud {tokenId, k: 'walk'|'run'|'lie'|'fall', s, dt} ·
 //   mestre: fw.cfg {changes} · fw.truck {id, water} · fw.token {tokenIds, mud: {f,b}|null}
 //   servidor → todos: fx 'fw.fx' { k: 'fill'|'sip'|'throw'|'couple'|'splash', … }
 import {
   fwCfg, FW_DEFAULT, isVessel, vesselCap, waterIn, GULP, waterNutrition, isTap, isHydrant, isFireTruck, isStill, isShowerish,
-  sourcePoint, sourceKind, hoseStart, truckWater, hydrantLeak, jetEnds, mudOf, propPoint, HYD, FT,
+  sourcePoint, sourceKind, hoseStart, truckWater, hydrantLeak, jetEnds, mudOf, propPoint, HYD, FT, cannonPoint, cleanDir, jetTrace, WET_MAX, wetFade,
 } from '../../public/js/firewater/model.js';
+import { structureBetween } from '../../public/js/shared/reach.js';
 import { isWasher, insideWasher } from '../../public/js/bathroom/model.js';
 import { waterInfo } from '../../public/js/engine/water.js';
 import * as R from '../../public/js/destruction/rules.js';
@@ -81,6 +84,10 @@ export function register(api) {
   const wetAt = new Map(); // tokenId → próximo instante de molhar pelo jato/hidrante
   const lists = new Map(); // "roomId|sid" → { jets, trucks, hydrants, muddy, washers, at } (refeito 1×/s ou quando muda)
   const dirty = (room, sid) => lists.delete(room.state.id + '|' + sid);
+  const hosedAt = new Map(); // V8 (B2): "roomId|tokenId" → { t (último acerto do jato), sid, id, room } — quem está caído tremendo
+  const wetFlush = new Map(); // V8 (B2): "roomId|sid" → { dirty, at } (envio dos pontos molhados no máx. ~1×/s)
+  const aimAtMap = new Map(); // V8 (B2): tokenId → instante da última mira aceita (limita ~10×/s)
+  const _J = { from: [0, 0, 0], to: [0, 0, 0], d: 0, T: 0.5, ground: 0, yaw: 0, pitch: 0, wall: false, nx: 0, nz: 0, wallId: null };
 
   // ---------------------------------------------------------------- recipientes no inventário
   function vesselOf(room, sid, tok, itemId) {
@@ -352,10 +359,12 @@ export function register(api) {
   hookLeaks();
 
   // ---------------------------------------------------------------- mangueira
-  const hosesFrom = (sc, srcId) => { let n = 0; for (const id in sc.entities) if (sc.entities[id]?.nozzle?.src === srcId) n++; return n; };
+  const hosesFrom = (sc, srcId) => { let n = 0; for (const id in sc.entities) if (sc.entities[id]?.nozzle?.src === srcId && !sc.entities[id].nozzle.cannon) n++; return n; };
   handlers['fw.hose'] = (client, room, msg) => {
     const sc = sceneOf(room, msg.sceneId);
-    const tok = actor(client, room, sc, msg.tokenId);
+    const raw = sc.entities[msg.tokenId];
+    // V8 (B2): quem opera o canhão do teto pode estar no assento de operador (no veículo)
+    const tok = actor(client, room, sc, msg.tokenId, { vehicleOk: !!(msg.cannon || raw?.nozzle?.cannon) });
     const cfg = cfgOf(room);
     const op = String(msg.op || '');
     const nz = tok.nozzle && typeof tok.nozzle === 'object' ? tok.nozzle : null;
@@ -363,6 +372,21 @@ export function register(api) {
       if (nz) throw new Error('Já está segurando uma mangueira.');
       if (tok.held) throw new Error('Mãos ocupadas — guarde o que está segurando.');
       const src = sc.entities[msg.srcId];
+      if (msg.cannon) {
+        if (!isFireTruck(src)) throw new Error('Não há canhão aí');
+        if (src.vehicle?.wreck || src.vehicle?.doom || src.wreck?.s === 'exploded' || src.wreck?.s === 'burnt') throw new Error('🚒 O caminhão está destruído.');
+        if (tok.mountId || (tok.vehicleId && tok.vehicleId !== src.id)) throw new Error('Desça do veículo primeiro.');
+        const cp = cannonPoint(src);
+        const onSeat = tok.vehicleId === src.id && (tok.seat ?? 0) !== 0;
+        const nearC = flat(tok.position, cp) <= FT.cannonReach && Math.abs(tok.position[1] - cp[1]) <= 3.4;
+        if (!isGM(client) && !onSeat && !nearC) throw new Error('Suba no teto do caminhão (assento "Canhão do teto") para operar o canhão.');
+        for (const id in sc.entities) { const o = sc.entities[id]; if (o?.kind === 'token' && o.id !== tok.id && o.nozzle?.cannon && o.nozzle.src === src.id) throw new Error('Alguém já opera o canhão do teto.'); }
+        set(room, msg.sceneId, tok, { nozzle: { src: src.id, on: false, cannon: true, t: Date.now() } });
+        dirty(room, msg.sceneId);
+        fx(room, msg.sceneId, { type: 'fw.fx', k: 'couple', p: cp.map(r3) });
+        emote(room, tok, '🚒 assumiu o canhão do teto do caminhão de bombeiros.');
+        return { ok: true };
+      }
       if (isFireTruck(src)) {
         if (src.vehicle?.wreck || src.wreck?.s === 'exploded' || src.wreck?.s === 'burnt') throw new Error('🚒 O caminhão está destruído.');
         const d = Math.min(flat(tok.position, hoseStart(src)), flat(tok.position, sourcePoint(src)));
@@ -403,11 +427,26 @@ export function register(api) {
     }
     if (op === 'jet' || op === 'aim') {
       const ch = {};
-      if (op === 'aim' || msg.aim !== undefined) {
+      if (msg.dir !== undefined) {
+        // V8 (B2): mira livre (yaw/pitch do app.aim) ~8×/s, validada e limitada. NÃO gira o token (o aim.js já grava o facing do dono).
+        if (msg.dir === null) { if (nz.dir) ch['nozzle.dir'] = null; }
+        else {
+          const d = cleanDir(msg.dir);
+          if (d) {
+            const now0 = Date.now();
+            if (op === 'aim' && now0 - (aimAtMap.get(tok.id) || 0) < 80) return { ok: true, skipped: true };
+            aimAtMap.set(tok.id, now0);
+            const o = nz.dir;
+            if (!o || Math.abs(o.yaw - d.yaw) > 0.012 || Math.abs(o.pitch - d.pitch) > 0.012) ch['nozzle.dir'] = d;
+            if (nz.aim) { ch['nozzle.aim'] = null; ch['nozzle.aimAt'] = null; }
+          }
+        }
+      } else if (op === 'aim' || msg.aim !== undefined) {
         if (msg.aim === null) { ch['nozzle.aim'] = null; ch['nozzle.aimAt'] = null; }
         else if (isPt(msg.aim)) {
           const a = msg.aim.map(Number);
           ch['nozzle.aim'] = a.map(r2); ch['nozzle.aimAt'] = [r2(tok.position[0]), r2(tok.position[2])];
+          if (nz.dir) ch['nozzle.dir'] = null; // ponto escolhido vence a mira livre
           face(room, msg.sceneId, tok, a);
         }
       }
@@ -543,8 +582,21 @@ export function register(api) {
     return { ok: true };
   };
 
+  // V8 (B2): mestre seca / envelhece o molhado deixado pelo jato (ms = quanto "passou"; também serve para testar o secar)
+  handlers['fw.wet'] = (client, room, msg) => {
+    if (!isGM(client)) throw new Error('Apenas o mestre');
+    const sc = sceneOf(room, msg.sceneId);
+    const op = String(msg.op || '');
+    if (op === 'clear') sc.fwWet = [];
+    else if (op === 'age') { const ms = clampN(msg.ms, 0, 7 * 86400000, 0); for (const s of sc.fwWet || []) s.t -= ms; }
+    else throw new Error('Operação inválida');
+    markWet(room, msg.sceneId);
+    flushWet(room, msg.sceneId, sc, Date.now(), cfgOf(room), true);
+    return { ok: true, n: (sc.fwWet || []).length, spots: sc.fwWet || [] };
+  };
+
   // ---------------------------------------------------------------- guardas: só o servidor/mestre escreve isto
-  const KEYS = new Set(['nozzle', 'mud', 'tap', 'hydrant', 'ftruck']);
+  const KEYS = new Set(['nozzle', 'mud', 'tap', 'hydrant', 'ftruck', 'hosed']);
   messageGuards.push((client, room, msg) => {
     if (!room || isGM(client)) return;
     if (msg.t === 'entity.update') {
@@ -562,11 +614,11 @@ export function register(api) {
     const key = room.state.id + '|' + sid;
     let L = lists.get(key);
     if (L && now - L.at < 1000) return L;
-    L = { jets: [], trucks: [], hydrants: [], muddy: [], washers: [], waters: false, at: now };
+    L = { jets: [], trucks: [], hydrants: [], muddy: [], washers: [], hosed: [], waters: false, at: now };
     for (const id in sc.entities) {
       const e = sc.entities[id];
       if (!e) continue;
-      if (e.kind === 'token') { if (e.nozzle) L.jets.push(e); if (e.mud) L.muddy.push(e); }
+      if (e.kind === 'token') { if (e.nozzle) L.jets.push(e); if (e.mud) L.muddy.push(e); if (e.hosed) L.hosed.push(e); }
       else if (e.kind === 'prop') {
         if (e.ftruck?.link) L.trucks.push(e);
         else if (hydrantLeak(e)) L.hydrants.push(e);
@@ -576,6 +628,78 @@ export function register(api) {
     lists.set(key, L);
     return L;
   }
+  // ---------------------------------------------------------------- V8 (B2): pontos molhados (scene.fwWet), jato que derruba
+  const r2c = n => Math.round(n * 100) / 100;
+  const markWet = (room, sid) => { const k = room.state.id + '|' + sid; const m = wetFlush.get(k) || { dirty: false, at: 0 }; m.dirty = true; wetFlush.set(k, m); };
+  /** Onde o jato caiu / bateu: junta com um ponto próximo (renova e cresce) ou cria (máx. WET_MAX; o mais velho sai). */
+  function addWet(room, sid, sc, x, y, z, r, ground, now) {
+    const arr = (sc.fwWet = Array.isArray(sc.fwWet) ? sc.fwWet : []);
+    let best = null, bd = Infinity;
+    for (const s of arr) {
+      const d = Math.hypot(s.x - x, s.y - y, s.z - z);
+      if (d < Math.max(0.7, Math.min(s.r, r) * 0.45) && d < bd) { best = s; bd = d; }
+    }
+    if (best) { best.t = now; best.r = r2c(Math.min(4, Math.max(best.r, r))); }
+    else {
+      if (arr.length >= WET_MAX) { let oi = 0; for (let i = 1; i < arr.length; i++) if (arr[i].t < arr[oi].t) oi = i; arr.splice(oi, 1); }
+      arr.push({ x: r2c(x), y: r2c(y), z: r2c(z), r: r2c(r), t: now, g: ground ? 1 : 0 });
+    }
+    markWet(room, sid);
+  }
+  /** ~1×/s: tira os secos e envia a lista quando mudou (mensagem própria: scene.updated refaria ambiente/clima em todos). */
+  function flushWet(room, sid, sc, now, cfg, force = false) {
+    const arr = sc.fwWet;
+    if (!Array.isArray(arr)) return;
+    const key = room.state.id + '|' + sid;
+    const m = wetFlush.get(key) || { dirty: false, at: 0 };
+    for (let i = arr.length - 1; i >= 0; i--) if (wetFade(arr[i], now, cfg) <= 0) { arr.splice(i, 1); m.dirty = true; }
+    if (m.dirty && (force || now - m.at >= 900)) {
+      m.dirty = false; m.at = now;
+      broadcast(room, { t: 'fw.wet', sceneId: sid, spots: arr });
+      scheduleSave(room);
+    }
+    wetFlush.set(key, m);
+  }
+  const KNOCK_OK = new Set(['', 'stand', 'crouch']);
+  /** Tokens na linha do jato (altura do arco ≈ corpo) caem deitados e ficam tremendo enquanto o jato os atinge; leve empurrão. */
+  function knock(room, sid, sc, tok, J, now, list) {
+    const sx = J.to[0] - J.from[0], sz = J.to[2] - J.from[2], l2 = sx * sx + sz * sz;
+    if (l2 < 0.01) return;
+    const k = 0.5 * 9.8 * J.T * J.T, dy = J.to[1] - J.from[1], L = Math.sqrt(l2);
+    for (const id in sc.entities) {
+      const t = sc.entities[id];
+      if (t?.kind !== 'token' || t.id === tok.id || t.nozzle || !Array.isArray(t.position)) continue;
+      if (t.vehicleId || t.mountId || t.furniture?.id || t.climbing || t.carry || t.ko || t.glory || t.pose === 'dead' || isDead(room, t)) continue;
+      const s = Math.max(0, Math.min(1, ((t.position[0] - J.from[0]) * sx + (t.position[2] - J.from[2]) * sz) / l2));
+      const dist = Math.hypot(t.position[0] - (J.from[0] + sx * s), t.position[2] - (J.from[2] + sz * s));
+      if (dist > (Number(t.collider?.radius) || 0.35) + 0.3) continue;
+      const yj = J.from[1] + dy * s + k * s * (1 - s), h = Number(t.collider?.height) || 1.7;
+      if (yj < t.position[1] - 0.3 || yj > t.position[1] + h + 0.3) continue;
+      const key = room.state.id + '|' + t.id;
+      const hs = hosedAt.get(key);
+      if (!hs) {
+        if (t.hosed) hosedAt.set(key, { t: now, sid, id: t.id, room });
+        else {
+          if (!KNOCK_OK.has(t.pose || '')) continue; // já deitado/sentado por outro motivo: o jato não mexe
+          hosedAt.set(key, { t: now, sid, id: t.id, room });
+          set(room, sid, t, { pose: 'lie', hosed: { t: now, ex: t.expression || null }, expression: 'pain' });
+          fx(room, sid, { type: 'fw.fx', k: 'knock', id: t.id, p: t.position.map(r3) });
+        }
+      } else hs.t = now;
+      // empurrão leve na direção do jato (até ~0,3 m por ciclo), sem atravessar parede
+      const nx = t.position[0] + sx / L * 0.3, nz = t.position[2] + sz / L * 0.3;
+      if (!structureBetween(list, [t.position[0], t.position[1] + 0.5, t.position[2]], [nx, t.position[1] + 0.5, nz])) set(room, sid, t, { position: [r2c(nx), t.position[1], r2c(nz)] });
+    }
+  }
+  /** O jato parou de atingir (~1,5 s): levanta sozinho (só quem ainda está deitado por causa do jato). */
+  function releaseHosed(room, sid, t, hs) {
+    hosedAt.delete(room.state.id + '|' + t.id);
+    if (!t.hosed) return;
+    const ch = { hosed: null };
+    if (t.pose === 'lie') { ch.pose = null; ch.anim = { name: 'get_up', t: Date.now() }; }
+    if (t.expression === 'pain') ch.expression = t.hosed.ex || null;
+    set(room, sid, t, ch);
+  }
   function tickJet(room, sid, sc, tok, cfg, dt, now, burning) {
     const nz = tok.nozzle;
     if (!nz || typeof nz !== 'object') return;
@@ -583,11 +707,20 @@ export function register(api) {
     const drop = why => { set(room, sid, tok, { nozzle: null }); if (why) emote(room, tok, why); };
     if (!src || !(isFireTruck(src) || isHydrant(src))) return drop('😬 a mangueira se soltou.');
     if (isDead(room, tok)) return drop(null);
-    if (tok.vehicleId || tok.mountId) return drop(null);
-    const hs = hoseStart(src);
-    if (flat(hs, tok.position) > cfg.hoseLen + 0.5) return drop(`😬 a mangueira esticou demais (${cfg.hoseLen} m) e escapou da mão!`);
+    const cannon = !!nz.cannon;
+    if (cannon) {
+      // V8 (B2): canhão do teto — quem opera fica no assento do operador (no caminhão) ou ao lado do canhão; sem comprimento de mangueira
+      if (!isFireTruck(src) || tok.mountId || (tok.vehicleId && tok.vehicleId !== src.id)) return drop(null);
+      if (src.vehicle?.wreck || src.vehicle?.doom || src.wreck?.s === 'exploded' || src.wreck?.s === 'burnt') return drop('💥 o caminhão foi destruído — o canhão parou.');
+      const cp = cannonPoint(src);
+      if (tok.vehicleId !== src.id && (flat(cp, tok.position) > FT.cannonReach + 1.4 || Math.abs(tok.position[1] - cp[1]) > 3.8)) return drop('😬 saiu do canhão do teto.');
+    } else {
+      if (tok.vehicleId || tok.mountId) return drop(null);
+      const hs = hoseStart(src);
+      if (flat(hs, tok.position) > cfg.hoseLen + 0.5) return drop(`😬 a mangueira esticou demais (${cfg.hoseLen} m) e escapou da mão!`);
+    }
     const ch = {};
-    if (Array.isArray(nz.aimAt) && Math.hypot(tok.position[0] - nz.aimAt[0], tok.position[2] - nz.aimAt[1]) > 2) { ch['nozzle.aim'] = null; ch['nozzle.aimAt'] = null; }
+    if (!nz.dir && Array.isArray(nz.aimAt) && Math.hypot(tok.position[0] - nz.aimAt[0], tok.position[2] - nz.aimAt[1]) > 2) { ch['nozzle.aim'] = null; ch['nozzle.aimAt'] = null; }
     if (nz.on) {
       let ok = true;
       if (isFireTruck(src)) {
@@ -598,10 +731,13 @@ export function register(api) {
       } else if (src.wreck) { ok = false; emote(room, tok, '💥 o hidrante quebrou — sem pressão.'); }
       if (!ok) ch['nozzle.on'] = false;
       else {
-        const J = jetEnds(tok, cfg);
+        const J = jetEnds(tok, cfg, _J, cannon ? src : null);
+        const ents = sc.entities, list = Object.values(ents);
+        jetTrace(J, ents, list); // V8 (B2): parede/porta/janela fechada no caminho — o jato para e molha a fachada
         const L = cfg.jetFlow * dt;
         // onde o jato cai e um pouco antes (a água espalha pelo caminho)
         soak(room, sid, sc, J.to, cfg.jetRadius, L * 0.7, cfg, { by: tok.id, wet: 1, plants: false });
+        addWet(room, sid, sc, J.to[0], J.wall ? J.to[1] : J.ground, J.to[2], J.wall ? Math.max(1.2, cfg.jetRadius * 0.75) : Math.max(1, cfg.jetRadius), !J.wall, now);
         const mx = J.from[0] + (J.to[0] - J.from[0]) * 0.65, mz = J.from[2] + (J.to[2] - J.from[2]) * 0.65;
         const qm = api.wildfire?.quench?.(room, sid, mx, mz, 0.9);
         if (qm) (room._fwStats ||= { cells: 0, fires: 0, wet: 0 }).cells += qm.cells;
@@ -621,6 +757,7 @@ export function register(api) {
           fx(room, sid, { type: 'water.wet', id: t.id, amount: 1 });
           washMud(room, sid, t, 0.25);
         }
+        if (cfg.jetKnock) knock(room, sid, sc, tok, J, now, list);
       }
     }
     if (Object.keys(ch).length) set(room, sid, tok, ch);
@@ -633,6 +770,16 @@ export function register(api) {
     for (const [sid, sc] of Object.entries(room.state.scenes || {})) {
       const L = scan(room, sid, sc, now);
       if (raining(sc)) lastRain.set(room.state.id + '|' + sid, now);
+      // V8 (B2): quem ficou com `hosed` (ex.: servidor reiniciou) entra na lista de expiração; o jato renova o horário a cada acerto
+      for (const t of L.hosed) { const k = room.state.id + '|' + t.id; if (!hosedAt.has(k)) hosedAt.set(k, { t: Number(t.hosed?.t) || 0, sid, id: t.id, room }); }
+      for (const [k, hs] of hosedAt) {
+        if (hs.room !== room || hs.sid !== sid) continue;
+        const t = sc.entities[hs.id];
+        if (!t || t.kind !== 'token' || !t.hosed) { hosedAt.delete(k); continue; }
+        if (now - hs.t > 1500) { try { releaseHosed(room, sid, t, hs); } catch (err) { console.warn('[bombeiros] levantar', err.message); } }
+      }
+      if (slow && Array.isArray(sc.fwWet) && sc.fwWet.length) flushWet(room, sid, sc, now, cfg);
+      else if (Array.isArray(sc.fwWet) && wetFlush.get(room.state.id + '|' + sid)?.dirty) flushWet(room, sid, sc, now, cfg);
       if (!L.jets.length && !L.trucks.length && !L.hydrants.length && !L.muddy.length) continue;
       const burning = L.jets.length ? burningIn(room, sid) : null;
       for (const tok of L.jets) { if (sc.entities[tok.id] === tok) try { tickJet(room, sid, sc, tok, cfg, dt, now, burning); } catch (err) { console.warn('[bombeiros] jato', err.message); } }

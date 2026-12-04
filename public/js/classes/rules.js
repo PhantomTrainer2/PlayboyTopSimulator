@@ -102,13 +102,23 @@ const COND = {
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 /** Aplica uma condição usando o id equivalente do sistema do alvo (ou um efeito com rótulo próprio). */
-export async function applyCond(app, tokenId, cond) {
+export async function applyCond(app, tokenId, cond, casterId = null, abKey = null) {
   if (!cond?.id) return;
   const st = app.store;
   const { tok, actor } = actorOfToken(app, tokenId);
   const sys = actor ? st.system(actor.systemId) : st.system(st.state?.settings?.defaultSystem);
   const names = (COND[cond.id] || [cond.id]).map(norm);
   const found = (sys?.conditions || []).find(c => names.includes(norm(c.id)) || names.includes(norm(c.label)));
+  // V8 (1.1c): jogador não grava condições à mão — a habilidade pede ao servidor (classes.cond: lançador dele, mesma cena, ≤ 60 m, sem morte)
+  if (!st.isGM) {
+    const caster = (casterId && st.entity(casterId)) || st.myTokens().find(t => t.class) || null;
+    if (!caster || !tok) return;
+    const entry = found ? { id: found.id, label: found.label, icon: found.icon } : { id: cond.id, label: cond.label, icon: cond.icon };
+    await app.socket.request('classes.cond', { sceneId: st.viewSceneId, casterId: caster.id, targetId: tokenId, cond: { ...entry, rounds: cond.rounds ?? null }, ab: abKey || undefined }); // V8 (2.1a): `ab` = habilidade de origem (o servidor confere o alcance)
+    const p = tok.position;
+    if (p) app.playFx({ type: 'float', position: [p[0], p[1] + (tok.size?.[1] ?? 1.6) + 0.6, p[2]], text: `${entry.icon || '❗'} ${entry.label || entry.id}`, color: '#ffd23f' });
+    return;
+  }
   if (found) return app.applyCondition(tokenId, found.id, cond.rounds ?? null);
   // sem equivalente: efeito com rótulo/ícone da habilidade (mesmo formato do núcleo)
   const list = JSON.parse(JSON.stringify((actor ? actor.effects : tok?.effects) || []));

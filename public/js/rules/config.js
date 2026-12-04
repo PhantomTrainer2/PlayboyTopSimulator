@@ -17,6 +17,8 @@ export const ACTIONS = {
   swim:      { label: 'Nadar',                 icon: '🏊', key: 'swim',      dc: 10, on: false },
   sneak:     { label: 'Andar furtivo',         icon: '🐾', key: 'stealth',   dc: 12, on: false },
   throw:     { label: 'Arremessar',            icon: '🎯', key: 'throw',     dc: 12, on: false },
+  repair:    { label: 'Consertar (ferramenta)', icon: '🔧', key: 'repair', dc: 12, on: true }, // V8 (2.4d): vaso/pia/hidrante quebrado
+  flip:      { label: 'Flip no ar (Ctrl)',     icon: '🤸', key: 'acrobatics', dc: 12, on: true }, // V8 (2.1f): sucesso = giro completo; falha = queda de mau jeito (−2 PV)
 };
 
 /** Chaves de perícia (as 13 do contrato + extras usadas pelas ações). */
@@ -26,7 +28,7 @@ export const KEYS = {
   attack: 'Ataque', driving: 'Direção', piloting: 'Pilotagem', survival: 'Sobrevivência', intimidation: 'Intimidação',
   // extras
   climb: 'Escalar', jump: 'Saltar', swim: 'Nadar', lockpick: 'Abrir fechaduras', throw: 'Arremessar',
-  grapple: 'Agarrar (luta)', fortitude: 'Fortitude / resistência',
+  grapple: 'Agarrar (luta)', fortitude: 'Fortitude / resistência', repair: 'Consertar (mecânica / ferramentas)',
 };
 
 export const ROLL_MODES = [['public', '🌐 Pública (todos veem)'], ['gm', '🔒 Oculta (só o mestre e quem rolou)'], ['blind', '🙈 Às cegas (só o mestre)']];

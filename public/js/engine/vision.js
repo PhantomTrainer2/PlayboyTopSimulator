@@ -9,6 +9,11 @@ import { SegGrid, visibilityPolygonGrid, polyBox } from '../shared/segGrid.js';
 const SOURCE_STEP = 0.08;
 const inBox = (b, x, z) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3];
 
+// V8 (3.2): editor de névoa — campos novos de scene.vision e seus padrões (o padrão reproduz o visual de antes: tático, preto)
+export const FOW_STYLES = ['tactical', 'volumetric', 'blur'];
+export const FOW_DEFAULTS = { style: 'tactical', color: '#000000', density: 1, exploredBrightness: 0.28, globalRange: 0, edge: 0.75 };
+const num = (v, d, lo, hi) => { const n = typeof v === 'number' && isFinite(v) ? v : d; return Math.min(hi, Math.max(lo, n)); };
+
 const PolyShader = {
   uniforms: {
     boundsMin: { value: new THREE.Vector2(-50, -50) },
@@ -17,16 +22,17 @@ const PolyShader = {
     radius: { value: 10 },
     color: { value: new THREE.Vector4(1, 0, 0, 1) },
     mode: { value: 0 }, // 0 = visão (borda suave), 1 = luz (queda radial)
+    edge: { value: 0.75 }, // V8 (3.2): largura (m) da borda suave da visão
   },
   vertexShader: `
     uniform vec2 boundsMin; uniform float boundsSize; varying vec2 vXZ;
     void main(){ vXZ = position.xz; vec2 n = (position.xz - boundsMin) / boundsSize * 2.0 - 1.0; gl_Position = vec4(n, 0.0, 1.0); }`,
   fragmentShader: `
-    uniform vec2 center; uniform float radius; uniform vec4 color; uniform float mode; varying vec2 vXZ;
+    uniform vec2 center; uniform float radius; uniform vec4 color; uniform float mode; uniform float edge; varying vec2 vXZ;
     void main(){
       float d = distance(vXZ, center);
       float a;
-      if (mode < 0.5) a = 1.0 - smoothstep(radius - 0.75, radius, d);
+      if (mode < 0.5) a = 1.0 - smoothstep(max(radius - edge, 0.0), radius, d);
       else a = 1.0 - smoothstep(radius * 0.45, radius, d);
       gl_FragColor = color * a;
     }`,
@@ -130,6 +136,20 @@ export class VisionSystem {
   get bounds() {
     const b = this.store.scene?.bounds || { minX: -50, minZ: -50, size: 100 };
     return b;
+  }
+
+  /** V8 (3.2): configuração do editor de névoa da cena (com padrões e limites); objeto reaproveitado, sem alocação por quadro. */
+  fowCfg() {
+    const v = this.store.scene?.vision || {};
+    const c = this._cfg || (this._cfg = { style: 0, color: FOW_DEFAULTS.color, density: 1, eb: 0.28, globalRange: 0, edge: 0.75 });
+    const si = FOW_STYLES.indexOf(v.style);
+    c.style = si < 0 ? 0 : si;
+    c.color = typeof v.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(v.color) ? v.color : FOW_DEFAULTS.color;
+    c.density = num(v.density, 1, 0, 1);
+    c.eb = num(v.exploredBrightness, 0.28, 0, 1);
+    c.globalRange = num(v.globalRange, 0, 0, 500);
+    c.edge = num(v.edge, 0.75, 0.05, 8);
+    return c;
   }
 
   /** A névoa está ativa para este cliente? */
@@ -252,10 +272,24 @@ export class VisionSystem {
     const active = this.active;
     atm.fowEnabled.value = active ? 1 : 0;
     atm.fowGM.value = this.store.isGM ? 1 : 0;
+    // V8 (3.2): estilo/cor/densidade/brilho/borda/raio global da cena — só uniforms (sem trocar variante de shader)
+    const cfg = this.fowCfg();
+    this._gr = cfg.globalRange;
+    atm.fowDensity.value = cfg.density;
+    atm.exploredBrightness.value = cfg.eb;
+    atm.fowSoft.value = cfg.edge;
+    if (cfg.color !== this._colorStr) { this._colorStr = cfg.color; this._fogColor = this._fogColor || new THREE.Color(); this._fogColor.set(cfg.color); atm.fowColor.value.copy(this._fogColor); }
+    const P = this.engine.postfx;
     if (!active) {
+      P.setFowBlur?.(0);
       for (const v of this.scenes.tokens()) { v.root.visible = true; v.superAura.visible = false; }
       return;
     }
+    // estilo 3 (desfoque): o passe dedicado só liga depois de pré-compilado; antes disso vale o tático
+    const blurOn = cfg.style === 2 && P.setFowBlur?.(cfg.density);
+    if (cfg.style !== 2) P.setFowBlur?.(0);
+    atm.fowStyle.value = cfg.style === 2 && !blurOn ? 0 : cfg.style;
+    if (cfg.edge !== this._edge) { this._edge = cfg.edge; this._forceRender = true; }
     const b = this.bounds;
     const sources = this.sources();
     if (!sources.length && !this.store.isGM && !this._warnedNoToken) {
@@ -304,7 +338,7 @@ export class VisionSystem {
     for (const v of sources) {
       const e = v.e, vis = e.vision || {};
       const ox = v.displayPos.x, oz = v.displayPos.z, oy = v.displayPos.y;
-      const sig = JSON.stringify(vis);
+      const sig = JSON.stringify(vis) + '|' + (this._gr || 0); // V8 (3.2): o raio global entra na assinatura
       seen.add(e.id);
       let c = this._srcCache.get(e.id);
       const moved = c ? Math.hypot(ox - c.x, oz - c.z) : Infinity;
@@ -323,18 +357,21 @@ export class VisionSystem {
   }
 
   _computeSource(c, id, vis, ox, oz, oy, sig, now) {
-    const range = Math.max(0.5, vis.range ?? 40);
+    // V8 (3.2): raio global (todos os tokens; 0 = cada token usa o seu) — também limita visão no escuro/térmica/detecção
+    const gr = this._gr || 0;
+    const range = Math.max(0.5, gr > 0 ? gr : (vis.range ?? 40));
     // só bloqueiam a visão as paredes na altura dos olhos deste token (andares diferentes não)
     const yLo = oy + 0.4, yHi = oy + 1.5;
     const poly = (r) => visibilityPolygonGrid(ox, oz, this.vGrid, r, { yLo, yHi });
     const entry = { id, ox, oz, oy, range, poly: poly(range), dark: 0, thermal: 0, detect: vis.detectRange || 0, mode: vis.mode };
     entry.box = polyBox(entry.poly);
     const fans = [[entry.poly, range, 1, 0, 0]];
-    const darkR = vis.mode === 'darkvision' ? (vis.darkRange || 18) : (vis.darkRange || 0);
+    let darkR = vis.mode === 'darkvision' ? (vis.darkRange || 18) : (vis.darkRange || 0); if (gr > 0 && darkR > gr) darkR = gr;
     if (darkR > 0) { entry.dark = darkR; entry.darkPoly = poly(darkR); entry.darkBox = polyBox(entry.darkPoly); fans.push([entry.darkPoly, darkR, 0, 1, 0]); }
-    const thermR = vis.mode === 'thermal' ? (vis.thermalRange || 18) : (vis.thermalRange || 0);
+    let thermR = vis.mode === 'thermal' ? (vis.thermalRange || 18) : (vis.thermalRange || 0); if (gr > 0 && thermR > gr) thermR = gr;
     if (thermR > 0) { entry.thermal = thermR; entry.thermalPoly = poly(thermR); entry.thermalBox = polyBox(entry.thermalPoly); fans.push([entry.thermalPoly, thermR, 0, 0, 1]); }
     if (vis.mode === 'supernatural' && !vis.detectRange) entry.detect = 24;
+    if (gr > 0 && entry.detect > gr) entry.detect = gr;
     // malhas: uma por leque (visão normal, escura, térmica)
     while (c.meshes.length > fans.length) this._release(this._freeSrc, [c.meshes.pop()]);
     while (c.meshes.length < fans.length) c.meshes.push(this._takeMesh(this._freeSrc, this.pool, this.polyScene));
@@ -387,7 +424,8 @@ export class VisionSystem {
     const prevAlpha = r.getClearAlpha();
     const prevAutoClear = r.autoClear;
     r.autoClear = false;
-    for (const m of this.pool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; }
+    const edge = this._edge ?? 0.75;
+    for (const m of this.pool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; m.material.uniforms.edge.value = edge; }
     for (const m of this.lightPool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; }
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.rtVision); r.clear(); r.render(this.polyScene, this.dummyCam);

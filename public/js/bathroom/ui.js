@@ -158,7 +158,7 @@ export function installBathUI(app, R) {
       if (canAct(tok) && !e.wreck && !tok.bath?.act) out.push(...relieveItems(tok, { toiletId: e.id, tokenId: tok.id }, 'no vaso'));
       if (!e.wreck) out.push({ icon: '🌊', label: 'Dar descarga', action: () => flush(e.id) });
       if (!e.wreck && (st.isGM || (tok && hasPlunger(tok.id)))) out.push({ icon: '🪠', label: `Desentupir${e.bath?.clog >= 1 ? ' (ENTUPIDO)' : ''}`, action: () => plunge(e.id) });
-      if (st.isGM && e.wreck) out.push({ icon: e.bath?.shut ? '🚰' : '🔧', label: e.bath?.shut ? 'Abrir o registro' : 'Fechar o registro (para o jato)', action: () => req('bath.toilet', { id: e.id, shut: !e.bath?.shut }).catch(toastErr) }, { icon: '🛠️', label: 'Consertar o vaso', action: () => req('bath.toilet', { id: e.id, repair: true }).catch(toastErr) });
+      if (st.isGM && e.wreck) out.push({ icon: e.bath?.shut ? '🚰' : '🔧', label: e.bath?.shut ? 'Abrir o registro' : 'Fechar o registro (para o jato)', action: () => req('bath.toilet', { id: e.id, shut: !e.bath?.shut }).catch(toastErr) }); // V8 (2.4d): o conserto agora é a ação única "🔧 Consertar (mestre)" (mods/leaks.js → leak.fix)
       return out;
     }
     if (isWasher(e)) {
@@ -246,7 +246,7 @@ export function installBathUI(app, R) {
         body.append(h('div.nd-sec', 'Mestre'), h('div.nd-quick',
           h('button.mini', { onclick: () => req('bath.toilet', { id, clear: true }).catch(toastErr) }, '🧽 Limpar o vaso'),
           e.wreck ? h('button.mini', { onclick: () => req('bath.toilet', { id, shut: !b.shut }).catch(toastErr) }, b.shut ? '🚰 Abrir o registro' : '🔧 Fechar o registro') : null,
-          e.wreck ? h('button.mini', { onclick: () => req('bath.toilet', { id, repair: true }).catch(toastErr) }, '🛠️ Consertar') : null,
+          e.wreck ? h('button.mini', { onclick: () => app.socket.request('leak.fix', { sceneId: st.viewSceneId, id }).catch(toastErr) }, '🛠️ Consertar') : null, // V8 (2.4d): rota única
           flood ? h('button.mini', { onclick: () => req('bath.toilet', { id, dry: true }).catch(toastErr) }, `💧 Secar a inundação (${Math.round(flood.a)} m²)`) : null),
         h('div.hint', 'Itens grandes entopem (o tamanho de cada item fica no ✏️ Editar do item e por tipo em Ajustes → 🚽 Banheiro). Entupido + descarga = a água transborda e se espalha pelo cômodo (porta fechada segura). Vaso destruído jorra água até fechar o registro.'));
       }

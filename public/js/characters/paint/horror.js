@@ -10,7 +10,7 @@
 // O pintor (painter.js) chama horrorPose antes de resolver o esqueleto e hx.paint(fase) nos pontos certos da ordem de pintura.
 import { app, add3, sub3, sc3, lerp3, mul, rotX, rotY, rotZ, HAND_PRESETS } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, tubePath, outline, rimLight, roundedPoly, rng, makeCanvas } from './util.js';
-import { torsoSurf, hull, paintTube, levelEdges } from './body.js';
+import { torsoSurf, torsoSurfLerp, hull, paintTube, levelEdges } from './body.js';
 import { BODY_DEF } from '../../horror/spec.js';
 
 const TAU = Math.PI * 2;
@@ -154,7 +154,7 @@ function stitchLine(ctx, S, pts, w) {
 // ---------------------------------------------------------------- padrões de pele (ladrilho em cache, como os da raça)
 const TILE = 64;
 const _tiles = new Map();
-const TILE_UNITS = { veias: 0.2, podre: 0.24, queimada: 0.3, costurada: 0.34, mofo: 0.2, palida: 0.26, sangue: 0.22 };
+const TILE_UNITS = { veias: 0.2, podre: 0.24, queimada: 0.3, costurada: 0.34, mofo: 0.2, palida: 0.26, sangue: 0.22, metal: 0.22, quitina: 0.17 }; // V8 P-WAR: + metal, quitina
 function tileFor(kind, base, amt = 1) {
   const key = kind + base + amt;
   let c = _tiles.get(key);
@@ -184,6 +184,24 @@ function tileFor(kind, base, amt = 1) {
   } else if (kind === 'mofo') {
     for (let i = 0; i < 12; i++) { const x = R() * T, y = R() * T, r = 2 + R() * 7; wrap(() => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgba(R() < 0.5 ? '#e8f0d8' : '#9ab070', 0.75)); gr.addColorStop(0.6, rgba('#6a8a4a', 0.35)); gr.addColorStop(1, rgba('#6a8a4a', 0)); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }); }
     for (let i = 0; i < 20; i++) { const x = R() * T, y = R() * T; wrap(() => { g.fillStyle = rgba('#20280e', 0.55); g.fillRect(x, y, 1.2, 1.2); }); }
+  } else if (kind === 'metal') {
+    // V8 P-WAR: metal negro desgastado — riscos claros, manchas de ferrugem e quinas gastas
+    g.fillStyle = rgba('#07080a', 0.35); g.fillRect(0, 0, T, T);
+    for (let i = 0; i < 22; i++) { const x = R() * T, y = R() * T, l = 4 + R() * 12, a = R() * 0.6 - 0.3; wrap(() => { g.strokeStyle = rgba('#a8aeb8', 0.1 + R() * 0.22); g.lineWidth = 0.7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }); }
+    for (let i = 0; i < 7; i++) { const x = R() * T, y = R() * T, r = 2 + R() * 6; wrap(() => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgba('#6a3a1c', 0.55)); gr.addColorStop(1, rgba('#6a3a1c', 0)); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }); }
+    for (const y of [20, 46]) { g.strokeStyle = rgba('#000', 0.55); g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, y); g.lineTo(T, y); g.stroke(); g.strokeStyle = rgba('#8a9098', 0.18); g.lineWidth = 0.8; g.beginPath(); g.moveTo(0, y + 1.4); g.lineTo(T, y + 1.4); g.stroke(); }
+  } else if (kind === 'quitina') {
+    // V8 P-WAR: quitina lustrosa (rugosidade 0,25) — escamas em arco sobrepostas com brilho especular e frestas escuras
+    const rows = 4, cols = 4, cw = T / cols, ch = T / rows;
+    for (let r = rows; r >= 0; r--) for (let c = -1; c <= cols; c++) {
+      const x = c * cw + (r % 2 ? cw / 2 : 0), y = r * ch;
+      wrap(() => {
+        const gr = g.createLinearGradient(x, y - ch * 0.4, x, y + ch * 1.1); gr.addColorStop(0, rgba('#ffffff', 0.34)); gr.addColorStop(0.25, rgba('#ffffff', 0.04)); gr.addColorStop(0.7, rgba('#000', 0.14)); gr.addColorStop(1, rgba('#000', 0.5));
+        g.fillStyle = gr; g.beginPath(); g.moveTo(x - cw * 0.52, y); g.quadraticCurveTo(x, y - ch * 0.7, x + cw * 0.52, y); g.lineTo(x + cw * 0.46, y + ch * 0.95); g.quadraticCurveTo(x, y + ch * 1.15, x - cw * 0.46, y + ch * 0.95); g.closePath(); g.fill();
+        g.strokeStyle = rgba('#05060a', 0.75); g.lineWidth = 1.1; g.stroke();
+        g.strokeStyle = rgba('#ffffff', 0.5); g.lineWidth = 0.8; g.beginPath(); g.moveTo(x - cw * 0.3, y + ch * 0.12); g.quadraticCurveTo(x - cw * 0.05, y - ch * 0.15, x + cw * 0.18, y + ch * 0.08); g.stroke();
+      });
+    }
   } else if (kind === 'sangue') {
     for (let i = 0; i < 4; i++) { const x = R() * T, y = R() * T * 0.6, r = 2 + R() * 4; wrap(() => { g.fillStyle = rgba('#5a0608', 0.85 * amt); g.beginPath(); g.ellipse(x, y, r, r * 0.8, 0, 0, TAU); g.fill(); g.strokeStyle = rgba('#5a0608', 0.8 * amt); g.lineWidth = 1 + R() * 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 2, y + 10 + R() * 22); g.stroke(); }); }
     for (let i = 0; i < 8; i++) { const x = R() * T, y = R() * T; wrap(() => { g.fillStyle = rgba('#7a0a0c', 0.7 * amt); g.beginPath(); g.arc(x, y, 0.6 + R() * 1.4, 0, TAU); g.fill(); }); }
@@ -269,12 +287,14 @@ export function horrorPrep(S, fd, api) {
   }
   // pele: material e sangue por cima do padrão da raça
   const mat = h.material;
-  const tileKind = ['veias', 'podre', 'queimada', 'costurada', 'mofo', 'palida'].includes(mat) ? mat : null;
+  const tileKind = ['veias', 'podre', 'queimada', 'costurada', 'mofo', 'palida', 'metal', 'quitina'].includes(mat) ? mat : null; // V8 P-WAR: + metal, quitina
   if (tileKind || h.blood > 0.05) {
     const prev = S.skinFx;
-    S.skinFx = (c, box) => { prev?.(c, box); if (S.detail < 1 || !box) return; if (tileKind) fillTile(c, tileKind, S.skin, box, 1, tileKind === 'palida' ? 0.7 : 0.9); if (h.blood > 0.05) fillTile(c, 'sangue', '', box, 1, clamp(h.blood * 1.1, 0, 1)); };
+    S.skinFx = (c, box) => { prev?.(c, box); if (S.detail < 1 || !box) return; if (tileKind) fillTile(c, tileKind, S.skin, box, 1, tileKind === 'palida' ? 0.7 : tileKind === 'quitina' ? 0.95 : 0.9); if (h.blood > 0.05) fillTile(c, 'sangue', '', box, 1, clamp(h.blood * 1.1, 0, 1)); };
   }
   if (mat === 'queimada') S.L = { ...S.L, rim: '#ff6a20', rimA: 0.75 };
+  if (mat === 'quitina') S.L = { ...S.L, rim: S.r.feat?.glow || '#9aff6a', rimA: 0.5 }; // V8 P-WAR: brilho de recorte lustroso (bio-luminescência)
+  if (mat === 'metal') S.L = { ...S.L, rim: S.r.feat?.glow || '#39ff14', rimA: 0.55 }; // V8 P-WAR: recorte neon do autômato
   if (h.body === 'fantasma' || h.ghost > 0.3) S.L = { ...S.L, rim: '#b8e0ff', rimA: 0.8 };
   // caixa de acabamento (contorno) inclui patas, cauda, asas e arma
   const P0 = J.P0;
@@ -299,6 +319,7 @@ function paintPhase(S, hx, phase, HC) {
     if (h.wings !== 'nenhuma') wings(S, hx, 'behind');
     if (h.tentacles) tentacles(S, hx, 'behind');
     if (h.spikes && facing > -0.2) spikes(S, hx);
+    if (h.plates && facing > -0.2) dorsalPlates(S, hx); // V8 P-WAR
     if (h.body === 'aranha') spider(S, hx, 'behind');
     if (h.body === 'serpente') serpent(S, hx, 'behind');
     if (h.chains) chains(S, hx, 'behind');
@@ -311,16 +332,19 @@ function paintPhase(S, hx, phase, HC) {
     if (h.blood > 0.15) torsoBlood(S, hx, facing);
     if (h.body === 'massa') mass(S, hx);
     if (h.body === 'fantasma') shroud(S, hx);
+    if (h.plates && facing > 0.12) bellyPlates(S, hx, facing); // V8 P-WAR
+    if (h.core && facing > 0.12) chestCore(S, hx); // V8 P-WAR
   } else if (phase === 'front') {
     if (h.body === 'aranha') spider(S, hx, 'front');
     if (h.body === 'serpente') serpent(S, hx, 'front');
     if (h.tentacles) tentacles(S, hx, 'front');
     if (h.wings !== 'nenhuma') wings(S, hx, 'front');
     if (h.spikes && facing <= -0.2) spikes(S, hx);
+    if (h.plates && facing <= -0.2) dorsalPlates(S, hx); // V8 P-WAR
     if (h.chains) chains(S, hx, 'front');
   } else if (phase === 'head') ownHead(S, hx, HC);
   else if (phase === 'headBack') {
-    if (h.head === 'caveira') { hx._skin = S.skin; S.skin = mix(BONE, S.skin, 0.22); }
+    if (h.head === 'caveira') { hx._skin = S.skin; S.skin = mix(h.material === 'metal' ? '#3a3d46' : h.material === 'quitina' ? '#566044' : BONE, S.skin, h.material === 'metal' || h.material === 'quitina' ? 0.4 : 0.22); }
     if (h.head === 'gaiola') cage(S, hx, HC, 'back');
     if (h.head === 'dupla') twinHead(S, hx, HC, 'back');
   } else if (phase === 'face') {
@@ -334,7 +358,8 @@ function paintPhase(S, hx, phase, HC) {
 // ---------------------------------------------------------------- mão: garras e arma
 function held(S, hx, A) {
   const h = hx.h;
-  if (h.claws || A.extra) claws(S, hx, A);
+  if (h.blades) bladeArm(S, hx, A); // V8 P-WAR: lâmina orgânica no lugar das garras
+  else if (h.claws || A.extra) claws(S, hx, A);
   if (A.side < 0 && !A.extra && h.weapon !== 'nenhuma') weapon(S, hx, A);
 }
 function claws(S, hx, A) {
@@ -362,7 +387,7 @@ function claws(S, hx, A) {
 function weapon(S, hx, A) {
   const h = hx.h, ctx = S.ctx;
   const G = lerp3(A.W, A.T, 0.55);
-  const L = { cutelo: 0.46, lamina: 0.82, marreta: 0.62, gancho: 0.3 }[h.weapon] || 0.5;
+  const L = { cutelo: 0.46, lamina: 0.82, marreta: 0.62, gancho: 0.3, bastao: 0.72 }[h.weapon] || 0.5;
   const bone = nrm3(sub3(A.T, A.W)), thumb = app(A.Rw, [0, 0, 1]);
   let d;
   if (hx.drag) {
@@ -418,6 +443,13 @@ function weapon(S, hx, A) {
     const V = [];
     for (const a of [-1, 1]) for (const b of [-1, 1]) for (const e of [-1, 1]) V.push(add3(c, add3(add3(sc3(w, a * hl), sc3(d, b * hs)), sc3(sideA, e * hs))));
     poly(S, V, [[0, 2, 6, 4], [1, 5, 7, 3], [0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6]], IRON, { rust: 0.8, seed: hx.seed });
+  } else if (h.weapon === 'bastao') {
+    // V8 P-WAR: rifle de bastão energético — haste escura com bobinas e ponta de emissão (cor do brilho)
+    const gc = S.r.feat?.glow || '#39ff14';
+    handle(-0.1, 0.05, 0.013, '#15171b');
+    tube3(S, [at(0.05, 0), at(L * 0.55, 0), at(L, 0)], [0.017, 0.014, 0.011], '#2b2e33', { gloss: 0.6, occl: 0.3 });
+    for (const t of [0.38, 0.56, 0.74]) { const q = S.pr(at(L * t, 0)); ctx.save(); ctx.shadowColor = gc; ctx.shadowBlur = 6; ctx.strokeStyle = gc; ctx.lineWidth = S.px * 2; ctx.beginPath(); ctx.arc(q.x, q.y, 0.012, 0, TAU); ctx.stroke(); ctx.restore(); }
+    const tp = S.pr(at(L + 0.02, 0)); glowDot(ctx, tp.x, tp.y, 0.022, gc);
   } else if (h.weapon === 'gancho') {
     const top = at(0.0, 0);
     const pts = [top, at(0.1, 0), at(0.2, 0), at(0.27, 0.02), at(0.3, 0.07), at(0.27, 0.12), at(0.2, 0.13), at(0.17, 0.1)];
@@ -495,6 +527,62 @@ function tentacles(S, hx, phase) {
     const pts = tube3(S, P3, W, col, { gloss: 0.55, skin: false });
     if (S.detail > 0) { const ctx = S.ctx; ctx.fillStyle = rgba('#e8c0c8', 0.6); for (let k = 2; k < 7; k++) { const p = pts[k]; ctx.beginPath(); ctx.arc(p.x + p.l * 0.4, p.y, p.l * 0.32, 0, TAU); ctx.fill(); } }
   }
+}
+// ---------------------------------------------------------------- V8 P-WAR: placas de quitina, lâminas orgânicas e núcleo do autômato
+const glowDot = (ctx, x, y, r, color) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, color); g.addColorStop(1, rgba(color, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
+/** Placas dorsais sobrepostas (de baixo para cima, como telhas) com fresta bio-luminescente sob cada uma. */
+function dorsalPlates(S, hx) {
+  const ctx = S.ctx, J = S.J, glow = S.r.feat?.glow || '#9aff6a';
+  const base = mix(S.skin, '#0c0c0e', 0.25);
+  for (let i = 6; i >= 1; i--) {
+    const L = J.levels[i], hw = L.hw * (i === 1 ? 0.95 : 1.12);
+    const c = add3(L.c, app(L.R, [0, 0, -L.zb * 0.9]));
+    const lf = S.pr(add3(c, app(L.R, [-hw * 0.95, 0.008, 0]))), rt = S.pr(add3(c, app(L.R, [hw * 0.95, 0.008, 0])));
+    const top = S.pr(add3(c, app(L.R, [0, 0.03, -0.05]))), bot = S.pr(add3(c, app(L.R, [0, -0.052, -0.04])));
+    const g = ctx.createLinearGradient(0, top.y, 0, bot.y);
+    g.addColorStop(0, shade(base, 0.4)); g.addColorStop(0.45, base); g.addColorStop(1, shade(base, -0.55));
+    ctx.beginPath(); ctx.moveTo(lf.x, lf.y); ctx.quadraticCurveTo(top.x, top.y - 0.004, rt.x, rt.y); ctx.quadraticCurveTo(rt.x - (rt.x - bot.x) * 0.2, bot.y + 0.002, bot.x, bot.y); ctx.quadraticCurveTo(lf.x + (bot.x - lf.x) * 0.2, bot.y + 0.002, lf.x, lf.y); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = rgba('#05060a', 0.92); ctx.lineWidth = Math.max(S.px * 1.6, 0.0025); ctx.stroke();
+    ctx.save(); ctx.shadowColor = glow; ctx.shadowBlur = 5; ctx.strokeStyle = rgba(glow, 0.85); ctx.lineWidth = Math.max(S.px * 1.1, 0.0022);
+    ctx.beginPath(); ctx.moveTo(lf.x, lf.y + 0.002); ctx.quadraticCurveTo(bot.x, bot.y + 0.004, rt.x, rt.y + 0.002); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = rgba('#ffffff', 0.5); ctx.lineWidth = Math.max(S.px, 0.002); ctx.beginPath(); ctx.moveTo(lerp(lf.x, top.x, 0.45), lerp(lf.y, top.y, 0.55) + 0.004); ctx.quadraticCurveTo(top.x, top.y + 0.004, lerp(rt.x, top.x, 0.45), lerp(rt.y, top.y, 0.55) + 0.004); ctx.stroke();
+  }
+}
+/** Placas ventrais: faixas de quitina lustrosa sobrepostas no peito e na barriga, com frestas luminosas. */
+function bellyPlates(S, hx, facing) {
+  const ctx = S.ctx, glow = S.r.feat?.glow || '#9aff6a', base = mix(S.skin, '#0c0c0e', 0.2);
+  for (let i = 3; i <= 6; i++) {
+    const top = [], bot = [];
+    for (let k = 0; k <= 6; k++) { const u = -0.86 + k * 0.2867; top.push(torsoSurf(S, i, u, 1, 0.012)); const q = torsoSurf(S, Math.min(9, i + 1), u, 1, 0.014); bot.push({ x: q.x, y: lerp(top[k].y, q.y, 0.92) + 0.006 }); }
+    if (top.some(p => p.vis < -0.1)) continue;
+    ctx.beginPath(); ctx.moveTo(top[0].x, top[0].y); for (const p of top) ctx.lineTo(p.x, p.y); for (const p of bot.slice().reverse()) ctx.lineTo(p.x, p.y); ctx.closePath();
+    const y0 = Math.min(...top.map(p => p.y)), y1 = Math.max(...bot.map(p => p.y));
+    const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, shade(base, 0.38)); g.addColorStop(0.5, base); g.addColorStop(1, shade(base, -0.5));
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = rgba('#05060a', 0.9); ctx.lineWidth = Math.max(S.px * 1.4, 0.0022); ctx.stroke();
+    ctx.save(); ctx.shadowColor = glow; ctx.shadowBlur = 4; ctx.strokeStyle = rgba(glow, 0.75 * clamp(facing, 0.3, 1)); ctx.lineWidth = Math.max(S.px, 0.002);
+    ctx.beginPath(); ctx.moveTo(bot[0].x, bot[0].y); for (const p of bot) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.restore();
+  }
+}
+/** Lâmina orgânica curva saindo do antebraço (no lugar das garras): quitina lustrosa com fio luminoso. */
+function bladeArm(S, hx, A) {
+  const ctx = S.ctx, glow = S.r.feat?.glow || '#9aff6a';
+  const bone = app(A.Rw, [0, -1, 0]), fwd = app(A.Rw, [0, 0, 1]);
+  const len = 0.34 * (A.extra ? 0.85 : 1) * (1 + (hx.h.limbs || 0) * 0.3);
+  const p0 = lerp3(A.W, A.T, 0.2);
+  const P3 = [p0, add3(p0, add3(sc3(bone, len * 0.45), sc3(fwd, len * 0.02))), add3(p0, add3(sc3(bone, len * 0.8), sc3(fwd, len * 0.22))), add3(p0, add3(sc3(bone, len * 0.93), sc3(fwd, len * 0.5)))];
+  const col = mix(S.skin, '#0c0c0e', 0.2);
+  tube3(S, P3, [0.026, 0.021, 0.012, 0.002], col, { gloss: 0.9, occl: 0.3 });
+  const pr = P3.map(p => S.pr(p));
+  ctx.save(); ctx.shadowColor = glow; ctx.shadowBlur = 5; ctx.strokeStyle = rgba(glow, 0.9); ctx.lineWidth = Math.max(S.px * 1.1, 0.002); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(pr[0].x, pr[0].y); ctx.quadraticCurveTo(pr[2].x, pr[2].y, pr[3].x, pr[3].y); ctx.stroke(); ctx.restore();
+}
+/** Núcleo torácico do autômato: soquete escuro com anéis e brilho (cor `core`). */
+function chestCore(S, hx) {
+  const ctx = S.ctx, c = torsoSurfLerp(S, 3, 4, 0.3, 0, 1, 0.02), col = hx.h.core || '#39ff14', pul = 1 + 0.12 * Math.sin(hx.ph * TAU * 2);
+  ctx.fillStyle = '#050607'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.034, 0, TAU); ctx.fill();
+  ctx.strokeStyle = rgba('#5a5e68', 0.9); ctx.lineWidth = Math.max(S.px * 1.6, 0.003); ctx.stroke();
+  glowDot(ctx, c.x, c.y, 0.03 * pul, col);
+  ctx.strokeStyle = rgba('#0a0c0e', 0.8); ctx.lineWidth = S.px; for (const a of [0.5, 2.1, 3.7]) { ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(a) * 0.034, c.y + Math.sin(a) * 0.034); ctx.stroke(); }
 }
 function spikes(S, hx) {
   const J = S.J;
@@ -754,7 +842,8 @@ function ribs(S, hx) {
   ctx.beginPath(); roundedPoly(ctx, edge, true);
   const b = bbox(edge);
   const g = ctx.createRadialGradient((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0.005, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.x1 - b.x0) * 0.7);
-  g.addColorStop(0, '#120202'); g.addColorStop(0.6, '#3a0606'); g.addColorStop(1, '#7a1a16');
+  const MET = hx.h.material === 'metal'; // V8 P-WAR: costelas de metal negro, cavidade escura
+  g.addColorStop(0, MET ? '#030504' : '#120202'); g.addColorStop(0.6, MET ? '#0a1210' : '#3a0606'); g.addColorStop(1, MET ? '#1c2a22' : '#7a1a16');
   ctx.fillStyle = g; ctx.fill();
   ctx.save(); ctx.clip();
   // órgãos escuros pulsando atrás das costelas
@@ -766,15 +855,15 @@ function ribs(S, hx) {
     const row = [];
     for (let u = -0.6; u <= 0.601; u += 0.15) { const A = torsoSurf(S, i0, u, 1, 0.006), B2 = torsoSurf(S, Math.min(9, i0 + 1), u, 1, 0.006); row.push({ x: lerp(A.x, B2.x, t), y: lerp(A.y, B2.y, t) + Math.abs(u) * 0.02 }); }
     const vis = row;
-    ctx.strokeStyle = BONE; ctx.lineWidth = 0.011 - k * 0.0008; ctx.lineCap = 'round';
+    ctx.strokeStyle = MET ? '#4a4e58' : BONE; ctx.lineWidth = 0.011 - k * 0.0008; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(vis[0].x, vis[0].y); for (const p of vis) ctx.lineTo(p.x, p.y); ctx.stroke();
     ctx.strokeStyle = rgba('#fff8e8', 0.4); ctx.lineWidth = 0.003; ctx.beginPath(); ctx.moveTo(vis[0].x, vis[0].y - 0.003); for (const p of vis) ctx.lineTo(p.x, p.y - 0.003); ctx.stroke();
   }
   const s0 = torsoSurf(S, 3, 0, 1, 0.007), s1 = torsoSurf(S, 6, 0, 1, 0.007);
-  ctx.strokeStyle = shade(BONE, -0.1); ctx.lineWidth = 0.014; ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
+  ctx.strokeStyle = MET ? '#343740' : shade(BONE, -0.1); ctx.lineWidth = 0.014; ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
   ctx.restore();
-  ctx.strokeStyle = rgba('#9a2a20', 0.85); ctx.lineWidth = 0.005; ctx.beginPath(); roundedPoly(ctx, edge, true); ctx.stroke();
-  drips(ctx, S, (b.x0 + b.x1) / 2, b.y1 - 0.005, 3, 0.07, R);
+  ctx.strokeStyle = MET ? rgba('#202226', 0.95) : rgba('#9a2a20', 0.85); ctx.lineWidth = 0.005; ctx.beginPath(); roundedPoly(ctx, edge, true); ctx.stroke();
+  if (!MET) drips(ctx, S, (b.x0 + b.x1) / 2, b.y1 - 0.005, 3, 0.07, R);
 }
 function torsoStitches(S, hx, facing) {
   const ctx = S.ctx, side = facing > -0.1 ? 1 : -1;

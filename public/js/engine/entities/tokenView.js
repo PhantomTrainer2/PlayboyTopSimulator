@@ -33,6 +33,21 @@ export function litBillboard(mat) {
   return mat;
 }
 
+// V8 (A2c): anel de seleção discreto + sombra de contato suave
+const RING_IDLE = 0.22, RING_HOVER = 0.55, RING_SELECTED = 0.85, CONTACT_OPACITY = 0.55;
+let _hoverTokenId = null;
+/** Token sob o mouse (mods/tokenHover.js liga ao evento 'hover' da interação). */
+export function setHoveredToken(id) { _hoverTokenId = id || null; }
+let _contactTex = null;
+function contactShadowTex() {
+  if (_contactTex) return _contactTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  _contactTex = new THREE.CanvasTexture(c); // alfa no canal de cor × cor preta do material = sombra
+  return _contactTex;
+}
 const DISPOSITION_COLORS = { friendly: 0x3ddc84, neutral: 0xf2c94c, hostile: 0xeb5757, player: 0x56a8ff };
 // lista do contrato (docs/CONTRACTS_V3.md); modelos 3D ligam os clipes pelo nome
 const ANIM_NAMES = ['idle', 'walk', 'run', 'attack', 'death', 'crouch', 'crouch_walk', 'jump', 'fall', 'land', 'sit', 'sit_floor', 'lie', 'sleep', 'dead',
@@ -142,9 +157,10 @@ export class TokenView {
   get pickables() { return [this.mesh, this.baseRing, this.model].filter(Boolean); }
 
   _buildBase() {
-    const ringGeo = new THREE.RingGeometry(0.42, 0.5, 48);
+    // V8 (A2c): anel bem mais fino e discreto (2,5 cm, semitransparente); só fica nítido ao passar o mouse ou selecionar
+    const ringGeo = new THREE.RingGeometry(0.455, 0.48, 48);
     ringGeo.rotateX(-Math.PI / 2);
-    this.baseMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
+    this.baseMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: RING_IDLE, depthWrite: false, toneMapped: false });
     this.baseRing = new THREE.Mesh(ringGeo, this.baseMat);
     this.baseRing.position.y = 0.02;
     this.baseRing.renderOrder = 2;
@@ -152,9 +168,10 @@ export class TokenView {
     this.baseRing.userData.entityId = this.e.id;
     this.root.add(this.baseRing);
 
-    const discGeo = new THREE.CircleGeometry(0.42, 48);
+    // V8 (A2c): sombra de contato suave (gradiente radial) sob os pés no lugar do disco chapado
+    const discGeo = new THREE.CircleGeometry(0.5, 32);
     discGeo.rotateX(-Math.PI / 2);
-    this.discMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false });
+    this.discMat = new THREE.MeshBasicMaterial({ color: 0x000000, map: contactShadowTex(), transparent: true, opacity: CONTACT_OPACITY, depthWrite: false });
     this.disc = new THREE.Mesh(discGeo, this.discMat);
     this.disc.position.y = 0.015;
     this.disc.userData.noAO = true;
@@ -332,7 +349,7 @@ export class TokenView {
     };
     if (this.mesh) apply(this.mesh.material);
     if (this.model) this.model.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(apply); });
-    this.discMat.opacity = ghost ? 0.1 : 0.25;
+    this.discMat.opacity = ghost ? 0.15 : CONTACT_OPACITY;
   }
 
   _updateLight() {
@@ -845,8 +862,9 @@ export class TokenView {
       this.aura.material.opacity = 0.6 + Math.sin(t * 4) * 0.25;
       this.beam.material.uniforms.time.value = t;
     }
-    this.baseMat.opacity = this.selected ? 1 : 0.75;
-    if (this.selected) this.baseMat.color.setHex(this.baseColor).multiplyScalar(1.6 + Math.sin(t * 6) * 0.3);
+    const hov = _hoverTokenId === this.e.id;
+    this.baseMat.opacity = this.selected ? RING_SELECTED : hov ? RING_HOVER : RING_IDLE;
+    if (this.selected) this.baseMat.color.setHex(this.baseColor).multiplyScalar(1.3 + Math.sin(t * 6) * 0.2);
     else this.baseMat.color.setHex(this.baseColor);
     if (this.superAura.visible) this.superAura.material.opacity = 0.12 + Math.sin(t * 3) * 0.08;
     if (this.light) animateLight(this.light, t);

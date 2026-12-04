@@ -12,7 +12,8 @@ import { HAND_PROPS, paintHandProp } from './handProps.js'; // V8 W2 G6: objetos
 import { drawFairyWings } from './race.js';
 import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
 import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
-import { WAR_HATS, WAR_BACKS, WAR_GUNS, drawWarHat, drawWarBack, drawWarGun } from './war.js'; // V7 (45): capacete, mochila de energia e armas de guerra
+import { WAR_HATS, WAR_BACKS, WAR_GUNS, WAR_NECKS, WAR_MELEE, drawWarHat, drawWarBack, drawWarGun, drawWarNeck, drawWarMelee } from './war.js'; // V8 P-WAR: + peito e armas corpo a corpo das facções
+// V7 (45): capacete, mochila de energia e armas de guerra
 import { HEALTH_HATS, drawHealthHat, drawStethoscope, drawArmSling, drawArmCast } from './health.js'; // V7 (W2j, 30): touca cirúrgica, curativo, estetoscópio; W4 (item 30): tipoia, gesso
 
 const DEG = Math.PI / 180;
@@ -68,7 +69,7 @@ export function drawHat(S, HC, phase) {
   const H = HC.H;
   const cd = S.pr(HC.c).d;
   const at = y => HC.at(y);
-  const metal = id.startsWith('helmet') || id.startsWith('war_helmet') || id === 'crown' || id === 'tiara';
+  const metal = id.startsWith('helmet') || id.startsWith('war_helmet') || WAR_HATS.has(id) || id === 'crown' || id === 'tiara';
   const m = metal ? 'metal' : id === 'straw' ? 'canvas' : id === 'hood' || id === 'hijab' || id === 'turban' ? 'wool' : 'wool';
   if (phase === 'back') {
     // kabuto: shikoro (aba de placas que protege a nuca e os lados) — atrás da cabeça
@@ -388,7 +389,7 @@ export function drawGlasses(S, HC) {
     const rx = W / 2 * lens[0] * Math.abs(fx), ry = H * lens[1] * 0.5;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(Math.atan2(HC.ax.y, Math.abs(HC.ax.x) > 1e-4 ? HC.ax.x : 1e-4) * (HC.ax.x < 0 ? 0 : 1));
+    ctx.rotate((HC.rollAng || 0) * (HC.axs < 0 ? 0 : 1)); // V8 P-BODY: lado e rolagem estáveis no perfil (HC.axs/rollAng do P-FACE)
     ctx.beginPath();
     if (lens[2] >= 0.9) ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     else { const r = Math.min(rx, ry) * lens[2] * 2; roundRectPath(ctx, -rx, -ry * (id === 'cateye' ? 0.8 : 1), rx * 2, ry * 2, r); }
@@ -559,6 +560,7 @@ export function drawNeckAcc(S) {
   const ctx = S.ctx;
   const fv = Math.cos(S.theta - S.J.yawAt[2]);
   const D = S.D;
+  if (WAR_NECKS.has(id)) { drawWarNeck(S, id, col); return; } // V8 P-WAR: brasão/pergaminhos, parafusos, runas
   if (id === 'choker' || id === 'scarf') {
     const a = S.pr(S.J.neckBase), b = S.pr(S.J.neckTop);
     const m = { x: lerp(a.x, b.x, id === 'scarf' ? 0.25 : 0.45), y: lerp(a.y, b.y, id === 'scarf' ? 0.25 : 0.45) };
@@ -820,6 +822,7 @@ export function weaponShape(S, type, g, t, color, { sheathed = false, hilt: hilt
   const flatFill = (pts, col) => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const p of pts) ctx.lineTo(p.x, p.y); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = rgba(deepen(col, 0.7), 0.85); ctx.lineWidth = S.px * 0.9; ctx.stroke(); };
   const w = 0.0075 * (info.kind === 'blade' && (type === 'greatsword') ? 1.4 : 1);
   if (L < 0.004) { ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(g.x, g.y, 0.012, 0, Math.PI * 2); ctx.fill(); return; }
+  if (WAR_MELEE.has(type)) { drawWarMelee(S, type, { P, flatFill, L, w, col: metal, hilt: hiltOv }); return; } // V8 P-WAR: espada-serra, martelo energético, cutelo, lâmina arcana
   switch (info.kind) {
     case 'blade': {
       const jp = type === 'katana' || type === 'wakizashi' || type === 'tanto' || type === 'mono_katana';

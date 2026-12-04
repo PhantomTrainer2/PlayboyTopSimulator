@@ -11,6 +11,8 @@ import {
 import { createEntity } from '../shared/entities.js';
 import { warRoleRecipe } from './themeWar.js';
 import { WAR_CREATURE_PRESETS, warCreatureToken } from './warCreatures.js'; // W4 (guerra, item 45): monstros alienígenas
+import { WAR_LAYOUTS } from '../characters/warFactions.js'; // V8 P-WAR (4.2): facções em conflito (seletor "Formato")
+import { createArmies } from './warFactionsMap.js';
 import './campAssets.js';      // torre de vigia, tendas, monte de saque
 import './castleAssets.js';    // ameias, tenda de feira, alvos de treino
 import './assetsFire.js';      // fogueira
@@ -34,7 +36,7 @@ const VARIANTS = {
   war_cidade: {
     label: 'Cidade em ruínas', icon: '🏙️', ground: 'dirt', craters: 10, roads: 'cross', walls: 'ruins', orders: 'cinza', beasts: 6,
     structs: [['cy-rubble', 6, 'A'], ['cy-container', 3, 'N'], ['dumpster', 3, 'A'], ['barricade-wood', 4, 'A'], ['spike-barricade', 3, 'S'], ['police-tape', 2, 'A'], ['trash-bags', 3, 'A'], ['loot-pile', 2, 'N']],
-    fires: 2, smoke: 3, env: { skyPreset: 'dusk', timeOfDay: 18.4, fog: '#5a5854', bg: '#4a4742' },
+    fires: 2, smoke: 3, env: { skyPreset: 'afternoon', timeOfDay: 18.4, fog: '#5a5854', bg: '#4a4742' },
     desc: 'Cidade em ruínas: ruas em cruz, prédios quebrados com muros e vãos, contêineres, escombros e barricadas. Tropa de ordem cinzenta no norte, bestiais nos vãos do sul.',
   },
   war_industrial: {
@@ -56,6 +58,7 @@ function genVariant(V, o, R) {
   const size = bySize(o, [64, 84, 104]), half = size / 2;
   const scale = size / 84, n = k => Math.max(1, Math.round(k * scale));
   const cross = V.roads === 'cross';
+  const AR = createArmies(o); // V8 P-WAR: null no formato clássico (mapa idêntico ao de antes); senão as facções do conflito
   // ruas: cruz (N-S e E-W) ou estrada única (N-S); a zona de rua não recebe objetos
   const roadX = x => Math.abs(x) < 2.4;
   const roadZ = z => cross && Math.abs(z) < 2.4;
@@ -133,20 +136,22 @@ function genVariant(V, o, R) {
   for (const [x, z] of craters.slice(0, V.smoke)) B.emitter(r3(x), 0.2, r3(z), { effect: 'smoke', size: [1.4, 2.2, 1.4], intensity: 0.25, color: '#7a7a80', name: 'Fumaça leve' });
   // ---- tropa: lado norte (ordem), bestiais no sul (ou do lado de fora da fortaleza)
   const npcs = [];
-  const place = (role, x, z, rot, hostile = false) => {
+  const place = (role, x, z, rot, hostile = false, Fo = null) => {
     const k = Math.floor(R.range(0, 3)), fem = R.range(0, 1) < 0.4;
+    const F = AR ? (Fo || AR.next(hostile ? 'b' : 'a')) : null; // V8 P-WAR: facção da unidade (alterna entre as do lado)
     const order = hostile ? null : V.orders;
-    const recipe = warRoleRecipe(role, fem, k, order);
+    const recipe = F ? (AR.isCreature(F) ? null : AR.recipe(F, role, k, fem)) : warRoleRecipe(role, fem, k, order);
     const names = NAMES[role] || ['Tropa'];
     const [X, Z] = B.P(x, z);
     const dx = Math.sin(rot), dz = Math.cos(rot);
     const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+    if (F && AR.isCreature(F)) { const ec = B.push(AR.creature(F, role, k, { x: X, y: B.baseY, z: Z, facing: r3(Math.atan2(wz, wx)), groupId: B.groupId, hostile })); npcs.push(ec); return ec; }
     const H = r3(recipe.body.height * 1.25);
     const e = B.push(createEntity('token', {
-      name: names[Math.floor(R.range(0, names.length))], position: [r3(X), r3(B.baseY + 0.02), r3(Z)], facing: r3(Math.atan2(wz, wx)),
+      name: F ? AR.name(F, npcs.length + k) : names[Math.floor(R.range(0, names.length))], position: [r3(X), r3(B.baseY + 0.02), r3(Z)], facing: r3(Math.atan2(wz, wx)),
       disposition: hostile ? 'hostile' : 'neutral', level: 0, groupId: B.groupId,
       npc: { role, seed: Math.floor(R.range(1, 1e9)), era: 'guerra' }, showName: false, vision: { enabled: false, range: 10, mode: 'normal' },
-      media: { type: 'doll', recipe }, size: [r3(H * 0.72), H], collider: { radius: 0.25, height: +recipe.body.height.toFixed(2) },
+      media: { type: 'doll', recipe }, size: [r3(H * 0.72), H], collider: { radius: F ? 0.3 : 0.25, height: +recipe.body.height.toFixed(2) },
       ...(ACT[role] ? { clinic: { anim: ACT[role] } } : {}),
     }));
     npcs.push(e); return e;
@@ -161,7 +166,7 @@ function genVariant(V, o, R) {
     const p2 = spot('N'); if (p2) place('heavy', p2[0], p2[1], 0);
     const p3 = spot('N'); if (p3) place('medic', p3[0], p3[1], 0);
   }
-  for (let k = 0; k < V.beasts; k++) { const p = spot(V.walls === 'fort' ? 'A' : 'S'); if (p) place('beast', p[0], p[1], Math.PI, true); }
+  for (let k = 0; k < Math.max(V.beasts, AR ? AR.conflict.b.length : 0); k++) { const p = spot(V.walls === 'fort' ? 'A' : 'S'); if (p) place('beast', p[0], p[1], Math.PI, true); }
   // W4 (guerra, item 45): criaturas alienígenas (warCreatures.js) em bandos de 1 a 3 no lado inimigo, voltadas para a tropa (norte).
   // Sorteadas pelo mesmo R depois dos bestiais (não muda o resto do mapa). Fora da rua (com folga), da fortaleza, dos muros
   // quebrados e de qualquer prop já colocado; cada criatura reserva sua área em `occ`. Um token por criatura, sem luz nem emissor.
@@ -174,6 +179,19 @@ function genVariant(V, o, R) {
     if (ruinWalls.some(([x0, z0, x1, z1]) => x >= Math.min(x0, x1) - 1 && x <= Math.max(x0, x1) + 1 && Math.abs(z - z0) < 1.2)) return false;
     return occ.free({ x0: x - hw, x1: x + hw, z0: z - hw, z1: z + hw });
   };
+  if (AR) { // V8 P-WAR: invasores das facções do conflito (criatura do Enxame/Sepulcro ou humanoide da Sucata/Renegados), um por vez
+    for (let g = 0, made = 0; g < 80 && made < left; g++) {
+      const c = spot(V.walls === 'fort' ? 'A' : 'S'); if (!c || !cOk(c[0], c[1], 0.9)) continue;
+      occ.add({ x0: c[0] - 0.9, x1: c[0] + 0.9, z0: c[1] - 0.9, z1: c[1] + 0.9 });
+      const F = AR.next('b'), [X, Z] = B.P(c[0], c[1]);
+      if (AR.isCreature(F)) B.push(AR.creature(F, ['sergeant', 'heavy', 'soldier', 'sniper'][made % 4], made, { x: X, y: B.baseY, z: Z, facing: cFace, groupId: B.groupId, hostile: true }));
+      else place(['sergeant', 'heavy'][made % 2], c[0], c[1], Math.PI, true, F);
+      made++;
+    }
+    left = 0;
+    // estátuas das facções (uma de cada, voltadas para o lado oposto) e monólitos do Sepulcro
+    AR.placeStatues(B, occ, side => side === 'a' ? spot(V.walls === 'fort' ? 'F' : 'N') : spot(V.walls === 'fort' ? 'A' : 'S'));
+  }
   for (let guard = 0; left > 0 && guard < 60; guard++) {
     const c = spot(V.walls === 'fort' ? 'A' : 'S'); if (!c) continue;
     const pr = R.pick(WAR_CREATURE_PRESETS), big = pr.id === 'war_colosso' || pr.id === 'war_brutamontes';
@@ -193,7 +211,7 @@ function genVariant(V, o, R) {
     entities: B.ents,
     scene: {
       name: V.label,
-      environment: { sky: true, skyPreset: V.env.skyPreset, timeOfDay: V.env.timeOfDay, ambient: 0.9, fog: { enabled: true, color: V.env.fog, density: 0.008, height: 2.5, falloff: 0.5, noise: 0.5 } },
+      environment: { vista: V.env.vista || (V.roads === 'cross' || V.walls === 'fence' ? 'skyline' : 'mountains'), sky: true, skyPreset: V.env.skyPreset, timeOfDay: V.env.timeOfDay, ambient: 0.9, fog: { enabled: true, color: V.env.fog, density: 0.008, height: 2.5, falloff: 0.5, noise: 0.5 } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.3, layers: [{ type: 'embers', intensity: 0.1 }] },
       background: { color: V.env.bg },
@@ -205,6 +223,6 @@ function genVariant(V, o, R) {
 
 // registro: uma entrada por variante (aparecem no gerador de mapas como "tema" de guerra)
 for (const [id, V] of Object.entries(VARIANTS)) {
-  registerMapType({ id, label: V.label, icon: V.icon, desc: V.desc, cat: 'tema', era: 'guerra' }, (o, R) => genVariant({ ...V, id }, o, R));
+  registerMapType({ id, label: V.label, icon: V.icon, desc: V.desc, cat: 'tema', era: 'guerra', layouts: WAR_LAYOUTS, layoutsAuto: 'Ordens clássicas (padrão)', layoutsLabel: 'Facções em conflito' }, (o, R) => genVariant({ ...V, id }, o, R));
 }
 export { VARIANTS, genVariant };

@@ -146,14 +146,14 @@ export function createService(app, S) {
       particles: P.particles, emoji: P.emoji || undefined, rounds: e.rounds || undefined, round0: c?.active && e.rounds ? c.round : undefined, ...extra,
     };
   }
-  async function setEffect(casterId, targetId, key, value) {
+  async function setEffect(casterId, targetId, key, value, abKey = null) {
     if (targetId === casterId || st.ownsEntity(st.entity(targetId))) {
       const tok = st.entity(targetId);
       const changes = tok?.class ? { [`class.active.${key}`]: value } : (value ? { class: { active: { [key]: value } } } : null);
       if (changes) return write(targetId, changes);
       return;
     }
-    return app.socket.request('classes.effect', { sceneId: sceneId(), casterId, targetId, key, value });
+    return app.socket.request('classes.effect', { sceneId: sceneId(), casterId, targetId, key, value, ab: abKey || undefined }); // V8 (2.1a): o servidor confere o alcance da habilidade
   }
   /** Encerra um efeito ativo (devolve expressão e visibilidade). */
   async function endEffect(tokenId, key) {
@@ -237,7 +237,7 @@ export function createService(app, S) {
       if (opts.targets?.length) picks = opts.targets.slice(0, maxPicks);
       else {
         const marked = (app.settings.classUseMarked !== false) ? (app.interaction.myTargets?.() || []).filter(id => id !== tokenId || tgt === 'ally') : [];
-        const okMarked = marked.filter(id => st.isGM || flat(tokenPos(id), casterPos) <= (ab.range || 1.5) + 0.75).slice(0, maxDistinct);
+        const okMarked = marked.filter(id => flat(tokenPos(id), casterPos) <= (ab.range || 1.5) + 0.75).slice(0, maxDistinct); // V8 (2.1a): o mestre também respeita o alcance
         if (okMarked.length) picks = okMarked;
         else {
           const sel = await pickTargets(app, S, { casterId: tokenId, mode: 'tokens', maxPicks, maxDistinct, range: ab.range || 1.5, allowSelf: tgt === 'ally', title: `${ab.icon} ${ab.name} — escolha ${maxDistinct > 1 ? `até ${maxDistinct} alvos` : 'o alvo'}${perShot && maxPicks > 1 ? ` (${maxPicks} projéteis)` : ''}`, color: P.color });
@@ -261,6 +261,20 @@ export function createService(app, S) {
         if (!sel) return null;
         dir = sel.dir;
       }
+    }
+
+    // ---------------- V8 (2.1a): distância ANTES de custo e dados (vale também para opts.targets / opts.point e para o mestre)
+    // Mesmos padrões do seletor (alvo: ab.range || 1,5 m; ponto: ab.range || 9 m) e a mesma folga de 0,75 m.
+    let farMsg = null;
+    if (tgt === 'one' || tgt === 'ally' || tgt === 'multi') {
+      for (const id of picks) { if (id !== tokenId) farMsg ||= app.rangeGate(tokenId, id, ab.range || 1.5, { slack: 0.75 }); }
+    } else if ((tgt === 'point' || tgt === 'tp') && point) farMsg = app.rangeGate(tokenId, point, ab.range || 9, { slack: 0.75 });
+    if (farMsg) { app.toast(farMsg, 'error'); return null; }
+    // V8 (2.1b): a habilidade gasta a ação (ou a ação bônus) do turno em combate tático; Reação e Livre não gastam
+    const actKind = /b[oô]nus/i.test(ab.act || '') ? 'bonus' : /rea[cç][aã]o|livre/i.test(ab.act || '') ? null : 'action';
+    if (actKind) {
+      const spent = await app.combatSpend(tokenId, actKind);
+      if (!spent.ok) { app.toast(spent.reason, 'error'); return null; }
     }
 
     // ---------------- alvos efetivos (únicos) e distribuição dos projéteis
@@ -421,14 +435,14 @@ export function createService(app, S) {
           if (ab.revive && st.entity(id)?.pose === 'dead') await app.actions?.revive?.(id)?.catch?.(() => { });
         }
       }
-      if (ab.cond && !checkFail && r.hit && !(r.save?.ok) && !r.save?.ally && id !== tokenId) await applyCond(app, id, ab.cond).catch(() => { });
+      if (ab.cond && !checkFail && r.hit && !(r.save?.ok) && !r.save?.ally && id !== tokenId) await applyCond(app, id, ab.cond, tokenId, abilityKey(ab)).catch(() => { });
       if (ab.pull && r.hit && id !== tokenId && (st.isGM || st.ownsEntity(st.entity(id)))) {
         const tp = tokenPos(id), dx = tp[0] - casterPos[0], dz = tp[2] - casterPos[2], d = Math.hypot(dx, dz);
         if (d > 1.6) write(id, { position: [casterPos[0] + dx / d * 1.2, tp[1], casterPos[2] + dz / d * 1.2] }).catch(() => { });
       }
       // efeito persistente em quem foi atingido/escolhido (bênção, escudo, inspiração)
       if (ab.eff && (ab.eff.on === 'target' || ab.eff.on === 'area') && (!ab.allies || isAlly(st.entity(id), tok))) {
-        await setEffect(tokenId, id, ab.eff.key, effectRecord(ab, P, { by: tokenId })).catch(err => app.toast(err.message, 'error'));
+        await setEffect(tokenId, id, ab.eff.key, effectRecord(ab, P, { by: tokenId }), abilityKey(ab)).catch(err => app.toast(err.message, 'error'));
       }
     });
     await Promise.all(tasks);

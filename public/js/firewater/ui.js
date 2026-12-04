@@ -4,12 +4,14 @@
 // esvaziar; o mestre define capacidade/água no ✏️ Editar), mangueira (F7 abre/fecha o jato; mirar no botão direito;
 // aviso no canto com o tanque), Ajustes → 🚒 Água, bombeiros e barro, janela do mestre "Barro" por token, sons em 3D
 // (torneira, hidrante, jato, sirene do caminhão — ids do registro editável) e efeitos sincronizados ('fw.fx').
+import * as THREE from 'three';
 import { h, clear, contextMenu } from '../ui/dom.js';
+import { castRay } from '../engine/actionMode.js';
 import { myFocus } from '../needs/client.js';
 import { playItemSound } from '../items/sounds.js';
 import {
   fwCfg, FW_DEFAULT, isVessel, vesselCap, waterIn, litros, isTap, isHydrant, isFireTruck, isStill, isShowerish, sourcePoint, sourceKind,
-  hoseStart, truckWater, hydrantLeak, mudOf, SOURCE_LABEL, GULP,
+  hoseStart, truckWater, hydrantLeak, mudOf, SOURCE_LABEL, GULP, cannonPoint, FT,
 } from './model.js';
 import { SFX, playFw, loopUrl, sfxPreviews } from './sounds.js';
 import { COL } from './render.js';
@@ -36,6 +38,8 @@ export function installFwUI(app, R) {
     return best || (sel.length === 1 ? sel[0] : null);
   }
   const canAct = e => e?.kind === 'token' && app.interaction.canControl(e) && alive(e) && !e.vehicleId && !e.mountId;
+  /** V8 (B2): quem pode operar o canhão do teto (também de dentro do caminhão, no assento de operador). */
+  const canOp = e => e?.kind === 'token' && app.interaction.canControl(e) && alive(e) && !e.mountId;
   async function walkTo(tok, pos, face = null) {
     const d = flat(tok.position, pos);
     if (d < 0.25) { if (face != null) await st.updateEntity(tok.id, { facing: r3(face) }).catch(() => { }); return; }
@@ -134,7 +138,7 @@ export function installFwUI(app, R) {
     await approach(tok, sourcePoint(hyd), 0.7, 1.9);
     return hose(tok, 'attach', { hydrantId: hyd.id });
   }
-  const jet = (tok, on) => hose(tok, 'jet', { on });
+  const jet = (tok, on) => hose(tok, 'jet', { on, dir: tok.nozzle?.aim ? undefined : (R.localDir.get(tok.id) || undefined) });
   const aimAt = (tok, p, on = true) => hose(tok, 'aim', { aim: p.map(r3), on });
   const trucksNear = (p, max) => Object.values(st.scene?.entities || {}).filter(e => isFireTruck(e) && flat(sourcePoint(e), p) <= max);
   const hydrantsNear = (p, max) => Object.values(st.scene?.entities || {}).filter(e => isHydrant(e) && flat(sourcePoint(e), p) <= max).sort((a, b) => flat(a.position, p) - flat(b.position, p));
@@ -164,9 +168,68 @@ export function installFwUI(app, R) {
   app.keys.on('fw.jet', () => {
     // sempre consome a tecla (no Edge/Chrome o F7 sozinho pergunta sobre a "navegação por cursor")
     const tok = myNozzleTok();
-    if (!tok || !canAct(tok)) { if (st.state && !st.isSpectator) app.toast('🧯 Pegue uma mangueira (caminhão de bombeiros ou hidrante) para usar o jato.', 'info', 2500); return true; }
+    if (!tok || !(canAct(tok) || (tok.nozzle?.cannon && canOp(tok)))) { if (st.state && !st.isSpectator) app.toast('🧯 Pegue uma mangueira (caminhão de bombeiros ou hidrante) ou assuma o canhão do teto para usar o jato.', 'info', 2500); return true; }
     jet(tok, !tok.nozzle.on);
     return true;
+  });
+
+  // ================================================================ V8 (B2, 2.3e): mira livre TPS do jato
+  // O jato segue o mouse em yaw e pitch como a lanterna (app.aim.dirOf: a mesma direção que os outros veem no tronco/braço). Sem mira
+  // ativa (cabeça parada / dentro do caminhão no canhão) vale o ponto do cenário sob o ponteiro. A prévia local (R.localDir) é lida por
+  // render.js a cada quadro — o jato segue o mouse sem esperar o servidor; ao servidor vai ~8×/s e só quando o ângulo muda (op 'aim').
+  const ptr = { x: innerWidth / 2, y: innerHeight / 2 };
+  window.addEventListener('pointermove', ev => { ptr.x = ev.clientX; ptr.y = ev.clientY; }, { passive: true, capture: true });
+  const _rc = new THREE.Raycaster(), _nd = new THREE.Vector2(), _vd = new THREE.Vector3(), _og = new THREE.Vector3(), _dd = new THREE.Vector3();
+  const aimOut = { yaw: 0, pitch: 0 };
+  /** Origem aproximada do bico (mão ou pivô do canhão) → _og. */
+  function nozzleOrigin(tok, v) {
+    if (tok.nozzle?.cannon) { const tr = st.entity(tok.nozzle.src); if (tr?.position) { const sv = app.scenes.view(tr.id); const e2 = sv?.root ? { position: [sv.root.position.x, sv.root.position.y, sv.root.position.z], rotation: [0, sv.root.rotation.y, 0], scale: tr.scale } : tr; const p = cannonPoint(e2, []); return _og.set(p[0], p[1], p[2]); } }
+    const hg = Math.min(2.2, Math.max(0.8, Number(tok.collider?.height) || 1.7));
+    return _og.set(v.displayPos.x, v.displayPos.y + hg * 0.62, v.displayPos.z);
+  }
+  function aimDirFor(tok) {
+    const v = app.scenes.view(tok.id);
+    if (!v) return null;
+    if (!tok.nozzle?.cannon) {
+      const d = app.aim?.dirOf?.(tok.id, null, _vd, false);
+      if (d) { aimOut.yaw = Math.atan2(d.z, d.x); aimOut.pitch = Math.asin(Math.max(-1, Math.min(1, d.y))); return aimOut; }
+    }
+    const cv = app.engine.canvas, r = cv.getBoundingClientRect();
+    if (!r.width) return null;
+    const o = nozzleOrigin(tok, v);
+    _nd.set(((ptr.x - r.left) / r.width) * 2 - 1, -(((ptr.y - r.top) / r.height) * 2 - 1));
+    _rc.setFromCamera(_nd, app.engine.camera);
+    let hit;
+    try { hit = castRay(app, _rc.ray.origin, _rc.ray.direction, 90, tok.id).point; } catch { hit = null; }
+    if (hit) _dd.copy(hit).sub(o); else _dd.copy(_rc.ray.direction);
+    if (_dd.lengthSq() < 0.25) _dd.copy(_rc.ray.direction);
+    _dd.normalize();
+    aimOut.yaw = Math.atan2(_dd.z, _dd.x); aimOut.pitch = Math.asin(Math.max(-1, Math.min(1, _dd.y)));
+    return aimOut;
+  }
+  const wrapA = a => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
+  const sentAim = { id: null, yaw: 0, pitch: 0, t: 0 };
+  let aimT = 0;
+  app.frameHooks.push(dt => {
+    if (!st.state || st.isSpectator) return;
+    const tok = myNozzleTok();
+    // prévia local só de quem tem o bico na mão e NÃO escolheu um ponto fixo (menu "Mirar o jato aqui")
+    for (const id of R.localDir.keys()) if (!tok || id !== tok.id || tok.nozzle?.aim) R.localDir.delete(id);
+    if (!tok?.nozzle || tok.nozzle.aim || !(canAct(tok) || (tok.nozzle.cannon && canOp(tok)))) return;
+    if ((aimT += dt) < 0.05) return;
+    aimT = 0;
+    const d = aimDirFor(tok);
+    if (!d) return;
+    let L = R.localDir.get(tok.id);
+    if (!L) R.localDir.set(tok.id, L = { yaw: d.yaw, pitch: d.pitch });
+    L.yaw = d.yaw; L.pitch = Math.max(-0.6, Math.min(1.2, d.pitch));
+    if (!tok.nozzle.on) return;
+    const now = performance.now();
+    const moved = sentAim.id !== tok.id || Math.abs(wrapA(L.yaw - sentAim.yaw)) > 0.03 || Math.abs(L.pitch - sentAim.pitch) > 0.03;
+    if ((moved && now - sentAim.t >= 125) || now - sentAim.t > 4000) {
+      sentAim.id = tok.id; sentAim.yaw = L.yaw; sentAim.pitch = L.pitch; sentAim.t = now;
+      req('fw.hose', { tokenId: tok.id, op: 'aim', dir: { yaw: +L.yaw.toFixed(3), pitch: +L.pitch.toFixed(3) } }).catch(() => { });
+    }
   });
 
   // ================================================================ menus do botão direito
@@ -178,8 +241,8 @@ export function installFwUI(app, R) {
     if (!tok?.nozzle) return out;
     if (p) out.push({ icon: '🎯', label: 'Mirar o jato aqui (e abrir)', action: () => aimAt(tok, p, true) });
     out.push({ icon: '💦', label: tok.nozzle.on ? 'Fechar o jato (F7)' : 'Abrir o jato (F7)', action: () => jet(tok, !tok.nozzle.on) });
-    if (tok.nozzle.aim) out.push({ icon: '↗️', label: 'Jato para onde o personagem olha', action: () => hose(tok, 'aim', { aim: null }) });
-    out.push({ icon: '✋', label: 'Largar a mangueira', action: () => hose(tok, 'drop') });
+    if (tok.nozzle.aim) out.push({ icon: '↗️', label: 'Voltar à mira livre (o jato segue o mouse)', action: () => hose(tok, 'aim', { aim: null }) });
+    out.push({ icon: '✋', label: tok.nozzle.cannon ? 'Largar o canhão do teto' : 'Largar a mangueira', action: () => hose(tok, 'drop') });
     return out;
   };
   app.contextMenuProviders.push(({ entity: e, point }) => {
@@ -261,7 +324,11 @@ export function installFwUI(app, R) {
       const c = cfg();
       const w = truckWater(e, c);
       if (can && !tok.nozzle && !tok.vehicleId) out.push({ icon: '🧯', label: `Pegar a mangueira (tanque ${Math.round(w)} L)`, action: () => takeHose(tok, e) });
-      if (can && tok.nozzle?.src === e.id) out.push({ icon: '↩️', label: 'Devolver a mangueira', action: () => hose(tok, 'drop') });
+      if (can && tok.nozzle?.src === e.id && !tok.nozzle.cannon) out.push({ icon: '↩️', label: 'Devolver a mangueira', action: () => hose(tok, 'drop') });
+      // V8 (B2): canhão do teto — de quem está no assento "Canhão do teto (operador)" (ou em cima, ao lado do canhão); o mestre sempre
+      const op = canOp(tok) && !tok.nozzle && (tok.vehicleId === e.id ? (tok.seat ?? 0) !== 0 : flat(cannonPoint(e), tok.position) <= FT.cannonReach + 0.5);
+      if (op || (st.isGM && canOp(tok) && !tok?.nozzle)) out.push({ icon: '🎯', label: 'Operar o canhão do teto (o jato segue o mouse)', action: () => hose(tok, 'take', { srcId: e.id, cannon: true }) });
+      if (tok?.nozzle?.cannon && tok.nozzle.src === e.id) out.push({ icon: '✋', label: 'Largar o canhão do teto', action: () => hose(tok, 'drop') });
       if (e.ftruck?.link) out.push({ icon: '⛓️', label: 'Desligar do hidrante', action: () => link(e, null) });
       else { const hyd = hydrantsNear(sourcePoint(e), c.linkLen).find(x => !x.wreck); if (hyd && (can || st.isGM)) out.push({ icon: '🔗', label: `Ligar ao hidrante mais perto (${Math.round(flat(sourcePoint(e), sourcePoint(hyd)))} m) — enche o tanque`, action: () => link(e, hyd) }); }
       if (st.isGM) out.push(sub('🚒', `Tanque (${Math.round(w)}/${c.tankCap} L) (mestre)`, [{ header: '🚒 Tanque de água' },
@@ -359,16 +426,16 @@ export function installFwUI(app, R) {
     const src = st.entity(tok.nozzle.src);
     const c = cfg();
     const tank = isFireTruck(src) ? `tanque ${Math.round(truckWater(src, c))} L` : isHydrant(src) ? 'hidrante (sem fim)' : '—';
-    const d = src ? Math.round(flat(hoseStart(src), tok.position)) : 0;
-    const key = `${tok.id}|${tok.nozzle.on}|${tank}|${d}|${!!tok.nozzle.aim}`;
+    const d = src && !tok.nozzle.cannon ? Math.round(flat(hoseStart(src), tok.position)) : 0;
+    const key = `${tok.id}|${tok.nozzle.on}|${tank}|${d}|${!!tok.nozzle.aim}|${!!tok.nozzle.cannon}`;
     pill.style.display = '';
     if (key === pillKey) return;
     pillKey = key;
     clear(pill);
-    pill.append(h('span', `🧯 Mangueira · ${tank} · ${d}/${c.hoseLen} m`),
+    pill.append(h('span', tok.nozzle.cannon ? `🎯 Canhão do teto · ${tank}` : `🧯 Mangueira · ${tank} · ${d}/${c.hoseLen} m`),
       h('button.mini' + (tok.nozzle.on ? '.primary' : ''), { title: 'F7', onclick: () => jet(tok, !tok.nozzle.on) }, tok.nozzle.on ? '💦 Jato aberto (F7)' : '💦 Abrir jato (F7)'),
       h('button.mini', { title: 'Largar a mangueira', onclick: () => hose(tok, 'drop') }, '✋'),
-      h('span.hint', tok.nozzle.aim ? '🎯 mirando um ponto' : 'jato para onde olha · botão direito: mirar'));
+      h('span.hint', tok.nozzle.aim ? '🎯 mirando um ponto fixo' : 'o jato segue o mouse (Y = câmera de mira) · botão direito: mirar um ponto'));
   }, 400);
 
   // ================================================================ Ajustes (mestre)
@@ -388,6 +455,7 @@ export function installFwUI(app, R) {
           h('div.nd-sec', '🧯 Mangueira e caminhão'),
           num('hoseLen', 'Comprimento da mangueira (m)', 5, 200, 1), num('jetRange', 'Alcance do jato (m)', 3, 40, 1), num('jetFlow', 'Vazão do jato (L/s)', 1, 200, 1),
           num('jetRadius', 'Raio que o jato apaga (m)', 0.5, 8, 0.1), num('fireNeed', 'Água para apagar objetos (×)', 0.1, 10, 0.1, 'Objeto maior precisa de mais litros (carro ~50 L, fogueira ~6 L)'),
+          chk('jetKnock', 'O jato derruba (e faz tremer no chão) quem ele atinge'), num('wetMin', 'Molhado deixado pelo jato seca em (min)', 1, 240, 1, 'Chão, fachadas e janelas escurecem onde o jato bateu e secam aos poucos'),
           num('tankCap', 'Tanque do caminhão (L)', 100, 30000, 100), num('refill', 'Enchendo no hidrante (L/s)', 1, 500, 1), num('linkLen', 'Caminhão ↔ hidrante (m máx.)', 5, 120, 1), num('hoses', 'Mangueiras por caminhão', 1, 6, 1),
           h('div.nd-sec', '🚒 Hidrante vazando'),
           chk('leak', 'A água do hidrante aberto/quebrado se espalha (paredes e portas seguram)'),
@@ -427,6 +495,8 @@ export function installFwUI(app, R) {
       playFw(app, SFX.throw, f.to, Math.min(1, 0.4 + L / 12));
     } else if (k === 'couple') {
       if (f.p) playFw(app, SFX.couple, f.p, 0.9);
+    } else if (k === 'knock') {
+      if (f.p) { R.splash([f.p[0], f.p[1], f.p[2]], 18, COL.foam, 1.8, 1.4, 1.3); playFw(app, SFX.throw, f.p, 0.7); }
     } else if (k === 'mudfall') {
       if (f.p) R.splash([f.p[0], f.p[1], f.p[2]], 40, COL.mud, 1.8, 1.6, 1.4);
     }

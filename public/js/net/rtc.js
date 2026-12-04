@@ -469,9 +469,14 @@ export class RTCMesh extends Emitter {
       if (!opts.stream && !navigator.mediaDevices?.getUserMedia) throw new Error('Microfone requer HTTPS (use o link do "npm run share") ou localhost.');
       if (!this.localStream) {
         const raw = opts.stream || await navigator.mediaDevices.getUserMedia({
-          audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          // V8 (1.5a): EC/NS/AGC continuam ligados (pedido); voz é mono (channelCount ideal 1: não força, não falha em placa estéreo)
+          audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } },
           video: false,
         });
+        // V8 (1.5a): abrir o microfone pode deixar o AudioContext suspenso (o sistema/navegador troca o modo do dispositivo):
+        // retoma já. É o MESMO contexto do jogo (nenhum contexto novo é criado aqui).
+        try { globalThis.vtt?.audio?.resumeNow?.(); } catch { /* ignora */ }
+        this.emit('capture', raw);
         // filtros de voz: o que sai para os pares é o stream processado (sem processador = cru, como antes)
         let out = null;
         try { out = this.micProcessor?.(raw) || null; } catch (e) { console.warn('[rtc] filtro de voz', e); }
@@ -522,6 +527,8 @@ export class RTCMesh extends Emitter {
     if (this.rawStream) for (const tr of this.rawStream.getTracks()) tr.stop();
     this.rawStream = null;
     try { this.micProcessorStop?.(); } catch { /* ignora */ }
+    // V8 (1.5a): o retorno da própria voz ("ouvir minha voz") nunca fica preso a uma captura morta
+    try { this.emit('mic.stopped'); } catch { /* ignora */ }
     this.localStream = null;
     this.micEnabled = false;
     this.emit('mic', false);

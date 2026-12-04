@@ -1,0 +1,496 @@
+# Agentes V8 — relatórios por pacote
+
+## A1 — Regras de combate (2.1a–2.1d) — porta 3911
+
+**Resultado:** 2.1a feito · 2.1b feito · 2.1c feito · 2.1d feito. Teste `tests/x5_a1_rules.mjs`: 21 blocos, todos PASS (inclui melee SEM `approach:false` a 7 m e a 15 m: anda até o alvo, rola, sem aviso de distância); `tests/smoke.mjs` pass (FPS 55, 0 erros);
+`tests/x5_s1_perms.mjs` (classes.cond / condições) continua pass. `node --check` em todos os JS alterados.
+
+### 2.1a Distância antes dos dados
+- Novo `public/js/engine/combatRules.js`: `distanceTo` (XZ + diferença de altura com 0,6 m de tolerância, menos o raio do alvo; parede = ponto mais próximo
+  do segmento), `rangeGate` (devolve "Longe demais para realizar esta ação" ou null), `reachFromText` ("alcance 9 m", "30/120 ft", "1,5 m", "corpo a corpo"
+  = 1,9 m, "toque", "pessoal" = sem checagem; só números depois de alcance/range/distância/até contam), `rangeOfLine` (item.range → texto → arma pelo nome em
+  engine/weapons.js; desconhecido = null = não bloqueia).
+- `app.js`: `app.rangeGate(atacante, alvoOuPonto, alcance, {slack})` e `app.sheetRangeGate(actorId, linha, alvoId?)` (alvo marcado `myTargets()[0]`, token do
+  personagem). Ligado em `_sheetCtx.roll`, `useItem` (no topo, antes de gastar recurso/postar cartão/rolar) e `applyRollToTargets(amount, heal, linha)` (defesa
+  extra, por alvo). `ui/sheetComponents.js` (botão `rollButton`) passa `range`/`description` do nó, se houver.
+- `combat.js attackTarget`: melee fora do alcance continua aproximando; bloqueia com a mensagem se `approach:false`, combate com "restringir" (não-mestre),
+  movimento recusado ou caminho bloqueado; ranged fora do alcance e diferença de altura também bloqueiam. `actionMode.js meleeStrike/fireShot`: alvo token dado
+  de fora além do alcance → mensagem, nenhum dado.
+- `classes/service.js cast()`: checagem depois de resolver alvos, antes do custo (inclusive `opts.targets` e `opts.point`; padrões do seletor: alvo
+  `ab.range||1,5`, ponto `ab.range||9`, folga 0,75 m); o mestre também é checado (removido o `st.isGM ||` do filtro de marcados).
+- Servidor `server/mods/classes.js`: `classes.effect`/`classes.cond` recebem `ab` (chave classId--id) e recusam não-mestre além de alcance (+área para
+  ponto/área) + 1,5 m. Sem `ab` valem só os tetos antigos (80/60 m). Remoção de efeito (`value:null`) nunca é recusada. `rules.js applyCond` e
+  `service.js setEffect` repassam `ab`.
+
+### 2.1b Economia de ações
+- Servidor `handlers.js`: `resetTurnMovement` zera `acted`/`bonus`; nova rota `combat.spend {tokenId, kind:'action'|'bonus'}` (só combate ativo + restrict;
+  dono do combatente da vez; mestre isento e sem contagem; recusa com "Ação já usada neste turno"/"Ação bônus já usada neste turno"/"Aguarde o seu turno").
+  `combat.settings.attacksPerAction` (padrão 1, campo na caixa "Regras do combate" do painel de combate).
+- Cliente: `app.combatSpend(tokenId, kind, {dry})` assíncrono (o `combatGate` continua síncrono porque `interaction.moveGate` o usa). Chamado em
+  `ActionMode.attackWith` (arma automática: `_burst` marcado antes da espera, limpo no mouseup/resetInput), `attackTarget` (dry no começo, gasto de verdade
+  depois do alcance e antes dos dados) e `cast()` (`ab.act`: "bônus" → bonus; "Reação"/"Livre" não gastam; resto = ação). Pente vazio não custa ação.
+- HUD: chip `.tl-act` "Ação ✓/✗ · Bônus ✓/✗" na barra de turnos (`ui/combat.js`; estilo em `app.css`).
+
+### 2.1c Modo de Ação Livre
+- `room.settings.freeAction` (padrão true), toggle na aba 🎲 Regras (`rules/panel.js`); servidor só aceita do mestre (`room.settings` já é requireGM; testado: jogadora recebe
+  "Apenas o mestre pode fazer isso"). Aviso aos jogadores em ⚙️ Ajustes > Regras da mesa quando desligado.
+- `combatRules.freeRule`: combate ativo → nada (vale 2.1b); mestre isento do bloqueio; desligado → 'block'; ligado → 'roll'. Bloqueio em `meleeStrike`, `fireShot` e
+  `fireOrdnance` (também protege o "Atacar este alvo"); guard de servidor bloqueia `arms.blast` de jogador com ação livre desligada fora de combate.
+- Ligado: `rollToHit` = d20 silencioso + bônus de ataque (perícia "ataque" da ficha; sem ficha: proficiência + Força/Destreza) vs `defenseOf` (token) / CA 10 (objeto) /
+  acerto automático (parede, porta, janela, estrutura). Linha compacta agregada no chat (1,4 s). Em `fireShot` com `targetHit` o d20 substitui o `Math.random` (distância e precisão
+  viram modificador); no modo ação (raio) rola um d20 por alvo atingido (não por projétil de chumbo). Errou = sem dano; melee errado toca 'dodge' no alvo.
+
+### 2.1d Caído
+- `sceneManager.isDown(e)` (`this.isDead(e)` || caido/caído/prone); `isDead` intacto (sangue, "VOCÊ MORREU", glória: testado `overlay=false`, `isDead=false`).
+- Bloqueio (jogador; mestre isento): `movement.js` canJump/crouch/moveGate, `gait.js`, `app.deadGate` (funil de itens/stow/carry/classes/psychic), `actionMode.js` (via
+  `noAct`: _attackOnce, attackWith, reload; deadWeapon/enter via deadGate), `combat.js` (attackersFor, menu), `classes/service.js` (via deadGate), `mods/actions.js` (menus, `store.interact`, sair do veículo continua livre).
+  Mensagem: "🛌 Caído — peça ajuda para levantar".
+- Servidor `server/mods/actions.js`: `isDownTok` ao lado de `deadTok`; guards de armas/fx de armas, `actor.applyDelta` de dano a outros, `drag`, `veh.sync` (motorista), ACTING (mundo/itens) e permissão
+  de posição/rotação/escalada/veículo/gait. NÃO bloqueia: `combat.player` (encerrar turno), chat, voz, ficha, câmera.
+- `actions.helpUp {sceneId, helperId, targetId}`: dono do ajudante de pé, alvo vivo e Caído, ≤ 2,2 m; remove só caido/caído/prone (servidor escreve) e posta no chat. Menu "Ajudar … a levantar".
+- Cura: `actorChangeHooks` (ficha: PV ≤ 0 → > 0 limpa Caído) e `entityChangeHooks` (token sem ficha, `stats.hp`).
+- `_tickEffects` (ui/combat.js) não foi alterado: Caído de 1 rodada continua expirando ao fim do turno do dono (confirmado lendo o código; `combat.player endTurn` de caído funciona — testado).
+
+### Desvios / limitações (para revisão do Opus)
+- DECISÃO PARA O OPUS: o mestre é isento do bloqueio de Caído INCLUSIVE nas armas (Morto bloqueia arma até para o mestre). Se "isDownTok ao lado de deadTok" deve valer igual, é trocar `!gm &&` nos guards de arma do servidor e o `!isGM` do `deadGate`.
+- A cura só limpa Caído quando o PV cruza de ≤ 0 para > 0. Caído com PV > 0 (ex.: Investida) só levanta por "Ajudar a levantar", pelo mestre ou ao expirar a rodada.
+- A ação livre vem LIGADA por padrão: golpes/tiros fora de combate agora podem errar (d20). Testes antigos que supõem acerto garantido podem oscilar (rodados: v7z_glory_weapons pass).
+- `combatGate(tokenId, {spend})` NÃO foi estendido: criei `app.combatSpend` assíncrono (o gate síncrono serve ao `moveGate`). Mesma regra, outro ponto de entrada.
+- `attacksPerAction` fica em `combat.settings` (junto de restrict/freeMove), não em `room.settings.combat`.
+- Mestre isento de 2.1b e de 2.1d (caído) e do bloqueio de ação livre desligada; vale o d20 também para ataques do mestre em ação livre ligada (exceto forceKill/forceBreak/noDamage).
+- CA de alvo com ficha oculta ao jogador (stub) cai em CA 10 (o cliente do jogador não lê `data`). Alvo token sem ficha usa `stats.ac` se existir, senão 10.
+- Servidor não conhece o alcance de `classes.*` quando o cliente não manda `ab` (cliente adulterado contorna; os tetos de 80/60 m continuam).
+- Ataques "do mundo" fora do modo ação/menus (ex.: veículos, golpes `act.strike` de soco/tapa em actions/carry.js — arquivo de outro pacote) não passam pela ação livre/economia.
+- Rolagens genéricas da ficha (atributos/perícias) não gastam ação nem são bloqueadas (alcance desconhecido); só linhas com alcance reconhecível.
+
+## B1 — Cadáveres + veículos (2.2a, 2.2c, 2.3a, 2.3b, 2.3c) — porta 3912
+
+**Resultado:** 2.2a feito · 2.2c feito · 2.3a feito · 2.3b feito · 2.3c feito. Testes `tests/x5_b1_corpse.mjs` (20 checagens) e `tests/x5_b1_veh.mjs`
+(25 checagens): ver a linha de resultado final ao fim da seção. `node --check` em todo JS alterado.
+
+### 2.2a Menu de cadáver
+- Novo mod `public/js/mods/corpse.js`: embrulha `app._contextMenu`; para token morto (`scenes.isDead` ou `pose==='dead'`, inclui cadáver de horror sem ficha) e usuário
+  não mestre NÃO chama o menu original: monta `[cabeçalho]` + `app._extraMenuItems` (provedores dos outros módulos) filtrado por allowlist
+  (`Revistar`, `Inventário`, `Carregar o corpo`, `Soltar`, `Morto`) + itens próprios `Examinar`, `Decapitar`, `Mutilar…` (braço/perna). Furtar/conversar/vender/alvo/câmera/combate
+  somem. Mestre: menu completo (inalterado).
+- Ponto de extensão para o pacote do "Arrastar": `app.corpseMenu = { isCorpse(e), allow: [RegExp…], extra: [fn({entity, point, actor}) → itens], examine(e) }` —
+  basta `app.corpseMenu.allow.push(/^Arrastar/)` (item vindo de um provedor de menu) ou `extra.push(fn)`.
+- **Examinar**: janela só de leitura (nome, retrato, estado, ferimentos agrupados, membros perdidos, condições, "causa provável" deduzida do tipo de ferimento
+  predominante/decapitação — não existe campo real de causa da morte no jogo, por isso só aparece quando há ferimentos).
+- Servidor `server/mods/gore.js` rota `gore.corpse { sceneId, id (token de quem age), tokenId (cadáver), part: 'head'|'arm'|'leg' }`: confere gore geral ligado,
+  `gore.players !== false` OU liberação individual `mutilate` (nova entrada em `shared/playerTools.js`), dono do token, vivo, ≤ 2,5 m, sem parede (`reachBlocked`), corpo morto
+  (`deadTok`), membro ainda existente; usa `sever()` (que roda como sistema, por isso a permissão é conferida na própria rota). Mestre isento de distância/dono.
+
+### 2.2c Lombada
+- `vehicles/manager.js`: token morto não entra mais na lista de círculos de colisão do veículo. `_corpseList()` (2×/s) + `_corpseBump()` (em `_animate`, roda em todos os
+  clientes com a mesma conta, sem sincronia): roda sobre o corpo (no eixo da roda, entre/ao lado das rodas) sobe 0,13 m na suspensão por 0,34 s e a carroceria ganha pitch +
+  altura; só visual (não toca em `sim`/posição), sem `_impact`, sem dano; som `hit` grave.
+
+### 2.3a Colisão real e destruição
+- Anti-atravessar (`manager._simulate`): o deslocamento do quadro é refeito em passos de ≤ 0,25 m (até 24) com `collide` em cada um; no 1º choque sólido o resto do passo é descartado.
+  Testado a 40 m/s e com `_simulate(dt = 0,12)`. Segmentos: `rebuildSegments` percorre as views (não o grafo): lotes estáticos (malha `lotHidden`) e parede com `_lodHidden` fora do
+  grafo continuam em `scenes.segments` (testado com `engine.settings.staticLots = true`; os presets deixam o lote DESLIGADO por padrão).
+- `_impact` → `_structDamage(res)`: `store.interact(res.id,'damage',…)` proporcional ao impacto ((impacto−3,5)×5); parede leva no máx. 34% do PV por batida (um choque não derruba o prédio
+  nem libera a passagem), porta/janela/objeto levam o dano inteiro com `{type:'impacto', by:'veículo', dir}`. Só o motorista local envia (sem duplicar).
+- Poste/semáforo/placa/cerca (`server/mods/destruction.js`: `isToppler`, `toppleDir`; `afterPropDamage`): PV 0 por dano não-fogo → `wreck 'toppled' {dir}` (colisor `none`, luz companheira apaga);
+  direção = `value.dir` do impacto, ou para longe da explosão (`from`), cerca cai para ±normal. Cliente: `PropView._applyTopple()` gira o `content` em torno da base (estado final também ao
+  recarregar; `segments()` devolve `[]`; `_instOff`); `mods/destruction.js` anima ~0,65 s com som e poeira ao ver a mudança de estado. Reparar (`wreck` limpo) desfaz.
+
+### 2.3b Atropelamento com ragdoll + slider
+- `room.settings.vehicles.throwMul` (0–5, padrão 1) e `vehicles.runOver`; slider e caixa só do mestre em ⚙️ Ajustes › 🚗 Veículos (`mods/vehicles.js`; `app.vehicles.runOverDamage/throwMul` são
+  getters/setters; sem valor da mesa vale o localStorage antigo).
+- Token a pé virou "fantasma" na colisão do veículo (`physics.collide` `o.ghost`): o carro detecta e segue (perde 6% da velocidade e só 25% do dano de antes). `_impact` do motorista pede `veh.runover`.
+- Servidor `server/mods/vehicles.js` `veh.runover {sceneId, vehId, tokenId, impact}`: só motorista/mestre; velocidade = último `veh.sync` (≤ 1,5 s; impacto ≤ vel+2), distância ≤ 7 m, 1 atropelo por token a cada 3,5 s,
+  dano 1,5×impacto via `api.destruction.hurt` (vai ao anfitrião ou, sem mestre, desconta PV direto), arremesso `v = 0,45·impacto·throwMul`, `vy = (1,2+0,12·impacto)·min(mul,2,5)` (fx `gore.fall` vivo
+  `{vy, live, owner, vid, from}`), token deitado e `get_up` depois (~4,8 s ou 1,6 s após a posição final). throwMul 0 = só dano.
+- `gore/death.js`: ragdoll de vivo (`R.live`): parte voando, sem sangue/poça, ignora a superfície e o casco do veículo, só o motorista (`fx.owner`) simula e grava a posição final (no chão) via `gore.ragdoll`; o
+  servidor aceita para vivo só com registro recente de atropelo (`api.runovers`), alcance máx. calculado do impacto×throwMul, e agenda o "levanta". Morte por atropelo não reinicia o arremesso.
+- Tráfego cyberpunk (`cyberTraffic.js`): mesmo arremesso via `api.runoverThrow`, simulado pelo cliente do mestre-anfitrião (sem mestre online: só o dano, como antes).
+
+### 2.3c Explosão de veículo
+- `server/mods/vehicles.js` `damage` com PV 0 (não-montaria): `vehicle.doom {t0, fuse}` (sem ejetar, sem `vehicle.wreck`); `destruction.js` `armDoom` acende o pavio EXATO do explosivo do mestre (`fuseOf`: `e.explosive.fuse`, padrão 7 s; ajustável no diálogo
+  existente) com `burn.fuse`, fx `veh.doom` + mensagem no chat. Veículo só pega fogo a ≤ 60% sem pavio; se queimar até o fim sem PV 0, vira carcaça queimada (não explode de surpresa).
+- `exit` durante `doom`: `board: null`, sem anim, sem pulso de porta: desvincula no mesmo tick com a posição de saída. Cliente: `vehicles/doom.js` (faixa "💥 explode em N s" + bipe que acelera + toast; quem está dentro é avisado) e `env.wreck` impede dirigir.
+- `detonate` de veículo: ejeta quem ainda está dentro (deitado, na posição do veículo) ANTES do dano, marca `vehicle.wreck`, e `explode` fere só quem está no raio naquele instante; `wreck.boom` evita detonação dupla. `api.destruction` agora exporta `explode`, `detonate`, `fuseOf`, `armDoom`.
+
+### Limitações / notas
+- Cadáveres arrastados (Arrastar) e "ajudar a levantar" são de outros pacotes; só há o ponto de extensão `app.corpseMenu`.
+- Lombada só nas rodas de veículos com `parts.wheels` (carros, caminhões, motos); barco/avião/helicóptero/montaria/skate não balançam.
+- Colisão com outros veículos/tokens ainda usa círculos; o anti-atravessar vale para paredes e objetos em `scenes.segments`.
+- Quem não tem ficha e não é dono não vê PV; o dano de atropelo/explosão depende do anfitrião (mestre) online para animação de morte; sem ele só desconta PV.
+- Cadáver de horror: conta como corpo no menu e na lombada (pose `'dead'`).
+- Não medido com `hitch.mjs`: nenhum material/modelo novo (só rotação de `content` e DOM).
+
+**Resultado final B1:** `x5_b1_corpse.mjs` pass (20/20); `x5_b1_veh.mjs` pass (25/25: lombada, lotes estáticos + LOD, 40 m/s e dt de 120 ms não atravessam, parede/carro com dano, poste e cerca tombam e o poste continua
+tombado após recarregar, atropelo throwMul 0 (sem arremesso, 0 m) × 1 (3,5 m) × 3 (28 m) e a vítima levanta, veículo PV 0 → aviso/contagem de 5 s, sair desvincula em ~5 ms, detonação única só fere quem está no raio);
+`tests/smoke.mjs` pass (FPS 38 na máquina compartilhada, 0 erros). Servidor da 3912 parado.
+
+## C1 — containers, itens no chão e arrastar itens no cenário (2.4a, 2.4b, 2.4c)
+Testes (porta 3913, todos `pass`): `x5_c1_boxes` (visual dos recipientes), `x5_c1_fill` (seletor/gatilhos/lixeira/sacola), `x5_c1_ground` (item no chão + medidas),
+`x5_c1_drag` (arrasto real com eventos de drag), `tests/smoke.mjs` pass, `tests/spawnhitch.mjs` pass (antes 40/31/32/21 ms de pior quadro, depois 42/35/38/42; 0 programas novos, 0 lentos).
+
+### 2.4a Containers ocos com conteúdo 3D — FEITO
+- `engine/assetPack2.js`: `hollowBox` (fundo rebaixado + 4 paredes) e `openable()` (anima a tampa e carrega o conteúdo sob demanda). Novos/refeitos: `pack:chest` (baú oco, tampa de cúpula, interact storage),
+  caixão (4 paredes, antes sem a do pé), sarcófago (oco, tampa DESLIZA/levanta), lixeira (casca oca, sem disco falso), caçamba, `pack:trash-bag` (sacola 6 espaços, holdable) e 16 modelos pequenos
+  `pack:item-*` (moedas, barra de ouro, dinheiro, osso, crânio, gema, anel, amuleto, cálice, coroa, livro, pergaminho, frasco, lâmina, arma de fogo, tábuas). O `chest` antigo de `propView` NÃO foi tocado (o novo é `pack:chest`).
+- `inventory/contents.js` (novo, carregado sob demanda): monta `inventory.items` dentro da região interna reaproveitando `vehicles/cargo.js buildCargo` (ganhou parâmetros opcionais `maxVisual` e `fromBack`; `itemObject` exportado; comportamento do cargo igual);
+  limite 12 itens + "pilha de N"; só monta com a tampa aberta/abrindo, reconstrói quando itens/estado mudam, descarta ao fechar. Cadáver/esqueleto = adereço deitado (`container.visual`; esqueleto inferido por item "Ossos" em caixão/sarcófago).
+  `inventory/itemModels.js` escolhe o modelo por nome/tipo (arma de corte × fogo pelo arsenal).
+- `server/mods/containers.js` (novo): `container.fill {sceneId,id,category}` só mestre (gold, bones, corpse, person, hostage, vampire, treasure, arms, trap, mimic, empty). Gatilho por `entityChangeHooks` (interact.state→open por não-mestre; `interactHooks.storage` é sobrescrito por shops.js):
+  refém/pessoa/vampiro/mímico viram token (`entity.create`; o mímico apaga o baú), armadilha 2d6 perfurante UMA vez via `api.destruction.hurt`, fx `cont.trap`/`cont.spawn`, aviso ao mestre em sussurro.
+- `mods/containers.js` (novo cliente): menu do mestre "📦 Conteúdo" (11 opções) + efeitos; pré-carrega no ócio (15 s) os módulos usados no 1º item no chão/1º baú.
+- `build/loot.js`: caixão/sarcófago com tesouros, tabela `chest`, tábuas em `crate`. `engine/generators.js` (edição pequena em `Furnisher.item`): ~1 em 4 lixeiras ganha uma sacola de lixo ao lado. `ui/objectCatalog.js` (1 linha): `def.inventory` vira inventário padrão do objeto.
+- Lixeiras das cidades: abrem a tampa e guardam/devolvem (testado). Sacola: pegar nas mãos e largar mantém os itens; guardar na mochila COM itens é recusado (`inv.stow`, `inv.pickStow`) porque `cleanData` perderia o aninhado.
+
+### 2.4b Item no chão com modelo real — FEITO
+- `inventory/groundView.js` + `pack:sack` (assetPack.js): `inventory.dropped` com 1 item → modelo real (objeto/arma/modelo/catálogo por nome; senão pequeno modelo de `itemModels`/aparência por tipo), escala natural (compensa a escala 0,5), deitado, apoiado no chão, `entityId` nas malhas (clique resolve); ≥2 itens → saco. Warm por `scenes.warmObject`.
+- `inv.drop`: já existe `pack:sack` dropped a ≤ 0,4 m → sonda com `put(commit:false)`, cresce os slots, junta e renomeia ("Itens largados (N)"). Pegar (`inv.pickStow`/`actions.pickUp`) testado.
+
+### 2.4c Arrastar itens sobre o mapa — FEITO
+- `inventory/ui.js`: registro `app.inventory.dropTargets` (a lista vive em `app.inventoryDropTargets` p/ mods que carregam antes), chamado ANTES do ramo de contêiner; também aceita arrastar o item da MÃO (etiqueta ✋). O pick já resolve pivôs da porta pelo `userData.entityId`; fallback = porta/janela mais perto do ponto (0,8 m).
+- Chave: `server/mods/trancas.js` `door.useItem` (alcance 3 m, gmOnly respeitado, consome a chave só no arrasto); `keyHolder`/`myKeyFor`/`hasKeyFor` agora aceitam chave na mão e `data.master` (chave-mestra abre qualquer porta; porta do mestre continua vencendo). Baús/móveis trancados: `containerId` ou mestra.
+- Tábuas: item "Tábuas de madeira" (biblioteca + loot de caixas), `barricade {front|back: {planks, hp}}` em porta/janela de PAREDE (lado por produto vetorial a→b × token), animação de 1,5 s (3 marteladas + som) no cliente, até 3 por lado, 15 PV/tábua; hook mais externo de `kind:door`/`kind:window` (barricada bloqueia abrir e absorve `damage`/`force`), `permissionHooks` (jogador não muda estado/barricada por entity.update), `door.auto` bloqueado; `door.barricade.remove` só do mesmo lado (3 s, devolve as tábuas). Render: `buildBarricade` em `doorView.js`, usado também por `windowView.js` (grupo `barricade` fora do cache da moldura, refeito após `root.clear()`).
+- Fusível → gerador: `mods/dropTargets.js` + `power.fuse` com `generatorId` (distância até o gerador). Controle remoto → AC: alvo em `temperature/ui.js` (abre `devicePanel`, item fica). Controle já existe na biblioteca; casas geradas só o criam se houver caixa (`temperature/generate.js`, não é meu).
+
+### Limitações / notas
+- Barricada só em portas/janelas de parede (`door`/`window` com a,b); portas-objeto (`door:*`) não. Janela barricada fecha antes (não barrica aberta).
+- `container.trap/spawn` ficam na entidade (o cliente recebe tudo; jogador curioso poderia ler no console). Sem aviso a jogadores.
+- Controle remoto na MÃO não vale para o ar-condicionado (o servidor só confere a mochila); fusível na mão também não.
+- Mímico/vampiro usam o bestiário D&D (`mimico`, `vampiro`); vampiro é ND 13 — o mestre escolhe.
+- 1ª abertura de baú com conteúdo: ~100–180 ms de pior quadro neste PC de teste sem GPU (reabrir = igual ao baú vazio). Sem o pré-carregamento (15 s de ócio) o 1º item largado chegou a 2 s no navegador de teste.
+- `ui/chest.js` (baú legado V3) e o `chest` de `propView` continuam sem conteúdo 3D (só `pack:chest` novo).
+- `scratchpad` compartilhado entre agentes: `ed.py` foi sobrescrito por outro agente durante o trabalho (sem efeito no código entregue).
+
+## A2 — stamina, flip, animais, conversa sentada, carregar/arrastar cadáver, subir em carros (2.1e–2.1h, 2.2b, 2.3d) — porta 3914
+
+**Resultado:** 2.1e feito · 2.1f feito · 2.1g feito · 2.1h feito (GLB sem teste com modelo real) · 2.2b feito · **2.3d PARCIAL**: caixas escalonadas, pulo no capô/teto, plataforma móvel (parado e com o carro teletransportado) e exceção do servidor funcionam;
+**com o carro ANDANDO o passageiro do teto é atropelado pelo próprio carro até alguém aplicar 1 linha em `vehicles/manager.js` (não é meu arquivo — ver "Para o Opus", 1º item).**
+Testes pass: `x5_a2_stamina` · `x5_a2_flip` · `x5_a2_animals` · `x5_a2_talk` · `x5_a2_carry` · `x5_a2_cars` · `x5_a2_movelimit` (Node puro). `x5_a2_carride` (carro andando): **FALHA sem o patch do manager** (passageiro atropelado: PV 40→24, ficou 8 m para trás) e passa com o filtro simulado no teste (27 m, posição local idêntica, PV 40/40).
+Regressão: `x5_a1_rules` pass (21/21), `smoke` pass (FPS 93, 0 erros); também passaram na rodada final (servidor 3914 reiniciado com o moveLimit novo): `x5_a2_stamina` (incl. bloco OP), `x5_a2_animals`, `v5d_climb`, `v5k_talk`, `v5k_gait`, `v7s_aim`, `v5l_mounts`, `v5k_perf` (1ª rodada falhou só por `programs` 133 -> 158 medido com a cena ainda compilando; repetida, 158 -> 158, sem programa novo, pass). Achado OP: atributo padrão da OP é 1, então FOR 1 = mod 0, carga 0,72; VIG 1 = mod +3, resistência 1,56 (curva monotônica, testada de 0 a 5). Limitação: `ridingOn` do moveLimit só roda no ramo de corte (`d > budget`).. `node --check` em todo JS alterado.
+
+### 2.1e Fôlego (Constituição/Vigor)
+- `actions/climb.js`: `staminaMax` sem valor do mestre = `enduranceOf` (novo em `skills.js`: `clamp(1,2 + 0,12·mod CON, 0,6, 1,8)`, cache 2 s, sem ficha = 1). Novos exports: `drainStamina(app,id,amt)`
+  (escalando mexe no fôlego da escalada e solta da parede em 0; no chão gasta o local e dispara a exaustão), `runStamina` (gancho da corrida), `usesStamina`, `isExhausted`, `exhaustState`, `runFactor`.
+- Corrida (`actions/gait.js` `gaitCtx`): gasta 0,09/s ÷ máximo; velocidade × (0,55 + 0,45·min(1, st/0,4)). Em 0 → `exhausted` (timestamp do servidor) + 5 s parado (`ctx.handled`; `moveGate` também recusa o arrasto) e depois só caminha até st ≥ 0,3.
+  Arrasto em corrida (`mods/dragLimit.js`): mesmo gasto acima de ~3,6 m/s, mais lento cansado, para/caminha igual. `engine/interaction.js` passou a usar `ctx.run` (o gancho pode proibir a corrida; antes relia o Shift).
+- Regeneração (substitui os 0,22/s fixos do loop de `tickClimb`): andando 0,05/s, parado 0,12/s (×√máx), sem regenerar enquanto ofega; depois de escalar continua 0,22/s. Sync ≤ 1×/s e só variação > 0,05 (bordas 0 e 1 saem na hora): medido 1,0 gravação/s.
+- `exhausted`: `server/mods/actions.js` põe em `PLAYER_TOKEN_KEYS` (dono escreve; fora de `DEAD_FROZEN`) e valida número finito. Pose: `A.pant` em `characters/anims.js` (cópia da pose do vômito de `bathAnims.js`, peito arfando, boca aberta);
+  `actions/poses.js anim()` escolhe `pant` quando `exhausted` está nos últimos 5 s (lido por todos os clientes); HUD (`actions/hud.js`) também mostra a roda quando exausto.
+- Toggles: `room.settings.stamina {tokens:true, monsters:false}` + `e.staminaOn` (diálogo `staminaDialog`: padrão/ligado/desligado; só grava `staminaMax` se o mestre mexer). Ajustes do mestre: ⚙️ Ajustes → 🫁 Fôlego (`mods/stamina.js`).
+- Atacar escalando: `app.strikeStamina(id)` (`mods/stamina.js`) chamado em `ActionMode.attackWith` e no `strike` de `actions/carry.js`: 0,25 ÷ máximo por golpe; 0 → `letGo(..., {slip:true, hurt:'stamina'})`. `B.hooks.letGo` agora repassa as opções.
+- Teste `x5_a2_stamina`: corrida 4,8→3,3 m/s com o fôlego caindo; exausto 5,0 s com velocidade 0 e campo/anim `pant` vistos pelo OUTRO cliente; depois 2,7 m/s e volta a correr; monstro sem gasto (14 m, st 1,0), liga com o toggle do mestre ou `staminaOn`,
+  token com `staminaOn:false` não gasta; CON 18/10/6 → 1,68/1,20/0,96; atacar escalando 0,15 por golpe (máx 1) e solta em 0.
+
+### 2.1f Flip
+- `mods/moveFlip.js` escuta `move.flip`: suspende o token (`J.freezeT`: sem gravidade nem avanço, `stepJump` em `actions/movement.js`) enquanto `app.rules.check(id,'acrobatics',{action:'flip',force:true,dc:12,label:'Flip',auto:true})` rola (mín. 0,35 s, máx. 3,2 s);
+  `flip` em `ACTIONS` (`rules/config.js`, ligado; se o mestre desligar, vira sucesso automático; sem ficha também). Sucesso: impulso de 4 m/s ao descongelar + `app.playFx('act.flip')` (todos). Falha: `J.flipFail` → ao POUSAR `B.hooks.flipLanded` pede `climb.fall {cause:'flip'}`.
+- Visual: a camada de pose (`actions/poses.js _pose`) gira o corpo no plano da tela em torno do centro (boneco, PNG e modelo; sem alocação), `A.flip` (agrupa) e `A.flip_fail` (braços abertos) em `anims.js`; `dollMedia._chooseAnim` dá prioridade ao flip sobre o estado do ar. O `spin` do `tokenAnimator` gira no eixo vertical, então NÃO foi usado.
+- Servidor `server/mods/falls.js`: `flip.start` (dono/mestre, registra "no ar") e `climb.fall` com `cause:'flip'`: dano FIXO 2, só se houve aviso há ≤ 8 s, uma vez, fora do anti-repetição de queda (dono ou mestre; não-dono recusado). Posta no chat e deita o token (`falls.prone`).
+- Teste `x5_a2_flip`: suspenso ~250–350 ms, 1 teste (acrobatics CD 12 force auto), outro cliente vê `act.flip` ok/falha; falha −2 PV (28/30), pose `lie`, chat; sem aviso/duas vezes/não-dono recusados; quadros do giro do boneco e do token de imagem (prints).
+
+### 2.1g Ataques de animais
+- `mods/animalAttack.js` (`app.events 'animal.attack'`): montaria (cavalo/mula/camelo = coice **atrás**, lobo = mordida, urso = patada, elefante/mamute = tromba+pisada; `meta.psychic` ignorado → laser do R continua); monstro 2D (`art.kind` do bestiário) = 'attack-thrust' + som + dano por tipo. Recarga 1,2 s com carimbo
+  ANTES das esperas (o R também chega por `veh.fire`: dedupe). Arco próprio a partir do ANIMAL (exclui o cavaleiro, o animal e mortos; `meleeTarget` não serve: o cavaleiro cai dentro do arco e a montaria é prop). Respeita `deadGate` (morto/Caído), `combatSpend` (2.1b), `freeRule`/`rollToHit` (2.1c, ação livre desligada = anima sem dano) e `rangeGate` (2.1a).
+  Dano via `applyHit` (cavalo 1d8+2, mula/camelo 1d6, lobo 2d4+2, urso 2d6+4, elefante/mamute 3d8).
+- Animação: `vehicles/mounts.js` `parts.attack = {kind}` consumido em `buildMount.animate` → `rig.atk` → `atkPose` (soma ossos por cima da marcha, 0,6 s). Som: `actions/util.js synth` ganhou `whinny`/`growl`/`roar`/`bite`/`trumpet` (posicionais; passam pelo registro `acao.*` do mestre). Todos veem (`app.playFx('animal.attack')`).
+- `app.js animalAttack`: conta `t.monster` como animal e tirou o aviso provisório "Fase 2".
+- Teste `x5_a2_animals`: cavalo (fere só atrás), lobo, urso, elefante (fere só à frente; osso mexe 0,5–1,5 rad; som pedido; R duplo = 1 ataque), mamute psíquico 0 eventos, jogadora na mula com ação livre desligada (anima, toast, sem dano) e depois ligada (fere), Caído não ataca, lobo 2D (som + dano).
+
+### 2.1h Conversa sentada
+- `actions/social.js`: `talkReaction` devolve `out.spk` (quem fala) e novo `talkGazeScan` (~4 Hz, reaproveita mapas) decide o alvo do olhar: ouvinte → quem fala; quem fala → um ouvinte (troca a cada 1,2 s dentro da rodada de 3,6 s).
+- `mods/aim.js`: lerp (~4/s) do giro relativo ao `e.facing`, limite ±70°. Boneco/PNG: código `H<nível>h` ("só cabeça", 9 níveis de 17,5° com histerese; `characters/aimPose.js` `headCode`/`HEAD_LEVELS`, parse no worker de pintura) entra na chave do quadro como o `aimC`; GLB: o addon de ossos existente torce a cabeça (85%) e o tronco (15%). `app.aim.talkLook(id)` para testes.
+- Teste `x5_a2_talk`: 3 bonecos sentados (80/80 ouvintes olham para quem fala, 40/40 quem fala olha para um ouvinte, giro máx. 40° < 70°, código `H..h` na chave do quadro, passo máx. entre amostras suave); prints.
+
+### 2.2b Carregar/arrastar cadáver
+- Sem teste: `rules/hooks.js` — o `intercept` de 'Agarrar' ganhou `when: não é cadáver` e `wrapApi('grab')` não rola para morto (carregar nunca rola: `actions.carry` já não passava por `rules.check`; conferido `checks: []`).
+- Estilo `'drag'`: servidor (`server/mods/actions.js actions.carry`) só aceita em morto (vivo vira `arms`); `actions/carry.js`: corpo ~0,9 m atrás (`DRAG_BACK`), deitado pela camada de pose (facing local = f+π, cabeça para quem puxa), segue o movimento (posição gravada com o mesmo deslocamento), `release` solta atrás; `A.drag_pull` (inclinado, braços para trás) em `anims.js`, `poses.js`/`dollMedia.js` escolhem pelo `carry.style`.
+- Menu: novo `mods/corpseDrag.js` (provedor "Arrastar o corpo"; empurra `/^Arrastar o corpo/` em `app.corpseMenu.allow` na hora, então a ordem de instalação não importa) — jogador e mestre.
+- Velocidade (`gait.js`): `carryFactor` (skills.js) = clamp(0,72 + 0,04·mod FOR, 0,5, 0,9) (sem ficha 0,72 = o valor antigo; cache 2 s); arrastar × 0,85; também no arrasto com o mouse (`dragLimit`).
+- Teste `x5_a2_carry`: menu (jogadora) tem "Carregar o corpo…" e "Arrastar o corpo" (vivo não); nenhuma chamada de `rules.check`; arrastar 3,7 m com o corpo a 0,9 m atrás (cos −1) e deitado; FOR 20/12/4 → 2,43/2,05/1,62 m/s (livre 2,7); drag = 0,85×.
+
+### 2.3d Subir/pular sobre carros
+- Caixas escalonadas (`vehicles/cars.js`: capô `S.hood`, cabine/teto `S.roof`, tampa `S.deck`; picape: capô+cabine+caçamba; `trucks.js`: piso da carroceria e teto da cabine; `firewater/firetruck.js`: só a linha de `meta.boxes`): topos **4–13 cm abaixo da malha visível**, para quem está em cima nunca "entrar" na caixa
+  (o desencrava de `manager._follow` ignora quem está a < 10 cm do topo). Formato `[x,z,hw,hl,bottom,top,flag?]` mantido.
+- `actions/movement.js`: `ledgeTop` aceita segmentos `vehicle` (até 1,0 m acima dos pés no ar; pega o topo MAIS BAIXO alcançável e um bloco mais alto ao lado não cancela). Plataforma móvel (`tickPlatforms`): token MEU (dono; o mestre leva os sem dono jogador) com os pés no topo de uma caixa do veículo recebe, a cada quadro,
+  o movimento rígido do veículo (posição + giro, só leitura de `view.root`) e mantém a altura relativa; checa "ainda em cima" DEPOIS de aplicar (veículo que anda vários metros num quadro não solta). `app.platformOf(tokenId)` devolve o id do veículo.
+- `server/mods/moveLimit.js`: exceção `ridingOn` — pedido de posição com a nova E a última aceita a ≤ 5,6 m do MESMO veículo `veh:*` e acima da base (o 1º pulo para cima passa pelo balde normal); `x5_a2_movelimit` (Node): chão limitado a 34,6 m, carona 39 m sem corte, longe do carro limitado.
+- Teste `x5_a2_cars`: caixas (sedã 3, picape 6…), pula no capô (y 0,88 = malha) e do capô no teto (1,50 = malha), fica 2,5 s sem ser expulso, carro vai para (7,4) girando 0,7 rad e o token mantém a posição local (Δ 0,00), pula a borda da caçamba e cai dentro (y 0,81).
+
+### Para o Opus (revisão)
+- **2.3d PARCIAL — CONFLITO em `vehicles/manager.js` (não editei, é de outro pacote):** com o carro andando (sim do motorista a 9 m/s), o laço de colisão de `_simulate` (~l. 681-687) trata o token do TETO como pedestre "fantasma" (`|Δy| ≤ 2`) → `veh.runover` do próprio carro: medido `runovers: 1`, PV 40 → 24 e o passageiro ficou 8 m para trás (`x5_a2_carride`, rodada "cru").
+  Com o filtro abaixo (no teste simulei o mesmo efeito com um filtro na pilha de `tokens()`), a plataforma leva o token junto sem dano nem expulsão (27 m, posição local idêntica, PV 40/40). **Patch de 1 linha**, dentro do `for (const tv of this.app.scenes.tokens())`, junto do `if (this._isCorpse(tv.e)) continue;`:
+  `if (this.app.platformOf?.(tv.e.id) === e.id) continue; // V8 (2.3d): em cima do próprio veículo não é pedestre`
+  (já existe `app.platformOf`, instalado por `actions/movement.js`). Sem isso o 2.3d fica quebrado com o carro em movimento.
+- A superfície sob quem está no carro vem da malha (`surfaceHeightAt` acerta o carro mesmo depois de ele andar: conferido no teste do carro movido e na carona); não precisei de gancho de altura nem de mexer em `sceneManager.js`.
+- Flip: o token fica suspenso enquanto o dado rola (até 3,2 s; ~0,6–2 s com dados 3D) em vez de só 0,35 s — com o teste do jogador por clique (`who:'click'`) o `auto:true` evita esperar clique.
+- `characters/aimPose.js` (fora da minha lista) ganhou o código `H..h` (3 pequenas edições); `engine/interaction.js` (ctx.run), `engine/actionMode.js` (gancho de fôlego, 1 linha), `app.js` (monstro conta como animal; sem aviso "Fase 2").
+- O sistema padrão do QA é `ordem-paranormal` (Vigor/Força com mod +5): tokens do QA com ficha padrão ficam com resistência 1,8 e fator de carga 0,9; os testes de Força/Constituição usam dnd5e (`useDnd`). Todo token criado ganha ficha automática (não existe "sem ficha" pela UI).
+- Limitações: GLB do 2.1h e do flip (rotação de modelo 3D usa o mesmo giro em plano da tela) só validados no código; boneco: 9 níveis de ângulo da cabeça (17,5°; o lerp é contínuo mas a imagem muda por nível); `pant`/`flip` não existem em
+  spritesheet/sequência sem esses quadros (cai em `idle`/`jump`); animais soltos que não são `mount:*` nem token monstro não têm animação (só token genérico `strike`); monstros 2D usam dano por `art.kind`, não pela ficha.
+- `scratchpad` compartilhado entre agentes: o `ed.py` foi sobrescrito por outro agente durante o trabalho (usei `a2/a2ed.py`; sem efeito no código entregue).
+
+## B2 — Caminhão de bombeiros e mangueira (2.3e) — porta 3915
+
+**Resultado:** 2.3e.1 mira livre feito · 2.3e.2 jato derruba feito · 2.3e.3 molhado local feito · 2.3e.4 (entrar em veículo em chamas/destruído) feito.
+Testes: `tests/x5_b2_hose.mjs` pass (jato com pitch, derruba/treme/levanta, parede, poça, secar, canhão, entrada recusada, programas 158→158),
+`tests/x5_b2_aim.mjs` pass (ponteiro→yaw/pitch, prévia local, ~6 msg/s de `nozzle.dir`, ponto fixo vence a mira livre, validação do servidor),
+`tests/hitch.mjs` pass (antes: on1 postMax 20 ms/+2 programas; depois: 24 ms/+2 programas, off/on2 0 novos — ruído), `tests/smoke.mjs` pass (FPS 82, 0 erros),
+regressão antiga `tests/v5q2_fire.mjs` pass. `node --check` em todos os JS alterados. Servidor da 3915 parado.
+
+### Arquivos
+- `public/js/firewater/model.js`: `jetEnds(tok,cfg,out,src)` com `nozzle.dir {yaw,pitch}` (balístico: alcance máx. = jetRange a ~40°; devolve `T`), `jetTrace` (parede/porta/janela fechada via `reach.js`),
+  `cannonPoint`, `cleanDir`, `wetFade/wetRadius/WET_MAX`, `FT.cannon/cannonSeat`, cfg `jetKnock` (true) e `wetMin` (8).
+- `server/mods/firewater.js`: `fw.hose` ops `aim`/`jet` com `dir` (validado, ≥80 ms entre mensagens, não gira o token), `take` com `cannon:true` (assento de operador `seat≠0` ou ≤2,4 m do canhão; um operador por canhão),
+  `tickJet` (canhão, trace de parede, `addWet`, `knock`), `fw.wet` (mestre: `clear`/`age`), `scene.fwWet` + mensagem própria `{t:'fw.wet'}` (≤1×/s, só quando muda), `hosed` no guard.
+- `public/js/firewater/ui.js`: mira local (app.aim.dirOf; sem ela, raio do ponteiro), prévia em `R.localDir`, envio ~8×/s, menu "Operar o canhão do teto", pílula, ajustes do mestre, fx `knock`.
+- `public/js/firewater/render.js`: jato com `J.T`/trace/direção suavizada, giro do canhão, uniform array `SURF_U.uVttWetSpots`, pool de 16 poças (material da poça do mestre, aquecido), tremor visual, `app.water.splash` ~3×/s.
+- `public/js/firewater/firetruck.js`: canhão no teto (pedestal + `ftCannon`/`ftCannonGun`) e assento "Canhão do teto (operador)" (só materiais já usados; linha `meta.boxes` do A2 intocada).
+- `public/js/engine/groundCover.js`: `SURF_U.uVttWetSpots/uVttWetSpotN` + bloco próprio no `SURF_FRAG` (porta separada de chuva/neve; vale com tempo seco). `mods/nature.js` NÃO precisou mudar.
+- `server/mods/vehicles.js` `enter/seat`: lança "Veículo em chamas/destruído" se `vehicle.doom/wreck` e o token está fora.
+
+### Limitações
+- Mira livre sem a câmera de mira (Y) tem pitch limitado pelo olhar; para controle total use Y. Dentro do caminhão (canhão) usa o ponto sob o ponteiro.
+- Tremor é visual (posição da raiz; displayPos intacto); o token "deita" com `pose:'lie'` e expressão de dor, sem condição Caído. Não criei anim nova (characters/** é de outro pacote).
+- Se o remendo de clima (`setMaterialPatch(false)`) estiver desligado, fachada/chão não escurecem; a poça continua.
+- Fachada com material muito escuro mostra pouco contraste; testado em parede clara.
+- Canhão não operável do chão (só mestre); não testado com jogador real não-mestre (testes usaram o mestre).
+- Empurrão checa paredes por `structureBetween`; não checa colisão de objetos.
+
+## C2 — Vazamentos, cozinha perigosa, olho mágico e batidas fortes (2.4d, 2.4e, 2.4g) — porta 3916
+Testes (porta 3916, todos `pass`): `x5_c2_leaks` (cacos/cano/jato, conserto por ferramenta + teste, conserto do mestre), `x5_c2_cook` (explosão, dano configurável, fuligem),
+`x5_c2_knock` (batida: som posicional, tremor, poeira, permissões, loop), `x5_c2_peephole` (olho mágico), `tests/smoke.mjs` pass, `tests/hitch.mjs` pass
+(liga 1ª vez: pior quadro pós 21 ms/+2 programas — igual ao B2 (20 ms/+2); desliga e 2ª vez: 0 programas novos). Servidor da 3916 parado ao final.
+
+### 2.4d Fixtures que vazam — FEITO
+- `bathroom/model.js`: `isSink`, `isCeramic`, `PIPES` e `pipeOf(e)` (base/direção/comprimento/ponta em coordenadas locais e de mundo; vaso = cano vertical no piso, pia/cozinha = cano saindo da parede).
+- `mods/leaks.js` (novo, cliente): vaso/pia quebrado esconde o modelo e mostra **cacos persistentes** (tetraedros achatados mesclados, cor da própria louça, nunca abaixo do piso; semente = id+`wreck.t`, então todos veem iguais e quem entra depois vê o mesmo) + **toco de cano** (tubo, colar e flange). Um grupo por entidade, com `entityId`
+  (clicar nos cacos seleciona o vaso). Materiais compartilhados por cor (`userData.shared`), `warmObject`; zero programa novo ao quebrar (medido). `bathroom/render.js`: o jato nasce na **ponta do cano** (`pipeOf().tip`), não mais na frente do vaso; pia entra no mesmo caminho do vaso.
+- Servidor: `server/mods/bathroom.js` — a água do vaso quebrado/pia nasce na ponta do cano (`flood` usa `pipeOf(e).tip`), pia quebrada vaza (`leakers`), `bath.toilet` (fechar registro) aceita pia. `server/mods/leaks.js` (novo): `leak.fix` (só mestre, direto, **uma ação** que unifica vaso/pia/hidrante: apaga `wreck`, restaura `broken`) e `leak.repair` (jogador: `data.tool='repair'` na mochila/mão, ≤ 2 m, teste `repair` verificado por `verifyRoll`; rollId reusado/forjado é recusado).
+- Regras: `server/mods/rules.js` (`repair` ligado por padrão; `api.rulesCheck` = `verifyRoll`/`requireCheck` para outros mods), `rules/config.js` (ACTIONS/KEYS `repair`), `rules/systems.js` (mapeamento por sistema + heurística). Itens: `items/library.js` (**caixa de ferramentas**, **chave inglesa**, `data.tool='repair'`), `build/loot.js` (entram nas tabelas `locker` e `crate`).
+- Menu: jogador vê "Consertar" desabilitado sem ferramenta; mestre vê UMA ação "🔧 Consertar (mestre)" (o menu e o painel do banheiro, `bathroom/ui.js`, agora chamam `leak.fix`; o hidrante também é consertado por ela).
+
+### 2.4e Cozinhar item não comestível — FEITO
+- `items/recipes.js`: `inedible(item)` + `INEDIBLE_KINDS` (arma, ferramenta, eletrônico, metal…), `cook(list, recipes, {boom})`: item não comestível na panela = resultado `failed`/explosão; com `boom:false` cai na "Gororoba" comum.
+- `server/mods/items.js`: `cookCfg(room)` lê `room.settings.cooking {boom, damage ('2d6'), radius (2.5), quiet}`; `kitchenBoom` consome os ingredientes, solta o fx `item.boom`, **fuligem** (`api.destruction.addDecals`), e fere por distância (cozinheiro leva o dado cheio). `damage` 0 = só cômico (nenhuma `hurt`/`explode`). Sem `quiet` o cenário também sente (`api.destruction.explode` calibrado para cozinha); com `quiet` só `hurt` nas pessoas + fuligem.
+- Cliente: `items/cooking.js` (seletor lista tudo, ⚠ no não comestível, toast "BOOM", seção `🍳 Cozinha explosiva` em Configurações do mestre), `items/effects.js` (fx `item.boom`: sprites de emoji/partículas cômicas), `build/sounds.js` (`kitchen-boom` sintetizado).
+
+### 2.4g Olho mágico e batidas fortes — FEITO
+- **Batida forte** (`server/mods/knock.js`, `mods/knock.js`): rota `door.knock {sceneId,id,power?,n?,loop?,stop?,tokenId?}` **só do mestre** (jogador recebe "Apenas o mestre"); difunde `fx` `door.knock` a todos. Cliente: 3 sons graves sintetizados (`knock-wood/metal/glass`, posicionais, refDistance 4), poeira `dust-impact`, tremor de câmera por distância, tremor da folha/vidro. `door.knock.loops` lista loops; loop dura até `stop`, até um limite de tempo (`until`) ou até a entidade deixar de existir. Monstro hostil a ≤ 2 m pode bater (animação `attack-thrust`). Menu do mestre: Bater forte / ×3 sequência / loop / parar / monstros. Sequência ×3 é feita no cliente do mestre (3 chamadas, 1,9 s entre elas).
+  - Tremor sem material novo: `DoorView.shake` soma deslocamento transitório ao ângulo da folha em `tick` (e volta ao normal ao fim); `WindowView.shake` move o root/handles do batcher via `setMatrix` (matriz volta ao normal). Portas-objeto (`door:*`, props) só têm som/poeira (sem tremor).
+- **Olho mágico**: `doorView.js` desenha anel metálico + lente escura nos DOIS lados da folha cheia (madeira, velha, metal; `PEEP_TYPES`), geometria compartilhada. `engine/cameras.js`: `startPeek/stopPeek/setPeekLook/peeking` (guarda e restaura posição, alvo, fov, near, quaternion, `controls.enabled`; olhar ±35° horizontal / ±22° vertical; sai sozinho com cena cinematográfica/`flyTo`/troca de modo; `followMoveInput` devolve null espiando).
+  `engine/postfx.js`: **`PeepholePass`** (RawShaderMaterial próprio, passe extra desligado depois do grade — `GradeShader` não mudou): fisheye, vinheta circular, aberração leve, reflexo curvo, anel. `precompilePeephole()` (ócio) compila a lente **e** a variante do GradeShader que passa a desenhar num alvo (renderer.compile com geometria idêntica ao FullScreenQuad, nas duas chaves, tela e alvo) → ligar a lente não compila nada (medido: `renderer.info.programs` 160→160 só ligando a lente).
+  `mods/peephole.js` (novo): menu "👁️ Olhar pelo olho mágico" (porta `closed/locked` de tipo com olho mágico; jogador exige token seu ≤ 1,8 m e no andar; mestre de qualquer lado); câmera no furo olhando para o lado oposto ao de quem espia (lado escolhido por produto vetorial); entrada/saída suave do passe; ESC/botão direito (captura) saem e o clique no canvas é engolido; `moveGate` encadeado trava o token; sai ao abrir a porta, afastar-se, trocar de cena. **Névoa**: `vision.sources()` ganha uma fonte pseudo logo depois da face da porta (alcance 14 m), então só se vê o lado de fora e a memória "explorado" guarda só isso.
+
+### Limitações / notas
+- Peça duplicada no menu do hidrante: o item "Consertar o hidrante" do firewater (fora do meu escopo) continua; o "🔧 Consertar (mestre)" é o unificado. As duas funcionam.
+- Fonte de visão do olho mágico é 360° a partir do ponto logo fora da porta (alcance 14 m): pode revelar a vizinhança lateral junto à parede, não só o cone da lente. Nunca revela o lado de dentro além do que o token já via.
+- Olho mágico só em `kind:'door'` de madeira/velha/metal e fechadas; porta-objeto (`door:*`), vidro, grade e portão não têm. Janela e porta-objeto só têm som/poeira na batida (sem tremor da folha da porta-objeto).
+- Saltar/agachar (hooks de `actions/**`) não são bloqueados pelo meu `moveGate` (só o deslocamento WASD/arrasto), pois o arquivo é de outro pacote; o personagem não anda espiando.
+- O total de programas pode crescer ao espiar se aparecer material nunca visto (ex.: um token antes escondido pela névoa); os passes de pós-processo reusam só programas já compilados.
+- Desvio da medição de programas: ao espiar o total de `renderer.info.programs` subiu 160→162 (material de token antes oculto pela névoa que passou a aparecer + 1 sprite); ligar só a lente = 0 novos e a 2ª espiada fica igual à 1ª (testes `x5_c2_peephole`). Os passes de pós-processo só usam programas compilados no ócio.
+- Testado sem GPU real (renderizador por software): o aspecto da lente foi conferido por captura de tela, não por FPS.
+- `near` do olho mágico = 0,03 (câmera principal usa 0,1): precisão de profundidade ok na faixa curta usada, sem z-fighting visto nos testes.
+## C3 — Lago com profundidade real (2.4f) + baú legado — porta 3917
+
+**Resultado:** 2.4f(1) escavar o leito: feito · 2.4f(2) volume interativo (tokens, objetos, veículos, respingos): feito · 2.4f(3) desempenho: feito (sem regressão medida) · extra baú legado: feito.
+Testes `tests/x5_c3_{carve,objects,tokens,vehicle,chest}.mjs`: todos `pass: true`, sem erros de console; `tests/smoke.mjs` pass (FPS 79, 0 erros); `tests/hitch.mjs` pass (pior quadro 23 ms ao ligar lanterna, 2 programas novos);
+`node --check` OK em todos os JS alterados. Capturas conferidas a olho (`out/x5_c3_*/`): leito de areia sem vazio, carro afundado visível por baixo d'água com o motorista nadando ao lado, baús (aberto cheio, vazio, fechado).
+
+### (1) Escavar
+- `engine/terrain.js`: `carveWater(w)` / `_carveRaw` baixam `heights` dentro do contorno com o MESMO perfil do leito virtual (`waterInfo`: rampa de margem + ruído 0,88–1,13), pintam areia (<0,8 m) ou terra, tiram a máscara de grama. Nova op `{op:'carve', water}` em `_applyOp` (e blocos 8 bits pelo caminho normal de sincronização do pincel). Exports `waterWorldBox`, `carveMinY`, `maxHeightFor`.
+  Faixa de altura: se o fundo passaria do piso (`hOffset`), o terreno é reamostrado com `maxHeight` maior (`resampleTerrain`/`commitResample`); relevo existente não muda em metros (quantização ±4 cm, degrau ≈7,8 cm com mh≈16). Mapas antigos: `maxHeight` padrão e `BASE_H` inalterados até o mestre escavar.
+- `water/carve.js` (novo): `app.water.carve(id)` (só mestre), `autoCarve`, `whyNot`; marca a água com `carved:{sig,tid,t}` (assinatura da geometria). Mover/redimensionar sem re-escavar → `isCarved` falso → volta ao modo antigo (nada some); o mestre que mexeu re-escava sozinho (debounce 900 ms).
+- `water/basin.js`: `isCarved(e)`; `holeOn` retorna falso se escavada (sem corte duplo, sem vazio); a bacia virtual não monta piso/casca/paredes (mantém decoração, peixes, warm). Onde não há terreno o leito virtual continua. `miscViews.js`: `seeThrough` também se escavada.
+- `water/ui.js`: botão "⛏ Escavar leito" (com estado), item no menu de contexto, escavação automática ao criar lago/pântano/rio por preset/menu/ferramenta e ao trocar preset (opção de mestre `autoCarve`).
+- Medido: centro do lago = nível − profundidade (−2,93 vs leito virtual −2,93; todos os pontos fundos a ≤12 cm); outro cliente lê o mesmo leito (±4 cm de quantização); persistente após recarregar; redimensionar re-escava.
+
+### (2) Volume interativo
+- `water/buoyModel.js` (puro, usado por cliente e servidor): `buoyClass` (float/sink/none por primitiva/nome/material; `float`/`sink` na entidade forçam; baú vazio boia, com itens afunda; estruturas/móveis = none; veículos terrestres = sink), `terrainHeight` a partir dos blocos, `bedY`, `settleTarget`.
+- `server/mods/buoy.js` (novo): tick 1 Hz por sala/cena com águas fundas; grava a posição final (`applyEntityChanges`): boiando = nível calmo; afundando = leito real (ou virtual sem terreno). Veículo terrestre sem ocupante afunda e recebe `vehicle.engine=false` a partir de 1 m. Rota GM `water.buoy {sceneId,id,mode:'float'|'sink'|'none'|clear}`.
+- `water/floaters.js`: respingo/ondas proporcionais a tamanho × velocidade de queda (teto 4/s, som `step-water`), descida animada só no cliente (v 0,5→2,4 m/s, giro), balanço só visual.
+- `water/vehicles.js` (novo) + gancho em `vehicles/manager.js`: carro/moto do motorista entra → splash+ondas+som, afunda até 1,1 m/s até o leito, freia, `rt.flooded` + aviso + `store.interact(id,'engine')` a ≥1 m de submersão; ocupantes viram nadadores ao sair. Barcos/hover intactos.
+- Tokens: o nado já existente passou a medir o chão pelo relevo real (nadador y = nível − 0,74·h; mergulho até leito+0,25 m; vadeador com os pés no leito; quem não nada afunda e o fôlego cai).
+- Testes: barril/caixote boiam (y=0,15), bigorna/cofre/moedas afundam ao leito real (±8 cm), mesa não se mexe, lago antigo afunda ao leito virtual; outro cliente vê o mesmo y; carro entra, afunda em ~3 s, motor off, splash 6 + ondas 17; carro estacionado afundado pelo servidor com motor off; token com splash ≥2.
+
+### (3) Desempenho
+- Nenhum material por objeto (splash/anéis usam os efeitos compartilhados `water.fx`; descida/balanço só mexem em transform). Sem arquivo novo de shader.
+- Lago 16×12×3,5 m com FPS de página parada: antes (sem escavar) 143,9 fps / 6,9 ms (173 programas); depois de escavar 120 fps / 8,3 ms, pior quadro 10–12 ms, 179 programas. Nova medição lado a lado com o mesmo carregamento do PC (outros pacotes rodando em paralelo): sem escavar 98,8 fps (um quadro de 193 ms no aquecimento) × escavado 120 fps — a variação é do ruído de carga da máquina, a escavada não é mais lenta. `hitch.mjs`: pior quadro 23 ms.
+
+### Extra — baú legado
+- `engine/entities/propView.js`: `_regPrim(e)` troca a primitiva legada `chest` (sem `model`) pela vista `pack:chest` (oco, tampa de cúpula, conteúdo 3D). Dados da entidade intocados (`primitive:'chest'`, `interact.items`). `x5_c3_chest`: aberto com 3 itens mostra o grupo `contents`; fechado e vazio sem conteúdo; mesmo nº de malhas do baú novo.
+
+### Limitações / pendências
+- Encolher ou mover um lago escavado deixa o buraco antigo (desfazer com o pincel de terreno). A água precisa caber inteira num terreno; senão avisa e mantém o modo antigo. Sem checagem de o terreno ser apagado depois (a água mostra vazio).
+- Oceano infinito, piscina e `hole:false` não escavam.
+- Degraus de ≈7,8 cm no fundo (altura em 8 bits, faixa ampla); o relevo existente é preservado em metros com erro ≤±4 cm.
+- Acomodação do servidor usa só os blocos do terreno (ignora `ops` procedurais e a regra splat==0). Props classificados `none` (móveis genéricos) mantêm só o afundamento visual antigo.
+- Teto de 4 respingos/s; morte do motor de carro dirigido depende do cliente do motorista (carro parado: servidor, latência ≤1 s).
+- Em testes, o capim da cena padrão esconde vistas laterais baixas: a evidência é a vista de cima/submersa.
+- Sem item de menu "Afundar" para props (existe só a rota `water.buoy` do servidor).
+
+## F — Névoa de guerra (editor unificado) + grade inteligente (3.2, 3.3b) — porta 3922
+
+**Resultado:** 3.2 feito · 3.3b feito (a grade DENTRO do terreno fica com o pacote V, contrato abaixo). Testes (porta 3922, todos `pass`): `x5_f_fow` (23 checagens), `x5_f_grid` (17), `x5_f_look` (só capturas: 3 estilos, 4 cores), `tests/smoke.mjs` (FPS 78, 0 erros), `tests/hitch.mjs` (liga 1ª vez +2 programas = igual ao C2/B2; desliga/2ª vez 0). `node --check` em todo JS alterado. Servidor 3922 parado.
+
+### 3.2 Editor unificado
+- Novo `ui/panels/fowPanel.js` (`openFowPanel(app)`, só mestre): liga/desliga névoa e luz global, modo (mesmo seletor do topo), **3 estilos**, sliders+número espelhados para densidade, brilho do explorado, suavidade da borda, raio global e área (X/Z/tamanho), cor (picker + 4 presets), lista de tokens com alcance (slider+número, grava `e.vision.range`) + "aplicar a todos", botões limpar explorado (`fog.reset` para todos), ver como jogador (alterna `vision.mode` party/off) e restaurar padrão. Slider: prévia local imediata (mutação de `scene.vision`; o vision.js lê a cena a cada quadro), **envio só ao soltar/confirmar número** (medido: 10 `input` = 0 envios, soltar = 1 `scene.update`); o outro cliente recebeu e aplicou.
+- Abertura: botão `🌫️⚙` (`.fow-edit-btn`) ao lado do seletor de modo no topo do mestre (`app.js`, import dinâmico; `app.openFowPanel`) e botão "Abrir editor de névoa" na seção Visão do `scenePanel.js` (substituiu os 5 campos; os caminhos antigos continuam "cobertos" por campos nulos para o editor criativo não os duplicar em "Outros dados").
+- `scene.vision` novos: `style` (tactical|volumetric|blur), `color`, `density`, `exploredBrightness`, `globalRange`, `edge`. Padrões só em `engine/vision.js` (`FOW_DEFAULTS`, `fowCfg()`), nenhum em `shared/entities.js`; padrão = visual de antes (tático, preto, 1, 0,28, 0, 0,75; mix do mestre 0,35 intacto). Servidor: `scene.update` já é requireGM (jogador recebe "Apenas o mestre pode fazer isso", testado); não alterei `handlers.js`.
+- `engine/vision.js`: raio global entra na assinatura da fonte e SOBRESCREVE `range` (0 = o de cada token) e limita visão no escuro/térmica/detecção (testado: token com visão no escuro 18 m cai para 6 m com global 6); `edge` virou uniform do `PolyShader` (`smoothstep(radius-edge, radius)`), mudança força só re-render da máscara; cor/densidade/estilo/brilho = uniforms lidos por quadro.
+- `engine/postfx.js` (AtmosphereShader, só uniforms novos `fowStyle/fowColor/fowDensity/fowSoft`, ramos por uniform, nenhum define): tático (cor+densidade), volumétrico (máscara deformada por ruído 3D animado → borda fofa; névoa mais rala na área explorada e com a altura) e desfoque (escurece leve + passe dedicado). **`FowBlur` pass**: `RawShaderMaterial` próprio (16 amostras em espiral, raio proporcional a quão fora do alcance o pixel está), inserido depois da atmosfera, **compartilha os objetos de uniform da atmosfera** (máscaras, profundidade, câmera), pré-compila no ócio (`precompileFowBlur`, tela + alvo, modelo do olho mágico) e só liga (`setFowBlur`) se `_ready`; antes disso o estilo cai no tático. `PeepholePass`/`precompilePeephole` intactos.
+- Medido: `renderer.info.programs` 164 → 164 em 3 voltas completas tático/volumétrico/desfoque (compilação já feita no ócio); o passe só fica habilitado no desfoque.
+
+### 3.3b Grade inteligente
+- Novo `mods/smartGrid.js` (`app.frameHooks`, sem alocação por quadro; `groundPoint` do cursor ≤10×/s e só quando o ponteiro anda; foco do cursor some após ~3,5 s parado): base 0,05 (fator 0,05/opacidade da cena, suavizado) fora de construção/combate; cheia (opacidade da cena) com ferramenta diferente de select/measure/template/ping (paredes, pincéis, modo criativo…) ou `state.combat.active`; foco ~6 m sob o cursor e ~4 m por token selecionado (até 4), borda suave. Toggle do mestre em ⚙️ Ajustes → "Grade inteligente" (`grid.smart`, padrão ligado; via `app.settingsSections`).
+- `sceneManager.js` GridShader: uniforms `uFocus[4]`, `uFocusN`, `uBase` (padrão = grade de antes). `mods/nature.js` 1 linha: `gu.opacity` × `(app.smartGrid?.base ?? 1)`. O shader recupera a opacidade cheia nos focos por `opacity / uBase`.
+- **Contrato para o pacote V (terreno):** `app.smartGrid = { enabled, base, boost, focus: [{x,z,r}…≤4] }`, documentado no topo de `smartGrid.js`; na grade do terreno use `f = max_i(1 - smoothstep(r*0.5, r, dist(xz, foco_i)))` e `a = linha * opacidade(já × base) * mix(1, 1/base, f)`.
+- Medido (`x5_f_grid`): parada op efetiva ≤ 0,055×(0,2+0,8·luz) e `uFocusN 0`; cursor → 1 foco r 6; selecionado → foco r 4 na posição do token; 2 selecionados → 2 focos; ferramenta Paredes → base 1 e opacidade da cena; régua não conta; combate ativo → cheia no mestre e no jogador; fim do combate volta; `grid.smart=false` → cheia nos dois clientes; 0 programas novos.
+
+### Limitações / para o Opus
+- A borda suave (`edge`) é radial (fim do alcance); as bordas por parede continuam duras (polígono de visão). No estilo volumétrico a deformação por ruído as suaviza.
+- A cor escolhida passa pelo tone mapping do jogo (ACES): tons escuros e saturados ficam mais vivos na tela (sépia #3b2a14 aparece laranja-escuro). Presets calibrados só visualmente.
+- No estilo desfoque a densidade também controla a força do desfoque (não há campo próprio); o desfoque usa máscara+profundidade (não borra o céu).
+- No preview do mestre (`fowGM`) os estilos volumétrico/desfoque ficam mais translúcidos de propósito; para ver o visual real use um cliente de jogador.
+- A grade dentro do terreno (`terrain.js`) ainda NÃO lê `app.smartGrid` (pacote V). Sem GPU real no teste (renderizador por software): aspecto conferido por captura, não por FPS. `scene.update` não valida faixas de `vision.*` no servidor (o cliente limita; só o mestre escreve).
+- Arquivos tocados fora da minha lista (edições mínimas previstas): `app.js` (botão do topo), `sceneManager.js` (GridShader), `mods/nature.js` (1 linha), `scenePanel.js` (só a seção Visão). Normalizei `engine/vision.js` para CRLF depois que um `sed -i` o deixou com finais de linha mistos.
+
+## S — Céu, luz, horizonte e qualidade (3.1a, 3.1b, 3.3a + presets) — porta 3921
+
+**Resultado:** 3.1a feito · 3.1b feito · 3.3a feito (com os dois desvios intencionais abaixo) · presets `grassDensity/grassRadius` feitos (não consumidos).
+Testes (todos `pass`): `x5_s_vista` (perfil por tema: feudal→mountains, cidade/cyberpunk→skyline, floresta→forest, masmorra→none, vila→hills; prints de horizonte/borda/noite),
+`x5_s_sky` (20 checagens: botão na barra, 5 chips de hora, cobertura, cor do céu, 4 chips de clima, tudo visto por OUTRO cliente; nuvens se movem; sol 44,6° ao meio-dia e 70° com `sunElevationMax` 70;
+mapSize 2048/4096/4096/1024 pelos presets média/alta/ultra/baixa; só mudar a resolução = 0 programas novos; bias −0,0005; PCF), `x5_s_shadow` (paredes e portas 100% projetam/recebem; 1 luz direcional com sombra de sol; PCF),
+`x5_s_ab` (A/B contra HEAD), `tests/hitch.mjs` pass (on1 postMax 18 ms, +2 programas = igual ao baseline), `tests/smoke.mjs` pass (2×, 0 erros). `node --check` em todo JS alterado. Servidor 3921 parado.
+
+### 3.1a Anel de cenário distante
+- Novo `engine/vistaRing.js`: 1 BufferGeometry (3 camadas de montanhas/colinas/floresta ou 2 de skyline, 2 mil–8 mil vértices), 1 desenho, `ShaderMaterial` no plano distante (z=w, `depthWrite:false`, `renderOrder −999`, logo depois do céu),
+  `userData.noAO/noDepth/noPick`, `raycast` vazio, pré-compilado em cena auxiliar na criação (`Environment._vistaWarm`). Segue a câmera em XZ. Perfis: `mountains` (cordilheiras ridged em 3 planos, mata na base, neve nos picos), `hills`,
+  `forest` (copas cônicas/arredondadas), `skyline` (prédios com degraus, antenas, caixas-d'água; janelas acesas à noite discretas), `none`. Cor: usa as MESMAS uniforms do céu (horizonte, zênite, sol, tingimento, relâmpago) e funde com o horizonte por camada
+  (mais longe = mais névoa; vales mais que picos; `fadeK` sobe com a névoa/bruma da cena). Abaixo do horizonte há uma "saia" com a cor do chão do mapa (`scene.background.color` iluminada) que sobe para a cor da névoa só na faixa final: a borda do chão não vira linha.
+- `environment.vista` = 'auto'|'mountains'|'hills'|'forest'|'skyline'|'none' (padrão 'auto' em `createScene`). 'auto' (`resolveVista`): `sky:false`→none; pelo NOME da cena (masmorra/caverna…→none; cidade/Tóquio/cyber/escola/hospital…→skyline; floresta/acampamento→forest;
+  feudal/medieval/castelo/guerra/deserto→mountains; vila/aldeia/fazenda…→hills); resto = hills. `Environment.apply(env, sceneId, scene)` (3º argumento novo; `sceneManager.applySceneSettings` passa `sc`).
+- `vista` explícito nos temas meus: themes.js (feudal→mountains, Tóquio/Cyberpunk→skyline), themeCity.js (Tóquio/Cyber v6→skyline), themeWar.js (mountains), warMaps.js (cidade/industrial→skyline, deserto→mountains), towers.js (hills), monsterCamp.js (forest), city.js (cidade→skyline; vila→hills; vila assombrada→forest).
+  `themeFeudal.js` não é meu: resolve por 'auto' ("Japão feudal"→mountains). Seletor "Horizonte" no formulário da cena (scenePanel).
+- Medido: sem diferença de FPS/quadro detectável (A/B no mesmo teste, renderizador por software, 4 rodadas, `x5_s_ab`).
+
+### 3.1b Céu vivo + painel de 1 clique
+- `sky.js`: 3 camadas de nuvens — cirros altos e finos esticados na direção do vento (2 oitavas, deriva 0,005), cúmulos médios (os existentes, 0,012) com base sombreada e borda voltada para o sol iluminada (1 `fbm2` extra), e fiapos baixos e rápidos (2 oitavas, 0,03; só com cobertura 0,3–0,92).
+  Posições ACUMULADAS no JS (`cloudOffA/B/C`, vento mínimo 0,25): trocar o vento não dá tranco e nunca param. Tudo por uniform, `if (coverage>0.01)` mantido.
+- Overrides: `environment.cloudCover` (0–1; ausente = preset) e `environment.skyColor` (#hex; ausente = automático) aplicados em `Environment.update` antes do `setState` (o preset é copiado só quando o override muda); entram na chave do PMREM (cobertura em passos de 0,1).
+- Novo `ui/panels/skyPanel.js`: chips Hora (Alvorada 6,2 · Dia 12 · Golden Hour 17,4 · Crepúsculo 18,6 · Noite 22), slider Cobertura (+ "automático"), seletor Cor do céu (+ "automático"), chips Clima (Limpo/Neblina/Chuva/Neve). Clima usa `weather.type/layers` e `environment.fog` existentes:
+  Neblina guarda a névoa anterior em `environment.fogSaved` e a restaura ao trocar de chip; Chuva/Neve só mexem no tipo principal (camadas como folhas/brasas e `skyPreset` ficam); cada chip também ajusta a cobertura (0,1/0,6/0,9/0,85) que o slider refina. Acesso: botão 🌤️ na barra do mestre (`openSkyPopover`) e seção no painel de iluminação (`lightingPanel`, sem repetir a hora).
+
+### 3.3a Luz cinematográfica
+- `QUALITY_PRESETS.shadowRes`: baixa 1024, média 2048, alta 4096, ultra 4096. `Environment.setShadowRes()` (ouve o evento 'graphics'; só muda `mapSize`: o three redimensiona o alvo, nenhum programa novo; `shadow.radius` ∝ resolução). `fillFxDefaults` faz presets salvos herdarem a resolução do preset.
+  `_stableShadowCenter` já lia `mapSize`. `gfxProgramSig` (sceneManager) não inclui shadowRes; as assinaturas de `destruction/warm.js:135` e `mods/classes.js:60` incluem, mas só mudam junto com troca de preset (que já reaquece): sem reaquecimento novo.
+- Sol: elevação máxima padrão 45° (`environment.sunElevationMax`, 15–85; slider "Altura máxima do sol" no painel de iluminação e no formulário da cena). `bias` −0,0005, `normalBias` 0,05 mantido.
+- Hemisfério: dia #7da2cc/#4a3f35 interpolando (smoothstep, não mais corte seco) para o de noite e o cinza do céu encoberto; intensidade de dia ×1,9 para compensar a cor mais escura. A/B de brilho médio (village): meio-dia 0,27→0,25 com ×1,7 (ajustei para ×1,9, não remedi), golden e noite iguais. Sombras mais compridas/oblíquas confirmadas por print.
+- Estruturas/props: paredes e portas projetam e recebem 100%; props: todos recebem; props PEQUENOS e pisos rasos não projetam de propósito (`propView.js:247`, decisão V7 de desempenho — não mudei). Nenhuma sombra pontual nova.
+- Presets: `grassDensity` (0,35/0,6/1/1,6) e `grassRadius` (40/60/80/100) em `QUALITY_PRESETS` + `FX_NUM_KEYS`/`fillFxDefaults` (herdam); o pacote V lê `engine.settings.grassDensity/grassRadius`.
+
+### Desvios intencionais / limitações (para o Opus)
+- PCFShadowMap mantido (r186 não tem PCFSoft) — suavidade por `shadow.radius`/`normalBias`. FogExp2 NÃO adotado: a névoa continua no pós-processo (`engine/postfx.js`, de F); defaults por bioma só nos temas meus (sem mudar densidade de névoa de dia nas cidades).
+- 'dusk' de `themeWar`/`warMaps` não existe em SKY_PRESETS (cai em 'auto'): não mexi.
+- A pré-compilação do anel usa cena auxiliar; +1 programa em `renderer.info.programs`.
+- 'auto' decide por nome da cena: mapas medievais com nome de cidade sorteado caem em 'hills' (não 'mountains') — ajustável no seletor "Horizonte".
+- Medição com GL por software (sem GPU real): FPS não é conclusivo, aspecto conferido por captura. A "saia" do chão aproxima a cor do chão iluminado (não lê a cor renderizada): faixa da borda pode destoar levemente em chão muito claro/escuro.
+- Nos testes de captura o overlay "Preparando gráficos…" apareceu em alguns prints (máquina lenta); não é regressão.
+- Arquivos compartilhados tocados: `app.js` (import + botão 🌤️), `sceneManager.js` (1 linha: 3º argumento de `apply`).
+
+## P-FACE — presets de rosto (A1) + olho sumindo no perfil (A2a) — porta 3924
+
+**Resultado:** A1 presets/proporção/orelhas/largura do pescoço: feito · A1 emenda pescoço-ombro: **NÃO feito — bloqueado por posse** (a causa está no contorno do tronco em `body.js` `drawTorsoSkin`, fora de `drawNeck`; ver "Para o Opus") · A2a olho no perfil: feito.
+Testes (porta 3924, todos pass; "antes" = versão do último commit dos 6 arquivos do pacote servida por `routeSwap`, env `ANTES=1`; esses 6 arquivos só tinham as minhas mudanças em relação ao commit):
+- `x5_pf_ratio`: 384 combinações (todos os presets fv 2 e fv 3 x sexo x 4 corpos), razão final largura/altura do crânio 0,760–0,940 (sem guarda: 0,40–1,55 nas tabelas antigas, 0,57–1,12 nas novas; 248 → 136 linhas fora da faixa, a guarda cobre o resto); `normalize` idempotente (3 passadas iguais) e hw/fh salvos presos a 0,93–1,07.
+- `x5_pf_eyes`: 170 linhas (5 receitas fv 2/3 x 16 expressões do catálogo + piscar x H 448 e 256), SEM espelhamento. Mede por diferença de pixels (íris+sobrancelha+cílios, e coluna só da íris): toda direção > 0, perfil esquerdo (dir 2) ≈ direito (dir 6) (razão <= 1,8) e >= 1/4 do 3/4, íris nos dois perfis quando aparece de frente. Depois: 0 falhas. Com o código do commit (ANTES=1): 64 falhas (todas fv 2; perfil com 1–11 px contra 40–74 agora).
+- `x5_pf_fv1`: receita fv 1 pinta nas 8 direções; hash dos quadros ANTES x DEPOIS: 15 de 16 iguais; o 16º (masc dir 0) difere porque o próprio render do commit não é determinístico (duas pinturas seguidas da mesma receita saem diferentes em alguns quadros, antes e depois) — e todas as mudanças estão sob `fv >= 2`.
+- `tests/smoke.mjs` pass (FPS 53, 0 erros). `node --check` OK. Servidor 3924 parado. Instrumentação temporária removida (grep `PFDBG|__pf` = 0).
+- Folhas de contato (olhar): `out/x5_pf_p/presets-v2-antes-x.png` x `presets-v2-depois.png`, idem `-v3-` (32 presets, frente/3/4/perfil); `presets-*-hk2|cap2|lb2|lb3|bn3` = elmo de cavaleiro, boné, cabelo longo fv 2/fv 3 e gorro nos 32 presets; `out/x5_pf_s1/sheet-v2masc.png` (antes: perfil sem olho) x `out/x5_pf_s2/sheet-v2b.png` (depois, 4 vistas ampliadas).
+
+### A2a — causa raiz do olho
+- NÃO eram os portões `p.vis`/`afx` (no perfil o olho de perto tem vis 0,51 e afx 0,59 no fv 2; 0,43/0,48 no fv 3: passam).
+- `featureFrame` (head.js) montava a matriz do traço com `norm(HC.ax)`. No perfil o eixo x local projeta em ~0 (`ax = (0,0007; 0,0044)`: só sobra a rolagem da pose) e normalizar isso dá um eixo QUASE VERTICAL (0,15; 0,99): as duas colunas da matriz ficam paralelas (det ~ 0) e olho + íris + cílios + sobrancelha (mesmo referencial em `toonEye`) colapsam. O sinal do ruído (`ax.x` = +0,0007 no dir 2, -0,0007 no dir 6, vindo do yaw da cabeça) fazia cada perfil girar para um lado — por isso o defeito aparece num perfil só quando a receita não é espelhada (arma na mão, receita assimétrica).
+- fv 3: o olho aparecia (5–6 px) mas rodado ~81° (dir 2) e ~99° (dir 6), porque `HC.rollAng = atan2(ax.y, ax.x)` tem o mesmo problema; no commit o fv 3 passa no meu teste de contagem (não some), só fica deitado.
+- Só fv 2: o recorte do rosto `headPath(HC, -0,012)` (face11, "olho dentro do contorno") ficava 0,012 para dentro da silhueta; no perfil o olho está a ~0,01 da borda e era cortado.
+- Correção (head.js `makeHead`): `HC.axn` = perpendicular de `HC.ay` misturada com o eixo real por `clamp(ax.x/0,3)` (frente e 3/4 ficam iguais: t = 1); `HC.axs` = lado da tela do +x local, estável (no perfil segue o sinal do giro); `HC.rollAng` sai de `axn`; `featureFrame` usa `HC.axn`. `toonFace.js`: `sideSh`, `sL` (brilho do olho), `sR` (nariz); `hair.js`: `lit` passam a usar `HC.axs`. Perfil fv 2: olho de perto desloca até 25% para o lado (`profW`: 0 até ~54° de giro, 1 no perfil puro) e o recuo do recorte vai a 0. Tudo só `fv >= 2`.
+
+### A1 — o que mudou
+- `catalog.js` `FACE_PRESETS` e `FACE_PRESETS_V3`: `hw`, `fh`, `jaw`, `chin`, `apple`, `jawAng`, `chinW` = 1 (ou 0,5) + 30% do desvio antigo (Magro hw 0,84→0,952, fh 1,2→1,06; Gordinho 1,2→1,06). Variação por semente de hw/fh ±0,02 → ±0,01.
+- `normalize`: hw/fh (fv 2 e 3) presos a 0,93–1,07, idempotente. `apple/jawAng/chinW` já eram relidos da tabela, então receitas salvas pegam os valores novos. Receita salva com hw 0,84/fh 1,2 vira 0,93/1,07 (redução de ~56% do desvio, não 65–75%): o criador TEM sliders `face.hw`/`face.fh` (`ui/charCreator.js` l. 228, faixa 0,8–1,25, arquivo de outro pacote), então não dá para "encaixar" no valor do preset sem congelar o slider; o slider agora só tem efeito de 0,93 a 1,07 — o intervalo dele no criador deveria ser reduzido por quem for dono do arquivo.
+- `head.js`: `skullRatio`/`headLevelsFinal` (exportados): guarda FINAL (depois de `toonLevels`) escala a meia-largura para a razão ficar em 0,76–0,94 (fv 2 e 3). `FV2_SHAPE` e `SHAPE_V3` com 30% do desvio (triângulo jaw 1,22→1,066 etc.), senão Maxila larga/Pera/Longo continuavam extremos.
+- Segunda trava ("nunca estreitar têmporas ou queixo a ponto de ficar triangular"): medi largura na têmpora (20% abaixo da coroa) e no queixo (88%) relativas à largura máxima, valores finais (guarda incluída): têmpora 0,76–0,89 em todos os presets/corpos; queixo 0,42–0,78 (fv 2; oval 0,53) e 0,35–0,61 (fv 3; oval 0,42) nos presets, e 0,39–0,76 com sliders jaw/chin em 0 ou 1. Nenhum preset fica a mais de ~0,1 do oval neutro; nas folhas de contato não há cone/triângulo extremo. NÃO acrescentei piso de queixo na guarda (a medição não indicou necessidade); se quiser um piso (ex. queixo >= 0,4 da largura), é uma linha em `skullGuard`.
+- Orelhas (`drawEar`, fv >= 2): x = meia-largura real do nível (`HC.at(-0,07)[1]`) em vez de 0,97 fixo. Cabelo, franja e chapéus leem `HC.at`/`HC.outline` e acompanham sem mudança (conferido: elmo de cavaleiro, boné, gorro, cabelo longo com franja, 32 presets cada, fv 2 e fv 3).
+- `rig.js` linha `neckW`: pescoço x `clamp(hw, 0,93–1,07)` x `(0,94 + 0,12·jaw)` no fv >= 2 (variação de ~±6%; pequena porque as tabelas ficaram mais neutras).
+
+### Para o Opus (revisão / limitações)
+- **Emenda pescoço-ombro — bloqueada por posse.** Evidência: `out/x5_pf_s3/sheet-neckB.png` (linha escura cruzando a base do pescoço e o canto no perfil, tronco nu) e `sheet-neckLine0.png` (o mesmo com o contorno do pescoço desligado em `drawNeck`, `line: 0` temporário já revertido): a linha continua idêntica. Causa: `body.js` `torsoPathFrom` fecha o caminho do tronco por cima (L[0]→R[0], nível 0 = base do pescoço) e `drawTorsoSkin` (l. 288-289) traça esse contorno inteiro DEPOIS de `drawNeck` (painter.js l. 336-337). Nenhuma edição só em `drawNeck`/`neckW` apaga um traço feito depois. Sugestão para o P-BODY (dono de body.js): traçar o contorno do tronco sem a aresta de cima (path aberto) ou repintar um remendo de pele sobre a base do pescoço após o tronco quando não há roupa por cima. Com camiseta a gola cobre. O item "sem emenda no pescoço" do pedido fica NÃO ATENDIDO.
+- Receitas salvas: `jaw`/`chin`/`cheekbones` (sliders do criador) ficam como gravados; limitar no `normalize` congelaria o slider.
+- A guarda satura em 0,76/0,94 nos extremos (formatos `long`/`round` + sliders no máximo): nesses casos o formato fica igual ao do limite (distinguem-se por olhos/sobrancelha/nariz/boca/marcas).
+- `fs.w` (largura por formato, `rig.js` FACE_SHAPES) não é meu e continua variando `headW` de 0,71 a 0,80; a guarda compensa.
+- gear.js (chapéus) e war.js: só leitura, nenhum problema visto. `gear.js` l. 391 ainda usa `Math.sign(HC.ax.x)` (não é meu; só afeta o que ela rotaciona no perfil exato).
+- fv 3 em perfil: olho pequeno (7–35 px de diferença) mas visível, simétrico; nenhum desenho novo.
+- fv 1, horror e raças (ears/rig) não mudam: todas as mudanças ficam sob `fv >= 2`.
+
+## P-WAR — 4.2 Guerras futuristas (5 facções) — porta 3925
+Todos os itens do 4.2 entregues (2D humanoides e criaturas, estátuas 3D, seletores, mapas de guerra, preset 'dusk'). Nomes exatos do documento, tudo genérico.
+
+### O que foi feito
+- **Dados** (`characters/warFactions.js`, novo, sem imports): `VG_ORDERS` (5 Ordens: Azul/Ouro, Carmesim/Latão, Obsidiana/Prata, Verde/Osso, Amarelo/Preto), `WAR_FACTIONS`, `WAR_CONFLICTS`/`WAR_LAYOUTS`, `warConflictFor(layout, seed)`, peças novas (armaduras, ombreiras, grevas, botas, manoplas, elmos, mochilas, peito, armas), conjuntos `war_vg_<ordem>_<papel>` (5 Ordens x 5 papéis: assalto, escudeiro, martelo, plasma, capitão), `war_sc_*` (3), `war_rn_*` (3), corpo/cor de cada facção. Cobalto 0,45 / ouro envelhecido 0,3 / quitina 0,25 em `ROUGH`.
+- **Receitas** (`characters/warFactionRecipe.js`, novo): `applyFaction(base, facção, papel, {order,k})`, `factionUnitRecipe(...)`, `MAP_ROLE`. Vanguarda 2,4 m, Sucata 2,2 m, Renegados 2,2 m.
+- **Pintura 2D**: `paint/war.js` (elmos fechados/panela/chifres, mochila-reator com 2 exaustores esféricos, brasão espada alada + estrela/caveira com 3 pergaminhos de selo vermelho, parafusos gigantes, runas, escapes com fumaça preta, armas: rifle industrial, espada-serra, martelo de energia, arma de plasma, rifle de bastão, arma de engrenagem, cutelo, lâmina arcana com chamas); `paint/gear.js` (3 desvios pequenos + import); criaturas pelo pipeline de terror: `horror/spec.js` (campos `plates`, `blades`, `core`, materiais `metal` e `quitina` lustrosa, arma `bastao`) e `paint/horror.js` (placas dorsais/ventrais sobrepostas com frestas luminosas, lâminas orgânicas, núcleo do autômato, ladrilhos metal/quitina, recorte neon).
+- **Criaturas** (`build/warCreatures.js`): `FACTION_CREATURE_PRESETS` (Enxame: zangão, guerreiro, carapaça, alado; Sepulcro: autômato, ceifador, colosso; 3 cores cada), `creatureForRole`, `factionCreatureToken`. `WAR_CREATURE_PRESETS` antigo intacto.
+- **Estátuas 3D** (`engine/assetStatuesWar.js`, novo; `engine/assetStatues.js` só importa e registra): 5 estátuas + monólito flutuante, materiais `cobalt`, `blackmetal`, `rust`, `chitin`, `abyss` (mesmo MeshStandardMaterial com cor por vértice: 0 programa novo). `STATUE_KINDS` e `statueParams` não mudam (as cidades sorteiam os mesmos tipos de antes).
+- **Mapas** (`build/warFactionsMap.js`, novo; `themeWar.js`; `warMaps.js`): o campo "Formato" vira "Facções em conflito" nos 4 mapas de guerra (padrão = Ordens clássicas, mapa idêntico ao de antes; 'random' = conflito sorteado pela semente; 6 conflitos fixos + "todas as 5"). Unidades de cada lado alternam entre as facções do lado; a Vanguarda alterna as 5 Ordens; uma estátua por facção + 2 monólitos se o Sepulcro estiver no mapa. A escolha não consome o rng do mapa. Preset 'dusk' (inexistente) trocado por 'afternoon' em `themeWar.js` e `warMaps.js` (war_cidade).
+- **Seletores**: `ui/charCreator.js` (aba Roupas, época Guerra: facção, Ordem, papel/criatura; os conjuntos de facção saem da lista genérica); `ui/generatorDialog.js` (1 linha: rótulo/padrão do seletor por tipo de mapa via `layoutsLabel`/`layoutsAuto`); `horror/creator.js` (criaturas das facções entre as prontas + botões Placas dorsais/Lâminas orgânicas).
+
+### Testes (porta 3925)
+- `node --check` em todos os JS alterados.
+- `x5_pw_sheet` (folhas por facção x papel x 8 direções, 5 Ordens, variação feminina/k=1; 0 erros de pintura): `out/x5_pw_sheet/pw-<facção>.png`.
+- `x5_pw_map`: 4 tipos de mapa x 11 formatos: no formato "todas" cada tipo tem as 5 facções, as 5 Ordens e pelo menos 5 estátuas; clássico = vazio, sem facções nem estátuas; determinístico; céu nunca 'dusk'.
+- `x5_pw_statues`: folha 3D das 6 estátuas (`out/x5_pw_statues/pw-statues.png`); programas após aquecimento: 2 antes, 2 depois (0 novos).
+- `x5_pw_scene`: campo de guerra "todas" na cena real (prints `out/x5_pw_scene/pw_x_war_todas_*.png`); quadros ~10–12 ms contra 7–10 ms do clássico (uma rodada; não é regressão estrutural).
+- smoke, hitch, spawnhitch e folha das Ordens antigas (v7z_war_chars): resultados no relatório final.
+
+### Para o Opus (revisão / limitações)
+- `catalog.js` recebeu mais que a linha de concatenação: 1 import + 4 linhas ANTES de `SLOT_IDS` (peças novas) e `OUTFIT_SETS.push(...WAR_FACTION_SETS)`; necessário porque `normalize()` descarta ids que ainda não estão em OUTFITS/ACCESSORIES/WEAPONS.
+- Bug antigo NÃO corrigido (fora do escopo): `warOrders.js` `sub()` troca também o id da peça (`['cape','cape']`), então as capas das Ordens antigas nunca aparecem. Em `warFactions.js` o `sub()` só troca cores (índice > 0).
+- Rugosidade em 2D é aproximada (brilho do material 'metal'); nas estátuas 3D vale de verdade (PBR), mas ouro e cobalto dividem um material (metal 0,65).
+- Friso dourado das ombreiras = linha 'neon' de `clothes.js` (não editei clothes.js); a forma das ombreiras/armadura vem de clothes.js (P-BODY ajusta depois): de frente as ombreiras aparecem como discos sobre o peito, menos largas que no documento.
+- O quadro de um token de 2,4 m (ombreiras largas + mochila) usa o enquadramento comum: cabe inteiro nas folhas (H=300), mas o enquadramento automático para tokens grandes depende do P-PIPE.
+- Criaturas: Enxame e Sepulcro usam o corpo/cabeça do pipeline de terror (cabeça = caveira escurecida, olhos brilhantes); não são insetos nem esqueletos articulados de verdade. Os circuitos dos monólitos são faixas de cor, não emissivos.
+- Os prints de QA do mapa ficam escuros (18h) tanto no clássico quanto nas facções; não é regressão.
+
+## V1 — Grama, flores, vento e desempenho da flora (A4.1–A4.4) + grade inteligente no terreno — porta 3923
+
+Estado: A4.1, A4.2, A4.3, A4.4 e a grade no terreno entregues (A4.3 parcial nas partículas de sakura/momiji: já vinham do driver `grass.fall`, não dupliquei). Detalhes em `tools/qa/v8/readme_V1.md`.
+
+### O que mudou (arquivos)
+- `public/js/engine/floraRing.js` (NOVO): anel global de `InstancedMesh` em volta da câmera (13 camadas = 13 desenhos; 11 efetivos num mapa de vila), células de 8 m, páginas de 32 instâncias, orçamento de ms por quadro, 4 faixas de distância (densidade 1/0,5/0,22/0,09 com lâmina mais larga), máscaras de estrada/piso/água, patches e campos do mestre no mesmo gerador. Preset: `grassDensity`/`grassRadius` (já existentes no renderer).
+- `public/js/build/floraArchetypes.js` (NOVO): geometrias (rasteira, tufo, alta, junco, samambaia, arbusto, erva, pedra + 5 arquétipos de flor: cálice, espiga, buquê, japonesas, miúdas), 16 espécies, biomas medieval/japan/city, zonas cromáticas por ruído com banda de fusão (nunca confete), tapetes, `bakeFlower` e `FIELD_REG` (ponte com o prop `flowerfield`).
+- `public/js/engine/nature.js` (só a parte de grama/flores/vento): material único `vtt-flora-1` (MeshLambert + onBeforeCompile, sem defines), gradiente em 3 estágios, translucidez solar, ondas de vento + brilho de vento, pisoteio `uTramplePositions[16]` com recuperação suave (`setGrassTokens`), `FLORA_U`, frustum por uniform. Grass-patch legado intacto.
+- `public/js/engine/wind.js`: `WAVE_GLSL` (onda rápida ~6,6 m + rajada lenta ~33 m).
+- `public/js/engine/terrain.js` (só grama/flores/patches/grade): usa o anel (`_floraSettings/_biome/_buildGrass/_floraTick`), `gch/_gPool/grassMat/stats()` mantidos como apelidos; grade inteligente: `uGridFocus[4]`, `uGridFocusN`, `uGridBase` copiados do GridShader do mundo a cada quadro (contrato `app.smartGrid`).
+- `public/js/engine/particles.js`: tipos `pollen` e `seed` (mesmo material translúcido da gota: 0 programas novos).
+- `public/js/mods/floraFx.js` (NOVO): emissor de pólen (sobe das flores, de dia, sem chuva/neve, conforme a estação) e sementes de dente-de-leão; pontos sorteados direto nos buffers do anel; tetos 70/28 vivas.
+- `public/js/build/flowerField.js` + `public/js/mods/flowerfield.js`: o campo do mestre usa as mesmas zonas/arquétipos; com terreno registra no anel (sem malha própria); sem terreno assa 1 malha (teto FF_BAKE 1600).
+- `public/js/build/themeFeudal.js`: `grass.biome: 'japan'` no mapa japonês.
+
+### Números (vila pequena, preset alta, mesma câmera; antes = ORIG=1 com os arquivos de `tools/qa/v8/v1_orig`)
+| vista | desenhos da flora antes → depois | desenhos totais | GPU ms | quadro P50 |
+|---|---|---|---|---|
+| baixa | 36 → 13 (11 efetivos) | 437 → 413 | 12,87 → 12,90 | 12,8 → 12,2 |
+| alta (top) | 34 → 13 | 494 → 446 | 11,39 → 10,30 | 11,2 → 9,8 |
+| média | 80 → 13 | 605 → 577 | 11,62 → 12,38 | 15,6 → 13,9 |
+- Programas novos em jogo: 0 (`newProgs` 0 nas 3 vistas). Triângulos da flora subiram (~70–135 mil → ~0,94–1,0 milhão): as flores novas têm 70–95 triângulos cada e há mais tufos; mesmo assim o tempo de GPU ficou igual ou melhor.
+- Máscaras (vila e mapa japonês): 0 instâncias dentro de `_ng` (pisos/estradas ✂️) e 0 na água; ~1% das lâminas em borda onde o peso do splat < 0,02 (mistura de borda proposital).
+- Testes: `tests/smoke.mjs` passou (fps 54, 0 erros); `hitch.mjs` passou (1ª vez que liga a lanterna 2 programas novos, pico 24 ms, igual aos outros pacotes); `spawnhitch.mjs` passou (0 programas novos, picos 32–60 ms só nos carros).
+- Testes novos: `x5_v1_base` (desenhos/GPU/triângulos, `ORIG=1` mede o antes), `x5_v1_check` (máscaras, bioma, grade, partículas), `x5_v1_flowers`, `x5_v1_shots`, `x5_v1_ff` (campo do mestre), `x5_v1_tris`, `x5_v1_pages`.
+
+### Limitações / para o Opus revisar
+- `v6a_grass.mjs` (teste antigo) depende de `gch[].mesh` e quebra: a grama não tem mais blocos por malha.
+- Total de instâncias baixou (~12 mil contra ~29 mil lâminas), mas cada uma pesa mais; o tempo de GPU empata. Sem GPU dedicada o ganho real é nos desenhos/CPU.
+- `overflow` do anel (páginas esgotadas em células distantes durante o preenchimento inicial) fica em ~200 e some ao andar; o orçamento CAP0 está em 1,5 × D × (R/80)².
+- O lótus nas águas rasas (camada `jp`) foi gerado no mapa japonês (180 instâncias), mas não revisei visualmente de perto a ordenação com a água do C3.
+- Pétalas de sakura e folhas de momiji: nenhuma duplicação (continuam do driver `grass.fall` de `mods/nature.js`); `floraFx` só acrescenta pólen e sementes.
+- O prop antigo `flower-field` (mapa japonês) e `grass-patch` continuam com o sistema legado (só `flowerfield` do mestre usa o anel).
+- Prints em `tools/qa/out/v1shots`, `v1fl2`, `v1chk`, `v1chk_jp`, `v1ff`.

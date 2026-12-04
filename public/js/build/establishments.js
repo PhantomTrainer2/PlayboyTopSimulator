@@ -4,7 +4,7 @@
 // Registra tipos de mapa (registerMapType) e tipos de cômodo (registerRoomType) em engine/generators.js.
 import {
   buildFromPlan, registerRoomType, registerMapType, defaultLights, makeRng, snapTo, clamp, r3, bySize,
-  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar, registerFootprints,
+  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar, registerFootprints, SIGN_Y_WALL,
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { shopData, SHOPS } from './catalog.js';
@@ -288,7 +288,7 @@ T('mall-hall', { label: 'Corredor do shopping', hub: true, floor: { modern: 'mar
   const byCenter = zs.sort((a, b) => Math.abs(a - cz) - Math.abs(b - cz));
   let f = null; for (const z of byCenter) if ((f = F.place('mall-fountain', cx, z, 0, { pad: 0.05 }))) break;
   for (const z of byCenter.filter(z => !f || Math.abs(z - f.z) > 3.5)) if (F.place('kiosk', cx, z, R.chance(0.5) ? 0 : Math.PI, { pad: 0.3, extra: { interact: { type: 'shop', state: 'closed', shop: shopData('snacks', 'modern', { name: 'Quiosque' }) } } })) break;
-  for (const z of byCenter.slice(0, 40)) { if (F.items.length > 14) break; if (R.chance(0.35)) F.place(R.chance(0.5) ? 'bench-park' : 'potted-plant', cx + R.pick([-2, 2]), z, Math.PI / 2, { pad: 0.15 }); }
+  for (const z of byCenter.slice(0, 40)) { if (F.items.length > 14) break; if (R.chance(0.35)) { const sx = R.pick([-2, 2]); F.place(R.chance(0.5) ? 'bench-park' : 'potted-plant', cx + sx, z, sx < 0 ? Math.PI / 2 : -Math.PI / 2, { pad: 0.15 }); } } // V8 (1.6h): bancos dos dois lados olham para o centro do átrio
 } });
 T('food-court', { label: 'Praça de alimentação', hub: true, floor: { modern: 'tiles', medieval: 'planks' }, lights: c => hallLights(c, 3), furnish(ctx) {
   const { F } = ctx;
@@ -506,7 +506,7 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
     B.prop('floor', 0, 0.004, D / 2 + 9, 0, { name: 'Rua', collider: 'none', surface: 'stone', params: { w: big + 10, d: 6, thickness: 0.05, material: 'asphalt' } });
     const occ = new Occupancy();
     occ.add({ x0: -1.6, x1: 1.6, z0: D / 2, z1: D / 2 + 2.5 });
-    for (const [id, x] of [['streetlight', -W / 2 - 1], ['streetlight', W / 2 + 1], ['trash-can', 2.6], ['bench-park', -3.5]]) if (occ.take(id, x, D / 2 + 4.8, 0, 0.2)) B.item(id, x, 0.006, D / 2 + 4.8, id === 'bench-park' ? Math.PI : 0, {});
+    for (const [id, x] of [['streetlight', -W / 2 - 1], ['streetlight', W / 2 + 1], ['trash-can', 2.6], ['bench-park', -3.5]]) if (occ.take(id, x, D / 2 + 4.8, 0, 0.2)) B.item(id, x, 0.006, D / 2 + 4.8, 0, {}); // V8 (1.6h): banco de frente para a rua (antes olhava a parede)
     // V5 (56): carro estacionado na rua (de verdade: dá para dirigir e abastecer)
     if (o.vehicles !== false && R.chance(0.75)) { const v = pickCar(R); const x = R.pick([-1, 1]) * R.range(2, Math.max(2.5, W / 2)); B.vehicle(v.kind, x, 0.03, D / 2 + 7.4, R.chance(0.5) ? Math.PI / 2 : -Math.PI / 2, { color: v.color }); }
     // V7 (35): fachada do tipo (toldo, letreiro e marco) ou o letreiro padrão
@@ -684,7 +684,7 @@ T('mall-store', { label: 'Loja do shopping', vitrine: true, floor: { modern: 'ma
   const i = F.inner;
   F.grid(MALL_ISLAND[kind], { x0: i.x0 + 1.2, x1: i.x1 - 1.2, z0: i.z0 + 2.4, z1: i.z1 - 1.2, rot: 0, gapX: 1.4, gapZ: 1.4, max: 2 });
   const s = F.wallSpot(0.8, 0.2, false, [rect.x0 > 0 ? 'left' : 'right']);
-  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: shopName.toUpperCase().slice(0, 18), color: '#ffffff', bg: MALL_BG[kind] } });
+  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: SIGN_Y_WALL, params: { text: shopName.toUpperCase().slice(0, 18), color: '#ffffff', bg: MALL_BG[kind] } });
 } });
 // sala de cinema: tela na parede do fundo (longe da porta) e fileiras de poltronas de frente para ela
 T('cinema-sala', { label: 'Sala de cinema', windows: false, floor: { modern: 'carpet', medieval: 'planks' }, furnish(ctx) {
@@ -719,7 +719,7 @@ T('gym-hall', { label: 'Academia', floor: { modern: 'tiles', medieval: 'planks' 
   if (ctx.modern) for (const dz of [-2.2, 2.2]) npc(ctx, cx - 0.8, cz + dz, Math.PI, 'Atleta ' + R.pick(['Gabi', 'Lucas', 'Mari', 'Rafa']), 'customer', null, { pose: 'run' });
   wallMany(F, ['potted-plant', 'potted-plant'], 2);
   const s = F.wallSpot(0.8, 0.2, false, [rect.x0 > 0 ? 'left' : 'right']);
-  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: 'ACADEMIA', color: '#ffffff', bg: '#111111' } });
+  if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: SIGN_Y_WALL, params: { text: 'ACADEMIA', color: '#ffffff', bg: '#111111' } });
 } });
 // vão de escada rolante: sem piso (o lance passa por ele), folha de corredor (não recebe porta)
 T('mall-hole', { label: 'Vão da escada rolante', noFloor: true, leaf: true, windows: false, lights: () => {}, furnish() {} });
@@ -741,7 +741,7 @@ T('mall-lobby', { label: 'Saguão de entrada', hub: true, floor: { modern: 'marb
   // V7 (W2e): mapa e informações do shopping (quiosque encostado na parede, letreiro acima)
   if (F.wallItem('kiosk', { sides: ['back', 'left', 'right'] })) {
     const s = F.wallSpot(1.0, 0.2, false, ['back', 'left', 'right']);
-    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: 'MAPA E INFORMAÇÕES', color: '#ffffff', bg: '#1d3557' } });
+    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: SIGN_Y_WALL, params: { text: 'MAPA E INFORMAÇÕES', color: '#ffffff', bg: '#1d3557' } });
   }
 } });
 // praça de alimentação grande: balcões de fast food (paródia) encostados nas paredes, cardápio e mesas no resto
@@ -753,7 +753,7 @@ T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { mode
     if (!counterWithClerk(ctx, 'shop-counter', 'snacks', { name, role: 'cook' })) break;
     made++;
     const s = F.wallSpot(1.2, 0.2, false, ['back', 'left', 'right', 'front']);
-    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: 2.3, params: { text: name.toUpperCase().slice(0, 18), color: '#ffffff', bg: color } });
+    if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: SIGN_Y_WALL, params: { text: name.toUpperCase().slice(0, 18), color: '#ffffff', bg: color } });
     const m = F.wallSpot(1.6, 0.2, false, ['back', 'left', 'right', 'front']);
     if (m) F.deco('menu-board', m.x, m.z, m.rot, { y: 1.2, params: { w: 1.6, h: 1.1 } });
   }

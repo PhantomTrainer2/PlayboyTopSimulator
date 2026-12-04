@@ -387,12 +387,14 @@ export function installUI(app, C) {
 
   // atalhos 1–9 (configuráveis em ⚙️ Ajustes)
   for (let i = 1; i <= 9; i++) {
-    app.keys.register('class.slot' + i, { label: `Habilidade de classe ${i}`, keys: ['Digit' + i], group: 'Classes e magias' });
+    // V8 (1.4a): padrão Q E Z X C V (slots 1–6; 7–9 sem tecla até o jogador escolher) — os dígitos 1–4 são câmeras (engine/keys.js)
+    app.keys.register('class.slot' + i, { label: `Habilidade de classe ${i}`, group: 'Classes e magias' });
     app.keys.on('class.slot' + i, () => {
-      if (/input|textarea|select/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) return;
+      if (/input|textarea|select/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) return false;
       const tok = barToken();
       const a = tok && barAbs[i - 1];
-      if (tok && a) C.cast(tok.id, a);
+      if (tok && a) { C.cast(tok.id, a); return true; }
+      return false;
     });
   }
 

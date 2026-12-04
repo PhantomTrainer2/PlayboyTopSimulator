@@ -59,6 +59,7 @@ const frag = /* glsl */`
   uniform vec3 sunColor; uniform float sunVis; uniform float moonVis; uniform float stars;
   uniform float coverage; uniform float cloudDark; uniform vec3 cloudColor;
   uniform float time; uniform vec2 wind;
+  uniform vec2 cloudOffA; uniform vec2 cloudOffB; uniform vec2 cloudOffC; uniform float cirrus; // V8 (S): camadas de nuvens (posições acumuladas no JS: o vento muda sem tranco)
   uniform float flash; uniform vec3 boltDir; uniform float boltSeed; uniform float intensity;
   uniform vec3 tint; uniform float tintStrength; uniform vec3 moonColor; uniform float moonScale;
   uniform float hideSun; uniform float eclipse; uniform float aurora; uniform float nebula; uniform vec3 nebulaColor; uniform float starBoost;
@@ -76,6 +77,11 @@ const frag = /* glsl */`
     float v = 0.0, a = 0.5;
     for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
     return v;
+  }
+
+  float fbm2(vec2 p) { // V8 (S): 2 oitavas (camadas novas de nuvens)
+    float v = 0.5 * noise(p); p = p * 2.03 + vec2(1.7, 9.2);
+    return (v + 0.25 * noise(p)) / 0.75;
   }
 
   void main() {
@@ -135,9 +141,19 @@ const frag = /* glsl */`
     float mdisk = smoothstep(mr, mr + 0.00008 * moonScale, md);
     col += moonColor * (mdisk * 2.4 + pow(max(md, 0.0), 400.0 / max(moonScale, 0.5)) * 0.1 * moonScale) * moonVis * clamp(clear * 1.5, 0.0, 1.0);
 
+    // V8 (S): cirros — camada ALTA e fina, riscos esticados na direção do vento, bem lentos
+    if (y > 0.02 && cirrus > 0.01 && coverage < 0.97) {
+      vec2 wd = normalize(wind + vec2(1e-4, 0.0));
+      vec2 cu = d.xz / (y + 0.3) * 0.32 + cloudOffB;
+      vec2 cr = vec2(dot(cu, wd), dot(cu, vec2(-wd.y, wd.x)));
+      float cs = fbm2(vec2(cr.x * 0.9, cr.y * 4.5)) * 0.75 + noise(vec2(cr.x * 0.35 + 3.0, cr.y * 1.2)) * 0.35;
+      float cd = smoothstep(0.5, 0.86, cs) * cirrus * smoothstep(0.02, 0.18, y) * (1.0 - coverage * 0.6);
+      vec3 cc2 = mix(cloudColor * 1.08, sunColor * 0.85 + cloudColor * 0.45, pow(sd, 2.0) * sunVis * 0.6);
+      col = mix(col, cc2, cd * 0.6);
+    }
     // nuvens (plano projetado, animadas pelo vento)
     if (y > 0.0 && coverage > 0.01) {
-      vec2 uv = d.xz / (y + 0.12) * 0.55 + wind * time * 0.012;
+      vec2 uv = d.xz / (y + 0.12) * 0.55 + cloudOffA;
       float n = fbm(uv * 1.2);
       float n2 = fbm(uv * 3.1 + 7.0);
       float dens = smoothstep(1.0 - coverage - 0.05, 1.0 - coverage + 0.35, n * 0.72 + n2 * 0.28);
@@ -145,6 +161,14 @@ const frag = /* glsl */`
       dens *= smoothstep(0.0, 0.1, y);
       vec3 lit = mix(cloudColor, sunColor * 0.9 + cloudColor * 0.4, pow(sd, 3.0) * sunVis * 0.55 * clear);
       vec3 cc = mix(lit, cloudColor * 0.3, cloudDark * smoothstep(0.25, 0.9, n2));
+      // V8 (S): cúmulos com base sombreada e borda voltada para o sol iluminada (densidade cai em direção ao sol = borda clara)
+      {
+        vec2 sxz = normalize(sunDir.xz + vec2(1e-4, 0.0));
+        float nS = fbm2(uv * 1.2 + sxz * 0.14);
+        float rim = smoothstep(0.0, 0.16, n - nS) * sunVis * clear;
+        cc *= 1.0 - 0.3 * smoothstep(0.55, 1.0, dens) * (1.0 - rim);
+        cc += sunColor * rim * 0.45 * (1.0 - coverage * 0.5);
+      }
       if (toon > 0.0) {
         // nuvens de anime: borda nítida, sombra lilás na base, topo claro
         dens = mix(dens, smoothstep(0.42, 0.5, dens) * 0.97, toon);
@@ -155,6 +179,14 @@ const frag = /* glsl */`
       }
       col = mix(col, cc, dens * 0.96);
       col += vec3(0.7, 0.75, 1.0) * flash * (0.4 + dens * 2.6) * (0.5 + n2); // relâmpago iluminando as nuvens
+    }
+    // V8 (S): fiapos baixos e mais rápidos por cima (só com céu meio nublado; sem custo no céu limpo/encoberto)
+    if (y > 0.0 && coverage > 0.3 && coverage < 0.92) {
+      vec2 lu = d.xz / (y + 0.045) * 0.9 + cloudOffC;
+      float lf = fbm2(lu * 1.5);
+      float la = smoothstep(0.56, 0.8, lf) * smoothstep(0.3, 0.6, coverage) * (1.0 - smoothstep(0.75, 0.92, coverage)) * smoothstep(0.0, 0.08, y);
+      vec3 lc = mix(cloudColor * 0.82, sunColor * 0.8 + cloudColor * 0.4, pow(sd, 3.0) * sunVis * 0.5 * clear);
+      col = mix(col, lc, la * 0.7);
     }
 
     // raio
@@ -189,6 +221,7 @@ export class SkyDome {
       sunColor: { value: new THREE.Color(1, 0.95, 0.85) }, sunVis: { value: 1 }, moonVis: { value: 0 }, stars: { value: 0 },
       coverage: { value: 0.2 }, cloudDark: { value: 0.1 }, cloudColor: { value: new THREE.Color(1, 1, 1) },
       time: { value: 0 }, wind: { value: new THREE.Vector2(1, 0.3) },
+      cloudOffA: { value: new THREE.Vector2() }, cloudOffB: { value: new THREE.Vector2() }, cloudOffC: { value: new THREE.Vector2() }, cirrus: { value: 0.3 },
       flash: { value: 0 }, boltDir: { value: new THREE.Vector3(1, 0, 0) }, boltSeed: { value: 0 }, intensity: { value: 1 },
       tint: { value: new THREE.Color(1, 1, 1) }, tintStrength: { value: 0 }, moonColor: { value: new THREE.Color(0.85, 0.9, 1.0) }, moonScale: { value: 1 },
       hideSun: { value: 0 }, eclipse: { value: 0 }, toon: { value: 0 }, aurora: { value: 0 }, nebula: { value: 0 }, nebulaColor: { value: new THREE.Color(0.5, 0.2, 1) }, starBoost: { value: 0 },
@@ -215,19 +248,38 @@ export class SkyDome {
    * Atualiza as cores do céu. elev = altura do sol (seno), p = SKY_PARAMS[preset].
    * Valores em HDR moderado: horizonte diurno ≈ 0.6–0.9 (com exposição 1.25 fica azul, sem estourar).
    */
-  setState({ sunDir, moonDir, elev, sunColor, p, time, wind }) {
+  setState({ sunDir, moonDir, elev, sunColor, p, time, wind, skyColor }) {
     const u = this.uniforms;
     u.sunDir.value.copy(sunDir);
     u.moonDir.value.copy(moonDir);
     u.time.value = time;
     if (wind) u.wind.value.set(wind[0] || 0.5, wind[1] || 0.2);
+    // V8 (S): posição das camadas de nuvens ACUMULADA (vento × tempo): trocar o vento não dá tranco e elas nunca param
+    // (vento mínimo 0,25). Camadas: média (0,012), alta/cirros (0,005, mais lenta) e baixa (0,03, mais rápida).
+    const dt = this._lastT === undefined ? 0 : clamp(time - this._lastT, 0, 0.25);
+    this._lastT = time;
+    if (dt > 0) {
+      let wx = u.wind.value.x, wz = u.wind.value.y;
+      const wl = Math.hypot(wx, wz);
+      if (wl < 0.25) { const k = wl > 1e-3 ? 0.25 / wl : 0; wx = wl > 1e-3 ? wx * k : 0.25; wz = wl > 1e-3 ? wz * k : 0.08; }
+      u.cloudOffA.value.x += wx * dt * 0.012; u.cloudOffA.value.y += wz * dt * 0.012;
+      u.cloudOffB.value.x += wx * dt * 0.005; u.cloudOffB.value.y += wz * dt * 0.005;
+      u.cloudOffC.value.x += wx * dt * 0.03; u.cloudOffC.value.y += wz * dt * 0.03;
+    }
     const dayF = smoothstep(-0.12, 0.3, elev);
     const sunset = smoothstep(0.38, 0.02, elev) * smoothstep(-0.16, 0.0, elev);
     const night = { z: [0.004, 0.006, 0.016], h: [0.012, 0.018, 0.035] };
     const day = { z: [0.10, 0.25, 0.62], h: [0.52, 0.66, 0.84] };
     const dusk = { z: [0.10, 0.12, 0.30], h: [0.95, 0.45, 0.22] };
-    const z = [0, 1, 2].map(i => lerp(lerp(night.z[i], day.z[i], dayF), dusk.z[i], sunset * 0.8));
-    const hz = [0, 1, 2].map(i => lerp(lerp(night.h[i], day.h[i], dayF), dusk.h[i], sunset * 0.9));
+    let z = [0, 1, 2].map(i => lerp(lerp(night.z[i], day.z[i], dayF), dusk.z[i], sunset * 0.8));
+    let hz = [0, 1, 2].map(i => lerp(lerp(night.h[i], day.h[i], dayF), dusk.h[i], sunset * 0.9));
+    // V8 (S): cor do céu escolhida pelo mestre (environment.skyColor): tinge zênite e horizonte mantendo o brilho do dia/noite
+    if (skyColor) {
+      const lz = clamp((z[0] * 0.3 + z[1] * 0.55 + z[2] * 0.15) / 0.26, 0.02, 1.3), lh = clamp((hz[0] * 0.3 + hz[1] * 0.55 + hz[2] * 0.15) / 0.645, 0.03, 1.3);
+      const c = [skyColor.r, skyColor.g, skyColor.b];
+      z = z.map((v, i) => lerp(v, c[i] * 0.8 * lz, 0.92));
+      hz = hz.map((v, i) => lerp(v, (c[i] * 0.6 + 0.4) * 0.85 * lh, 0.7));
+    }
     // céu encoberto: dessatura e escurece
     const g = p.gray || 0;
     const overcast = (c, k) => {
@@ -253,6 +305,7 @@ export class SkyDome {
     u.nebulaColor.value.setRGB(...(p.nebulaColor || [0.5, 0.2, 1]));
     u.starBoost.value = p.starBoost || 0;
     u.coverage.value = p.coverage ?? 0.2;
+    u.cirrus.value = (0.25 + 0.55 * u.coverage.value * (1 - u.coverage.value * 0.6)) * (1 - g * 0.85);
     u.cloudDark.value = p.dark ?? 0.1;
     const cDay = lerp(0.92, 0.42, p.dark ?? 0.1) * (p.dim ?? 1) * (g > 0.5 ? 0.85 : 1);
     const cNight = 0.03 * (1 - (p.dark ?? 0) * 0.5);

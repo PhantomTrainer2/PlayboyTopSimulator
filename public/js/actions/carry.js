@@ -8,7 +8,9 @@ import { B, r3, flatDist, sleep, synth, req, tokenH, emojiTexture } from './util
 import { showBubble } from './poses.js';
 import { localBox } from './furniture.js';
 
-export const CARRY_LABELS = { arms: 'nos braços', back: 'nas costas', shoulder: 'no ombro', grab: 'agarrado', object: 'nos braços' };
+export const CARRY_LABELS = { arms: 'nos braços', back: 'nas costas', shoulder: 'no ombro', grab: 'agarrado', object: 'nos braços', drag: 'arrastado' };
+/** V8 (2.2b): distância (m) do corpo arrastado atrás de quem puxa. */
+export const DRAG_BACK = 0.9;
 const _toCam = new THREE.Vector3(), _c = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Vector3();
 
 async function walkTo(app, tok, target, reach = 1.3) {
@@ -32,6 +34,7 @@ export async function carry(app, carrierId, targetId, style = 'arms') {
   if (c.held && style !== 'grab') return app.toast('✋ Mãos ocupadas — largue ou guarde o que está segurando.', 'info');
   if (B.carriers.has(targetId)) return app.toast('Já estão carregando isso.', 'info');
   if (B.carriers.has(carrierId)) return app.toast('Você está sendo carregado(a).', 'info');
+  if (style === 'drag' && !app.scenes.isDead(t)) style = 'arms'; // V8 (2.2b): arrastar só cadáver (o servidor também confere)
   await walkTo(app, c, t.position, style === 'grab' ? 1.1 : 1.3);
   try { await req(app, 'actions.carry', { carrierId, targetId, style: t.kind === 'prop' ? 'object' : style }); }
   catch { return; }
@@ -47,7 +50,7 @@ export async function release(app, carrierId, at = null) {
   const p = v ? v.displayPos.toArray() : c.position;
   const f = c.facing || 0;
   const target = app.store.entity(id);
-  const dist = target?.kind === 'prop' ? 0.9 : 0.75;
+  const dist = target?.kind === 'prop' ? 0.9 : c.carry?.style === 'drag' ? -DRAG_BACK : 0.75; // V8 (2.2b): arrastado fica atrás
   let x = at ? at[0] : p[0] + Math.cos(f) * dist, z = at ? at[2] : p[2] + Math.sin(f) * dist;
   // não atravessa parede ao soltar
   try { const r = app.physics.constrain(c, p, [x, p[1], z]); x = r.pos[0]; z = r.pos[2]; } catch { }
@@ -100,6 +103,7 @@ export async function strike(app, attackerId, targetId, kind = 'punch') {
   if (B.busy.has(key)) return;
   B.busy.add(key);
   try {
+    app.strikeStamina?.(attackerId); // V8 (2.1e): soco/tapa escalando também gasta fôlego
     const r = Math.max(0.3, tv.e.collider?.radius ?? 0.35);
     let d = Math.hypot(tv.displayPos.x - av.displayPos.x, tv.displayPos.z - av.displayPos.z) - r;
     if (d > 1.05) {
@@ -186,6 +190,20 @@ function placeCarried(app, cv, tv, style) {
     return;
   }
   _p.copy(base);
+  if (style === 'drag') {
+    // V8 (2.2b): arrastar pelo chão — o corpo fica deitado ATRÁS de quem puxa (cabeça para quem puxa); a camada de pose
+    // (poses.js, _pose) continua deitando o corpo pela direção do facing, então só ajustamos posição e facing local
+    _p.add(_u.set(-Math.cos(f) * DRAG_BACK, 0, -Math.sin(f) * DRAG_BACK));
+    const gy = app.scenes.surfaceHeightAt(_p.x, _p.z, base.y + 0.5, te.id);
+    if (Math.abs(gy - base.y) < 0.6) _p.y = gy;
+    te.facing = f + Math.PI;
+    tv.displayPos.copy(_p); tv.targetPos.copy(_p); tv.root.position.copy(_p);
+    tv.anim.position.set(0, 0, 0); tv.anim.quaternion.identity(); tv.anim.scale.set(1, 1, 1);
+    tv.baseRing.visible = false; tv.disc.visible = false;
+    tv.hovering = true;
+    _touched.add(tv);
+    return;
+  }
   if (style === 'grab') _p.add(_u.set(Math.cos(f) * 0.55, 0, Math.sin(f) * 0.55));
   if (style === 'back') _p.addScaledVector(_toCam, -0.14);
   tv.displayPos.copy(_p); tv.targetPos.copy(_p); tv.root.position.copy(_p);
@@ -236,7 +254,8 @@ export function installCarry(app) {
     const t = app.store.entity(e.carry.id);
     if (!t || t.kind !== 'token') return;
     const f = e.facing || 0;
-    const pos = e.carry.style === 'grab' ? [r3(e.position[0] + Math.cos(f) * 0.55), e.position[1], r3(e.position[2] + Math.sin(f) * 0.55)] : e.position.slice();
+    let pos = e.carry.style === 'grab' ? [r3(e.position[0] + Math.cos(f) * 0.55), e.position[1], r3(e.position[2] + Math.sin(f) * 0.55)] : e.position.slice();
+    if (e.carry.style === 'drag') pos = [r3(e.position[0] - Math.cos(f) * DRAG_BACK), e.position[1], r3(e.position[2] - Math.sin(f) * DRAG_BACK)]; // V8 (2.2b)
     B.suppressStand.add(t.id); setTimeout(() => B.suppressStand.delete(t.id), 1500);
     app.store.updateEntity(t.id, { position: pos }).catch(() => { });
   });

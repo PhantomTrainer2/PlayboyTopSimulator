@@ -702,7 +702,7 @@ export function install(app) {
         if (meta.styles) themeRow.append(h('span', 'Época'), selectEl(meta.styles, S.style, v => { S.style = v; refreshMap(); }));
         if (meta.culture) themeRow.append(h('span', 'Cozinha'), selectEl([['', 'Aleatória'], ...CULTURES.map(c => [c.id, c.label])], S.culture, v => { S.culture = v; refreshMap(); }));
         if (meta.shop) themeRow.append(h('span', 'Loja'), selectEl(SHOP_KINDS, S.shopKind, v => { S.shopKind = v; refreshMap(); }));
-        if (meta.layouts) themeRow.append(h('span', 'Formato'), selectEl([['', 'Aleatório'], ...meta.layouts], meta.layouts.some(l => l[0] === S.layout) ? S.layout : '', v => { S.layout = v; refreshMap(); }));
+        if (meta.layouts) themeRow.append(h('span', meta.layoutsLabel || 'Formato'), selectEl([['', meta.layoutsAuto || 'Aleatório'], ...meta.layouts], meta.layouts.some(l => l[0] === S.layout) ? S.layout : '', v => { S.layout = v; refreshMap(); }));
         if (meta.counts) themeRow.append(countsBox(meta));
         themeRow.style.display = themeRow.childElementCount ? '' : 'none';
       };

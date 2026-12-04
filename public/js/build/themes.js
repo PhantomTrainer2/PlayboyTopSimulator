@@ -269,7 +269,7 @@ function genFeudal(o, R) {
     entities: ents,
     scene: {
       name: 'Japão feudal',
-      environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 17.6, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.007, height: 3, falloff: 0.4, noise: 0.5 } },
+      environment: { vista: 'mountains', sky: true, skyPreset: 'afternoon', timeOfDay: 17.6, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.007, height: 3, falloff: 0.4, noise: 0.5 } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.5, layers: [{ type: 'leaves', intensity: 0.35 }] },
       background: { color: '#4a6b34' }, grid: { size: 1.5, unit: 'm', type: 'square' },
@@ -367,7 +367,7 @@ function genTokyo(o, R) {
     entities: B.ents,
     scene: {
       name: 'Tóquio',
-      environment: { sky: true, skyPreset: night ? 'night' : 'afternoon', timeOfDay: night ? 21.5 : 15.5, ambient: night ? 0.75 : 1, fog: { enabled: night, color: '#2c3446', density: 0.008, height: 4, falloff: 0.3, noise: 0.4 } },
+      environment: { vista: 'skyline', sky: true, skyPreset: night ? 'night' : 'afternoon', timeOfDay: night ? 21.5 : 15.5, ambient: night ? 0.75 : 1, fog: { enabled: night, color: '#2c3446', density: 0.008, height: 4, falloff: 0.3, noise: 0.4 } },
       vision: { fogOfWar: true, globalLight: !night },
       weather: { type: night && R.chance(0.4) ? 'rain' : 'none', intensity: 0.4 },
       background: { color: '#2e3034' }, grid: { size: 1.5, unit: 'm', type: 'square' },
@@ -450,7 +450,7 @@ function genCyber(o, R) {
     entities: B.ents,
     scene: {
       name: 'Cyberpunk',
-      environment: { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.65, fog: { enabled: true, color: '#2a1838', density: 0.018, height: 6, falloff: 0.25, noise: 0.6 } },
+      environment: { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.65, fog: { enabled: true, color: '#2a1838', density: 0.018, height: 6, falloff: 0.25, noise: 0.6 } },
       vision: { fogOfWar: true, globalLight: false },
       weather: { type: 'rain', intensity: 0.65, wetGround: 1 },
       background: { color: '#14121a' }, grid: { size: 1.5, unit: 'm', type: 'square' },

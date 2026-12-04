@@ -30,6 +30,7 @@ export function registerViewClass(kind, C) { VIEW_CLASSES[kind] = C; }
 const STRUCTURAL = new Set(['wall', 'door', 'window', 'prop', 'model']);
 const OPENING_KINDS = new Set(['door', 'window', 'wall']);
 const DEAD_IDS = new Set(['dead', 'morto', 'morta', 'morte', 'unconscious-dead']);
+const DOWN_IDS = new Set(['caido', 'caído', 'prone']); // V8 (2.1d): condição Caído (vivo, mas sem agir)
 const MAX_SHADOW_LIGHTS = 4;
 const EMPTY_REVEALS = []; // V7 (X2-fix): sem faróis extra na névoa
 const SHADOW_REFRESH = 12; // quadros entre redesenhos "de garantia" das sombras de luzes pontuais paradas
@@ -44,20 +45,36 @@ const GridShader = {
   uniforms: {
     cell: { value: 1.5 }, color: { value: new THREE.Color(1, 1, 1) }, opacity: { value: 0.22 },
     fadeCenter: { value: new THREE.Vector3() }, fadeDist: { value: 60 },
+    // V8 (3.3b): grade inteligente (mods/smartGrid.js) — `opacity` já vem multiplicada por uBase (mods/nature.js); nos focos (x, z, raio)
+    // a grade volta à opacidade cheia (opacity / uBase), com borda suave. Padrão (uBase 1, 0 focos) = grade de antes.
+    uFocus: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uFocusN: { value: 0 }, uBase: { value: 1 },
   },
   vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `
     uniform float cell; uniform vec3 color; uniform float opacity; uniform vec3 fadeCenter; uniform float fadeDist; varying vec3 vW;
+    uniform vec3 uFocus[4]; uniform float uFocusN; uniform float uBase;
     void main(){
       vec2 c = vW.xz / cell;
       vec2 g = abs(fract(c - 0.5) - 0.5) / fwidth(c);
       float line = 1.0 - min(min(g.x, g.y), 1.0);
       float fade = 1.0 - smoothstep(fadeDist * 0.6, fadeDist, distance(vW.xz, fadeCenter.xz));
-      float a = line * opacity * fade;
+      float f = 0.0;
+      for (int i = 0; i < 4; i++) { if (float(i) < uFocusN) f = max(f, 1.0 - smoothstep(uFocus[i].z * 0.5, uFocus[i].z, distance(vW.xz, uFocus[i].xy))); }
+      float a = min(line * opacity * fade * mix(1.0, 1.0 / max(uBase, 0.02), f), 1.0);
       if (a < 0.003) discard;
       gl_FragColor = vec4(color, a);
     }`,
 };
+
+// V8 (1.2c): camadas de edição do mestre. O mestre escolhe em qual camada trabalha (mods/layers.js); o clique (pick) e o
+// auxiliar visual de cada zona obedecem a camada. Jogadores ficam SEMPRE na camada de jogo e nunca pegam auxiliares.
+//   game    (padrão): zonas de voz/reverb/sinal e áreas de efeito (gmarea/zona) ficam ocultas e SEM raycast
+//   audio   : só zonas de reverb/voz/sinal (+ fontes de som) aparecem e são pegáveis — criar, mover, redimensionar
+//   scenery : edição de cenário (móveis, containers, luzes, sons, puzzles) + áreas de efeito; zonas de áudio ocultas e sem raycast
+export const LAYERS = ['game', 'audio', 'scenery'];
+const AUDIO_ZONE_KINDS = new Set(['reverb', 'signal']);   // zonas acústicas (reverb/voz 3D) e de sinal
+const EFFECT_AREA_KINDS = new Set(['gmarea', 'zone']);    // áreas travadas/teleporte e zonas de armadilha
+const AUDIO_PICK_KINDS = new Set(['reverb', 'signal', 'sound']);
 
 export class SceneManager extends Emitter {
   constructor({ engine, store, assets, audio, weather, vfx, environment, notify }) {
@@ -76,8 +93,10 @@ export class SceneManager extends Emitter {
     this.root.name = 'entities';
     engine.scene.add(this.root);
     this.segments = [];
+    this.soundPortals = []; // V8 (1.5c)
     this.lights = new Set();
     this.showHelpers = true;
+    this.pickLayer = 'game'; // V8 (1.2c)
     this.sceneData = null;
     this._segDirty = true;
     this._barsCache = new Map();
@@ -154,7 +173,7 @@ export class SceneManager extends Emitter {
     this.gridMat.uniforms.opacity.value = gr.opacity ?? 0.22;
     this.grid.position.x = (gr.offsetX || 0);
     this.grid.position.z = (gr.offsetZ || 0);
-    this.environment.apply(sc.environment || {}, sc.id);
+    this.environment.apply(sc.environment || {}, sc.id, sc); // V8 (S): a cena inteira (nome/fundo) ajuda o anel de cenário a escolher o perfil
     this.engine.postfx.setGrade(sc.grade || {});
     this.environment.wind = sc.weather?.wind || [0.5, 0.2];
     this.weather?.setWeather({ ...(sc.weather || { type: 'none' }), intensity: (sc.weather?.intensity ?? 0.5) * (this.engine.settings.particles ?? 1) });
@@ -178,6 +197,7 @@ export class SceneManager extends Emitter {
       getBars: e => this.getBars(e),
       getEffects: e => this.getEffects(e),
       isDead: e => this.isDead(e),
+      isDown: e => this.isDown(e),
       isPlayerOwned: e => this.isPlayerOwned(e),
       ownerColor: e => this.ownerColor(e),
       registerLight: l => { this.lights.add(l); this._lightsDirty = true; },
@@ -311,6 +331,7 @@ export class SceneManager extends Emitter {
     this._barsCache.clear();
     this._surfIdx = null; this._surfDirty = null;
     this.segments = [];
+    this.soundPortals = [];
     this.weather?.setWeather({ type: 'none' });
     this.audio?.clearSpots?.();
   }
@@ -327,7 +348,7 @@ export class SceneManager extends Emitter {
     const kc = this._kindCache.get(e.kind);
     if (kc) kc.push(v);
     this.root.add(v.root);
-    if (v.helper) v.helper.visible = this.ctx.helpersVisible();
+    if (v.helper) v.helper.visible = this.helperOn(v);
     if (e.kind !== 'prop' && e.kind !== 'token') this._hideUntilWarm(v.root);
     if (STRUCTURAL.has(e.kind)) this._segDirty = true;
     if (SURF_KINDS.has(e.kind)) this._surfMark(e.id);
@@ -416,7 +437,39 @@ export class SceneManager extends Emitter {
 
   setHelpersVisible(on) {
     this.showHelpers = on;
-    for (const v of this.views.values()) if (v.helper) v.helper.visible = this.ctx.helpersVisible();
+    for (const v of this.views.values()) if (v.helper) v.helper.visible = this.helperOn(v);
+  }
+
+  /** V8 (1.2c): camada efetiva (jogador = sempre "game"). */
+  get layer() { return this.store.isGM ? this.pickLayer : 'game'; }
+
+  /** V8 (1.2c): o auxiliar desta view deve aparecer agora? (GM + camada + chave "mostrar auxiliares") */
+  helperOn(v) {
+    if (!this.store.isGM) return false;
+    const k = v.e?.kind, L = this.pickLayer;
+    if (AUDIO_ZONE_KINDS.has(k)) return L === 'audio' && this.showHelpers;
+    if (EFFECT_AREA_KINDS.has(k)) return L === 'scenery' && this.showHelpers;
+    return this.showHelpers;
+  }
+
+  /** V8 (1.2c): troca a camada de edição (só o mestre). Reaplica a visibilidade dos auxiliares das zonas. */
+  setPickLayer(name) {
+    const L = LAYERS.includes(name) ? name : 'game';
+    if (!this.store.isGM && L !== 'game') return this.pickLayer;
+    if (L === this.pickLayer) return L;
+    this.pickLayer = L;
+    for (const v of this.views.values()) if (v.helper) v.helper.visible = this.helperOn(v);
+    this.emit('layer', L);
+    return L;
+  }
+
+  /** V8 (1.2c): a camada atual aceita clicar em objetos deste tipo? */
+  layerAllows(kind) {
+    const L = this.layer;
+    if (L === 'audio') return AUDIO_PICK_KINDS.has(kind);
+    if (AUDIO_ZONE_KINDS.has(kind)) return false;
+    if (L === 'game' && EFFECT_AREA_KINDS.has(kind)) return false;
+    return true;
   }
 
   // ---------------------------------------------------------------- dados das fichas para os tokens
@@ -466,6 +519,18 @@ export class SceneManager extends Emitter {
     return false;
   }
 
+  /**
+   * V8 (2.1d): "fora de combate sem estar morto" — morto OU com a condição Caído. Usado SÓ para bloquear ações (andar, atacar, usar
+   * item…). Não muda isDead: visual de morte, sangue, "VOCÊ MORREU" e glória continuam só para quem morreu de verdade.
+   * Chama this.isDead (death.js acrescenta a pose 'dead' ao método da instância).
+   */
+  isDown(e) {
+    if (!e) return false;
+    if (this.isDead(e)) return true;
+    const effects = (this.store.actor(e.actorId)?.effects || e.effects || []);
+    return effects.some(f => DOWN_IDS.has(String(f.conditionId).toLowerCase()));
+  }
+
   isPlayerOwned(e) {
     const users = this.store.state?.users || {};
     const owners = [...(e.ownerIds || []), ...(this.store.actor(e.actorId)?.ownerIds || [])];
@@ -493,10 +558,12 @@ export class SceneManager extends Emitter {
   // ---------------------------------------------------------------- segmentos (paredes etc.)
   rebuildSegments() {
     const segs = [];
+    const portals = []; // V8 (1.5c): portas abertas (não bloqueiam, mas o som só passa em parte) — usado pelo áudio
     for (const v of this.views.values()) if (v.segments && STRUCTURAL.has(v.e?.kind)) {
-      try { segs.push(...v.segments()); } catch (err) { console.warn(err); }
+      try { segs.push(...v.segments()); if (v.soundPortal) { const pt = v.soundPortal(); if (pt) portals.push(pt); } } catch (err) { console.warn(err); }
     }
     this.segments = segs;
+    this.soundPortals = portals;
     this._segDirty = false;
     this.emit('segments', segs);
   }
@@ -663,11 +730,13 @@ export class SceneManager extends Emitter {
   // ---------------------------------------------------------------- picking
   pickables() {
     const list = [];
+    const audio = this.layer === 'audio';
     for (const v of this.views.values()) {
       if (!v.root.visible || v._shadowOnly) continue; // telhado/andar escondido (só sombra) não recebe clique
+      if (!this.layerAllows(v.e?.kind)) continue; // V8 (1.2c): camada de edição do mestre
       for (const p of v.pickables || []) if (p) list.push(p);
     }
-    if (this.batcher) list.push(...this.batcher.meshes());
+    if (this.batcher && !audio) list.push(...this.batcher.meshes());
     return list;
   }
 

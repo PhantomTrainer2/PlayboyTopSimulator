@@ -4,7 +4,7 @@
 // Andares de cima: UTI, enfermarias, quartos, posto de enfermagem, centro cirúrgico escuro (foco por cone, sem luz real),
 // paramentação, consultórios, sala dos médicos, administração. Telhado: heliponto (moderno).
 // Usado por establishments.js (genHospital, lote da cidade via assemblePlaced). Dados e mobília: sem THREE aqui.
-import { registerRoomType, registerFootprints, stairCore, bySize, snapTo, r3, FLOOR_H, itemBox } from '../engine/generators.js';
+import { registerRoomType, registerFootprints, stairCore, bySize, snapTo, r3, FLOOR_H, itemBox, SIGN_Y_WALL } from '../engine/generators.js';
 import { hallLights, wallMany } from './establishments.js';
 import { HOSP_FOOTPRINTS } from '../places/assetsHospital.js';
 import { createEntity } from '../shared/entities.js';
@@ -56,7 +56,7 @@ const corridorLights = c => {
   }
 };
 /** Placa de letreiro na parede (o mesmo letreiro das lojas), à altura de 2,3 m. */
-const sign = (F, x, z, rot, text, color, bg) => F.deco('store-sign', x, z, rot, { y: 2.3, params: { text, color, bg } });
+const sign = (F, x, z, rot, text, color, bg) => F.deco('store-sign', x, z, rot, { y: SIGN_Y_WALL, params: { text, color, bg } });
 /** Camas em fila na parede do fundo (cabeceira junto à parede): devolve as posições. */
 const bays = (F, id, n, z0Off = 0.2) => {
   const i = F.inner;

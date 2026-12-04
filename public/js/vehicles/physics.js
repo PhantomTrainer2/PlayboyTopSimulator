@@ -411,6 +411,13 @@ export function collide(sim, meta, segs, skip, others, yMin, yMax, nOthers = oth
         const rr = r + o.r;
         if (d >= rr || d < 1e-6) continue;
         nx /= d; nz /= d;
+        // V8 (2.3b): "fantasma" (token a pé): o carro passa por cima — só registra o impacto (atropelamento), sem empurrar nem
+        // refletir a velocidade; um choque sólido (parede, outro veículo) vale mais que o fantasma
+        if (o.ghost) {
+          const vn = sim.vx * nx + sim.vz * nz;
+          if (vn < 0 && (!best || (best.other?.ghost && -vn > best.impact))) best = { impact: -vn, nx, nz, id: o.id, point: [o.x + nx * o.r, o.z + nz * o.r], other: o };
+          continue;
+        }
         const pen = rr - d;
         sim.x += nx * pen * (o.soft ? 0.5 : 1); sim.z += nz * pen * (o.soft ? 0.5 : 1);
         best = hit(sim, nx, nz, best, o.id, o.x + nx * o.r, o.z + nz * o.r, o);
@@ -427,7 +434,7 @@ function hit(sim, nx, nz, best, id, px, pz, other) {
     sim.vx *= 0.92; sim.vz *= 0.92;
     sim.yawRate *= 0.6;
     const impact = -vn;
-    if (!best || impact > best.impact) return { impact, nx, nz, id, point: [px, pz], other };
+    if (!best || best.other?.ghost || impact > best.impact) return { impact, nx, nz, id, point: [px, pz], other };
   }
   return best;
 }

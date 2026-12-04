@@ -89,4 +89,18 @@ export function jumpHeight(app, tokenId) {
   _cache.set(tokenId, r);
   return r;
 }
-export function clearSkillCache() { _cache.clear(); }
+const _sc = new Map();
+function statFactor(app, tokenId, key, fn, none) {
+  const now = performance.now();
+  const c = _sc.get(tokenId + '|' + key);
+  if (c && now - c.t < 2000) return c.v;
+  const b = skillBonus(skillOf(app, tokenId, key));
+  const v = b == null ? none : fn(b);
+  _sc.set(tokenId + '|' + key, { t: now, v });
+  return v;
+}
+/** V8 (2.2b): fator de velocidade ao carregar/arrastar pela Força: 0,5 (fraco) a 0,9 (forte); sem ficha 0,72 (o valor antigo). Cache de 2 s. */
+export function carryFactor(app, tokenId) { return statFactor(app, tokenId, 'strength', b => Math.max(0.5, Math.min(0.9, 0.72 + 0.04 * b)), 0.72); }
+/** V8 (2.1e): resistência (multiplicador do fôlego) por Constituição/Vigor: 0,6 a 1,8; sem ficha 1. Cache de 2 s. */
+export function enduranceOf(app, tokenId) { return statFactor(app, tokenId, 'constitution', b => Math.max(0.6, Math.min(1.8, 1.2 + 0.12 * b)), 1); }
+export function clearSkillCache() { _cache.clear(); _sc.clear(); }

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ctex } from '../build/kit3d.js';
+import { WAR_KINDS, WAR_MATERIALS } from './assetStatuesWar.js'; // V8 P-WAR: estátuas das facções de guerra
 
 const PI = Math.PI;
 const Xa = new THREE.Vector3(1, 0, 0), Za = new THREE.Vector3(0, 0, 1);
@@ -68,9 +69,10 @@ function sweepGeo(path, rx, rz, o = {}) {
 /** Construtor de malha de uma estátua: cada parte vira geometria não indexada com cor por vértice. */
 function builder(pal) {
   const L = [];
-  let lift = 0;
+  let lift = 0, scl = 1; // scl: escala da figura (facções maiores que o humano comum)
   const colorOf = c => (typeof c === 'string' && c[0] === '#') ? c : (pal[c] || pal.stone);
   const add = (g, c) => {
+    if (scl !== 1) g.scale(scl, scl, scl);
     if (lift) g.translate(0, lift, 0);
     const h = g.index ? g.toNonIndexed() : g;
     if (h !== g) g.dispose();
@@ -85,6 +87,7 @@ function builder(pal) {
   };
   const B = {
     setLift(y) { lift = y; },
+    setScale(k) { scl = k; },
     sph(r, p, c, o = {}) { add(place(new THREE.SphereGeometry(r, o.w ?? 10, o.h ?? 8, 0, PI * 2, o.th?.[0] ?? 0, o.th?.[1] ?? PI), p, o.r, o.s), c); },
     box(w, h, d, p, c, o = {}) { add(place(new THREE.BoxGeometry(w, h, d), p, o.r, o.s), c); },
     cyl(rt, rb, h, p, c, o = {}) { add(place(new THREE.CylinderGeometry(rt, rb, h, o.seg ?? 10, 1, !!o.open), p, o.r, o.s), c); },
@@ -468,7 +471,10 @@ const KINDS = {
     },
   },
 };
-export const STATUE_KINDS = Object.keys(KINDS);
+export const STATUE_KINDS = Object.keys(KINDS); // só os tipos de antes: o sorteio por posição (statueParams) não muda
+// V8 P-WAR: tipos e materiais das facções (params.kind / params.material explícitos; não entram no sorteio)
+const ALL_KINDS = { ...KINDS, ...WAR_KINDS }, ALL_MATERIALS = { ...MATERIALS, ...WAR_MATERIALS };
+export const WAR_STATUE_KINDS = Object.keys(WAR_KINDS);
 
 /** Placa de nome: textura de canvas em cache por nome. */
 const PLATE_GEO = new THREE.PlaneGeometry(0.34, 0.14);
@@ -494,7 +500,7 @@ const BODY_MATS = new Map();
 function bodyMat(material) {
   let m = BODY_MATS.get(material);
   if (!m) {
-    const md = MATERIALS[material];
+    const md = ALL_MATERIALS[material];
     m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: md.rough, metalness: md.metal });
     m.userData.shared = true;
     BODY_MATS.set(material, m);
@@ -508,10 +514,11 @@ function statueGeo(kind, material) {
   const key = kind + '|' + material;
   let c = MESH_CACHE.get(key);
   if (c) return c;
-  const K = KINDS[kind], md = MATERIALS[material];
+  const K = ALL_KINDS[kind], md = ALL_MATERIALS[material];
   const B = builder(md.pal);
   const H = pedestal(B, K.base, K);
   B.setLift(H);
+  if (K.fs) B.setScale(K.fs);
   K.fig(B, H);
   const geo = B.merge();
   weather(geo, md.weather);
@@ -532,8 +539,8 @@ export function statueParams(x, z) {
 /** Constrói a estátua (primitiva pack:statue): malha cacheada + placa com o nome. */
 export function buildStatue(p = {}) {
   const seed = Number(p.seed) || 0;
-  const kind = KINDS[p.kind] ? p.kind : statueKindFor(seed);
-  const material = MATERIALS[p.material] ? p.material : MATERIAL_ORDER[Math.abs(seed) % 3];
+  const kind = ALL_KINDS[p.kind] ? p.kind : statueKindFor(seed);
+  const material = ALL_MATERIALS[p.material] ? p.material : (WAR_KINDS[kind]?.mat || MATERIAL_ORDER[Math.abs(seed) % 3]);
   const c = statueGeo(kind, material);
   const g = new THREE.Group();
   const body = new THREE.Mesh(c.geo, bodyMat(material));
@@ -551,4 +558,4 @@ export function buildStatue(p = {}) {
 }
 
 /** Tipos disponíveis para a interface e para os testes. */
-export const STATUE_LABELS = Object.fromEntries(STATUE_KINDS.map(k => [k, KINDS[k].label]));
+export const STATUE_LABELS = Object.fromEntries(Object.keys(ALL_KINDS).map(k => [k, ALL_KINDS[k].label]));

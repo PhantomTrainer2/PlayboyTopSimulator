@@ -7,6 +7,9 @@ const I = (kind, name, icon, w = 0.3, data = null, qty) => ({ kind, name, icon, 
 const food = (n, ic, w = 0.4, d = null, q) => I('food', n, ic, w, d, q);
 const drink = (n, ic, alc = 0, w = 0.5, q) => I('drink', n, ic, w, alc ? { alcohol: alc } : null, q);
 const gen = (n, ic, w = 0.3, q, d = null) => I('generic', n, ic, w, d, q);
+// V8 (2.4d): ferramentas de conserto (data.tool = 'repair'): vaso, pia e hidrante quebrados só se consertam com uma delas
+const TOOLBOX = gen('Caixa de ferramentas', '🧰', 4, null, { tool: 'repair' });
+const WRENCH = gen('Chave inglesa', '🔧', 1, null, { tool: 'repair' });
 
 export const FUSE_ITEM = { kind: 'fuse', name: 'Cilindro de energia', icon: '🔋', weight: 1.5, data: { charge: 1 } };
 
@@ -50,18 +53,20 @@ const T = {
     modern: [I('potion', 'Bandagem', '🩹', 0.05, { effect: 'heal', amount: '1d4' }, [1, 4]), I('potion', 'Analgésico', '💊', 0.05, { effect: 'heal', amount: '1d6' }, [1, 3]), I('potion', 'Kit de primeiros socorros', '🧰', 1, { effect: 'heal', amount: '2d4+2' }), gen('Seringa', '💉', 0.02, [1, 3]), gen('Álcool 70%', '🧴', 0.5), I('potion', 'Morfina', '💉', 0.05, { effect: 'heal', amount: '2d6' })],
     medieval: [I('potion', 'Poção de cura', '🧪', 0.3, { effect: 'heal', amount: '2d4+2' }, [1, 2]), I('ingredient', 'Ervas medicinais', '🌿', 0.1, null, [2, 5]), I('potion', 'Unguento', '🫙', 0.2, { effect: 'heal', amount: '1d4' }), gen('Ataduras', '🩹', 0.1, [2, 4])],
   },
-  locker: { modern: [gen('Uniforme', '🥋', 0.8), gen('Tênis', '👟', 0.8), I('flashlight', 'Lanterna', '🔦', 0.4, { battery: 0.6 }), I('radio', 'Rádio comunicador', '📻', 0.5, { channel: 1 }), I('ammo', 'Munição 9mm', '🔫', 0.2, { caliber: '9mm', rounds: 15 }), food('Barra de cereal', '🍫', 0.05, null, [1, 3]), drink('Garrafa d’água', '💧', 0, 0.5)] },
-  coffin: { any: [gen('Ossos', '🦴', 2, [2, 6]), gen('Anel de ouro', '💍', 0.01, null, { value: 50 }), gen('Rosário', '📿', 0.05), gen('Moedas antigas', '🪙', 0.1, [3, 9]), gen('Mortalha rasgada', '🧻', 0.5)] },
+  locker: { modern: [TOOLBOX, WRENCH, gen('Uniforme', '🥋', 0.8), gen('Tênis', '👟', 0.8), I('flashlight', 'Lanterna', '🔦', 0.4, { battery: 0.6 }), I('radio', 'Rádio comunicador', '📻', 0.5, { channel: 1 }), I('ammo', 'Munição 9mm', '🔫', 0.2, { caliber: '9mm', rounds: 15 }), food('Barra de cereal', '🍫', 0.05, null, [1, 3]), drink('Garrafa d’água', '💧', 0, 0.5)] },
+  coffin: { any: [gen('Ossos', '🦴', 2, [2, 6]), gen('Crânio', '💀', 0.5), gen('Anel de ouro', '💍', 0.01, null, { value: 50 }), gen('Rosário', '📿', 0.05), gen('Moedas antigas', '🪙', 0.1, [3, 9]), gen('Mortalha rasgada', '🧻', 0.5), gen('Colar de pérolas', '📿', 0.1, null, { value: 250 }), gen('Cálice de prata', '🏆', 0.8, null, { value: 120 }), gen('Amuleto antigo', '📿', 0.1, null, { value: 150 })] },
+  // V8 (2.4a): baú oco de tesouro (pack:chest) — ouro, gemas, armas
+  chest: { any: [gen('Moedas de ouro', '🪙', 0.01, [10, 60], { value: 1 }), gen('Rubi', '💎', 0.05, null, { value: 500 }), gen('Esmeralda', '💎', 0.05, null, { value: 400 }), gen('Cálice de ouro', '🏆', 0.8, null, { value: 300 }), gen('Barra de ouro', '🥇', 1, null, { value: 100 }), I('weapon', 'Adaga', '🗡️', 0.5, { weaponId: 'tpl:adaga' }), I('potion', 'Poção de cura', '🧪', 0.3, { effect: 'heal', amount: '2d4+2' }), gen('Pergaminho', '📜', 0.05), gen('Coroa antiga', '👑', 1, null, { value: 800 })] },
   safe: { any: [gen('Maço de dinheiro', '💵', 0.1, [1, 3], { money: 500 }), gen('Joias', '💎', 0.1, [1, 3]), gen('Documentos secretos', '📁', 0.3), I('weapon', 'Pistola', '🔫', 1, { weaponId: 'pistol' }), I('ammo', 'Munição 9mm', '🔫', 0.2, { caliber: '9mm', rounds: 15 }, [1, 2]), gen('Barra de ouro', '🥇', 1)] },
   bin: { any: [gen('Lixo', '🗑️', 0.5, [1, 3]), gen('Lata vazia', '🥫', 0.05, [1, 4]), gen('Jornal velho', '📰', 0.2), food('Resto de comida', '🍗', 0.2, { spoiled: true })] },
-  crate: { any: [gen('Ferramentas', '🔧', 2), gen('Corda', '🪢', 1), gen('Pregos', '📌', 0.3, [10, 40]), gen('Pé de cabra', '🪛', 1.5), gen('Lona', '🧻', 1)] },
+  crate: { any: [TOOLBOX, WRENCH, gen('Ferramentas', '🔧', 2), gen('Corda', '🪢', 1), gen('Pregos', '📌', 0.3, [10, 40]), gen('Pé de cabra', '🪛', 1.5), gen('Lona', '🧻', 1), gen('Tábuas de madeira', '🪵', 1.5, [1, 3], { plank: true })] }, // V8 (2.4c): tábuas para barricar
   oven: { modern: [food('Frango assado', '🍗', 1.2), food('Lasanha', '🍝', 1), gen('Assadeira', '🍳', 1)], medieval: [food('Pão quente', '🍞', 0.4, null, [1, 3]), food('Torta de carne', '🥧', 0.8)] },
   microwave: { any: [food('Pipoca', '🍿', 0.1), food('Marmita requentada', '🍱', 0.5), drink('Café frio', '☕', 0, 0.3)] },
   washer: { any: [gen('Roupas molhadas', '👕', 1.5, [1, 3]), gen('Meia sem par', '🧦', 0.05), gen('Moeda esquecida', '🪙', 0.01)] },
 };
 /** Tabelas (só leitura) — a biblioteca de itens do mestre lista tudo o que os móveis podem ter (V5, 18). */
 export const LOOT_TABLES = T;
-const SLOTS = { fridge: 16, freezer: 16, cabinet: 12, wardrobe: 20, drawer: 8, locker: 10, coffin: 6, safe: 6, bin: 6, crate: 12, oven: 4, microwave: 2, washer: 4, documents: 10, medical: 10 };
+const SLOTS = { fridge: 16, freezer: 16, cabinet: 12, wardrobe: 20, drawer: 8, locker: 10, coffin: 6, chest: 12, safe: 6, bin: 6, crate: 12, oven: 4, microwave: 2, washer: 4, documents: 10, medical: 10 };
 export const slotsFor = kind => SLOTS[kind] || 12;
 
 function rng(seed) {

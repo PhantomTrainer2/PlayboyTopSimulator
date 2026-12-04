@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sharedGeometry, sharedMaterial, boxesGeometry, disposeObject } from '../optimize.js';
 import { segFrame, tagPick } from './structureUtil.js';
 import { windowGlassMaterial } from '../materials.js';
+import { buildBarricade } from './doorView.js'; // V8 (2.4c)
 
 // ------------------------------------------------------------------ vidro rachado (compartilhado)
 let _crackTex = null;
@@ -59,7 +60,20 @@ export class WindowView {
     this.openT = e.open ? 1 : 0;
     this.update(e);
   }
-  get pickables() { return this.meshes || []; }
+  get pickables() { return this._bar ? [...(this.meshes || []), ...this._bar.children] : (this.meshes || []); }
+  /** V8 (2.4c): tábuas da barricada por lado — fora do cache da moldura (refeitas quando `barricade` muda ou a janela é reconstruída). */
+  _syncBar(e, force = false) {
+    const k = JSON.stringify(e.barricade || null);
+    if (!force && k === this._barKey) return;
+    this._barKey = k;
+    this._bar?.removeFromParent(); this._bar = null;
+    if (!e.barricade || e.state === 'destroyed') return;
+    const { len } = segFrame(e.a, e.b);
+    const sill = e.sill ?? 0.9, h = e.height ?? 1.2;
+    const fd = Math.max(0.16, (this.ctx.hostWallFor?.(e)?.thickness ?? 0) + 0.04);
+    this._bar = buildBarricade(e.barricade, { x0: -len / 2, len, ys: [sill + h * 0.5, sill + h * 0.2, sill + h * 0.8], off: fd / 2 + 0.03, entityId: e.id });
+    this.root.add(this._bar);
+  }
   update(e) {
     const pos = [(e.a[0] + e.b[0]) / 2, (e.bottom || 0) + (e.sill ?? 0.9) + 0.5, (e.a[1] + e.b[1]) / 2];
     if (this._open !== undefined && this._open !== !!e.open) this.ctx.audio?.playOneShot(e.open ? 'door-open' : 'door-close', { position: pos, volume: 0.5, sid: e.open ? 'janela.abrir' : 'janela.fechar' });
@@ -81,7 +95,7 @@ export class WindowView {
     const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness, !!e.lit]);
     this.e = e;
     // nada que mude o desenho (ex.: só os PV da moldura baixaram): mantém as malhas/instâncias
-    if (key === this._key && !this._articulated && this.meshes) return;
+    if (key === this._key && !this._articulated && this.meshes) { this._syncBar(e); return; }
     this._key = key;
     // geometria/material são compartilhados entre janelas iguais (cache): nada a descartar aqui
     this.root.clear();
@@ -97,6 +111,7 @@ export class WindowView {
       this.sashes = [];
       this.meshes = [];
       this._articulated = false;
+      this._bar = null; this._barKey = null;
       return;
     }
     const { len, angle, mx, mz } = segFrame(e.a, e.b);
@@ -193,11 +208,50 @@ export class WindowView {
       }), cm);
     }
     this.meshes = meshes;
+    this._syncBar(e, true); // root.clear() levou as tábuas junto
   }
   _applyOpen() {
     for (const s of this.sashes || []) s.rotation.y = s.userData.side * this.openT * (Math.PI * 0.55);
   }
+  /**
+   * V8 (2.4g): batida forte — a janela inteira (moldura + vidro) treme: deslocamento transitório da matriz da raiz
+   * (instâncias do batcher recebem a matriz tremida por setMatrix; sem batcher a matriz da raiz é reescrita).
+   * Nenhum material/malha novo é criado.
+   */
+  shake(power = 1, hits = [0, 0.45, 0.95]) {
+    if (this._destroyed || this.e?.state === 'destroyed') return;
+    if (!this._shk) this._shkBase = this.root.matrix.clone();
+    this._shk = { t: 0, power, hits, end: (hits[hits.length - 1] || 0) + 0.9 };
+  }
+  _applyShake() {
+    const S = this._shk;
+    const base = this._shkBase || this.root.matrix;
+    if (!S) { if (this._shkOn) { this._shkOn = false; this._pushMatrix(base); } return; }
+    let v = 0;
+    for (const h of S.hits) { const d = S.t - h; if (d >= 0) v += Math.exp(-d * 10) * Math.sin(d * 52); }
+    v *= S.power;
+    const e = this.e, sill = e.sill ?? 0.9, h = e.height ?? 1.2;
+    const m = (this._shkM ||= new THREE.Matrix4()), l = (this._shkL ||= new THREE.Matrix4()), r = (this._shkR ||= new THREE.Matrix4());
+    // folga do vidro na moldura: balanço no plano (rotação em torno do centro) e um solavanco para fora/dentro da parede
+    l.makeTranslation(0, sill + h / 2, v * 0.012);
+    r.makeRotationZ(v * 0.012);
+    l.multiply(r);
+    r.makeTranslation(0, -(sill + h / 2), 0);
+    l.multiply(r);
+    m.copy(base).multiply(l);
+    this._shkOn = true;
+    this._pushMatrix(m);
+  }
+  _pushMatrix(m) {
+    if (this._handles?.length) for (const hd of this._handles) hd.setMatrix(m);
+    else { this.root.matrix.copy(m); this.root.matrixWorldNeedsUpdate = true; }
+  }
   tick(dt) {
+    if (this._shk) {
+      this._shk.t += dt;
+      if (this._shk.t >= this._shk.end) this._shk = null;
+      this._applyShake();
+    }
     // andar oculto (telhado/andares) ou entidade oculta: as instâncias acompanham a visibilidade da raiz
     if (this._handles?.length) {
       let vis = true;
@@ -220,7 +274,9 @@ export class WindowView {
     const e = this.e;
     const b0 = e.bottom || 0;
     const gone = e.state === 'destroyed';
-    return [{ id: e.id, window: true, broken: e.state === 'broken' || gone, destroyed: gone, a: e.a, b: e.b, bottom: b0, top: b0 + (e.sill ?? 0.9) + (e.height ?? 1.2), thickness: this.ctx.hostWallFor?.(e)?.thickness ?? 0.16, move: e.state !== 'broken' && !gone, vision: !!e.curtains && !gone, light: !!e.curtains && !gone, sound: !gone }];
+    const view = this;
+    // V8 (1.5c): janela aberta (ou quebrada) deixa passar parte do som; `open` é lido na hora (animação da abertura)
+    return [{ id: e.id, window: true, leak: 0.8, get open() { return view.e?.state === 'broken' ? 1 : view.openT; }, broken: e.state === 'broken' || gone, destroyed: gone, a: e.a, b: e.b, bottom: b0, top: b0 + (e.sill ?? 0.9) + (e.height ?? 1.2), thickness: this.ctx.hostWallFor?.(e)?.thickness ?? 0.16, move: e.state !== 'broken' && !gone, vision: !!e.curtains && !gone, light: !!e.curtains && !gone, sound: !gone }];
   }
   dispose() { for (const hd of this._handles || []) hd.remove(); this._handles = []; disposeObject(this.root); this.root.removeFromParent(); }
 }

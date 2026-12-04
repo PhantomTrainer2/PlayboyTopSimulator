@@ -26,12 +26,15 @@ function setShadowOnly(v, on) {
   v.root.traverse(o => {
     if (!o.isMesh) return;
     if (on) {
-      o.userData._so = { mat: o.material, vis: o.visible, noAO: o.userData.noAO, noDepth: o.userData.noDepth };
+      // V8 (1.6d): malha escondida pelo lote estático (lotHidden) está invisível só porque o lote a desenha; guardar
+      // visible=false aqui e restaurar depois deixava a parede invisível PARA SEMPRE (o lote já tinha largado a malha)
+      o.userData._so = { mat: o.material, vis: o.visible || !!o.userData.lotHidden, noAO: o.userData.noAO, noDepth: o.userData.noDepth };
       if (o.castShadow && !Array.isArray(o.material)) { o.material = SHADOW_ONLY; o.userData.noAO = true; o.userData.noDepth = true; }
       else o.visible = false;
     } else if (o.userData._so) {
       const b = o.userData._so;
       o.material = b.mat; o.visible = b.vis; o.userData.noAO = b.noAO; o.userData.noDepth = b.noDepth;
+      if (b.vis) delete o.userData.lotHidden; // visível de novo: o lote refaz a quadra no próximo quadro (sync)
       delete o.userData._so;
     }
   });
@@ -150,11 +153,15 @@ export class LevelManager {
     // telhados ocultos pelo mestre
     for (const e of Object.values(ents)) if (e.roof && e.roofHidden) out.add(e.id);
     if (this.manual != null) {
+      // V8 (1.6d): o andar do token que a câmera SEGUE nunca é cortado pelo seletor manual (nem o telhado dele)
+      const ft = app.cameras?.followTarget;
+      const keep = ft?.e?.kind === 'token' ? levelOf(ft.e, ft.displayPos.y) : -1;
+      const cut = Math.max(this.manual, keep);
       for (const v of app.scenes.views.values()) {
         const e = v.e;
         if (!e) continue;
         const L = e.kind === 'token' ? levelOf(e, v.displayPos.y) : levelOf(e);
-        if (L > this.manual || (e.roof && L >= this.manual)) out.add(e.id);
+        if (L > cut || (e.roof && L >= cut)) out.add(e.id);
       }
       return out;
     }
@@ -208,10 +215,26 @@ export class LevelManager {
       const next = this._compute();
       for (const id of this.hidden) if (!next.has(id)) this._show(this.app.scenes.view(id));
       this.hidden = next;
+      this._repairWalls();
       const sig = this.maxLevel * 2 + (Object.values(this.app.store.scene?.entities || {}).some(e => e.roof) ? 1 : 0);
       if ((this._lastSig ?? -1) !== sig) { this._lastSig = sig; this._renderWidget(); }
     }
     for (const id of this.hidden) this._hide(this.app.scenes.view(id));
+  }
+
+  /**
+   * V8 (1.6d): rede de segurança (a cada 0,2 s). Parede intacta, visível e fora do modo "só sombra" cuja malha ficou com
+   * visible=false SEM estar num lote ativo some do mapa; devolve a malha. Barato (só paredes) e sem alocar por quadro.
+   */
+  _repairWalls() {
+    const lots = this.app.scenes._lots;
+    for (const v of this.app.scenes.views.values()) {
+      if (v.e?.kind !== 'wall') continue;
+      const m = v.mesh;
+      if (!m || m.visible || m.userData.lotHidden || v._shadowOnly || !v.root.visible || !v.root.parent || v._lodHidden || v._state !== 'intact' || v.e.render === false) continue;
+      m.visible = true;
+      if (lots) lots.markDirty(v);
+    }
   }
 
   // ---------------------------------------------------------------- escadas

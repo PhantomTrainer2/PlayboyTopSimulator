@@ -147,6 +147,8 @@ export function createScene(overrides = {}) {
     bounds: { minX: -50, minZ: -50, size: 100 },
     environment: {
       timeOfDay: 14, timeSpeed: 0, sky: true, skyPreset: 'auto', ambient: 1, sunIntensity: 2.2, moonIntensity: 0.35,
+      // V8 (S): elevação máxima do sol (graus), anel de cenário ('auto' = pelo tema); cloudCover/skyColor ficam ausentes (= automático)
+      sunElevationMax: 45, vista: 'auto',
       fog: { enabled: false, color: '#9aa4b0', density: 0.03, height: 2.5, falloff: 0.6, noise: 0.5 },
     },
     weather: { type: 'none', intensity: 0.5, wind: [0.6, 0.2] },

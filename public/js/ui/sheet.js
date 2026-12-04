@@ -12,6 +12,7 @@
 import { evaluate, evaluateDetailed } from '../shared/formula.js';
 import { deepClone, deepMerge, getPath, setPath } from '../core/util.js';
 import { buildComponent, h } from './sheetComponents.js';
+import { applyPalette, onPaletteChange } from './sheetTheme.js'; // V8 (1.1b): paleta de cores do jogador
 
 export { buildComponent, registerComponent, componentTypes } from './sheetComponents.js';
 
@@ -163,6 +164,12 @@ function mount(container, ctx, compact) {
       class: `${cls} theme-${theme} sys-${sys.id || 'custom'} type-${env.typeDef.key}${ctx.editable ? ' editable' : ' readonly'}`,
       dataset: { actorId: env.actor?.id || '' },
     });
+    applyPalette(el); // V8 (1.1b)
+    // V8 (1.1c): ficha travada pelo mestre — aviso na ficha (o jogador não edita; o mestre vê o estado)
+    if (!compact && env.actor?.sheetLocked) {
+      el.classList.add('sh-locked');
+      el.append(h('div', { class: 'sh-lock-banner' + (ctx.gm ? ' gm' : '') }, ctx.gm ? '🔒 Ficha travada para os jogadores (só o mestre edita).' : '🔒 O mestre travou esta ficha — somente leitura. Peça a ele para liberar a edição.'));
+    }
     let layout = compact ? env.typeDef.hud : env.typeDef.layout;
     if (!Array.isArray(layout) || !layout.length) {
       layout = compact
@@ -173,11 +180,12 @@ function mount(container, ctx, compact) {
     comps.forEach(c => el.append(c.el));
     if (root) root.replaceWith(el); else container.append(el);
     root = el;
-    builtKey = `${sys.id}|${env.typeDef.key}|${!!ctx.editable}|${sys.version || ''}`;
+    builtKey = `${sys.id}|${env.typeDef.key}|${!!ctx.editable}|${sys.version || ''}|${!!env.actor?.sheetLocked}`;
     comps.forEach(c => c.update());
   }
 
   build();
+  const offPalette = onPaletteChange(() => applyPalette(root)); // V8 (1.1b): vale na hora nas fichas abertas
 
   return {
     get element() { return root; },
@@ -190,7 +198,7 @@ function mount(container, ctx, compact) {
         env.system = system; ctx.system = system;
       }
       const td = getActorTypeDef(env.actor, env.system);
-      const key = `${env.system.id}|${td.key}|${!!ctx.editable}|${env.system.version || ''}`;
+      const key = `${env.system.id}|${td.key}|${!!ctx.editable}|${env.system.version || ''}|${!!env.actor?.sheetLocked}`;
       if (key !== builtKey || systemChanged) { build(); return; }
       env.data = computeDerived(env.actor, env.system);
       comps.forEach(c => c.update());
@@ -198,6 +206,7 @@ function mount(container, ctx, compact) {
     /** Liga/desliga edição (reconstrói). */
     setEditable(v) { ctx.editable = !!v; build(); },
     destroy() {
+      offPalette();
       if (ctx.portraitCanvas && root && root.contains(ctx.portraitCanvas)) ctx.portraitCanvas.remove();
       root?.remove();
       root = null;

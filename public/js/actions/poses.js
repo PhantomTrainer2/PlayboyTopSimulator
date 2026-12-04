@@ -11,6 +11,7 @@ import { B, tokenH, emojiTexture, bubbleTexture } from './util.js';
 import { airSignals } from '../characters/airSignals.js'; // V7 (14): rampa/ponte/degrau não é pulo
 
 const UP = new THREE.Vector3(0, 1, 0);
+const _v2 = new THREE.Vector3();
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _toCam = new THREE.Vector3(), _right = new THREE.Vector3();
 const _axis = new THREE.Vector3(), _hand = new THREE.Vector3(), _mouth = new THREE.Vector3();
 const _qs = new THREE.Quaternion();
@@ -20,7 +21,7 @@ const easeBack = k => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
 /** Animações que caem para outras quando o token não tem a pedida (contrato V3). */
 const FALLBACK = {
   run: ['walk'], crouch_walk: ['crouch', 'walk'], fall: ['jump'], sit_floor: ['sit'], lie: ['sleep', 'dead'], sleep: ['lie', 'dead'],
-  carry: ['hold'], carry_shoulder: ['carry', 'hold'], carry_back: ['carry', 'hold'], eat: ['drink'], swim: ['walk'], grab: ['hold'],
+  carry: ['hold'], drag_pull: ['carry', 'hold'], pant: ['idle'], flip: ['jump'], flip_fail: ['fall', 'jump'], carry_shoulder: ['carry', 'hold'], carry_back: ['carry', 'hold'], eat: ['drink'], swim: ['walk'], grab: ['hold'],
   punch: ['attack'], slap: ['punch', 'attack'], throw: ['attack'], hurt: [],
   sneak: ['crouch_walk', 'walk'], drunk: ['walk'], drunk_fall: ['fall', 'jump'], climb: ['climb_idle', 'jump'], climb_idle: ['hang', 'climb', 'hold'],
   hang: ['climb_idle', 'climb', 'hold'], vault: ['jump'],
@@ -245,14 +246,16 @@ export function installPoseAddon() {
       const trip = B.tripView?.get(e.id);
       if (B.carriers.has(e.id)) w = B.carriers.get(e.id)?.e?.carry?.style === 'grab' ? 'hurt' : 'idle';
       else if ((trip && trip.t < trip.dur) || (e.drunk || 0) >= 0.95) w = 'drunk_fall'; // tombo ou caído de bêbado (V5)
+      else if (P.flip && !P.teleport) w = P.flip.ok ? 'flip' : 'flip_fail'; // V8 (2.1f): giro no ar / queda de mau jeito (visível para todos)
       else if (e.climbing) w = P.climbMove > 0 ? 'climb' : ((e.stamina ?? 1) < 0.25 ? 'hang' : 'climb_idle');
       else if (P.vault > 0) w = 'vault';
       else if ((P.hop || P.rising || P.falling) && !P.teleport) w = (P.hop ? P.hop.t / P.hop.dur < 0.5 : P.vy > 0) ? 'jump' : 'fall';
+      else if (!pose && !moving && B.hooks.exhausted?.(e)) w = 'pant'; // V8 (2.1e): sem fôlego — mãos nos joelhos (campo `exhausted` sincronizado)
       else switch (pose) {
         case 'crouch': w = moving ? 'crouch_walk' : 'crouch'; break;
         case 'sit': case 'sit_floor': case 'lie': case 'sleep': w = pose; break;
         case 'hidden': w = e.furniture?.mode === 'hide-under' ? 'lie' : 'crouch'; break;
-        case 'carry': { const st = e.carry?.style; w = st === 'shoulder' ? 'carry_shoulder' : st === 'back' ? 'carry_back' : st === 'grab' ? 'grab' : 'carry'; break; }
+        case 'carry': { const st = e.carry?.style; w = st === 'shoulder' ? 'carry_shoulder' : st === 'back' ? 'carry_back' : st === 'grab' ? 'grab' : st === 'drag' ? 'drag_pull' : 'carry'; break; }
         default: break;
       }
       if (!w) {
@@ -306,7 +309,7 @@ export function installPoseAddon() {
       _right.set(_toCam.z, 0, -_toCam.x);
 
       const carried = B.carriers.has(e.id);
-      if (!carried) this._pose(view, P, e, h, dt);
+      if (!carried || B.carriers.get(e.id)?.e?.carry?.style === 'drag') this._pose(view, P, e, h, dt); // V8 (2.2b): arrastado deita pelo facing
       this._held(view, P, e, h, w, dt, t);
       this._bubble(view, P, e, h, dt);
       // fantasma: escondido (guarda-roupa/cama) — só dono e mestre recebem o token
@@ -416,6 +419,19 @@ export function installPoseAddon() {
         g.quaternion.setFromAxisAngle(_right, -P.lean);
       } else g.quaternion.identity();
       if (sway) g.quaternion.premultiply(_qs.setFromAxisAngle(_toCam, sway));
+      // V8 (2.1f): flip no ar — gira no plano da tela em torno do centro do corpo (sentido do movimento); falha = tomba torto. Sem alocação.
+      if (P.flip) {
+        const F = P.flip;
+        F.t += dt;
+        const k = Math.min(1, F.t / F.dur);
+        const side = Math.cos(e.facing || 0) * _right.x + Math.sin(e.facing || 0) * _right.z >= 0 ? 1 : -1;
+        const ang = F.ok ? -side * Math.PI * 2 * (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2) : -side * 1.05 * Math.sin(Math.min(1, k * 1.4) * Math.PI / 2);
+        _qs.setFromAxisAngle(_toCam, ang);
+        g.quaternion.premultiply(_qs);
+        _v.set(0, h * 0.5 * P.sy, 0); _v2.copy(_v).applyQuaternion(_qs);
+        g.position.add(_v).sub(_v2);
+        if (F.t >= F.dur + (F.ok ? 0 : 0.35)) { P.flip = null; P.land = 1; }
+      }
       // nome/barras e balões acompanham a altura da pose
       P.top = (P.y + P.lift + h * P.sy) * (1 - P.lie) + (P.lift + 0.32) * P.lie;
       if (view.plate) view.plate.position.y = P.top + 0.12;

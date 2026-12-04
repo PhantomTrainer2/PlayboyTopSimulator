@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { kelvinToRGB, clamp, smoothstep, lerp } from '../core/util.js';
 import { SkyDome, SKY_PARAMS, lightningAt } from './sky.js';
+import { VistaRing, resolveVista } from './vistaRing.js';
 
 const SHADOW_STEPS = [16, 24, 36, 54, 80];
 
@@ -15,11 +16,16 @@ export class Environment {
 
     this.sky = new SkyDome();
     scene.add(this.sky.mesh);
+    // V8 (S, 3.1a): anel de cenário distante (montanhas/colinas/floresta/skyline) — 1 desenho, logo depois do céu
+    this.vista = new VistaRing(this.sky);
+    scene.add(this.vista.mesh);
+    this._vistaWarm();
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
+    // V8 (S, 3.3a): resolução da sombra do sol segue o preset (setShadowRes); bias −0,0005 e radius para suavizar o PCF
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.05;
     const sc = this.sun.shadow.camera;
     sc.left = -30; sc.right = 30; sc.top = 30; sc.bottom = -30; sc.near = 1; sc.far = 220;
@@ -36,6 +42,12 @@ export class Environment {
 
     this.hemi = new THREE.HemisphereLight(0xbfd6ff, 0x3a3020, 0.8);
     scene.add(this.hemi);
+    // V8 (S, 3.3a): hemisfério de dia #7da2cc (céu) / #4a3f35 (chão); noite e céu encoberto interpolam a partir daí
+    this._hsDay = new THREE.Color('#7da2cc'); this._hgDay = new THREE.Color('#4a3f35');
+    this._hsNight = new THREE.Color(0.35, 0.42, 0.65); this._hgNight = new THREE.Color(0.06, 0.06, 0.09);
+    this._hsGray = new THREE.Color(0.72, 0.74, 0.78);
+    this._pOver = {}; this._skyCol = new THREE.Color(); this._skyColKey = '';
+    this._bgGround = new THREE.Color(0.23, 0.24, 0.25); this._groundHalf = 100;
 
     this.settings = null;
     this.daylight = 1;
@@ -49,24 +61,56 @@ export class Environment {
     this._displayTime = null;
     this._shadowR = 30;
     this._lastBolt = null;
+    // V8 (S): a resolução do mapa de sombras acompanha o preset gráfico (recria o alvo só ao mudar)
+    this.setShadowRes(engine.settings?.shadowRes);
+    engine.on?.('graphics', s => this.setShadowRes(s?.shadowRes));
+  }
+
+  /** V8 (S, 3.3a): resolução da sombra do sol (baixa 1024, média 2048, alta/ultra 4096). Só muda o tamanho do alvo — o three
+   *  redimensiona o mapa no próximo desenho e nenhum programa de shader muda. O raio do PCF acompanha para a suavidade ficar igual. */
+  setShadowRes(res) {
+    const r = Math.max(512, Math.min(4096, Math.round(Number(res) || 2048)));
+    const sh = this.sun.shadow;
+    sh.radius = 1.5 * r / 2048;
+    if (sh.mapSize.x === r) return false;
+    sh.mapSize.set(r, r);
+    sh.needsUpdate = true;
+    this._shadowResNow = r;
+    return true;
+  }
+
+  /** Compila o material do anel já na criação (cena auxiliar): o 1º quadro não trava. */
+  _vistaWarm() {
+    try {
+      const r = this.engine.renderer, tmp = new THREE.Scene();
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), this.vista.material);
+      m.frustumCulled = false; tmp.add(m);
+      r.compile(tmp, this.engine.camera);
+    } catch (e) { /* sem WebGL no momento: compila no 1º desenho */ }
   }
 
   /** Aplica configurações de ambiente da cena. */
-  apply(env, sceneId = '') {
+  apply(env, sceneId = '', scene = null) {
     this.settings = env;
     if (this._displayTime === null) this._displayTime = env.timeOfDay ?? 12;
     let h = 0;
     for (const c of String(sceneId)) h = (h * 31 + c.charCodeAt(0)) % 9973;
     this.seed = h;
+    // V8 (S, 3.1a): perfil do anel de cenário ('auto' resolve pelo tema/nome da cena) e cor do chão em volta
+    this.vista.setKind(resolveVista(env, scene), h);
+    const bg = scene?.background?.color;
+    this._bgGround.set(bg || '#3b3d40');
+    this._groundHalf = Math.max(50, scene?.bounds?.size || 100); // o chão do mapa vai até ±max(50, bounds.size) (sceneManager.applySceneSettings)
   }
 
   get preset() { return this.settings?.skyPreset || 'auto'; }
   get params() { return SKY_PARAMS[this.preset] || SKY_PARAMS.auto; }
 
-  /** Direção do sol para a hora (0..24). */
+  /** Direção do sol para a hora (0..24). V8 (S): elevação máxima padrão 45° (environment.sunElevationMax; luz oblíqua ao meio-dia). */
   _sunDir(hour) {
     const t = ((hour - 6) / 12) * Math.PI; // 6h nasce, 18h se põe
-    const elev = Math.sin(t) * THREE.MathUtils.degToRad(68);
+    const maxDeg = Number(this.settings?.sunElevationMax);
+    const elev = Math.sin(t) * THREE.MathUtils.degToRad(Number.isFinite(maxDeg) ? clamp(maxDeg, 15, 85) : 45);
     const az = THREE.MathUtils.degToRad(-60) + ((hour - 6) / 12) * Math.PI;
     return new THREE.Vector3(Math.cos(elev) * Math.cos(az), Math.sin(elev), Math.cos(elev) * Math.sin(az));
   }
@@ -103,6 +147,18 @@ export class Environment {
     this.lightK = lightK;
     this.daylight = day * lightK;
     const showSky = env.sky !== false;
+    // V8 (S, 3.1b): overrides do mestre aplicados ANTES do setState — cobertura de nuvens (null = a do preset) e cor do céu
+    // (null = automática). O objeto do preset é copiado só quando o override muda (nada alocado por quadro).
+    let pp = p;
+    const ccv = env.cloudCover;
+    const cc = (ccv !== null && ccv !== undefined && ccv !== '' && Number.isFinite(Number(ccv))) ? clamp(Number(ccv), 0, 1) : null;
+    if (cc !== null) {
+      if (this._pOverSrc !== p || this._pOverCc !== cc) { this._pOverSrc = p; this._pOverCc = cc; this._pOver = { ...p, coverage: cc }; }
+      pp = this._pOver;
+    }
+    const scKey = typeof env.skyColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(env.skyColor) ? env.skyColor.toLowerCase() : '';
+    if (scKey !== this._skyColKey) { this._skyColKey = scKey; if (scKey) this._skyCol.set(scKey); }
+    this._cloudKey = cc === null ? '' : Math.round(cc * 10);
 
     // relâmpagos (tempestade): agenda igual para todos os clientes
     let flash = 0;
@@ -175,10 +231,11 @@ export class Environment {
     const indoor = showSky ? 1 : 0.55;
     // (óculos de visão noturna deste cliente amplificam a luz residual: fxAmbient)
     const nvAmb = this.engine.postfx?.fxAmbient || 0;
-    this.hemi.intensity = amb * lerp(0.17, 0.45, day) * (p.hemi ?? 1) * indoor * lightK + flash * 0.5 + nvAmb;
-    const skyCol = day > 0.5 ? [0.75, 0.84, 1] : [0.35, 0.42, 0.65];
-    this.hemi.color.setRGB(...skyCol.map((v, i) => lerp(v, [0.72, 0.74, 0.78][i], g)));
-    this.hemi.groundColor.setRGB(day > 0.5 ? 0.25 : 0.06, day > 0.5 ? 0.21 : 0.06, day > 0.5 ? 0.15 : 0.09);
+    this.hemi.intensity = amb * lerp(0.17, 0.45 * 1.9, day) * (p.hemi ?? 1) * indoor * lightK + flash * 0.5 + nvAmb;
+    // V8 (S, 3.3a): dia #7da2cc/#4a3f35 (mais escuro que o antigo: a intensidade abaixo compensa) interpolado para a noite e o céu encoberto
+    const dk2 = smoothstep(0.3, 0.7, day);
+    this.hemi.color.copy(this._hsNight).lerp(this._hsDay, dk2).lerp(this._hsGray, g);
+    this.hemi.groundColor.copy(this._hgNight).lerp(this._hgDay, dk2);
     // tingimento da luz pelo preset (céu vermelho, lua de sangue, arcano…)
     if (p.lightTint) {
       const [tr, tg, tb] = p.lightTint;
@@ -191,7 +248,8 @@ export class Environment {
     this.sky.mesh.visible = showSky;
     this.sky.mesh.position.copy(this.engine.camera.position);
     this.sky.uniforms.flash.value = flash;
-    this.sky.setState({ sunDir: dir, moonDir: mdir, elev, sunColor: this.keyIsMoon ? this.moon.color : this.sun.color, p, time: this.engine.elapsed, wind: this.wind });
+    this.sky.setState({ sunDir: dir, moonDir: mdir, elev, sunColor: this.keyIsMoon ? this.moon.color : this.sun.color, p: pp, time: this.engine.elapsed, wind: this.wind, skyColor: scKey ? this._skyCol : null });
+    this.vista.update(this.engine.camera, showSky, this._bgGround, this._groundHalf);
     this.sky.uniforms.toon.value = this.engine.postfx?.toonSky || 0;
     this.sky.uniforms.intensity.value = lightK + flash * 0.6 * (1 - lightK);
     if (showSky) {
@@ -205,6 +263,9 @@ export class Environment {
     this.engine.renderer.toneMappingExposure = 1.25 * (this.engine.settings.exposure ?? 1) * lerp(0.9, 1, day);
 
     this._applyFog(env, p, day, flash);
+    // anel de cenário: névoa/bruma densas empurram as camadas distantes mais para a cor do horizonte
+    const fd = env.fog?.enabled ? (env.fog.density ?? 0.03) : 0;
+    this.vista.uniforms.fadeK.value = 1 + clamp((fd + (p.haze || 0)) * 10, 0, 0.6);
     this._updateEnvMap(showSky, cur, day, p);
     this.engine.scene.environmentIntensity = (this._envBase ?? 0.1) * lightK;
   }
@@ -270,7 +331,7 @@ export class Environment {
 
   /** Recalcula o mapa de ambiente quando a hora/clima mudam o suficiente. */
   _updateEnvMap(showSky, hour, day, p) {
-    const key = showSky ? `sky:${Math.round(hour * 4)}:${this.preset}` : 'room';
+    const key = showSky ? `sky:${Math.round(hour * 4)}:${this.preset}:${this._cloudKey ?? ''}:${this._skyColKey || ''}` : 'room';
     if (key === this._envKey) return;
     this._envKey = key;
     const prev = this._envTarget;

@@ -215,7 +215,7 @@ function genTower(o, R) {
   addTrees(all, R, { count: o.size === 'large' ? 40 : o.size === 'small' ? 18 : 28, half: hb, minR: half + 5, avoid: (x, z) => Math.abs(x) < 3 && z > 0, species: ['oak', 'pine', 'birch'], season: o.season, undergrowth: 0.4 });
   return {
     entities: all,
-    scene: { name: TOWER_KINDS[kind].label, environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 16, ambient: 1, fog: { enabled: true, color: '#9aa39a', density: 0.004, height: 2.5, falloff: 0.5, noise: 0.4 } }, background: { color: '#7d9a6a' }, grid: { size: 1.5, unit: 'm', type: 'square' }, bounds: { minX: -hb, minZ: -hb, size } },
+    scene: { name: TOWER_KINDS[kind].label, environment: { vista: 'hills', sky: true, skyPreset: 'afternoon', timeOfDay: 16, ambient: 1, fog: { enabled: true, color: '#9aa39a', density: 0.004, height: 2.5, falloff: 0.5, noise: 0.4 } }, background: { color: '#7d9a6a' }, grid: { size: 1.5, unit: 'm', type: 'square' }, bounds: { minX: -hb, minZ: -hb, size } },
     building: { size: [t.W, t.D], floors: t.floors, groupId: t.groupId },
   };
 }

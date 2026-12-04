@@ -36,18 +36,20 @@ const CSS = `
 export function installControls(app, mgr) {
   const st = app.store, K = app.keys;
   const G = 'Veículos e montarias';
-  K.register('veh.enter', { label: 'Entrar / sair do veículo ou montaria', keys: ['KeyE'], group: G });
-  K.register('veh.lights', { label: 'Faróis', keys: ['KeyL'], group: G });
-  K.register('veh.horn', { label: 'Buzina (segure)', keys: ['KeyH'], group: G });
-  K.register('veh.sigL', { label: 'Seta para a esquerda', keys: ['KeyZ'], group: G });
-  K.register('veh.sigR', { label: 'Seta para a direita', keys: ['KeyX'], group: G });
-  K.register('veh.hazard', { label: 'Pisca-alerta', keys: ['KeyV'], group: G });
-  K.register('veh.siren', { label: 'Sirene (viatura): longa → curta → desliga', keys: ['KeyJ'], group: G });
-  K.register('veh.engine', { label: 'Ligar/desligar o motor (precisa da chave)', keys: ['KeyK'], group: G });
-  K.register('veh.handbrake', { label: 'Freio de mão / pular (montaria, skate)', keys: ['Space'], group: G });
-  K.register('veh.up', { label: 'Subir (helicóptero, elefante psíquico) / cabrar (avião)', keys: ['Space'], group: G });
-  K.register('veh.down', { label: 'Descer (helicóptero) / picar (avião)', keys: ['ShiftLeft'], group: G });
-  K.register('veh.tip', { label: 'Bascular a caçamba (caminhão)', keys: ['KeyB'], group: G });
+  // V8 (1.4): as teclas padrão moram em engine/keys.js (DEFAULT_BINDS). veh.enter / handbrake / up / down / lights são
+  // ALIASES: usam a tecla de Interagir / Pular / Correr / Lanterna (sem duplicata); sigL/sigR/hazard/engine/tip têm teclas próprias.
+  K.register('veh.enter', { label: 'Entrar / sair do veículo ou montaria', group: G });
+  K.register('veh.lights', { label: 'Faróis (dirigindo)', group: G });
+  K.register('veh.horn', { label: 'Buzina (segure)', group: G });
+  K.register('veh.sigL', { label: 'Seta para a esquerda', group: G });
+  K.register('veh.sigR', { label: 'Seta para a direita', group: G });
+  K.register('veh.hazard', { label: 'Pisca-alerta', group: G });
+  K.register('veh.siren', { label: 'Sirene (viatura): longa → curta → desliga', group: G });
+  K.register('veh.engine', { label: 'Ligar/desligar o motor (precisa da chave)', group: G });
+  K.register('veh.handbrake', { label: 'Freio de mão / pular (montaria, skate)', group: G });
+  K.register('veh.up', { label: 'Subir (helicóptero, elefante psíquico) / cabrar (avião)', group: G });
+  K.register('veh.down', { label: 'Descer (helicóptero) / picar (avião)', group: G });
+  K.register('veh.tip', { label: 'Bascular a caçamba (caminhão)', group: G });
 
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const hud = document.createElement('div'); hud.className = 'veh-hud';
@@ -105,6 +107,7 @@ export function installControls(app, mgr) {
       tokenId, seat, pose: s.pose, door: s.door ?? (seat === 0 ? 0 : 1), cap: meta.fuel || 0, from,
       dur: switching ? 0.6 : meta.boardTime || 1.1, anim: switching ? null : (meta.boardAnim ?? 'enter_car'), keyed: !!meta.key, slots: meta.trunkSlots || 12, invName: meta.trunkLabel, noLid: !!meta.noLid,
     });
+    app.resetInputState?.('vehicle', { keepLook: true }); // V8 (1.6a): entrar não herda arrasto/teclas presas
     const msg = { occupied: '🚫 Esse lugar está ocupado.', locked: '🔒 Está trancado.', dead: '💀 Este animal está morto — não dá para montar.' }[r?.result];
     if (msg || r?.result === 'dead') { app.toast(msg || '☠️ Morto não interage com nada até ser revivido.', 'info'); return r; }
     if (r?.result === 'wreck') app.toast('💥 Veículo destruído: dá para entrar, mas ele não anda nem liga até o mestre reparar.', 'info', 4500);
@@ -142,6 +145,7 @@ export function installControls(app, mgr) {
     }
     const tv = app.scenes.view(tokenId);
     const from = tv ? tv.displayPos.toArray().map(n => Math.round(n * 1000) / 1000) : null;
+    app.resetInputState?.('vehicle', { keepLook: true }); // V8 (1.6a): sair do veículo zera arrasto/teclas presas
     return st.interact(vid, 'exit', { tokenId, position: pos, door: seat.door ?? (t.seat ? 1 : 0), from, dur: meta?.type === 'board' ? 0.3 : Math.max(0.6, (meta?.boardTime || 1) * 0.85), anim: meta?.exitAnim ?? 'exit_car' });
   }
 
@@ -197,18 +201,18 @@ export function installControls(app, mgr) {
 
   // dentro do veículo, as teclas são do veículo (o pacote B usa Espaço/Ctrl/C para pular/agachar; o I usa L)
   const vehActions = () => [...K.actions.values()].filter(a => a.id.startsWith('veh.'));
-  const owned = code => K.keysOf('move.jump').includes(code) || K.keysOf('move.crouch').includes(code) || vehActions().some(a => a.keys.includes(code));
+  const owned = (ev, down) => K.matches(ev, 'move.jump', down) || K.matches(ev, 'move.crouch', down) || vehActions().some(a => K.matches(ev, a.id, down));
   const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
   const capture = (ev, down) => {
     if (typing() || !K.enabled) return;
     if (!inVeh() || ev.ctrlKey && ev.code !== 'ControlLeft' && ev.code !== 'ControlRight' || ev.metaKey) return;
-    if (!owned(ev.code)) return;
+    if (!owned(ev, down)) return;
     ev.stopImmediatePropagation();
     if (down) { K.down.add(ev.code); if (ev.repeat) { ev.preventDefault(); return; } }
     else K.down.delete(ev.code);
     let handled = false;
     for (const a of vehActions()) {
-      if (!a.keys.includes(ev.code)) continue;
+      if (!K.matches(ev, a.id, down)) continue;
       for (const fn of [...(K._handlers.get((down ? 'down:' : 'up:') + a.id) || [])]) { try { if (fn(ev)) handled = true; } catch (err) { console.error('[veículo atalho]', a.id, err); } }
     }
     if (handled || ev.code === 'Space') ev.preventDefault();
@@ -499,7 +503,7 @@ export function installControls(app, mgr) {
         if (meta.psychic) keys.push(`${K.label('veh.fire')} laser`);
       } else keys.unshift('Passageiro');
       $('.keys').textContent = keys.join(' · ');
-      if (app.cameras.mode !== 'follow' && (t.seat ?? 0) === 0) $('.keys').textContent = 'Tecla 3: câmera em 3ª pessoa para dirigir';
+      if (app.cameras.mode !== 'follow' && (t.seat ?? 0) === 0) $('.keys').textContent = `Tecla ${K.label('camera.follow')}: câmera em 3ª pessoa para dirigir`;
       hint.classList.remove('on');
     } else if (t && app.cameras.mode === 'follow' && !mgr.boarding.has(t.id) && !deadMe(t)) {
       const vid2 = nearestVehicle(t);

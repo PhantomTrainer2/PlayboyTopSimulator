@@ -4,6 +4,7 @@
 
 import { evaluate, averageOf, formulaHasDice, validateFormula, resolveRef } from '../shared/formula.js';
 import { getPath, deepClone, uid, clamp } from '../core/util.js';
+import { barVar } from './sheetTheme.js'; // V8 (1.1b): cores de HP/mana/fôlego vêm da paleta do jogador
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -416,7 +417,8 @@ registerComponent('notes', (node, env) => {
 
 registerComponent('rollButton', (node, env) => {
   const el = h('button', { class: 'sh-roll-button', type: 'button' }, node.icon ? `${node.icon} ` : '🎲 ', node.label || 'Rolar');
-  el.addEventListener('click', () => env.roll(node.formula, { flavor: node.flavor || node.label, vars: node.vars || {} }));
+  // V8 (2.1a): `range`/`description` do botão (se o sistema declarar) alimentam o portão de distância das rolagens da ficha
+  el.addEventListener('click', () => env.roll(node.formula, { flavor: node.flavor || node.label, vars: node.vars || {}, range: node.range, description: node.description }));
   return { el, update() {} };
 });
 
@@ -433,7 +435,7 @@ function resourceInfo(env, path) {
 registerComponent('resource', (node, env) => {
   const maxDerived = env.derivedPaths.has(node.path + '.max') || env.derivedPaths.has(node.path);
   const el = h('div', { class: 'sh-resource' + (node.compact || env.compact ? ' compact' : '') });
-  el.style.setProperty('--res-color', node.color || 'var(--accent, #c0392b)');
+  el.style.setProperty('--res-color', barVar(node.path, node.label, node.color || 'var(--accent, #c0392b)'));
   const label = h('span', { class: 'sh-res-label' }, node.label || node.path);
   const fill = h('div', { class: 'sh-res-fill' });
   const tempFill = h('div', { class: 'sh-res-temp' });
@@ -1115,7 +1117,9 @@ registerComponent('conditions', (node, env) => {
   el.append(list);
   const conds = env.ctx.conditions || env.system.conditions || [];
   let addSel = null;
-  if (env.editable && !env.compact) {
+  // V8 (1.1c): condições são só do mestre e das regras — o jogador vê, mas não adiciona nem remove (o servidor também recusa)
+  const canEditConds = !!env.editable && !!(env.ctx.gm ?? window.vtt?.store?.isGM);
+  if (canEditConds && !env.compact) {
     addSel = h('select', { class: 'sh-input sh-cond-add' });
     addSel.append(h('option', { value: '' }, '+ Adicionar condição'));
     conds.forEach(c => addSel.append(h('option', { value: c.id }, `${c.icon || ''} ${c.label}`)));
@@ -1145,7 +1149,7 @@ registerComponent('conditions', (node, env) => {
         if (c.color) chip.style.setProperty('--cond-color', c.color);
         chip.append(h('span', { class: 'sh-cond-icon' }, ef.icon || c.icon || '•'), ' ', ef.label || c.label || ef.conditionId);
         if (ef.rounds !== null && ef.rounds !== undefined) chip.append(h('span', { class: 'sh-cond-rounds' }, `${ef.rounds}r`));
-        if (env.editable) {
+        if (canEditConds) {
           const x = h('button', { class: 'sh-cond-remove', type: 'button', title: 'Remover' }, '✕');
           x.addEventListener('click', () => env.changeRoot('effects', (env.actor?.effects || []).filter(e => e.id !== ef.id)));
           chip.append(x);

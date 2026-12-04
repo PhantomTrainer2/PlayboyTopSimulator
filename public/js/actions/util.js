@@ -170,6 +170,14 @@ export function synth(app, name, position = null, volume = 1) {
     case 'throw': noise(t, 0.28, 'bandpass', 600, 2200, 0.35, 1.2); break;
     case 'land': tone(t, 0.12, 'sine', 120, 60, 0.5); noise(t, 0.1, 'lowpass', 1200, 200, 0.4); break;
     case 'pop': tone(t, 0.08, 'sine', 600, 900, 0.4); break;
+    // V8 (2.1g): sons dos ataques de animais (sintetizados, posicionais)
+    case 'whinny': // relincho (dois gritos agudos que sobem e caem) + o impacto do coice
+      tone(t, 0.34, 'sawtooth', 520, 1250, 0.22); tone(t + 0.3, 0.42, 'sawtooth', 1250, 640, 0.2); noise(t, 0.5, 'bandpass', 1800, 900, 0.07, 1.4);
+      tone(t + 0.36, 0.2, 'sine', 110, 40, 0.8); noise(t + 0.36, 0.14, 'lowpass', 900, 160, 0.5); break;
+    case 'growl': tone(t, 0.55, 'sawtooth', 95, 62, 0.3); tone(t, 0.55, 'square', 47, 40, 0.14); noise(t, 0.55, 'bandpass', 420, 240, 0.28, 1.8); break;
+    case 'roar': tone(t, 0.75, 'sawtooth', 150, 70, 0.36); tone(t + 0.05, 0.7, 'sawtooth', 112, 55, 0.22); noise(t, 0.75, 'bandpass', 700, 260, 0.34, 0.9); noise(t + 0.4, 0.2, 'lowpass', 1000, 180, 0.4); break;
+    case 'bite': noise(t, 0.06, 'highpass', 2600, 2000, 0.8, 0.8); noise(t + 0.07, 0.05, 'highpass', 3000, 2200, 0.6, 0.8); tone(t, 0.2, 'sine', 130, 60, 0.5); break;
+    case 'trumpet': tone(t, 0.5, 'sawtooth', 320, 560, 0.3); tone(t + 0.4, 0.45, 'sawtooth', 560, 360, 0.28); noise(t, 0.8, 'bandpass', 1500, 900, 0.1, 1.2); tone(t + 0.45, 0.3, 'sine', 80, 32, 0.9); noise(t + 0.45, 0.25, 'lowpass', 600, 80, 0.6); break;
     default: break;
   }
 }

@@ -13,14 +13,16 @@
 //                  backOf(id), hitMarker(), onKey(down), onKeyUp() }
 import * as THREE from 'three';
 import { h } from '../ui/dom.js';
-import { AIM_TORSO, AIM_PITCH, AIM_LEGS, quantize, aimCode, aimArm, flashlightHand } from '../characters/aimPose.js';
+import { AIM_TORSO, AIM_PITCH, AIM_LEGS, HEAD_LEVELS, headCode, quantize, aimCode, aimArm, flashlightHand } from '../characters/aimPose.js';
+import { talkGazeScan } from '../actions/social.js';
 import { ANIMS } from '../characters/anims.js';
 import { castRay } from '../engine/actionMode.js';
 
 const TAU = Math.PI * 2;
 const wrap = a => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const LOOK_MAX = 70 * Math.PI / 180;
+const NECK_MAX = 65 * Math.PI / 180; // V8 (1.6b): a cabeça/pescoço gira até 65°; acima disso o corpo gira junto (nunca cabeça 180°)
+const LOOK_MAX = NECK_MAX;
 const LEG_MAX = 60 * Math.PI / 180;const SEND_MS = 120, BEAT_MS = 2000, STALE_MS = 6500;
 const NO_AIM_POSES = new Set(['sit', 'sit_floor', 'lie', 'sleep', 'dead', 'swim', 'ride', 'drive', 'carry']);
 // animações em que a camada de mira não entra (corpo deitado, sentado, escalando, morrendo…)
@@ -183,7 +185,7 @@ export function install(app) {
     let s = states.get(fx.id);
     const fresh = !s || !s.m;
     if (!s) { s = { m: 0, yaw: 0, pitch: 0, legs: 0, torso: 0, back: false, point: null, mine: false }; states.set(fx.id, s); }
-    s.m = fx.m | 0; s.tYaw = +fx.y || 0; s.tPitch = clamp(+fx.p || 0, -1.2, 1.2); s.tLegs = clamp(+fx.l || 0, -1.2, 1.2); s.tTorso = clamp(+fx.o || 0, -1.3, 1.3); s.back = !!fx.b; s.at = performance.now();
+    s.m = fx.m | 0; s.tYaw = +fx.y || 0; s.tPitch = clamp(+fx.p || 0, -1.5, 1.5); s.tLegs = clamp(+fx.l || 0, -1.2, 1.2); s.tTorso = clamp(+fx.o || 0, -1.3, 1.3); s.back = !!fx.b; s.at = performance.now();
     if (fresh) { s.yaw = s.tYaw; s.pitch = s.tPitch; s.legs = s.tLegs; s.torso = s.tTorso; }
     if (!s.m) states.delete(fx.id);
   });
@@ -225,7 +227,6 @@ export function install(app) {
       // nome/barras do próprio token tapariam a mira (o modo ação já esconde o dele)
       if (engaged && !actOn && v.plate?.visible) { v.plate.visible = false; hidPlate = v; }
       else if (!engaged && hidPlate) restorePlate();
-      if (!engaged && cams.followPitch < -0.4 && cams.aimCam < 0.05) cams.followPitch = -0.4;
       // zoom do botão direito (o modo ação cuida do dele)
       if (!actOn) { const want = engaged && rmb ? 0.85 : 0; cams.aim += (want - (cams.aim || 0)) * Math.min(1, dt * 10); if (Math.abs(cams.aim) < 0.003 && !want) cams.aim = 0; }
       const cam = app.engine.camera;
@@ -243,7 +244,7 @@ export function install(app) {
         const dx = s.point.x - _sh.x, dz = s.point.z - _sh.z, hd = Math.hypot(dx, dz);
         const f = hd > 2 ? Math.atan2(dz, dx) : camF;
         aimFacing = f;
-        const pitch = clamp(Math.atan2(s.point.y - _sh.y, Math.max(hd, 0.6)), -1.05, 1.05);
+        const pitch = clamp(Math.atan2(s.point.y - _sh.y, Math.max(hd, 0.6)), -1.5, 1.5); // V8 (1.6b): olhar quase vertical (céu/chão)
         // pernas: andando de lado/para trás mirando
         const dir = cams.followMoveInput?.();
         let legT = 0, back = false;
@@ -266,11 +267,20 @@ export function install(app) {
         } else ret.style.display = 'none';
       } else {
         ret.style.display = 'none';
-        // fora da mira: cabeça e tronco acompanham o olhar da câmera (dentro de ~70°); de costas para a câmera, não
+        // fora da mira: cabeça e tronco acompanham o olhar da câmera até NECK_MAX (65°); V8 (1.6b): acima disso o CORPO gira
+        // junto pelo excedente (suave, parado — andando o facing é do movimento) e o olhar nunca desliga
+        const dirIn = cams.followMoveInput?.();
         const off = wrap(camF - (e.facing || 0));
-        const look = S.aimLook !== false && can && Math.abs(off) < 1.92;
-        const tT = look ? -clamp(off, -LOOK_MAX, LOOK_MAX) : 0;
+        const look = S.aimLook !== false && can;
+        const turnBack = !!dirIn && Math.abs(off) > 1.92; // andando de frente para a câmera: cabeça reta (como antes), sem virar o pescoço ao contrário
+        const tT = look && !turnBack ? -clamp(off, -LOOK_MAX, LOOK_MAX) : 0;
         const pT = look ? clamp(-(cams.followPitch - 0.25) * 0.8, -0.7, 0.7) : 0;
+        if (look && !dirIn && !NO_AIM_POSES.has(e.pose || '') && !e.vehicleId && Math.abs(off) > NECK_MAX + 0.02) {
+          const excess = off - clamp(off, -NECK_MAX, NECK_MAX);
+          const nf = wrap((e.facing || 0) + excess * Math.min(1, dt * 5));
+          e.facing = nf;
+          commit.id = id; commit.f = nf; commit.changedAt = now; // sai pelo mesmo flushFacing (650 ms depois de parar), sem spam
+        }
         s.torso += (tT - s.torso) * Math.min(1, dt * 6);
         s.pitch += (pT - s.pitch) * Math.min(1, dt * 6);
         s.legs = 0; s.back = false;
@@ -292,8 +302,47 @@ export function install(app) {
     }
   });
 
+  // ------------------------------------------------------------ V8 (2.1h): conversa sentada — a cabeça vira para quem fala / para um ouvinte
+  // A cada ~0,25 s o social.js diz quem olha para quem (por grupo/rodada); por quadro só um lerp (~4/s) do giro em relação ao facing,
+  // limitado a ±70°. Boneco/PNG recebem o código de "só cabeça" (aimPose.js, 9 níveis com histerese); GLB torce o osso da cabeça.
+  const gaze = new Map(), looks = new Map(); // gaze: id → vista alvo · looks: id → { yaw, t }
+  let gazeT = 0;
+  const LOOK_RATE = 4, LOOK_LIM = 70 * Math.PI / 180;
+  app.frameHooks.push(dt => {
+    gazeT -= dt;
+    if (gazeT <= 0) {
+      gazeT = 0.25;
+      if (st.state) talkGazeScan(app, gaze);
+      for (const id of looks.keys()) if (!gaze.has(id)) looks.get(id).off = true; // acabou: volta ao centro suave
+    }
+    for (const [id, tv] of gaze) {
+      const v = app.scenes.view(id);
+      if (!v || !tv?.displayPos) continue;
+      let L = looks.get(id);
+      if (!L) looks.set(id, L = { yaw: 0, off: false, q: 4 });
+      L.off = false;
+      const p = v.displayPos, tp = tv.displayPos;
+      const off = wrap(Math.atan2(tp.z - p.z, tp.x - p.x) - (v.e.facing || 0));
+      L.yaw += (-clamp(off, -LOOK_LIM, LOOK_LIM) - L.yaw) * Math.min(1, dt * LOOK_RATE);
+    }
+    for (const [id, L] of looks) {
+      if (!L.off) continue;
+      L.yaw += (0 - L.yaw) * Math.min(1, dt * LOOK_RATE);
+      if (Math.abs(L.yaw) < 0.01) looks.delete(id);
+    }
+  });
+  /** Código de "só cabeça" do boneco/PNG sentado conversando (null = sem olhar de conversa; '' = cabeça reta). */
+  function talkCode(view) {
+    const L = looks.get(view?.e?.id);
+    if (!L) return null;
+    L.q = quantize(HEAD_LEVELS, L.yaw, L.q);
+    return headCode(L.q);
+  }
+
   // ------------------------------------------------------------ consultas (boneco/PNG, lanterna, armas)
   function codeFor(view, ctl) {
+    const tc = talkCode(view);
+    if (tc !== null) return tc;
     const s = states.get(view?.e?.id);
     if (!s || !s.m) { if (view) view._aimQ = null; return ''; }
     const e = view.e;
@@ -373,13 +422,14 @@ export function install(app) {
     tick(view) {
       if (!view.model || view.mesh) return;
       const s = states.get(view.e?.id);
-      const B = s?.m || view._aimWas ? bonesOf(view) : null;
+      const B = s?.m || view._aimWas || looks.has(view.e?.id) ? bonesOf(view) : null;
       if (!B) return;
       const on = !!s?.m;
-      view._aimWas = on;
-      const yaw = on ? s.torso : 0, pitch = on ? s.pitch : 0;
-      twist(B.spine, yaw * 0.6, pitch * 0.3);
-      twist(B.head, yaw * 0.4, pitch * 0.5);
+      view._aimWas = on || looks.has(view.e?.id);
+      const tl = looks.get(view.e?.id)?.yaw || 0; // V8 (2.1h): olhar da conversa sentada (cabeça leva quase tudo)
+      const yaw = (on ? s.torso : 0) + tl, pitch = on ? s.pitch : 0;
+      twist(B.spine, yaw * (tl ? 0.15 : 0.6), pitch * 0.3);
+      twist(B.head, yaw * (tl ? 0.85 : 0.4), pitch * 0.5);
     },
   })).catch(() => { });
 
@@ -388,5 +438,6 @@ export function install(app) {
     set, toggle: () => set(!active), onKey, onKeyUp, hitMarker,
     stateOf: id => states.get(id) || null, codeFor, dirOf,
     backOf: id => !!states.get(id)?.back,
+    talkLook: id => { const L = looks.get(id); return L ? { yaw: L.yaw, target: gaze.get(id)?.e?.id || null, q: L.q } : null; }, // V8 (2.1h): para testes
   };
 }

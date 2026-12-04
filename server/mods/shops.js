@@ -32,9 +32,11 @@ export function register(api) {
     if (!Array.isArray(cur[last])) cur[last] = [];
     return { arr: cur[last], dataPath: 'data.' + parts.join('.') };
   }
+  /** V8 (1.3e): o inventário da ficha tem UM caminho (o do componente "items" do sistema — api.invLink.invPath); o `path` que o cliente manda só vale sem o inventário único. */
+  const pathFor = (room, actor, path) => (api.invLink?.invPath ? api.invLink.invPath(room, actor) : path);
   function addToInventory(room, actor, path, item, qtd) {
     const beforeA = clone(actor);
-    const { arr, dataPath } = inventoryArray(actor, path);
+    const { arr, dataPath } = inventoryArray(actor, pathFor(room, actor, path));
     const same = arr.find(x => x && x.name === item.name && typeof x.qtd === 'number');
     if (same) same.qtd += qtd;
     else { const { id, qty, price, stock, cat, ...rest } = item; arr.push({ ...rest, id: newId('i'), name: item.name, qtd }); }
@@ -75,7 +77,7 @@ export function register(api) {
     const actor = room.state.actors[msg.actorId];
     if (!actor || (!isGM(client) && !ownsActor(client, actor))) throw new Error('Essa ficha não é sua');
     const beforeA = clone(actor);
-    const { arr, dataPath } = inventoryArray(actor, msg.path);
+    const { arr, dataPath } = inventoryArray(actor, pathFor(room, actor, msg.path));
     const i = arr.findIndex(x => x && x.id === msg.itemId);
     if (i < 0) throw new Error('Item não encontrado na ficha');
     const it = arr[i];
@@ -208,9 +210,41 @@ export function register(api) {
   }
   /** Preço da loja → canônico, para o caixa do vendedor receber (V5, 113). */
   const canonOf = (room, actor, shop, price) => price * (MONEY[actor?.systemId || room.state.settings?.defaultSystem] || shop?.style === 'medieval' ? 100 : 1);
-  api.shops = { ...(api.shops || {}), walletOf, itemWallet }; // V5 (68): livros comprados/alugados pagam pela mesma carteira
+  /**
+   * V8 (1.3e): UMA fonte de verdade para o dinheiro de quem compra: a ficha (api.invLink — campos de moeda da ficha +
+   * notas/moedas do inventário, o mesmo que a mochila do token espelha). Só a loja com campo de dinheiro próprio
+   * (shop.moneyPath) paga nesse campo; sem inventário único (mods desligados) cai nas carteiras antigas.
+   * Devolve null só quando a ficha não tem NENHUM dinheiro e nenhum campo (→ o mestre aprova a compra).
+   */
+  function buyerWallet(room, sceneId, actor, shop, client) {
+    if (!actor) return null;
+    const field = walletOf(room, actor, shop);
+    if (shop?.moneyPath && field) return field;
+    const uw = api.invLink?.shopWallet(room, actor, shop);
+    if (uw) return field || uw.total() > 0 ? uw : null;
+    return field || itemWallet(room, sceneId, actor, shop, client);
+  }
+  api.shops = { ...(api.shops || {}), walletOf, itemWallet, buyerWallet }; // V5 (68): livros comprados/alugados pagam pela mesma carteira
 
   const pending = new Map(); // pedidos aguardando o mestre
+  const PENDING_TTL = 15 * 60 * 1000;
+  /**
+   * V8 (1.3d): fila de aprovação do mestre. `req` = { kind:'sell'|…, label, who, price, shopName, userId }; `exec(gmClient, approve)`
+   * roda quando o mestre decide (shop.decide). Os mestres recebem { t: 'sell.request' | 'shop.request', request }.
+   */
+  function queue(room, req, exec) {
+    const now = Date.now();
+    for (const [k, v] of pending) if (now - (v.at || now) > PENDING_TTL) pending.delete(k);
+    if ([...pending.values()].filter(v => v.roomId === room.state.id && v.userId === req.userId).length >= 8) throw new Error('Você já tem pedidos demais aguardando o mestre.');
+    const r = { id: newId('rq'), at: now, roomId: room.state.id, ...req };
+    pending.set(r.id, { ...r, exec });
+    let gms = 0;
+    const pub = { ...r };
+    broadcast(room, null, c => (isGM(c) ? (gms++, { t: r.kind === 'sell' ? 'sell.request' : 'shop.request', request: pub }) : null));
+    if (!gms) { pending.delete(r.id); throw new Error('Nenhum mestre conectado para aprovar'); }
+    return r.id;
+  }
+  api.shops.queue = queue;
   function shopOf(room, msg) {
     const e = room.state.scenes[msg.sceneId]?.entities[msg.entityId];
     const shop = e?.kind === 'token' ? e.shop : e?.interact?.type === 'shop' ? e.interact.shop : null;
@@ -260,8 +294,7 @@ export function register(api) {
     const who = actor?.name || client.user.name;
     if (price > 0 && !shop.free) {
       // V7 (9): sem campo de dinheiro na ficha → o dinheiro do inventário único da ficha (não precisa do token na cena)
-      const uw = actor && !walletOf(room, actor, shop) ? api.invLink?.shopWallet(room, actor, shop) : null;
-      const w = actor ? (walletOf(room, actor, shop) || (uw && uw.total() > 0 ? uw : null) || itemWallet(room, msg.sceneId, actor, shop, client)) : null;
+      const w = buyerWallet(room, msg.sceneId, actor, shop, client); // V8 (1.3e): uma carteira só
       if (!w) {
         // sem campo de dinheiro no sistema: pede ao mestre
         const req = { id: newId('rq'), sceneId: msg.sceneId, entityId: e.id, itemId: item.id, actorId: actor?.id || null, qtd, path: msg.path, at: msg.at, userId: client.user.id, label, who, price, shopName: shop.name || e.name };
@@ -291,7 +324,13 @@ export function register(api) {
     if (!isGM(client)) throw new Error('Apenas o mestre pode aprovar');
     const req = pending.get(msg.requestId);
     if (!req) throw new Error('Pedido já resolvido');
+    if (req.roomId && req.roomId !== room.state.id) throw new Error('Pedido não encontrado');
     pending.delete(req.id);
+    // V8 (1.3d): pedidos com execução própria (venda a NPC) — o mestre aprova ou recusa; expira em 15 min
+    if (req.exec) {
+      if (Date.now() - (req.at || 0) > PENDING_TTL) throw new Error('O pedido expirou — peça de novo.');
+      return req.exec(client, !!msg.approve);
+    }
     const buyer = [...room.clients].filter(c => c.user?.id === req.userId);
     if (!msg.approve) {
       for (const c of buyer) send(c, { t: 'shop.result', request: req, approved: false });

@@ -90,6 +90,11 @@ export class CombatTracker {
     const cur = c.combatants[c.turn];
     const mine = cur && (st.isGM || (cur.tokenId && st.ownsEntity(st.entity(cur.tokenId))));
     if (c.settings?.limitDistance && cur) this.timeline.append(h('div.tl-move', { title: 'Deslocamento usado neste turno' }, `🦶 ${(cur.moved || 0).toFixed(1)}/${cur.speed ?? c.settings.speed ?? 9}`));
+    // V8 (2.1b): economia de ações do combatente da vez (1 ação + 1 ação bônus por turno; o mestre ajusta os ataques por ação)
+    if (c.settings?.restrict && cur) {
+      const lim = Math.max(1, Number(c.settings.attacksPerAction) || 1), used = cur.acted || 0;
+      this.timeline.append(h('div.tl-act', { title: `Ação: ${used}/${lim} usada(s) neste turno · Ação bônus: ${cur.bonus ? 'usada' : 'livre'}` }, `Ação ${used >= lim ? '✗' : '✓'}${lim > 1 ? ` ${Math.max(0, lim - used)}/${lim}` : ''} · Bônus ${cur.bonus ? '✗' : '✓'}`));
+    }
     if (c.settings?.restrict) this.timeline.append(h('div.tl-lock', { title: c.settings.freeMove ? 'Movimento livre liberado pelo mestre' : 'Só quem está no turno pode agir' }, c.settings.freeMove ? '🔓' : '🔒'));
     if (mine) this.timeline.append(h('button.tl-next', { onclick: () => this.next() }, st.isGM ? 'Próximo ▶' : 'Encerrar turno ▶'));
   }
@@ -320,6 +325,7 @@ export class CombatTracker {
       h('summary', '⚙️ Regras do combate'),
       h('label.check-row', h('input', { type: 'checkbox', checked: !!s.restrict, onchange: e => this.setSettings({ restrict: e.target.checked }) }), 'Restringir: jogadores só movem/agem no próprio turno'),
       h('label.check-row', h('input', { type: 'checkbox', checked: !!s.freeMove, onchange: e => this.setSettings({ freeMove: e.target.checked }) }), '🔓 Liberar movimento livre agora (mestre permite)'),
+      h('label.form-row', { title: 'Quantos ataques/habilidades de Ação cada um faz por turno (com "restringir" ligado). Padrão 1.' }, h('span.form-label', 'Ataques por ação (por turno)'), h('input', { type: 'number', min: 1, max: 10, step: 1, value: s.attacksPerAction ?? 1, onchange: e => this.setSettings({ attacksPerAction: Math.max(1, Math.min(10, Math.round(Number(e.target.value)) || 1)) }) })),
       h('label.check-row', h('input', { type: 'checkbox', checked: !!s.limitDistance, onchange: e => this.setSettings({ limitDistance: e.target.checked }) }), 'Limitar deslocamento por turno'),
       h('label.form-row', h('span.form-label', 'Deslocamento (unidades da cena)'), h('input', { type: 'number', min: 0, step: 0.5, value: s.speed ?? 9, onchange: e => this.setSettings({ speed: Number(e.target.value) || 9 }) })),
     ) : null;

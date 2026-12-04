@@ -7,6 +7,7 @@
 import { invOf, normItem, chargeNow, tagsOf, norm } from '../../public/js/inventory/model.js';
 import { DEFAULT_RECIPES, cook, isCookStation, stars } from '../../public/js/items/recipes.js';
 import { defaultVolume } from '../../public/js/items/catalog.js';
+import { DECAL } from '../../public/js/destruction/rules.js';
 import { allLiveRooms, BUILTIN_SYSTEMS } from '../rooms.js';
 
 const MOUNTS = ['hand_l', 'hand_r', 'head', 'chest', 'weapon'];
@@ -492,9 +493,52 @@ export function register(api) {
   handlers['cook.preview'] = (client, room, msg) => {
     if (!isGM(client)) throw new Error('Apenas o mestre');
     const list = (msg.items || []).map(x => ({ item: normItem(x.item || x), qty: x.qty || 1 }));
-    const r = cook(recipesOf(room), list);
+    const r = cook(recipesOf(room), list, { boom: cookCfg(room).boom });
     return r ? { name: r.result.name, icon: r.result.icon, quality: r.quality, recipe: r.recipe?.id || null, failed: r.failed } : null;
   };
+
+  // V8 (2.4e): cozinha explosiva — ajustes do mestre em room.settings.cooking { boom, damage, radius, quiet }
+  const cookCfg = room => {
+    const c = room.state.settings?.cooking || {};
+    return { boom: c.boom !== false, damage: c.damage ?? '2d6', radius: clamp(c.radius, 0.5, 12, 2.5), quiet: !!c.quiet };
+  };
+  /**
+   * Algo não comestível na panela: o que estava dentro some, a estação solta uma explosão cômica (fx 'item.boom') e,
+   * se o dano configurado não for 0, fere quem está no raio (o cozinheiro leva o dado cheio; os outros, menos, pela
+   * distância). Sem 'quiet' o cenário também sente (api.destruction.explode); com 'quiet' só as pessoas e a fuligem.
+   */
+  function kitchenBoom(client, room, sid, sc, tok, st, names, icons) {
+    const c = cookCfg(room);
+    const src = st || tok;
+    const p = [src.position[0], src.position[1], src.position[2]];
+    const dmg = Math.max(0, rollFormula(c.damage));
+    const D = api.destruction;
+    fx(room, sid, { type: 'item.boom', position: p.map(r3), radius: c.radius, id: tok.id, icons: icons.slice(0, 8), harm: dmg > 0 });
+    try { D?.addDecals?.(room, sid, [D.decal(p[0], p[1] + 0.013, p[2], c.radius * 0.55, DECAL.SCORCH), D.decal(p[0], p[1] + 0.014, p[2], c.radius * 0.3, DECAL.ASH)]); } catch { /* sem destruição */ }
+    // fuligem no cozinheiro (barra de sujeira do banheiro, se estiver ligada)
+    try { api.bathroom?.addDirt?.(room, sid, tok, 45); } catch { /* ignora */ }
+    if (dmg > 0 && D) {
+      const fall = d => 1 - Math.pow(Math.min(1, d / c.radius), 1.4);
+      const dc = Math.hypot(tok.position[0] - p[0], (tok.position[1] + 0.9) - p[1], tok.position[2] - p[2]);
+      const kc = Math.max(0.3, fall(dc));
+      if (!c.quiet) {
+        // o cozinheiro leva ~o dado cheio: potência calibrada pela distância dele ao centro
+        D.explode(room, sid, p, c.radius, Math.max(1, Math.round(dmg / kc)), { sourceId: st?.id || null, quiet: true });
+      } else {
+        const list = [];
+        for (const e of Object.values(sc.entities)) {
+          if (e.kind !== 'token' || (e.hidden && e.concealed)) continue;
+          const d = Math.hypot(e.position[0] - p[0], (e.position[1] + 0.9) - p[1], e.position[2] - p[2]);
+          if (d > c.radius) continue;
+          const amount = e.id === tok.id ? dmg : Math.round(dmg * fall(d) / kc);
+          if (amount > 0) list.push({ id: e.id, amount, type: 'explosao' });
+        }
+        D.hurt(room, sid, list, p);
+      }
+    }
+    emote(room, client, tok, `🍳 pôs ${names.join(' + ')} na panela… 💥 BUM! Isso não era comida.`);
+    return dmg;
+  }
 
   function nearestStation(sc, tok, maxD = 2.6) {
     let best = null, bd = maxD;
@@ -528,8 +572,12 @@ export function register(api) {
     }
     if (!list.length) throw new Error('Escolha os ingredientes');
     if (units > 5) throw new Error('No máximo 5 ingredientes por vez');
-    const out = cook(recipesOf(room), list);
+    const out = cook(recipesOf(room), list, { boom: cookCfg(room).boom });
     for (const { item, qty } of list) I().take(client, room, c, item.id, qty);
+    if (out.boom) {
+      const dmg = kitchenBoom(client, room, msg.sceneId, sc, tok, st, list.map(x => x.item.name), list.map(x => x.item.icon || '📦'));
+      return { ok: true, boom: true, failed: true, quality: 1, damage: dmg, result: out.result, recipe: null };
+    }
     let placedIn = 'mochila';
     try { I().put(client, room, c, { ...out.result, qty: out.result.qty || 1 }); }
     catch {

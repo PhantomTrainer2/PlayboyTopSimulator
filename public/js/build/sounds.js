@@ -172,6 +172,20 @@ def('fuse-insert', 1.0, 0.65, (k, r) => { k.click(0.01, 2600, 0.5, 6); k.click(0
 def('fuse-remove', 0.6, 0.6, (k, r) => { k.click(0.01, 1900, 0.5, 5, 0.03); k.click(0.12, 2800, 0.35, 6); });
 def('power-down', 1.0, 0.5, (k, r) => { const g = k.env(0.01, 0.01, 0.2, 0.7); const o = k.osc('sawtooth', 240, 0.01, 0.8, k.filt('lowpass', 900, 1, g)); o.frequency.exponentialRampToValueAtTime(40, 0.75); k.click(0.01, 1800, 0.4, 4); });
 
+// V8 (2.4g): batida forte na porta/janela — UMA pancada grave (o cliente toca 3 em sequência, cada uma com variação própria)
+def('knock-wood', 0.9, 1.0, (k, r) => { k.thud(0.01, 105 + r() * 25, 38, 1.0, 0.34); k.thud(0.012, 190, 70, 0.55, 0.12); k.click(0.012, 700, 0.55, 2, 0.05); const g = k.env(0.015, 0.004, 0.25, 0.28); k.noise(0.015, 0.3, k.filt('lowpass', 260, 1, g)); k.rattle(0.05, 0.12, 4, 1400, 0.05); });
+def('knock-metal', 1.4, 1.0, (k, r) => { k.thud(0.01, 90 + r() * 20, 32, 1.0, 0.3); k.metal(0.012, 150 + r() * 40, 0.4, 1.1); k.metal(0.014, 340, 0.16, 0.6); k.click(0.012, 1800, 0.5, 4, 0.03); k.rattle(0.06, 0.25, 6, 3000, 0.06); });
+def('knock-glass', 1.0, 0.85, (k, r) => { k.thud(0.01, 140, 60, 0.7, 0.2); k.bell(0.012, [2100 + r() * 300, 3300, 4700, 6400], [0.07, 0.05, 0.035, 0.025], 0.55); k.click(0.012, 3500, 0.35, 6, 0.02); k.rattle(0.03, 0.3, 8, 5200, 0.04); });
+// V8 (2.4e): panela explodindo (estrondo grave + clangor de metal + chiado)
+def('kitchen-boom', 2.2, 1.0, (k, r) => {
+  k.thud(0.01, 150, 30, 1.0, 0.5); k.thud(0.02, 90, 28, 0.9, 0.7);
+  const g = k.env(0.01, 0.01, 0.6, 0.7); k.noise(0.01, 0.8, k.filt('lowpass', 1400, 0.7, g));
+  k.metal(0.05, 420 + r() * 60, 0.35, 1.2); k.metal(0.12, 640, 0.22, 0.9);
+  k.rattle(0.15, 1.0, 14, 2200, 0.1);
+  const gh = k.env(0.3, 0.1, 0.12, 1.2, 0.3); k.noise(0.3, 1.5, k.filt('highpass', 4200, 0.7, gh));
+  k.thud(1.0, 180, 80, 0.35, 0.12); k.thud(1.2, 210, 90, 0.25, 0.1); // panela e talheres caindo no chão
+}, 2);
+
 /** Motor a diesel: fundamental + harmônicos com pulsação de explosão (rate = rotação). */
 function engineTone(k, t, dur, { f = 28, amp = 0.4, rate = 14, a = 0.3, d = 0.3, hold = null, f1 = null } = {}) {
   const g = k.env(t, a, amp, d, hold ?? Math.max(0, dur - a - d));

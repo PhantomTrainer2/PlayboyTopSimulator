@@ -1,0 +1,100 @@
+Pedidos numerados do "CLAUDE V5 - UPDATE.txt" (rodada V8, iniciada 2026-12-01).
+Fonte original: CLAUDE V5 - UPDATE.txt na raiz. Status de cada item: tools/qa/v8/status.md.
+O Adendo Visual (A*) é executado dentro da fase correspondente (coluna "fase").
+Testes desta rodada usam o prefixo x5_ (tools/qa/tests/x5_*.mjs); "v8w2_" é de uma rodada antiga.
+
+ID     fase  pedido
+A1     4     Presets de rosto: reduzir deformações 65-75%, clamp largura/altura do crânio 0.76-0.94, orelhas/cabelo/pescoço seguem a maxila, sem emenda pescoço-ombro
+A2a    4     Sprite perfil esquerdo sem olho: espelhar olho/íris/sobrancelha/cílios nos dois perfis
+A2b    4     Glúteos pontudos no perfil e 3/4: curva Bézier contínua
+A2c    1     Anel de seleção amarelo: fino, discreto, semitransparente (ou só ao selecionar/hover), priorizar sombra de contato
+A3a    7     Árvores do Japão feudal: reutilizar gerador folhudo da vila/praça (sakura, momiji, pinheiro japonês), troncos inclinados
+A3b    7     Terreno do Japão feudal: sem meias-esferas verdes nem fosso branco; relevo orgânico, ishigaki, fosso/lago com água reflexiva
+A4.1   3     Vegetação em 4 camadas com ruído (rasteira, média em tufos 3-5, alta/susuki/trigo/juncos/taboas, samambaias/arbustos/urzes), edge blending em paredes/estradas/rios
+A4.2   3     Campos de flores por zonas cromáticas (painterly clumping), 5 arquétipos geométricos (cálice, espiga, buquê/hortênsia, japonesas: higanbana/nanohana/íris/lótus, miúdas)
+A4.3   3     Shader: gradiente vertical + AO na raiz, translucidez solar, ondas de vento no mundo com peso quadrático, wind sheen, trample uTramplePositions[16], partículas (pólen/sementes, pétalas/momiji)
+A4.4   3     Performance: ~10-14 draw calls para toda a flora, máscaras (estradas, interiores, água), densidade Médio/Alto/Ultra, fade por distância
+A5     7     Cyberpunk: bloom muito menor/threshold maior; janelas 70% escuras + 30% branco frio/âmbar/ciano/magenta; chão com avenidas molhadas, faixas, calçadas, veículos, favelas
+A6a    5     Vila medieval: grade branca desligada fora de construção/combate; rio vira riacho sinuoso com margens; casas mais próximas, cercas, hortas, adereços
+A6b    6     Cidade moderna: pátios dos galpões com vagas, carros, canteiros; alturas 2-12 andares; faixas e semáforos nos cruzamentos
+
+1.1a   1     Fichas legíveis (D&D 5e Tipo/Alinhamento/ND/CA/barras e demais): paleta alto contraste
+1.1b   1     Editor de cores de todas as fichas + presets (Pergaminho, Grimório, Obsidiana&Ouro, Cyberpunk Neon, Alto Contraste) + restaurar + persistência
+1.1c   1     Mestre trava/libera edição da ficha por jogador; jogadores não mexem em condições
+1.2a   1     Sidebar (mestre e player) não trava após trocar de cena/cliques rápidos (debounce, reset)
+1.2b   1     Menu do botão direito só por clique (sem hover), fecha com clique fora/ESC
+1.2c   1     Seletor de camadas: Jogo (zonas de voz/acústicas sem raycast) / Áudio & Voz 3D / Cenário-Construção
+1.2d   1     Lista de tokens: jogador só os seus; mestre só os da cena (filtro "todos da campanha")
+1.3a   1     Player não cria personagens 2D pelo botão direito
+1.3b   1     Sem compra de armas/equipamentos na criação de personagem
+1.3c   1     Tecla 3 não deixa jogador possuir NPC/token alheio
+1.3d   1     Sem venda forçada: aceite do mestre (NPC) ou do destinatário
+1.3e   1     Economia + inventário unificados, sem dessincronia/duplicação
+1.4a   1     Binds padrão: câmeras 1-4, habilidades Q E Z X C V, animal R, F/Espaço/Espaço+Ctrl/Shift
+1.4b   1     Rebind com validação: sem duplicados, sem teclas reservadas, sem atalhos do navegador; alerta obriga a escolher outra
+1.5a   1     Áudio/microfone: um AudioContext estável, captura com EC/NS/AGC sem loop, compressor master, disconnect/resume corretos, cache de IR
+1.5b   1     Música da cidade moderna posicional (raio curto, 0 fora)
+1.5c   1     Oclusão: lowpass dentro ~20k / fora fechado ~550-800 Hz + volume baixo / aberto 6k-18k com rampa suave
+1.6a   1     Câmera rodando até Alt+Tab (sair de veículo, blur): zerar estados e listeners
+1.6b   1     3ª pessoa: pitch livre; cabeça segue o olhar e tronco gira após ~65°
+1.6c   1     Examinar em 3D centralizado por Box3
+1.6d   1     Paredes/chãos sumindo: bounds, DoubleSide, z-fighting, cutaway nunca oculta o andar do token
+1.6e   1     Sentado arrastado: libera assento, Y do piso, colisão, anim idle/drag
+1.6f   1     Laser do elefante de guerra pré-histórico: TTL + remove + dispose
+1.6g   1     Placas de supermercado/lojas dentro do prédio
+1.6h   1     Bancos da cidade moderna virados para calçada/rua/praça
+
+2.1a   2     Checar distância antes dos dados ("Longe demais...")
+2.1b   2     Sem ataques infinitos no modo ação durante o combate (economia de turno)
+2.1c   2     Toggle do mestre para Modo de Ação Livre; acerto automático + dano
+2.1d   2     Condição "Caído" bloqueia ações como "Morto" (mas vivo)
+2.1e   2     Stamina (Con/Vigor): corrida (Shift e arrasto), velocidade menor com stamina baixa, exaustão 5 s ofegante, escalar+atacar drena, toggles do mestre (tokens sim, monstros não)
+2.1f   2     Flip no ar (Pulo+Ctrl): congela, teste de Acrobacia, flip ou queda com 2 de dano
+2.1g   2     Ataques de animais (R): coice, patada, mordida etc. com animação e som
+2.1h   2     Conversa sentada: cabeça vira para o interlocutor
+2.2a   2     Cadáveres: só Lootear, Examinar, Carregar/Arrastar, Decapitar/Mutilar
+2.2b   2     Carregar cadáver sem teste; velocidade pela Força
+2.2c   2     Cadáver sem colisão rígida: pisar por cima, veículo passa como lombada
+2.3a   2     Veículos não atravessam prédios; dano à estrutura e ao veículo; postes/cercas quebram e caem
+2.3b   2     Atropelamento com ragdoll + slider do mestre do multiplicador
+2.3c   2     Explosão de veículo: sair desvincula; dano só no raio no instante
+2.3d   2     Subir/pular sobre carros (colliders capô/teto/porta-malas)
+2.3e   2     Caminhão de bombeiros: mangueira com mira livre TPS; jato derruba tokens; molha ambiente (poças, fachadas escuras)
+2.4a   2     Containers ocos com tampa articulada e conteúdo 3D (baús, caixões, sarcófagos; seletor do mestre); latas de lixo com tampa; sacolas de lixo portáteis
+2.4b   2     Item no chão com modelo 3D real; pilha/sacola só ao acumular
+2.4c   2     Drag-and-drop de itens no cenário: chave→porta (consome), madeira→porta/janela barricada no lado do personagem (consome), fusível→gerador, controle remoto→ar-condicionado (não consome)
+2.4d   2     Vasos que vazam: cacos 3D, canos visíveis, conserto com ferramenta + perícia; mestre conserta direto
+2.4e   2     Cozinhar não comestível: explosão cômica (partículas, som, fuligem, dano configurável)
+2.4f   2     Lago com profundidade real (terreno escavado, nadar, submergir, boiar, respingos)
+2.4g   2     Olho mágico (fisheye, reflexo, vinheta) e batidas fortes em portas/janelas (mestre e monstros)
+
+3.1a   3     Anel de cenário distante (montanhas/skyline) fundido com neblina
+3.1b   3     Skybox viva: nuvens em camadas, sol/lua/estrelas, painel 1 clique (hora, nuvens, cor do céu, clima)
+3.2    3     Editor unificado de névoa de guerra: sliders + números, cor, densidade, raio global e por token, 3 estilos (tático, névoa volumétrica, desfoque DoF)
+3.3a   3     Luz: direcional 35-45°, PCFSoft 2048/4096, bias -0.0005, hemisfério #7da2cc/#4a3f35, FogExp2 por bioma, sombras em tudo
+3.3b   3     Grade inteligente: 0.05 fora de construção/combate, nítida sob cursor/token selecionado
+3.3c   3     Chão PBR com relevo, non-tiling, meio-fio, dirt gradient 0,4 m, splatting sem linhas retas
+3.4    3     Vegetação ultra-densa (ver A4) + hera nas paredes + árvores orgânicas padronizadas em todos os biomas
+
+4.1a   4     Sem cortes de personagens/monstros/armas nos 8 ângulos (bounding box/canvas)
+4.1b   4     Centauro refeito (corpo equino, 4 pernas articuladas, cauda) nos 8 ângulos
+4.1c   4     Proporções 5.5 cabeças, rosto, curvas (V masculino, ampulheta feminina), mãos, botas
+4.1d   4     Cel-shading 3 tons + contorno hierárquico + sombra de contato
+4.2    4     Guerras Futuristas: Vanguarda do Bastion (cores de Ordem, armas), Enxame Quitinoso, Legião do Sepulcro, Horda da Sucata, Renegados do Abismo (2D + estátuas 3D)
+
+5.1a   5     Masmorras: tetos altos com colisão (anti-burla), puzzles mais profundos
+5.1b   5     Construtor de puzzles do mestre
+5.1c   5     Masmorra modular + 4 zonas (guarda, celas, interrogatório/alquimia, cripta/poço) + atmosfera densa
+5.2a   5     Taverna medieval completa (exterior, bar, lareira, mesas, mezanino, quartos, luzes)
+5.2b   5     Torre medieval redonda real
+5.2c   5     Vendinhas medievais cheias
+5.3a   5     Vilas medievais: relevo, colina, riacho com ponte de pedra, praça 25x25 com poço, estradas, zoneamento, 3 arquétipos de casa, vida e atmosfera
+5.3b   5     Cidade medieval monumental: 3 níveis, 5 distritos, água e detalhes, presets diurno/noturno
+
+6.1    6     Padrão urbano: platibanda, HVAC, caixas d'água, janelas recuadas, marquises; 3 camadas PBR; placas de rua, mobiliário urbano
+6.2    6     18 estabelecimentos (hospital ... garagem cyberpunk), escola sem armas
+
+7      7     6 mapas do Japão (pagodes, Torre de Tóquio treliçada, vegetação; feudal primavera/outono, onsen, neblina, inverno, Tóquio, cyberpunk)
+
+8.1    8     Mundo-fortaleza gótico futurista em guerra
+8.2    8     3 mapas de terror (psicológico, vila assombrada, cidade fantasma) + olho mágico e batidas

@@ -1,0 +1,48 @@
+// V8 F (3.2) — aparência: capturas dos 3 estilos e de 2 cores da névoa, de cima (visão do jogador), com raio de 9 m.
+import { mainEval, joinAsGM, joinAsPlayer } from '../lib.mjs';
+export default async ({ page, browser, base, outDir, msgs }) => {
+  globalThis.__outDir = outDir;
+  const roomId = await joinAsGM(page, base);
+  const out = {}, checks = [];
+  const ck = (n, ok, d) => { checks.push({ n, ok: !!ok, d }); };
+  const P = await joinAsPlayer(browser, base, roomId, 'Espiã', msgs);
+  const ev = async (pg, code, t) => { const r = await mainEval(pg, code, t); if (!r.ok) throw new Error(r.e); return r.r; };
+  const PRE = `const app = window.vtt, st = app.store, s = app.socket; const wait = ms => new Promise(r => setTimeout(r, ms));`;
+  const gm = (code, t) => ev(page, PRE + code, t);
+  const pl = (code, t) => ev(P.page, PRE + code, t);
+  out.setup = await gm(`
+    const { createEntity } = await import('/js/shared/entities.js');
+    const pid = Object.values(st.state.users).find(u => u.role === 'player').id;
+    const list = [];
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if ((i + j) % 2 === 0 && (i || j)) list.push(createEntity('prop', { name: 'C' + i + j, primitive: (i + j) % 4 ? 'crate' : 'barrel', position: [i * 4.5, 0, j * 4.5] }));
+    list.push(createEntity('wall', { name: 'W1', a: [-16, 6], b: [16, 6], height: 3, thickness: 0.3, material: 'brick' }));
+    list.push(createEntity('token', { name: 'Espiã', position: [0, 0, 0], ownerIds: [pid], vision: { enabled: true, range: 9, mode: 'normal' } }));
+    await st.createEntities(list);
+    await wait(3500);
+    await st.updateScene(st.viewSceneId, { 'vision.globalRange': 9 });
+    return 1;`);
+  await P.page.waitForTimeout(9000);
+  await pl(`for (let i = 0; i < 40 && !app.engine.postfx.fowBlurPass?._ready; i++) await wait(500);
+    app.cameras.setMode('orbit'); const c = app.cameras.controls; c.target.set(0, 0, 3); app.engine.camera.position.set(0, 26, 19); c.update(); await wait(1500); return 1;`, 40000);
+  const style = async id => { await gm(`await st.updateScene(st.viewSceneId, { 'vision.style': '${id}' }); await wait(1200); return 1;`); await P.page.waitForTimeout(1200); };
+  await P.page.screenshot({ path: `${outDir}/x5f-look-tatico.png` });
+  await style('volumetric');
+  await P.page.screenshot({ path: `${outDir}/x5f-look-volum1.png` });
+  await P.page.waitForTimeout(1800);
+  await P.page.screenshot({ path: `${outDir}/x5f-look-volum2.png` });
+  await style('blur');
+  await P.page.screenshot({ path: `${outDir}/x5f-look-desfoque.png` });
+  await style('tactical');
+  await gm(`await st.updateScene(st.viewSceneId, { 'vision.color': '#0a1230' }); await wait(1200); return 1;`);
+  await P.page.waitForTimeout(800);
+  await P.page.screenshot({ path: `${outDir}/x5f-look-azul.png` });
+  await gm(`await st.updateScene(st.viewSceneId, { 'vision.color': '#3b2a14', 'vision.exploredBrightness': 0.6 }); await wait(1200); return 1;`);
+  await P.page.waitForTimeout(800);
+  await P.page.screenshot({ path: `${outDir}/x5f-look-sepia.png` });
+  await style('volumetric');
+  await gm(`await st.updateScene(st.viewSceneId, { 'vision.color': '#8d96a0', 'vision.edge': 3 }); await wait(1200); return 1;`);
+  await P.page.waitForTimeout(800);
+  await P.page.screenshot({ path: `${outDir}/x5f-look-volum-cinza.png` });
+  const pass = true;
+  return { pass, checks, out, msgs: msgs.slice(0, 20) };
+};

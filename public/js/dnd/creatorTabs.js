@@ -367,7 +367,8 @@ export function createDnd(ctx) {
     const out = { rule: rule() };
     // raça: só quando mudou (ou a ficha ainda não tem); sem a chave `race` a ficha mantém a raça e os bônus atuais
     if (D.race?.id && (D.touchedRace || !prev?.race)) out.race = { id: D.race.id, sub: D.race.sub, chosen: chosen() };
-    if (D.touchedEquip) out.equip = { armor: D.equip.armor, shield: D.equip.shield, helmet: D.equip.helmet, weapons: [...D.equip.weapons], items: clone(D.equip.items), pay: !!D.equip.pay };
+    // V8 (1.3b): jogador nunca grava equipamento escolhido na criação
+    if (D.touchedEquip && st.isGM) out.equip = { armor: D.equip.armor, shield: D.equip.shield, helmet: D.equip.helmet, weapons: [...D.equip.weapons], items: clone(D.equip.items), pay: !!D.equip.pay };
     return out;
   }
   /** Campos extras do token novo (visão no escuro da raça; mestre sem ficha: raça/equipamento para o servidor). */

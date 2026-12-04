@@ -447,7 +447,15 @@ export function register(api) {
         st.hitCd.set(h.id, now);
         const amount = Math.round(h.v * 1.5);
         if (amount > 0) { list.push({ id: h.id, amount, type: 'contundente', by: h.car }); stats.hits++; }
-        const car = st.cars.find(c => c.id === h.car); if (car) { car.v = 0; car.stunT = 2; }
+        const car = st.cars.find(c => c.id === h.car);
+        // V8 (2.3b): o mesmo arremesso (ragdoll) dos veículos dos jogadores (settings.vehicles.throwMul); quem simula é o mestre
+        // (anfitrião) — sem mestre online só há o dano, como antes
+        try {
+          const tk = st.sc.entities[h.id];
+          const host = [...room.clients].find(c => c.user && c.cid === room.hostCid);
+          if (car && tk && host && amount > 0 && tk.pose !== 'dead' && !tk.vehicleId) api.runoverThrow?.(room, st.sid, tk, { dx: Math.sin(car.yaw), dz: Math.cos(car.yaw), impact: h.v, uid: host.user.id, from: [car.x, tk.position[1], car.z], vid: h.car });
+        } catch (err) { console.warn('[tráfego] arremesso', err.message); }
+        if (car) { car.v = 0; car.stunT = 2; }
       }
       if (list.length) hurt(room, st.sid, st.sc, list, null);
     }

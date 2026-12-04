@@ -178,11 +178,25 @@ export function groundOf(e) {
   const level = e?.position?.[1] ?? 0;
   return level < 1 ? GROUND_Y : level;
 }
+/**
+ * V8 (C3): assinatura da geometria da água (posição, forma, profundidade, margem, ruído do fundo). O leito foi ESCAVADO no
+ * terreno de verdade (water/carve.js grava `carved: { sig, tid }`); se o mestre mexer na água depois sem escavar de novo, a
+ * assinatura deixa de bater e a água volta ao modo antigo (chão recortado + bacia virtual) — mapas antigos ficam iguais.
+ */
+export function carveSig(e) {
+  return JSON.stringify([e?.position, e?.rotation, e?.size, e?.depth, e?.shore, e?.round, e?.coast, e?.path, e?.width, e?.waterKind, e?.clarity]);
+}
+/** O leito desta água foi escavado no terreno (e continua valendo)? Então o terreno real É o fundo: sem recorte nem bacia virtual. */
+export function isCarved(e) {
+  const c = e?.carved;
+  return !!c && typeof c === 'object' && c.sig === carveSig(e) && !!e.position && !e.infinite && waterShape(e) !== 'ocean';
+}
 /** Profundidade (m) da água (do nível até o fundo). */
 export const depthOf = e => Math.max(0, Number(e?.depth) || 0);
 /** O chão em volta é recortado sob esta água (bacia real, peixes e itens visíveis de cima pela água transparente)? */
 export function holeOn(e) {
   if (!e?.position || e.infinite || e.hidden || e.hole === false || waterShape(e) === 'ocean') return false;
+  if (isCarved(e)) return false; // V8 (C3): leito escavado no terreno de verdade — nada a recortar
   // água antiga elevada (≥ 1 m, sem "chão em volta"): piscina de cobertura/andar — o chão lá embaixo não é dela
   const gy = e.groundY;
   if ((gy === null || gy === undefined || gy === '') && e.position[1] >= 1) return false;
@@ -775,10 +789,11 @@ export class WaterBasin {
     const shape = waterShape(e);
     const depth = Math.max(0, Number(e.depth) || 0);
     const look = bedLook(e);
-    const key = JSON.stringify([shape, depth, look.kind, e.floorColor, e.shore, e.size, e.path, e.width, e.round, e.coast, e.island, shape === 'ocean' ? null : e.position, shape === 'ocean' ? null : e.rotation, e.clarity, e.groundY, e.fish, e.hole]);
+    const key = JSON.stringify([shape, depth, look.kind, e.floorColor, e.shore, e.size, e.path, e.width, e.round, e.coast, e.island, shape === 'ocean' ? null : e.position, shape === 'ocean' ? null : e.rotation, e.clarity, e.groundY, e.fish, e.hole, isCarved(e)]);
     this.e = e;
     this.levelU.value = e.position[1];
-    this.hole = holeOn(e);
+    this.carved = isCarved(e); // V8 (C3): o terreno escavado é o fundo — só decoração e peixes
+    this.hole = holeOn(e) || this.carved;
     if (key === this.key) return;
     this.key = key;
     this._clear();
@@ -787,6 +802,11 @@ export class WaterBasin {
     const active = depth > 0.05 && e.position[1] - depth < groundOf(e) - 0.1;
     this.active = active;
     if (!active) return;
+    if (this.carved) { // V8 (C3): sem fundo/paredes/casca virtuais: a malha do terreno escavado forma o leito
+      this._decorate(e, look); this._buildFish(e, look);
+      this._warm();
+      return;
+    }
     const F = frameOf(e);
     const floorMat = surfaceMat(look.tex, look.tint, this.levelU, look.scale);
     const wallMat = surfaceMat(look.wall, look.wallTint, this.levelU, look.scale);

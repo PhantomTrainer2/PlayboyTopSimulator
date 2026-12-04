@@ -36,7 +36,7 @@ export function renderActorsPanel(app, el) {
         const typeLabel = sys?.actorTypes?.[a.type]?.label || a.type;
         const row = h('div.actor-row', { draggable: true },
           a.img ? h('img.actor-img', { src: a.img, alt: '' }) : h('div.actor-img.ph', (a.name || '?')[0]),
-          h('div.actor-main', h('div.actor-name', a.name), h('div.actor-sub', `${typeLabel}${owners ? ' · ' + owners : ''}${a.visibility === 'public' ? ' · 👁️' : st.isGM ? ' · 🔒' : ''}`)),
+          h('div.actor-main', h('div.actor-name', a.name), h('div.actor-sub', `${typeLabel}${owners ? ' · ' + owners : ''}${a.visibility === 'public' ? ' · 👁️' : st.isGM ? ' · 🔒' : ''}${a.sheetLocked ? ' · ✋ edição travada' : ''}`)),
         );
         row.addEventListener('click', () => app.openSheet(a.id));
         row.addEventListener('dragstart', ev => { ev.dataTransfer.setData('application/x-vtt-actor', a.id); ev.dataTransfer.effectAllowed = 'copy'; });
@@ -59,6 +59,8 @@ function actorMenu(app, a, x, y) {
     can && !st.isSpectator ? { icon: '♟️', label: 'Criar token no centro da câmera', action: () => app.spawnActorToken(a.id, app.cameras.target.toArray()) } : null,
     st.isGM ? { icon: '📑', label: 'Duplicar', action: () => app.socket.request('actor.create', { actor: { ...deepClone(a), name: a.name + ' (cópia)', id: undefined } }) } : null,
     st.isGM ? { icon: '🔑', label: 'Permissões…', action: () => permissionsDialog(app, a) } : null,
+    // V8 (1.1c): o mestre trava/libera a edição da ficha pelo dono (o servidor recusa as alterações enquanto travada)
+    st.isGM ? { icon: a.sheetLocked ? '🔓' : '🔒', label: a.sheetLocked ? 'Liberar edição da ficha' : 'Travar edição da ficha', action: () => st.updateActor(a.id, { sheetLocked: !a.sheetLocked }).catch(e => app.toast(e.message, 'error')) } : null,
     can ? '-' : null,
     can ? { icon: '🗑', label: 'Excluir', danger: true, action: async () => { if (await confirm('Excluir ficha?', a.name)) app.socket.request('actor.delete', { id: a.id }); } } : null,
   ]);

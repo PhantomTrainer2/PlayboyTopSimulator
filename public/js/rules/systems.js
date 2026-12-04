@@ -20,6 +20,7 @@ const SYSTEM_MAP = {
     lockpick: ['skill:prestidigitacao|Ferramentas de ladrão (Prestidigitação)', 'attr:des'],
     throw: ['f:1d20 + @mod.des + @proficiencia|Arremesso (Destreza)', 'attr:des'], grapple: ['skill:atletismo', 'attr:for'],
     fortitude: ['save:con|Salvaguarda de Constituição', 'attr:con'],
+    repair: ['skill:prestidigitacao|Ferramentas (Destreza)', 'skill:atletismo', 'attr:des|Destreza (ferramentas)'], // V8 (2.4d)
   },
   tormenta20: {
     athletics: ['skill:atletismo', 'attr:FOR'], acrobatics: ['skill:acrobacia', 'attr:DES'], stealth: ['skill:furtividade', 'attr:DES'],
@@ -29,6 +30,7 @@ const SYSTEM_MAP = {
     climb: ['skill:atletismo', 'attr:FOR'], jump: ['skill:atletismo', 'attr:FOR'], swim: ['skill:atletismo', 'attr:FOR'],
     lockpick: ['skill:ladinagem', 'attr:DES'], throw: ['skill:pontaria', 'attr:DES'], grapple: ['skill:luta', 'attr:FOR'],
     fortitude: ['skill:fortitude', 'attr:CON'],
+    repair: ['skill:oficio|Ofício', 'skill:ladinagem', 'attr:INT|Inteligência (consertar)'], // V8 (2.4d)
   },
   'ordem-paranormal': {
     athletics: ['skill:atletismo', 'attr:FOR'], acrobatics: ['skill:acrobacia', 'attr:AGI'], stealth: ['skill:furtividade', 'attr:AGI'],
@@ -38,6 +40,7 @@ const SYSTEM_MAP = {
     climb: ['skill:atletismo', 'attr:FOR'], jump: ['skill:atletismo', 'attr:FOR'], swim: ['skill:atletismo', 'attr:FOR'],
     lockpick: ['skill:crime', 'attr:AGI'], throw: ['skill:pontaria', 'attr:AGI'], grapple: ['skill:luta', 'attr:FOR'],
     fortitude: ['skill:fortitude', 'attr:VIG'],
+    repair: ['skill:tecnologia|Tecnologia', 'skill:crime', 'attr:INT|Intelecto (consertar)'], // V8 (2.4d)
   },
   coc7: {
     athletics: ['attr:FOR'], acrobatics: ['skill:esquivar', 'attr:DES'], stealth: ['skill:furtividade', 'attr:DES'],
@@ -47,6 +50,7 @@ const SYSTEM_MAP = {
     intimidation: ['skill:intimidacao', 'attr:POD'], climb: ['skill:escalar', 'attr:FOR'], jump: ['skill:saltar', 'attr:DES'],
     swim: ['skill:natacao', 'attr:CON'], lockpick: ['skill:chaveiro', 'attr:DES'], throw: ['skill:arremessar', 'attr:DES'],
     grapple: ['skill:lutar_briga', 'attr:FOR'], fortitude: ['attr:CON'],
+    repair: ['skill:reparos_mecanicos|Reparos mecânicos', 'skill:mecanica|Mecânica', 'skill:chaveiro', 'attr:DES|Destreza (consertar)'], // V8 (2.4d)
   },
   generic: {
     athletics: ['attr:FOR|Força (atletismo)'], acrobatics: ['attr:DES|Destreza (acrobacia)'], stealth: ['attr:DES|Destreza (furtividade)'],
@@ -56,6 +60,7 @@ const SYSTEM_MAP = {
     climb: ['attr:FOR|Força (escalar)'], jump: ['attr:FOR|Força (saltar)'], swim: ['attr:FOR|Força (nadar)'],
     lockpick: ['attr:DES|Destreza (fechaduras)'], throw: ['attr:DES|Destreza (arremesso)'], grapple: ['attr:FOR|Força (agarrar)'],
     fortitude: ['attr:CON|Constituição (resistência)'],
+    repair: ['attr:DES|Destreza (consertar)'], // V8 (2.4d)
   },
 };
 
@@ -77,6 +82,7 @@ const HEUR = {
   lockpick: [['chaveiro', 'ladinagem', 'crime', 'abrir_fechaduras', 'lockpicking', 'prestidigitacao'], DEX],
   throw: [['arremessar', 'arremesso', 'pontaria', 'throw', 'atletismo'], DEX], grapple: [['luta', 'lutar_briga', 'briga', 'atletismo', 'grapple'], STR],
   fortitude: [['fortitude', 'resistencia', 'vigor', 'fortitude_save'], CON],
+  repair: [['reparos_mecanicos', 'mecanica', 'reparo', 'reparos', 'oficio', 'tecnologia', 'ferramentas', 'engenharia', 'repair', 'consertar', 'ladinagem'], DEX], // V8 (2.4d)
 };
 
 export const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\(.*?\)/g, '').trim().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');

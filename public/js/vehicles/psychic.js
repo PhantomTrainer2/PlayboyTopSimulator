@@ -154,7 +154,7 @@ export function psychicElephant(p = {}) {
 export function installLasers(app, mgr) {
   const st = app.store;
   const K = app.keys;
-  K.register('veh.fire', { label: 'Disparar laser (elefante psíquico)', keys: ['KeyR'], group: 'Veículos e montarias' });
+  K.register('veh.fire', { label: 'Disparar laser (elefante psíquico) / ataque da montaria', group: 'Veículos e montarias' }); // V8 (1.4a): alias de animal.attack (R)
   const beamGeo = geo('psy-beam', () => { const g = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true); g.translate(0, 0.5, 0); g.rotateX(PI / 2); return g; });
   const pool = [];
   const live = [];
@@ -178,7 +178,7 @@ export function installLasers(app, mgr) {
         _d.subVectors(to, from);
         const len = _d.length();
         m.quaternion.setFromUnitVectors(_z, _d.normalize());
-        live.push({ m, t: 0, len, w: core ? 0.035 : 0.11 });
+        live.push({ m, t0: performance.now(), t: 0, len, w: core ? 0.035 : 0.11, id: fx.id }); // V8 (1.6f): id → some junto com o veículo; t0 → TTL por relógio (não por dt)
       }
     }
     const view = mgr.app.scenes.view(fx.id);
@@ -186,12 +186,23 @@ export function installLasers(app, mgr) {
     mgr.audio.clip('laser', to, { volume: 0.9, ref: 6 });
     if (fx.from?.[0]) mgr.audio.clip('laser', fx.from[0], { volume: 0.7, ref: 6 });
     app.vfx.spawn('psychic', { position: [fx.to[0], fx.to[1] - 1.2, fx.to[2]], color, scale: 0.55 });
-    if (fx.hitKind !== 'token') app.vfx.spawn('scorch-decal', { position: fx.to, scale: 0.5 });
+    if (fx.hitKind === 'ground') app.vfx.spawn('scorch-decal', { position: fx.to, scale: 0.5 }); // V8 (1.6f): marca só no chão (antes nascia no ar)
   });
-  app.engine.onUpdate(dt => {
+  // V8 (1.6f): devolve feixes ao pool (aba oculta, janela sem foco, veículo removido) — nunca ficam visíveis parados
+  const releaseBeams = id => {
+    for (let i = live.length - 1; i >= 0; i--) {
+      if (id && live[i].id !== id) continue;
+      live[i].m.visible = false; pool.push(live[i].m); live.splice(i, 1);
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseBeams(); });
+  window.addEventListener('blur', () => releaseBeams());
+  app.scenes.on?.('entity.removed', e => releaseBeams(e?.id || e));
+  app.engine.onUpdate(() => {
+    const now = performance.now();
     for (let i = live.length - 1; i >= 0; i--) {
       const b = live[i];
-      b.t += dt;
+      b.t = (now - b.t0) / 1000;
       const k = b.t / 0.42;
       if (k >= 1) { b.m.visible = false; pool.push(b.m); live.splice(i, 1); continue; }
       const w = b.w * (k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85) * (1 + 0.25 * Math.sin(b.t * 70));
@@ -275,7 +286,7 @@ export function installLasers(app, mgr) {
     const me = mgr.myDriving();
     if (!me) return false;
     const h = app.scenes.view(me.vehicleId)?.content?.userData.veh;
-    if (!h?.meta.psychic) return false;
+    if (!h?.meta.psychic) return !!app.animalAttack?.(me.id, { mountId: me.vehicleId }); // V8 (1.4a): montaria comum → ataque de animal (Fase 2)
     ev?.stopImmediatePropagation?.();
     fire().catch(err => console.warn('[laser]', err));
     return true;

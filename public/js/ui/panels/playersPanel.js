@@ -1,6 +1,6 @@
 // Jogadores e voz: lista de usuários, papéis, convite, microfone P2P (WebRTC) e volumes.
 import { h, clear, contextMenu, confirm, modal } from '../dom.js';
-import { voiceFxRow, monitorButton, toggleMonitor } from '../../comms/voiceFxUI.js';
+import { voiceFxRow, monitorButton, toggleMonitor, micTipHint } from '../../comms/voiceFxUI.js';
 
 const ROUTE_LABEL = { p2p: '🟢 P2P', server: '🟠 servidor', connecting: '⏳' };
 const ROUTE_TITLE = { p2p: 'Voz direta entre os navegadores (P2P)', server: 'Voz chegando pelo relé do servidor (a conexão direta não fechou)', connecting: 'Conectando a voz…' };
@@ -101,7 +101,7 @@ export function renderVoiceSettings(app, voiceBox) {
   const vols = app.settings.volumes;
   const bus = (key, label) => h('label.form-row', h('span.form-label', label), h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: vols[key], oninput: e => { vols[key] = Number(e.target.value); app.audio.setVolumes(vols); app.saveSettings(); } }));
   voiceBox.append(h('div.form-section', '🎚️ Mixer (só para você)'), bus('master', 'Geral'), bus('music', 'Música'), bus('ambience', 'Ambiência'), bus('effects', 'Efeitos/3D'), bus('voice', 'Vozes'),
-    bus('fire', 'Fogo')); // V5 pacote A: volume do crepitar dos incêndios (sub-barramento "fire")
+    bus('fire', 'Fogo'), micTipHint()); // V5 pacote A: volume do crepitar dos incêndios (sub-barramento "fire")
   const others = Object.values(app.store.state?.users || {}).filter(u => u.online && !u.stream && u.id !== app.store.user?.id);
   for (const u of others) {
     voiceBox.append(h('label.form-row', h('span.form-label', '🗣️ ' + u.name),

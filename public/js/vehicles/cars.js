@@ -464,13 +464,19 @@ function carMeta(S, { dx, zRows, seatY, zFW, zRS: zRS0, gTop = null, steerAt = n
   // caçamba da picape: dá para ir sentado lá atrás (e a carga aparece no assoalho)
   const zF = S.L / 2, zR = -S.L / 2, zRS = zRS0 ?? -S.L / 2;
   let cargo = null;
-  const boxes = [[0, 0, hw * 0.98, S.L / 2 * 0.98, 0.15, S.roof]];
+  // V8 (2.3d): colisor ESCALONADO (antes uma caixa única na altura do teto): capô baixo, teto só sobre a cabine e tampa do porta-malas.
+  // Os topos ficam ~7 cm ABAIXO da superfície visível — quem está em cima (pés na malha) nunca "entra" na caixa e não é expulso
+  // (manager._follow ignora quem tem os pés a menos de 10 cm do topo). A pé: o pulo agarra capô/porta-malas (actions/movement.js ledgeTop).
+  const hwB = hw * 0.98, hoodTop = S.hood - 0.07, roofTop = S.roof - 0.08, deckTop = S.deck - 0.07;
+  const stairs = zBack => [[0, (zF + S.ws0) / 2, hwB, (zF - S.ws0) / 2, 0.15, hoodTop], [0, (S.ws0 + zBack) / 2, hwB, (S.ws0 - zBack) / 2, 0.15, roofTop]];
+  const boxes = stairs(zR);
+  if (!S.bed && S.rr0 - zR >= 0.3) { boxes.length = 0; boxes.push(...stairs(S.rr0), [0, (S.rr0 + zR) / 2, hwB, (S.rr0 - zR) / 2, 0.15, deckTop]); }
   if (S.bed) {
     const floorY = S.sill + 0.28, zb0 = zR + 0.12, zb1 = zRS - 0.16;
     cargo = { x0: -hw + 0.14, x1: hw - 0.14, z0: zb0, z1: zb1, y: floorY + 0.02, h: 0.9 };
     for (const [x, zz] of [[0.42, (zb0 + zb1) / 2 + 0.35], [-0.42, (zb0 + zb1) / 2 + 0.35], [0.42, (zb0 + zb1) / 2 - 0.45], [-0.42, (zb0 + zb1) / 2 - 0.45]]) seats.push({ pos: [x, floorY + 0.02, zz], pose: 'sit_floor', scale: 0.62, label: 'Caçamba', exit: [x > 0 ? hw + 0.7 : -hw - 0.7, 0, zz], cargoSeat: true });
     boxes.length = 0;
-    boxes.push([0, (zF + zRS) / 2, hw * 0.98, (zF - zRS) / 2, 0.15, S.roof], [hw - 0.03, (zRS + zR) / 2, 0.04, (zRS - zR) / 2, 0.15, S.belt], [-hw + 0.03, (zRS + zR) / 2, 0.04, (zRS - zR) / 2, 0.15, S.belt], [0, (zRS + zR) / 2, hw, (zRS - zR) / 2, 0.15, floorY], [0, zR + 0.03, hw, 0.04, 0.15, S.belt, 'closed']);
+    boxes.push(...stairs(zRS), [hw - 0.03, (zRS + zR) / 2, 0.04, (zRS - zR) / 2, 0.15, S.belt], [-hw + 0.03, (zRS + zR) / 2, 0.04, (zRS - zR) / 2, 0.15, S.belt], [0, (zRS + zR) / 2, hw, (zRS - zR) / 2, 0.15, floorY - 0.03], [0, zR + 0.03, hw, 0.04, 0.15, S.belt, 'closed']);
   }
   const big = S.kind === 'suv' || S.kind === 'pickup' || S.kind === 'van';
   const doorLabels = S.doors >= 4 ? ['porta do motorista', 'porta do carona', 'porta traseira esq.', S.slide ? 'porta lateral' : 'porta traseira dir.'] : ['porta do motorista', 'porta do carona'];

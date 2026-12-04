@@ -150,10 +150,8 @@ export function contextMenu(x, y, items) {
         sub.hidden = !open; caret.textContent = open ? '▾' : '▸'; btn.classList.toggle('open', open);
         placeInViewport(el, x, y);
       };
+      // V8 (1.2b): grupos abrem SÓ por clique explícito (antes abriam sozinhos ao passar o mouse)
       btn.addEventListener('click', ev => { ev.stopPropagation(); toggle(); });
-      let hov = null;
-      btn.addEventListener('pointerenter', () => { clearTimeout(hov); hov = setTimeout(() => { if (sub.hidden) toggle(true); }, 450); });
-      btn.addEventListener('pointerleave', () => clearTimeout(hov));
       groups.push(g);
       main.append(btn, sub);
       continue;
@@ -187,7 +185,9 @@ export function contextMenu(x, y, items) {
   placeInViewport(el, x, y);
   ctxMenu = el;
   setTimeout(() => window.addEventListener('pointerdown', onOutside, true), 0);
+  window.addEventListener('keydown', onCtxKey, true); // V8 (1.2b): ESC fecha o menu de qualquer lugar
 }
+function onCtxKey(e) { if (e.key === 'Escape' && ctxMenu) { e.stopPropagation(); e.preventDefault(); closeContextMenu(); } }
 function ensureCtxStyle() {
   if (document.getElementById('ctx-groups-css')) return;
   const s = document.createElement('style');
@@ -223,6 +223,7 @@ function onOutside(e) { if (ctxMenu && !ctxMenu.contains(e.target)) closeContext
 export function closeContextMenu() {
   if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; }
   window.removeEventListener('pointerdown', onOutside, true);
+  window.removeEventListener('keydown', onCtxKey, true);
 }
 
 // ---------------------------------------------------------------- diálogos

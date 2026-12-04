@@ -5,18 +5,11 @@
 // Veículos do pacote C (`veh:*`) não entram aqui: usam app.water.buoyancy().
 import * as THREE from 'three';
 import { waterTime } from '../engine/water.js';
+import { buoyClass } from './buoyModel.js';
 
-const FLOAT_PRIMS = new Set(['barrel', 'pack:barrel-wine', 'pack:keg', 'pack:crate-wood', 'pack:plastic-crate', 'pack:log', 'pack:hay-bale', 'pack:coffin']);
-const FLOAT_RE = /barril|barrel|caixote|crate|tronco|\blog\b|barco|boat|bote|canoa|canoe|jangada|raft|boia|buoy|pallet|palete|\bkeg\b|coffin|caix[aã]o|feno|hay/i;
-
-/** O objeto boia? (`float: false` desliga; `float: true` força) */
+/** O objeto boia? (float: false desliga; float: true força) — V8 (C3): a classificação é a do servidor (buoyModel.js: madeira/plástico/ar boiam, metal/pedra/itens afundam). */
 export function isFloatable(e) {
-  if (!e || e.kind !== 'prop') return false;
-  if (e.float === true) return true;
-  if (e.float === false) return false;
-  const prim = String(e.primitive || '');
-  if (prim.startsWith('veh:') || prim.startsWith('mount:')) return false;
-  return FLOAT_PRIMS.has(prim) || FLOAT_RE.test(`${prim} ${e.name || ''} ${e.modelName || ''}`);
+  return buoyClass(e) === 'float';
 }
 
 /** Objetos que AFUNDAM até o leito (pequenos, soltos no chão dentro de água funda): não estruturas. */
@@ -28,7 +21,7 @@ function isSinkable(e) {
   return !NO_SINK_RE.test(`${prim} ${e.name || ''}`);
 }
 
-export function installFloaters(app, world) {
+export function installFloaters(app, world, fx = null) {
   let list = [];       // { v, q, seed }
   let sinkers = [];    // props pequenos que descem até o fundo (visual)
   let acc = 9;
@@ -48,7 +41,7 @@ export function installFloaters(app, world) {
       const e = v.e;
       if (!v.content || !isFloatable(e)) continue;
       const q = world.query(e.position[0], e.position[2], e.position[1]);
-      if (!q || e.position[1] > q.info.level - 0.02) continue;
+      if (!q || e.position[1] > q.info.level + 0.15) continue; // V8 (C3): o servidor grava a base no nível calmo (boiando); antes só a base afundada
       if (!v._float) {
         // altura do objeto (uma vez, antes de mexer no root)
         v.root.updateMatrixWorld(true);
@@ -84,9 +77,63 @@ export function installFloaters(app, world) {
     sinkers = sk;
   }
 
+  // V8 (C3): entrada na água (respingo e anéis proporcionais ao tamanho e à velocidade de queda) e DESCIDA animada até o leito:
+  // o servidor grava a posição final (server/mods/buoy.js); aqui só o visual (raiz do prop), igual em todos os clientes.
+  const st = app.store;
+  const falls = new Map(); // view → { y, to, v, seed }
+  const wet = (x, y, z) => { const q = world.query(x, z, y); return q && q.info.bed > 0.25 && y <= q.info.level + 0.2 ? q : null; };
+  const sizeOf = v => { try { v.root.updateMatrixWorld(true); box.setFromObject(v.content || v.root); return box.isEmpty() ? 0.8 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z); } catch { return 0.8; } };
+  let splashN = 0, splashT = 0;
+  function enter(v, e, q, fromY) {
+    const cam = app.engine.camera.position;
+    if (cam.distanceToSquared(v.root.position) > 70 * 70) return;
+    const now = performance.now();
+    if (now - splashT > 1000) { splashT = now; splashN = 0; }
+    if (++splashN > 4) return;
+    const drop = Math.max(0, fromY - q.info.level), speed = Math.sqrt(2 * 9.8 * drop);
+    const k = Math.max(0.3, Math.min(1.8, (0.3 + sizeOf(v) * 0.55) * (1 + Math.min(1, speed / 6))));
+    const y = q.info.level + world.wave(q.e, e.position[0], e.position[2]).y;
+    fx?.splash(e.position[0], y, e.position[2], k, q.e);
+    app.audio?.playOneShot?.('step-water', { position: [e.position[0], y, e.position[2]], volume: Math.min(1, 0.4 + k * 0.4) });
+  }
+  // posição anterior dos props (o store só traz "before" nos tokens): guardada na vista quando entra e a cada mudança
+  app.scenes.on('entity.added', e => { if (e?.kind === 'prop' && Array.isArray(e.position)) { const v = app.scenes.view(e.id); if (v) v._bpos = e.position.slice(); } });
+  st.on('entity.created', (sid, e) => {
+    if (sid !== st.viewSceneId || e?.kind !== 'prop' || !Array.isArray(e.position)) return;
+    const v = app.scenes.view(e.id);
+    if (v) v._bpos = e.position.slice();
+    if (!v || buoyClass(e) === 'none') return;
+    const q = wet(e.position[0], e.position[1], e.position[2]);
+    if (q) enter(v, e, q, e.position[1]);
+  });
+  st.on('entity.updated', (sid, e, ch) => {
+    if (sid !== st.viewSceneId || e?.kind !== 'prop' || !ch || !('position' in ch)) return;
+    const v = app.scenes.view(e.id);
+    if (!v) return;
+    const before = { position: v._bpos || e.position };
+    v._bpos = e.position.slice();
+    const cls = buoyClass(e);
+    if (cls === 'none') return;
+    const q = wet(e.position[0], e.position[1], e.position[2]);
+    if (!q) return;
+    const dxz = Math.hypot(e.position[0] - before.position[0], e.position[2] - before.position[2]);
+    if (dxz > 0.05 && !wet(before.position[0], before.position[1], before.position[2])) enter(v, e, q, before.position[1]);
+    const dy = e.position[1] - before.position[1];
+    if (cls === 'sink' && dy < -0.3 && dxz < 0.05) falls.set(v, { y: Math.min(before.position[1], q.info.level - 0.02), to: e.position[1], v: 0.5, seed: (e.id.charCodeAt(e.id.length - 1) % 97) / 97 * 6.283 });
+  });
+
   app.frameHooks.push((dt) => {
     if ((acc += dt) > 1) { acc = 0; refresh(); }
     const it0 = app.interaction;
+    for (const [v, f] of falls) {
+      if (app.scenes.view(v.e.id) !== v || Math.abs(v.e.position[1] - f.to) > 0.05) { falls.delete(v); restore(v); continue; }
+      f.v = Math.min(2.4, f.v + 1.6 * dt); f.y = Math.max(f.to, f.y - f.v * dt);
+      v.root.position.y = f.y;
+      const left = Math.min(1, (f.y - f.to) / 1.5);
+      v.root.rotation.z = (v.e.rotation?.[2] || 0) + Math.sin(f.y * 3 + f.seed) * 0.2 * left;
+      v.root.rotation.x = (v.e.rotation?.[0] || 0) + Math.cos(f.y * 2.3 + f.seed) * 0.12 * left;
+      if (f.y <= f.to) { falls.delete(v); restore(v); }
+    }
     for (const v of sinkers) {
       const e = v.e;
       if (it0.gizmoTarget === e.id || (it0.drag?.ids && it0.drag.ids.includes(e.id))) continue;

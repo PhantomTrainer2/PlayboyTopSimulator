@@ -74,6 +74,22 @@ float vttGust(vec2 p, vec2 w, float gust) {
 }
 `;
 
+/**
+ * V8 (V1): ondas de vento VIAJANDO pelo mundo (grama/flores). Usa vttWN de WIND_GLSL (inclua depois dele).
+ * p = posição no mundo (xz), d = direção unitária do vento, ph = fase por instância (0..1).
+ * Devolve x = valor da onda 0..1 (rápida + rajada lenta), y = crista (0..1) — onde o "brilho do vento" aparece.
+ * sin(p·d·f1 − t·v) rápida (comprimento ~6,6 m) + rajada lenta (~33 m, com o ruído do mundo deformando a frente).
+ */
+export const WAVE_GLSL = /* glsl */`
+vec2 vttWaves(vec2 p, vec2 d, float ph) {
+  float a = dot(p, d);
+  float fastW = sin(a * 0.95 - uWindTime * 2.7 + dot(p, vec2(-d.y, d.x)) * 0.35 + ph * 0.6) * 0.5 + 0.5;
+  float slowW = sin(a * 0.19 - uWindTime * 0.72 + vttWN(p * 0.045) * 3.2) * 0.5 + 0.5;
+  float v = slowW * 0.6 + fastW * 0.4;
+  return vec2(v, smoothstep(0.6, 0.95, v) * smoothstep(0.35, 0.9, slowW));
+}
+`;
+
 const DEG = Math.PI / 180;
 const _v = new THREE.Vector2();
 

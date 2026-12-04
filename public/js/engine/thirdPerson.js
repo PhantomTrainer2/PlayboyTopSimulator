@@ -1,7 +1,7 @@
 // Interações em 3ª pessoa com o token que você controla (seguido pela câmera):
-// o objeto mais próximo à frente mostra "E — <ação>"; apertar E faz a ação padrão (abrir porta,
-// janela, baú, móvel, alavanca, sentar…) e SEGURAR E abre o menu completo daquele objeto
-// (todas as ações possíveis, inclusive as dos módulos). Escadas e veículos têm o próprio "E".
+// o objeto mais próximo à frente mostra "F — <ação>" (tecla Interagir, configurável); apertar F faz a ação padrão (abrir porta,
+// janela, baú, móvel, alavanca, sentar…) e SEGURAR F abre o menu completo daquele objeto
+// (todas as ações possíveis, inclusive as dos módulos). Escadas e veículos usam a mesma tecla.
 import * as THREE from 'three';
 import { h } from '../ui/dom.js';
 
@@ -96,7 +96,7 @@ export function install(app) {
       best = { e, label, score };
     }
     cur = best;
-    if (cur) { hint.textContent = `${app.keys?.label('interact') || 'E'} — ${cur.label}`; hint.style.display = ''; }
+    if (cur) { hint.textContent = `${app.keys?.label('interact') || 'F'} — ${cur.label}`; hint.style.display = ''; }
     else hint.style.display = 'none';
   });
 

@@ -71,12 +71,33 @@ export function install(app) {
   st.on('view.scene', fill);
   st.on('entity.created', (sid, e) => { if (sid === st.viewSceneId) cache.set(e.id, snap(e)); });
   const jitter = new Map();
+  // V8 (2.3a): poste/semáforo/cerca que tomba (wreck 'toppled'): anima a queda (~0,65 s) com som e poeira; o estado final é do próprio
+  // PropView (também após recarregar a página). Mesma animação em todos os clientes (disparada pela mudança de estado).
+  const topples = new Map();
+  function startTopple(e, view) {
+    if (typeof view._applyTopple !== 'function' || !view.content) return;
+    view._tk = 0; view._applyTopple();
+    const box = new THREE.Box3().setFromObject(view.content);
+    const h = box.isEmpty() ? 3 : Math.max(0.6, box.max.y - box.min.y);
+    const cls = propProfile(e).cls;
+    app.audio?.playOneShot(cls === 'wood' ? 'wood-break' : 'metal-hit', { position: [e.position[0], e.position[1] + 0.8, e.position[2]], volume: 0.5, rate: 0.6 });
+    topples.set(e.id, { t: 0, dur: 0.65, h, cls });
+  }
+  function landTopple(v, T) {
+    const e = v.e, d = e.wreck?.dir || [1, 0];
+    const x = e.position[0] + d[0] * T.h * 0.8, z = e.position[2] + d[1] * T.h * 0.8, y = e.position[1] + 0.2;
+    app.vfx.spawn('dust-impact', { position: [x, y, z], color: '#a89f94' });
+    app.vfx.spawn('dust-impact', { position: [e.position[0] + d[0] * T.h * 0.4, y, e.position[2] + d[1] * T.h * 0.4], color: '#a89f94' });
+    app.audio?.playOneShot(T.cls === 'wood' ? 'wood-break' : 'metal-hit', { position: [x, y, z], volume: 0.9, rate: 0.85 });
+    if (app.engine.camera.position.distanceToSquared(v.root.position) < 225) app.cameras.shake?.(0.07, 0.25);
+  }
   st.on('entity.updated', (sid, e) => {
     if (sid !== st.viewSceneId || !['door', 'window', 'prop', 'wall'].includes(e.kind)) return;
     const b = cache.get(e.id) || {};
     cache.set(e.id, snap(e));
     const view = app.scenes.view(e.id);
     if (!view) return;
+    if (e.kind === 'prop' && e.wreck?.s === 'toppled' && b.wreck !== 'toppled') startTopple(e, view); // V8 (2.3a)
     if (e.burn && b.burn !== e.burn.t0) fire.onChange(e, b.burn ? { burn: true } : null);
     const mid = e.a ? [(e.a[0] + e.b[0]) / 2, (e.bottom || 0) + 1.1, (e.a[1] + e.b[1]) / 2] : e.position;
     if (e.kind === 'door') {
@@ -126,6 +147,17 @@ export function install(app) {
     if (!st.state) return;
     if ((orphanT += dt) > 0.5) { orphanT = 0; hideOrphans(); }
     debris.update(dt);
+    if (topples.size) {
+      for (const [id, T] of topples) {
+        const v = app.scenes.view(id);
+        if (!v?.e || v.e.wreck?.s !== 'toppled') { topples.delete(id); continue; }
+        T.t += dt;
+        const k = Math.min(1, T.t / T.dur);
+        v._tk = k * k; // acelera como uma queda
+        v._applyTopple();
+        if (k >= 1) { v._tk = undefined; v._applyTopple(); landTopple(v, T); topples.delete(id); }
+      }
+    }
     collapse.update(dt);
     doors.update(dt);
     fire.update(dt, t);

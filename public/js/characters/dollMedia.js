@@ -251,6 +251,9 @@ export class DollController {
       if (this.curAnim === dA && this.clock < ANIMS[dA].frames / ANIMS[dA].fps) return { anim: dA, down: animatorDown };
       return { anim: dD, down: animatorDown };
     }
+    // V8 (2.1f): flip no ar (act.flip, poses.js) — a animação de giro/queda torta vence o estado do ar enquanto durar
+    const fl = v.act?.flip;
+    if (fl && !pose && !e.vehicleId && !e.mountId && !e.climbing) return { anim: fl.ok ? 'flip' : 'flip_fail', t: fl.t };
     // pulo/queda (só em pé; sentado/deitado/veículo não)
     if ((!pose || pose === 'stand' || pose === 'crouch') && !e.vehicleId && !e.mountId && !e.climbing) {
       const a = this._airState(dt, jumpTrigger);
@@ -265,7 +268,7 @@ export class DollController {
       case 'sit': { const b = e.furniture?.id && !e.vehicleId ? sitAnimFor(this.app.store.entity(e.furniture.id), e) : 'sit'; return { anim: this.app.social?.seatAnim?.(v, e, b) || b }; } // V6 (13): conversando sentado · V7 (W1b): cliente comendo (sem social, o hook decide)
       case 'sit_floor': { const b = floorSitAnim(e); return { anim: e.social ? (this.app.social?.seatAnim?.(v, e, b) || b) : b }; } // V5 (97) · V6 (13)
       case 'lie': case 'sleep': case 'swim': case 'ride': case 'drive': return { anim: pose };
-      case 'carry': { const mode = e.carry?.mode || e.carry?.style; return { anim: mode === 'shoulder' ? 'carry_shoulder' : mode === 'back' ? 'carry_back' : 'carry' }; }
+      case 'carry': { const mode = e.carry?.mode || e.carry?.style; return { anim: mode === 'shoulder' ? 'carry_shoulder' : mode === 'back' ? 'carry_back' : mode === 'drag' ? 'drag_pull' : 'carry' }; }
       default: break;
     }
     // V5 (pacote K): dançando, encostado, conversando (parado; andar encerra)

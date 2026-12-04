@@ -2,6 +2,8 @@
 // por token). Shift corre enquanto estiver apertado. Atalho O alterna andar → passos calmos → correr; botão direito
 // no token → "Modo de andar". A animação (sneak/walk/run) e o som dos passos seguem o modo.
 import { B, inVehicle, rawUpdate } from './util.js';
+import { runStamina } from './climb.js';
+import { carryFactor } from './skills.js';
 import { effectiveGait } from './footsteps.js';
 import { controlled } from './movement.js';
 
@@ -20,7 +22,7 @@ export async function setGait(app, ids, gait, { quiet = false } = {}) {
   let n = 0;
   for (const id of [].concat(ids)) {
     const e = app.store.entity(id);
-    if (!e || !app.interaction.canControl(e) || app.scenes.isDead(e)) continue;
+    if (!e || !app.interaction.canControl(e) || app.scenes.isDead(e) || (!app.store.isGM && app.scenes.isDown(e))) continue; // V8 (2.1d): caído não troca de passo
     if (gaitOf(e) === g.id) continue;
     if (g.id === 'sneak' && app.rules?.wants?.('sneak')) {
       try {
@@ -61,11 +63,17 @@ export function installGait(app) {
     const e = v.e;
     if (inVehicle(e)) return;
     const g = gaitOf(e);
-    let speed = ctx.run ? 5.76 : byId(g).speed;
-    if (e.carry?.id) speed *= 0.72;
+    // V8 (2.1e): correr gasta fôlego; ao zerar fica 5 s parado e ofegante e depois só caminha (até 0,3); a velocidade cai com o fôlego baixo
+    const wantRun = !!ctx.run || g === 'run';
+    const st = runStamina(app, v, wantRun, !!ctx.dir, ctx.dt || 0.016);
+    if (st.halt) { ctx.handled = true; ctx.speed = 0; ctx.run = false; return; }
+    if (wantRun && !st.run) ctx.run = false;
+    let speed = st.run && wantRun ? 5.76 * st.mul : byId(g === 'run' && !st.run ? 'walk' : g).speed;
+    // V8 (2.2b): carregando/arrastando — fator pela Força (0,5–0,9; sem ficha 0,72); arrastar = 0,85× do carregar
+    if (e.carry?.id) speed *= carryFactor(app, e.id) * (e.carry.style === 'drag' ? 0.85 : 1);
     if (ctx.speedMul) speed *= ctx.speedMul;
     ctx.speed = speed;
-    if (g === 'run' && !ctx.run) v.dragRun = true;
+    if (g === 'run' && st.run && !ctx.run) v.dragRun = true;
   };
   B.hooks.gaitOf = (view, speed) => effectiveGait(app, view, speed);
 }

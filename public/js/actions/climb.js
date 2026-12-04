@@ -21,6 +21,7 @@ import { playLayerAt, sheltered } from './footsteps.js';
 import { showBubble } from './poses.js';
 import { sweepCapsule } from '../shared/geometry.js';
 import { fallConfig, fallDice, fallRuleText, M_TO_FT } from '../shared/falls.js';
+import { enduranceOf } from './skills.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -45,11 +46,14 @@ export function climbValue(app, e) {
   }
   return 0;
 }
-const staminaMax = e => clamp(Number(e?.staminaMax) || 1, 0.1, 5);
+// V8 (2.1e): sem `staminaMax` do mestre, o máximo (multiplicador da resistência) vem de Constituição/Vigor da ficha (0,6–1,8; sem ficha 1)
+const staminaMax = e => clamp(Number(e?.staminaMax) || (B.app && e?.id ? enduranceOf(B.app, e.id) : 1), 0.1, 5);
 /** Altura do corpo (cabeça): o quadro do boneco/PNG tem folga acima da cabeça (size ≈ 1,25 × corpo). */
 const bodyH = e => Math.min(tokenH(e), Number(e?.collider?.height) || tokenH(e) * (e?.media?.type === 'doll' || e?.media?.type === 'puppet' ? 0.8 : 1));
 
-const ST = new Map(); // tokenId → { v, synced, idle } fôlego local dos tokens que eu controlo
+const ST = new Map(); // tokenId → { v, synced, idle, syncAt, drainAt, exh, fromClimb } fôlego local dos tokens que eu controlo
+const nowMs = app => (app.socket?.serverNow ? app.socket.serverNow() : Date.now());
+export const EXHAUST_MS = 5000; // V8 (2.1e): tempo parado e ofegante ao zerar o fôlego correndo
 export function staminaOf(app, e) {
   if (!e) return 1;
   const C = B.climbs.get(e.id);
@@ -59,18 +63,92 @@ export function staminaOf(app, e) {
 }
 function setStamina(app, id, v) {
   let s = ST.get(id);
-  if (!s) { s = { v: 1, synced: app.store.entity(id)?.stamina ?? 1, idle: 0, t: 0 }; ST.set(id, s); }
+  if (!s) { s = { v: 1, synced: app.store.entity(id)?.stamina ?? 1, idle: 0, t: 0, syncAt: 0, drainAt: 0, exh: null, fromClimb: false, lx: 0, lz: 0 }; ST.set(id, s); }
   s.v = clamp(v, 0, 1);
   return s;
 }
+/** V8 (2.1e): no máximo 1×/s e só com variação > 0,05; as bordas (0 e 1) saem na hora. */
 function syncStamina(app, id, force = false) {
   const s = ST.get(id);
   if (!s) return;
   const want = Math.round(s.v * 100) / 100;
-  if (force || Math.abs(want - s.synced) >= 0.08 || (want >= 1 && s.synced < 1) || (want <= 0 && s.synced > 0)) {
-    s.synced = want;
+  const edge = (want >= 1 && s.synced < 1) || (want <= 0 && s.synced > 0);
+  const now = performance.now();
+  if (force || edge || (Math.abs(want - s.synced) > 0.05 && now - s.syncAt >= 1000)) {
+    s.synced = want; s.syncAt = now;
     rawUpdate(app, id, { stamina: want >= 1 ? null : want });
   }
+}
+
+// ---------------------------------------------------------------------------------------------- V8 (2.1e): correr gasta fôlego
+/** O token usa o fôlego novo (correr/atacar escalando)? Override do mestre `e.staminaOn`; senão settings.stamina { tokens: true, monsters: false }. */
+export function usesStamina(app, e) {
+  if (!e || e.kind !== 'token') return false;
+  if (e.staminaOn === true || e.staminaOn === false) return e.staminaOn;
+  const c = app.store.state?.settings?.stamina || {};
+  return e.monster ? c.monsters === true : c.tokens !== false;
+}
+export const isExhausted = (app, e) => { const ts = Number(e?.exhausted); if (!ts) return false; const d = nowMs(app) - ts; return d >= -1500 && d < EXHAUST_MS; };
+/** Estado de exaustão local: 'pant' (parado 5 s), 'walk' (só anda até 0,3) ou null. */
+export function exhaustState(app, id) { const s = ST.get(id); if (!s?.exh) return null; return s.exh.walk ? 'walk' : 'pant'; }
+/** Fator de velocidade da corrida pelo fôlego: 0,55 + 0,45·min(1, st/0,4). */
+export const runFactor = st => 0.55 + 0.45 * Math.min(1, Math.max(0, st) / 0.4);
+
+function startExhaust(app, e, s) {
+  s.v = 0; s.exh = { until: performance.now() + EXHAUST_MS, walk: false };
+  s.synced = 0; s.syncAt = performance.now();
+  rawUpdate(app, e.id, { exhausted: Math.round(nowMs(app)), stamina: 0 });
+  const v = app.scenes.view(e.id);
+  if (v) showBubble(v, '😮‍💨', 2.6);
+  app.toast(`😮‍💨 ${e.name || 'Personagem'} ficou sem fôlego — recupere o ar antes de correr de novo.`, 'info', 2600);
+}
+/**
+ * Gasta fôlego do token (amt em unidades de fôlego, já dividido pelo máximo). Escalando: mexe no fôlego da escalada (e solta da
+ * parede em 0); no chão: no fôlego local e, ao zerar, dispara a exaustão. Devolve o fôlego restante (0..1).
+ */
+export function drainStamina(app, id, amt) {
+  const e = app.store.entity(id);
+  if (!e || !(amt > 0)) return staminaOf(app, e);
+  const C = B.climbs.get(id);
+  if (C) {
+    C.stamina = Math.max(0, C.stamina - amt / staminaMax(e));
+    if (C.stamina <= 0) {
+      app.toast(`😮‍💨 ${e.name || 'Personagem'} ficou sem fôlego e caiu!`, 'info');
+      const v = app.scenes.view(id); if (v) showBubble(v, '😵', 1.8);
+      letGo(app, id, { slip: true, hurt: 'stamina' });
+      return 0;
+    }
+    return C.stamina;
+  }
+  const s = ST.get(id) || setStamina(app, id, staminaOf(app, e));
+  s.v = Math.max(0, s.v - amt / staminaMax(e));
+  s.drainAt = performance.now(); s.idle = 0;
+  if (s.v <= 0 && !s.exh) startExhaust(app, e, s);
+  else syncStamina(app, id);
+  return s.v;
+}
+/**
+ * Corrida no chão (gancho do modo de andar): devolve { run, mul, halt }. `halt` = parado ofegante; `run` = pode correr;
+ * `mul` = fator de velocidade pelo fôlego. Gasta enquanto corre e anda.
+ */
+export function runStamina(app, v, wantRun, moving, dt) {
+  const e = v.e, id = e.id;
+  if (!usesStamina(app, e)) return { run: wantRun, mul: 1, halt: false };
+  let s = ST.get(id);
+  if (!s) {
+    if (!wantRun || !moving) return { run: wantRun, mul: wantRun ? runFactor(staminaOf(app, e)) : 1, halt: false }; // sem estado local: nada a gastar (evita criar/apagar a cada quadro)
+    s = setStamina(app, id, staminaOf(app, e));
+  }
+  const now = performance.now();
+  if (s.exh && !s.exh.walk && now < s.exh.until) return { run: false, mul: 1, halt: true };
+  if (s.exh) return { run: false, mul: 1, halt: false }; // só caminha até recuperar 0,3
+  if (wantRun && moving) {
+    s.v = Math.max(0, s.v - 0.09 * dt / staminaMax(e));
+    s.drainAt = now; s.idle = 0;
+    if (s.v <= 0) { startExhaust(app, e, s); return { run: false, mul: 1, halt: true }; }
+    syncStamina(app, id);
+  }
+  return { run: wantRun, mul: wantRun ? runFactor(s.v) : 1, halt: false };
 }
 
 // ---------------------------------------------------------------------------------------------- faces
@@ -290,7 +368,7 @@ export function letGo(app, id, { slip = false, push = 0.9, vy = 0, silent = fals
   const v = app.scenes.view(id);
   if (!v) return;
   const s = setStamina(app, id, C ? C.stamina : staminaOf(app, v.e));
-  s.idle = 0;
+  s.idle = 0; s.fromClimb = true;
   rawUpdate(app, id, { climbing: null, stamina: s.v >= 1 ? null : r3(s.v) });
   s.synced = Math.round(s.v * 100) / 100;
   const ground = app.scenes.surfaceHeightAt(v.displayPos.x, v.displayPos.z, v.displayPos.y + 0.3, id);
@@ -307,7 +385,7 @@ function endClimb(app, id) {
   const v = app.scenes.view(id);
   if (!v) return;
   const s = setStamina(app, id, C ? C.stamina : 1);
-  s.idle = 0;
+  s.idle = 0; s.fromClimb = true;
   s.synced = Math.round(s.v * 100) / 100;
   commitNow(app, v, { climbing: null, stamina: s.v >= 1 ? null : r3(s.v) });
 }
@@ -461,12 +539,28 @@ function tickClimb(app, dt) {
     }
   }
   // fôlego volta no chão (depois de 1 s parado de escalar)
+  const now = performance.now();
   for (const [id, s] of ST) {
     const e = app.store.entity(id);
     if (!e) { ST.delete(id); continue; }
     s.idle += dt;
-    if (s.idle > 1 && s.v < 1) { s.v = Math.min(1, s.v + dt * 0.22 * Math.sqrt(staminaMax(e))); s.t += dt; if (s.t > 2 || s.v >= 1) { s.t = 0; syncStamina(app, id); } }
-    if (s.v >= 1 && s.synced >= 1) ST.delete(id);
+    // V8 (2.1e): fim dos 5 s ofegantes → só caminha; volta a correr com fôlego ≥ 0,3
+    if (s.exh) {
+      if (!s.exh.walk && now >= s.exh.until) { s.exh.walk = true; rawUpdate(app, id, { exhausted: null }); }
+      else if (s.exh.walk && s.v >= 0.3) s.exh = null;
+    }
+    const vw = app.scenes.view(id);
+    let moving = false;
+    if (vw) { moving = Math.hypot(vw.displayPos.x - s.lx, vw.displayPos.z - s.lz) > 0.4 * dt; s.lx = vw.displayPos.x; s.lz = vw.displayPos.z; }
+    const panting = !!s.exh && !s.exh.walk;
+    // V8 (2.1e): devagar andando (~0,05/s), mais parado (~0,12/s); depois de escalar volta mais rápido (0,22/s, como antes)
+    if (!panting && s.v < 1 && (now - s.drainAt > 800) && (s.idle > 1 || !s.fromClimb)) {
+      const rate = s.fromClimb ? 0.22 : moving ? 0.05 : 0.12;
+      s.v = Math.min(1, s.v + dt * rate * Math.sqrt(staminaMax(e)));
+      if (s.v >= 1) s.fromClimb = false;
+      syncStamina(app, id);
+    }
+    if (s.v >= 1 && s.synced >= 1 && !s.exh) ST.delete(id);
   }
 }
 
@@ -598,19 +692,23 @@ export function staminaDialog(app, ids) {
   const t0 = toks[0];
   const wid = 'act-stam-' + t0.id;
   let max = staminaMax(t0), cur = staminaOf(app, t0);
+  const max0 = max; // V8 (2.1e): só grava o máximo se o mestre mexer (senão continua vindo de Constituição/Vigor)
   const o1 = h('span', { style: { width: '54px', textAlign: 'right' } }, `${max.toFixed(2)}×`), o2 = h('span', { style: { width: '54px', textAlign: 'right' } }, `${Math.round(cur * 100)}%`);
   const row = (label, input, out) => h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '6px 0' } }, h('span', { style: { flex: '0 0 130px' } }, label), input, out);
   const s1 = h('input', { type: 'range', min: 0.25, max: 3, step: 0.05, value: max, style: { flex: 1 }, oninput: ev => { max = +ev.target.value; o1.textContent = `${max.toFixed(2)}×`; } });
   const s2 = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: cur, style: { flex: 1 }, oninput: ev => { cur = +ev.target.value; o2.textContent = `${Math.round(cur * 100)}%`; } });
+  // V8 (2.1e): o fôlego ao correr/atacar escalando vale para tokens e não para monstros; aqui o mestre decide por token (padrão = regra da mesa)
+  const onSel = h('select', { style: { flex: 1 } }, ...[['', 'Padrão da mesa (tokens sim, monstros não)'], ['1', 'Ligado neste token'], ['0', 'Desligado neste token']].map(([v, l]) => h('option', { value: v, selected: (t0.staminaOn === true ? '1' : t0.staminaOn === false ? '0' : '') === v }, l)));
   const apply = () => {
-    st.updateEntities(toks.map(e => ({ id: e.id, changes: { staminaMax: Math.abs(max - 1) < 0.01 ? null : r3(max), stamina: cur >= 1 ? null : r3(cur) } }))).catch(err => app.toast(err.message, 'error'));
+    const on = onSel.value === '1' ? true : onSel.value === '0' ? false : null;
+    st.updateEntities(toks.map(e => ({ id: e.id, changes: { ...(Math.abs(max - max0) > 0.001 ? { staminaMax: Math.abs(max - 1) < 0.01 ? null : r3(max) } : {}), stamina: cur >= 1 ? null : r3(cur), staminaOn: on } }))).catch(err => app.toast(err.message, 'error'));
     for (const e of toks) { const C = B.climbs.get(e.id); if (C) C.stamina = cur; else if (ST.has(e.id)) { const s = ST.get(e.id); s.v = cur; s.synced = cur; } }
     closeWindow(wid);
   };
   openWindow(wid, {
     title: `🫁 Fôlego — ${toks.length > 1 ? toks.length + ' tokens' : t0.name || 'token'}`, width: 400,
-    content: h('div', h('div', { style: { fontSize: '12px', opacity: 0.8 } }, 'Fôlego gasta escalando (mais em superfícies difíceis e na chuva) e volta no chão. O máximo é a resistência: 2× escala o dobro antes de cansar.'),
-      row('Fôlego máximo', s1, o1), row('Fôlego agora', s2, o2),
+    content: h('div', h('div', { style: { fontSize: '12px', opacity: 0.8 } }, 'Fôlego gasta escalando (mais em superfícies difíceis e na chuva), correndo e atacando na parede, e volta no chão. O máximo é a resistência: 2× aguenta o dobro antes de cansar (sem valor, vem de Constituição/Vigor da ficha).'),
+      row('Fôlego máximo', s1, o1), row('Fôlego agora', s2, o2), row('Fôlego (correr)', onSel, h('span')),
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '12px' } }, h('button.primary', { onclick: apply }, 'Aplicar'))),
   });
 }
@@ -678,7 +776,8 @@ export function installClimb(app) {
   B.hooks.climbInput = (v, ctx) => climbInput(app, v, ctx);
   B.hooks.climbJump = v => climbJump(app, v);
   B.hooks.tryClimb = (v, o) => tryClimb(app, v, o);
-  B.hooks.letGo = id => letGo(app, id);
+  B.hooks.exhausted = e => isExhausted(app, e); // V8 (2.1e): movement.js (moveGate) consulta sem importar este arquivo
+  B.hooks.letGo = (id, o) => letGo(app, id, o); // V8 (2.1e): repassa as opções (slip, hurt)
   B.hooks.landed = (v, info) => onLanded(app, v, info);
   app.frameHooks.push(dt => { if (app.store.state) tickClimb(app, Math.min(dt, 0.05)); });
   // ao carregar a cena com um token meu marcado como escalando (recarregou a página): cai até o chão

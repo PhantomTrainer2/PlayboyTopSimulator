@@ -281,7 +281,7 @@ function genMonsterCamp(o, R) {
     camp,
     scene: {
       name: camp.name,
-      environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 17.2, ambient: 1, fog: { enabled: true, color: '#8a8f86', density: 0.006, height: 2.5, falloff: 0.5, noise: 0.6 } },
+      environment: { vista: 'forest', sky: true, skyPreset: 'afternoon', timeOfDay: 17.2, ambient: 1, fog: { enabled: true, color: '#8a8f86', density: 0.006, height: 2.5, falloff: 0.5, noise: 0.6 } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.4, layers: [{ type: 'embers', intensity: 0.15 }] },
       background: { color: '#3a4a2a' },

@@ -80,18 +80,18 @@ ou interage.
 | Ação | Atalho |
 |---|---|
 | Girar / mover / zoom da câmera | botão direito / botão do meio / roda |
-| Mover câmera, girar | `W A S D` (setas), `Q` `E` |
+| Mover câmera / girar a câmera tática e isométrica | `W A S D` (setas) / `Ctrl+←` `Ctrl+→` |
 | Câmeras: tática, isométrica, 3ª pessoa, livre | `1` `2` `3` `4` |
-| Selecionar / régua / área de efeito / ping | `V` / `M` / `X` / `P` (ou Alt+clique; Shift centraliza todos) |
+| Selecionar / régua / área de efeito / ping | `;` / `M` / `'` / `/` (teclas físicas; no teclado ABNT2 aparecem como `Ç` / `M` / `~` / `;`) (ou Alt+clique; Shift centraliza todos) |
 | Marcar alvo (com o mouse sobre o token) | `T` |
-| Gizmo mover / girar / escalar | `G` / `R` / `B` (ou 🧭 Gizmo na barra da seleção) |
+| Gizmo mover / girar / escalar | `Insert` / `Home` / `End` (ou 🧭 Gizmo na barra da seleção) |
 | Desfazer / refazer | `Ctrl+Z` / `Ctrl+Y` |
-| 3ª pessoa: pular / agachar / interagir (escada, veículo) | `Espaço` / `C` ou `Ctrl` / `E` (todos editáveis em ⚙️ Ajustes) |
-| Ocultar/mostrar (mestre), excluir, duplicar | `H`, `Del`, `Ctrl+D` |
+| 3ª pessoa: pular / agachar / interagir (escada, veículo) | `Espaço` / `Ctrl` / `F` (todos editáveis em ⚙️ Ajustes) |
+| Ocultar/mostrar (mestre), excluir, duplicar | `Num .`, `Del`, `Ctrl+D` |
 | Atravessar paredes ao arrastar (mestre) / soltar sem grade | segurar `Alt` / `Shift` |
 | Esconder a interface | `F1` |
 | Painel de iluminação (hora, céu, filtros) | clique no relógio ☀️ da barra superior |
-| Modo ação com arma (atacar/atirar) | `F` (dentro: `Z` mira, clique ataca, `R` recarrega, `Q` saca/guarda, `Esc` sai) |
+| Modo ação com arma (atacar/atirar) | `5` (dentro: `7` mira livre, clique ataca, `6` recarrega, `Tab` saca/guarda, `8` detona, `Esc` sai) |
 | Pincel de terreno / casa pronta | `Y` / 🏠 na barra de ferramentas |
 | Apertar-para-falar (se ativado) | `'` (tecla acima do Tab) |
 
@@ -365,11 +365,11 @@ com a **luz e o efeito juntos**, que acompanham o objeto quando você move, ocul
     ácido, necrótico, radiante…), sangue e *impact frame* nos golpes fortes.
   - A durabilidade da arma cai a cada golpe.
   - O mestre também tem ☠️ Golpe fatal e 💥 Golpear e quebrar (objetos e paredes).
-- **Modo ação** (`F`): 3ª pessoa estilo jogo, com mira presa ao token e câmera atrás do personagem.
-  - `Z` alterna para mira livre.
+- **Modo ação** (`5`): 3ª pessoa estilo jogo, com mira presa ao token e câmera atrás do personagem.
+  - `7` alterna para mira livre.
   - Clique ataca ou atira; armas automáticas disparam enquanto o botão estiver segurado.
-  - `R` recarrega usando os pentes do **inventário da ficha**.
-  - `Q` saca ou guarda a arma.
+  - `6` recarrega usando os pentes do **inventário da ficha**.
+  - `Tab` saca ou guarda a arma.
   - Tiros em paredes deixam marcas e desgastam a estrutura.
 - **🎬 Animação** (botão direito no token): 15 animações (golpes, estocada, tiro, conjurar, levar
   dano, esquiva, comemorar, cair…), vistas por todos.
@@ -455,16 +455,22 @@ Em ⚙️ Ajustes → **Atalhos de teclado**: clique na tecla de uma ação e ap
 |---|---|
 | Andar / correr | WASD ou setas / Shift |
 | Pular | Espaço |
-| Agachar (liga/desliga) | C, ou Ctrl sozinho (Ctrl+Z não agacha) |
-| Interagir (escada, veículo…) | E |
-| Veículo: farol / buzina / setas / pisca-alerta / sirene | L / H / Z e X / V / J |
+| Agachar (liga/desliga) | Ctrl sozinho (solto sem combinar; Ctrl+Z não agacha) |
+| Interagir (escada, veículo…) | F |
+| Veículo: farol / buzina / setas / pisca-alerta / sirene | L / H / 9 e 0 / - / J |
+| Veículo: motor / caçamba | = / \ |
+| Habilidades de classe 1–6 | Q E Z X C V |
+| Modo ação: ligar / sacar-guardar / recarregar / estilo / detonar | 5 / Tab / 6 / 7 / 8 |
+| Câmeras tática / isométrica / 3ª pessoa / livre | 1 / 2 / 3 / 4 |
+| Girar a câmera tática/isométrica | Ctrl+← / Ctrl+→ |
+| Flip (Ctrl no ar depois do pulo, ou Ctrl+Espaço) | Ctrl+Espaço |
 | Veículo: freio de mão (carro), pulo (montaria), subir (helicóptero) | Espaço |
 | Helicóptero: descer · Avião: picar | Shift |
 
 ### 🧭 Gizmo só quando você quer
 
 Selecionar um token ou objeto não mostra mais as setas. Com a ferramenta de seleção, ligue o
-**🧭 Gizmo** na barra da esquerda, ou aperte `G` (mover), `R` (girar) ou `B` (escalar). Para só
+**🧭 Gizmo** na barra da esquerda, ou aperte `Insert` (mover), `Home` (girar) ou `End` (escalar). Para só
 arrastar o token, deixe o gizmo desligado. Paredes, portas e janelas continuam mostrando as alças.
 
 ### 🎥 3ª pessoa: ver através das paredes e clicar melhor
@@ -566,7 +572,7 @@ picape, van, viatura, táxi), moto, bicicleta, helicóptero, avião, lancha, vel
 carroça; cavalos (vários pelos e selas, cavalo de guerra), mula, camelo, lobo gigante e elefante.
 Também: **posto de gasolina** (com lojinha 24 h), bomba de combustível, galão e rampa.
 
-- **Entrar/sair**: chegue perto e aperte **E** (ou botão direito → escolha o assento). O motorista
+- **Entrar/sair**: chegue perto e aperte **F** (ou botão direito → escolha o assento). O motorista
   dirige com WASD; a câmera vai para trás do veículo (roda = zoom).
 - **Carros**: portas, capô e porta-malas abrem (dá para ver o interior), farol de verdade (ilumina e
   revela a névoa de guerra), setas, pisca-alerta, luz de freio e de ré, buzina, sirene na viatura,
@@ -707,17 +713,20 @@ A situação de cada um dos 87 pedidos, com as limitações, está em [`docs/REL
 
 | Tecla | O que faz |
 |---|---|
-| **E** | Interagir com o que está à frente (portas, móveis, objetos); perto de um veículo, entrar. **Segure E** para o menu completo |
+| **F** | Interagir com o que está à frente (portas, móveis, objetos); perto de um veículo, entrar. **Segure F** para o menu completo |
 | **U** | Sair da ação atual (levantar, sair do esconderijo, soltar, sair do veículo…) |
 | **O** / **Shift** | Trocar o modo de andar (andar, furtivo, correr) / correr enquanto segura |
 | **I** | Mochila (inventário) |
 | **L** | Lanterna — dentro de um veículo, faróis |
 | **N** | Óculos de visão noturna |
 | **G** | Rádio: segure para falar |
-| **K** | Celular — dentro de um veículo, liga/desliga o motor |
+| **K** | Celular |
+| **=** | Veículo: liga/desliga o motor |
 | **P** | Pescar (lançar/recolher a linha) |
-| **1–9** | Habilidades e magias da classe |
-| **H**, **Z/X**, **V**, **J**, **B**, **R** | No veículo: buzina, setas, pisca-alerta, sirene, caçamba, laser do elefante psíquico |
+| **Q E Z X C V** | Habilidades e magias da classe (1–6; os slots 7–9 ficam sem tecla até você escolher uma) |
+| **1 2 3 4** | Câmeras: tática, isométrica, 3ª pessoa, livre |
+| **5** / **Tab** / **6** / **7** / **8** | Modo ação: ligar/desligar / sacar-guardar a arma / recarregar / trocar o estilo / detonar |
+| **H**, **9/0**, **-**, **J**, **\**, **R** | No veículo: buzina, setas, pisca-alerta, sirene, caçamba, laser do elefante psíquico (R = ataque de animal) |
 | **Ctrl+C / Ctrl+X / Ctrl+V** | Copiar, recortar e colar (mestre) |
 | **F2** | Esconder/mostrar o painel da direita |
 
@@ -769,9 +778,9 @@ o selecionado ou o seu.
 
 - **Subir a escada** agora é uma caminhada pelos degraus (com passos), e a câmera **acompanha**:
   em 3ª pessoa ela continua atrás do personagem; nas outras câmeras o foco sobe junto.
-- **Tecla E para tudo**: em 3ª pessoa, o objeto mais próximo à frente do seu personagem aparece
-  como "**E — Abrir a porta**", "E — Abrir a geladeira", "E — Sentar"… Aperte **E** para a ação
-  principal e **segure E** para abrir o menu completo daquele objeto (todas as ações). Funciona com o
+- **Tecla F para tudo**: em 3ª pessoa, o objeto mais próximo à frente do seu personagem aparece
+  como "**F — Abrir a porta**", "F — Abrir a geladeira", "F — Sentar"… Aperte **F** para a ação
+  principal e **segure F** para abrir o menu completo daquele objeto (todas as ações). Funciona com o
   token que você controla (o seu ou o selecionado, para o mestre).
 
 ### 🧍 Arrastar o token com o mouse
@@ -856,16 +865,16 @@ Limitação honesta: continua sendo pintura procedural — lê como ilustração
 - **Passos de verdade:** cerca de 20 sons diferentes por piso (pedra, cerâmica, madeira, metal, carpete, grama, terra, cascalho, areia, neve, água rasa, lama), sem repetir, no ritmo da animação e conforme o calçado (descalço, tênis, bota, salto, armadura). Piso molhado, poça e roupa encharcada são camadas separadas — e os passos furtivos são baixinhos. Em ⚙️ Ajustes → "👣 Passos": volume e prévia de cada piso.
 - **Sempre há uma saída:** o menu do token mostra primeiro como sair da ação atual (levantar, sair do esconderijo, soltar, sair do veículo…). **U** sai da ação mais importante; "Destravar" volta tudo ao normal.
 - **Pular a janela:** aberta ou quebrada — Espaço de frente para ela (3ª pessoa) ou botão direito → "Pular a janela".
-- **Escalada estilo Breath of the Wild:** empurre contra a parede ou aperte Espaço de frente para ela; W/S sobe e desce, A/D anda de lado, Espaço dá impulso, C solta. Gasta **fôlego** (roda na tela); sem fôlego, cai. Na chuva e na neve escorrega. O mestre define o quanto cada parede/objeto é escalável ("🧗 Escalabilidade…") e o fôlego de cada token ("🫁 Fôlego…").
+- **Escalada estilo Breath of the Wild:** empurre contra a parede ou aperte Espaço de frente para ela; W/S sobe e desce, A/D anda de lado, Espaço dá impulso, Ctrl solta. Gasta **fôlego** (roda na tela); sem fôlego, cai. Na chuva e na neve escorrega. O mestre define o quanto cada parede/objeto é escalável ("🧗 Escalabilidade…") e o fôlego de cada token ("🫁 Fôlego…").
 - **Bebedeira:** quanto mais bêbado, mais o personagem cambaleia, troca os controles de vez em quando e chega a cair.
-- **Dentro de veículos** Espaço e C não mexem mais no assento.
+- **Dentro de veículos** Espaço e Ctrl não mexem mais no assento.
 
 Limitações: escalada só em faces planas (não contorna quinas); queda não dá dano automático (só avisa no chat).
 
 ### 🚗 Veículos e montarias
 
-- **Entrar/sair:** E — o personagem anda até a porta e entra com animação (a porta abre e fecha). Dentro, as teclas passam a ser do veículo.
-- **Dirigir:** W/S/A/D; Espaço é o freio de mão; Shift+A/D faz cavalo de pau. Na moto, Shift+W empina. L faróis, H buzina (segure para buzinar longo), Z/X setas, V pisca-alerta, J sirene, K liga/desliga o motor, B bascula a caçamba, R dispara o laser do elefante psíquico.
+- **Entrar/sair:** F — o personagem anda até a porta e entra com animação (a porta abre e fecha). Dentro, as teclas passam a ser do veículo.
+- **Dirigir:** W/S/A/D; Espaço é o freio de mão; Shift+A/D faz cavalo de pau. Na moto, Shift+W empina. L faróis, H buzina (segure para buzinar longo), 9/0 setas, - pisca-alerta, J sirene, = liga/desliga o motor, \ bascula a caçamba, R dispara o laser do elefante psíquico.
 - **Chaves:** cada veículo tem a sua; sem ela o motor não liga. O mestre entrega a chave (ou uma cópia) pelo botão direito no veículo; "Usar" a chave no inventário tranca e destranca de longe.
 - **Perícia ao volante:** vem da ficha (Dirigir/Pilotar) ou do valor de 0 a 10 que o mestre põe no token. Perícia baixa faz o carro derrapar e o avião puxar para os lados.
 - **Buzinas:** 14 opções por veículo ou um áudio importado. Caminhões têm buzina a ar, freio a ar e bip de ré. Os motores são sintetizados por tipo (4/3 cilindros, V6, V8, diesel, moto, avião, popa, rotor), com partida, troca de marcha e pneu cantando.
@@ -992,7 +1001,7 @@ tem **↩ Voltar tudo ao lugar**.
 
 Escolha um estilo de jogo — **D&D 5e Medieval, Cyberpunk, Ronin/Samurai/Ninja, Agente Secreto ou Terror Moderno** — e uma das **32 classes** ao criar a ficha (ou depois, pelo botão "🎭 Classe" da ficha ou pela aba "🎭 Classes"). A classe fica ligada ao token e funciona com qualquer sistema de ficha: recursos (espaços de magia, fúria, ki, RAM, munição, chakra, ofudas…), habilidades e magias com custo, alcance, alvos, ataque ou resistência e dano/cura em fórmula — 143 ao todo.
 
-- **Usar:** botão direito no token, barra de habilidades à direita (teclas 1–9) ou a janela da classe. Clique nos alvos no mapa (clicar de novo no mesmo alvo manda mais um projétil) ou escolha o ponto/direção, com prévia da área; Enter confirma, Esc cancela. Alvos marcados com T são usados direto.
+- **Usar:** botão direito no token, barra de habilidades à direita (teclas Q E Z X C V; slots 7–9 sem tecla até você escolher) ou a janela da classe. Clique nos alvos no mapa (clicar de novo no mesmo alvo manda mais um projétil) ou escolha o ponto/direção, com prévia da área; Enter confirma, Esc cancela. Alvos marcados com T são usados direto.
 - **Rolagens automáticas:** ataque contra a Defesa/CA do alvo, resistência pela ficha de cada alvo, crítico dobra os dados; o dano/cura e as condições entram no instante do impacto da animação, com cartão no chat.
 - **Animação em todas as magias, vista por todos:** mísseis teleguiados (orbes, shurikens, kunais, flechas, ofudas), raios, correntes, bolas de fogo, cones, linhas, ondas, curas, escudos, auras, invocações, teleportes, fumaça, invasões digitais, disparos de sniper, maldições…
 - **Fúria do bárbaro:** o personagem puxa o ar, grita, faz uma onda de choque e entra numa aura vermelha estilo anime (chamas, faíscas, pedras flutuando), com expressão de raiva, respiração ofegante com vapor e tremor de câmera para quem está perto. Há também auras de ki, sagrada, guardiões espirituais orbitando, escudos e mais.
@@ -1128,11 +1137,11 @@ mestre: o servidor confirma a entrada e recusa para jogadores qualquer criação
   **Shift+clique** soma à seleção · **Ctrl+clique** pega a **construção inteira** · arrastar no vazio = **seleção em caixa**.
 - **Arraste com o botão esquerdo para mover** (encaixa na grade; **Shift** solta da grade; **Alt** = sobe/desce).
   O que estava apoiado no chão assenta na superfície do lugar novo (botão ⬇️). Luz/chama da tocha vêm junto.
-- **Girar / tamanho / altura:** gizmo **G/R/B** (setas, anéis, cubos), ou **,** e **.** (15°; Shift 90°), **[** e **]**
+- **Girar / tamanho / altura:** gizmo **Insert/Home/End** (setas, anéis, cubos), ou **,** e **.** (15°; Shift 90°), **[** e **]**
   (±10%; Shift ×2/÷2), **PgUp/PgDn** (±25 cm; Shift 1 m) — ou os botões ⟲ ⟳ ➖ ➕ ⬇ ⬆ do Editor. Parede/porta/janela:
   arraste as **esferas amarelas** das pontas; girar/tamanho mexem nas pontas (comprimento).
 - **Del** apaga · **Ctrl+D** duplica · **Ctrl+C/X/V** copiam/recortam/colam · **Ctrl+Z/Y** desfazem/refazem (o arrasto
-  de uma construção inteira e a edição em lote são um passo só) · **H** oculta (camada do mestre).
+  de uma construção inteira e a edição em lote são um passo só) · **Num .** oculta (camada do mestre).
 
 **Catálogo (barra de baixo):** 📦 Objetos · 🌳 Natureza · 🧱 Construção (paredes, portas, janelas, zonas, água, rio,
 casa, spray, pincel de terreno, geradores…) · 💡 Luz, som e efeitos · 🎒 Itens · 👹 Monstros D&D · 🧟 Terror ·
@@ -1658,7 +1667,7 @@ de altura (plataformas muito altas ficam em degraus de alguns centímetros).
 
 ##### Torneiras e recipientes (79)
 - **Pias com torneira** (pia de cozinha, pia de banheiro, pia inox): botão direito → **🚰 Abrir/Fechar a torneira**
-  (ou duplo clique / **E** em 3ª pessoa). Torneira aberta = fio d'água caindo na cuba e som de água correndo (para todos).
+  (ou duplo clique / **F** em 3ª pessoa). Torneira aberta = fio d'água caindo na cuba e som de água correndo (para todos).
   **💧 Beber da torneira** = um gole (sede, estômago e bexiga pelo sistema de necessidades).
 - **Recipientes**: itens novos na 📚 Biblioteca (Ferramentas e utilidades) — copo (0,3 L), caneca, garrafa d'água,
   cantil (1 L), odre, jarra, regador (6 L), balde (10 L), galão de água (20 L). Itens comuns que já existem com nome de
@@ -1817,7 +1826,7 @@ gelatinoso e os 4 elementais. Busca, filtro por ambiente e ND.
 
 ###### 📚 Estantes
 - As estantes dos mapas gerados (estante antiga, moderna, estante dupla de biblioteca) já funcionam: duplo clique
-  ou **E** abre a estante com as lombadas. Qualquer objeto vira estante pelo menu do mestre (**📚 Tornar estante**).
+  ou **F** abre a estante com as lombadas. Qualquer objeto vira estante pelo menu do mestre (**📚 Tornar estante**).
 - Mestre (na janela da estante): **➕ Pôr livro** da coleção (livre, à venda, para alugar ou os dois),
   **📷 Novo livro com páginas PNG**, **💲 Preço / aluguel** por livro (venda, aluguel por N dias, multa por dia de
   atraso, "dá para folhear antes"), **🗑 Tirar**, **✏️ Nome**.
@@ -2189,7 +2198,7 @@ Jogadores não criam nem copiam chaves (o servidor recusa).
 
 **Com a chave.** Num personagem seu perto da porta (até ~3 m): **E / duplo clique** destranca e abre a porta trancada;
 botão direito → 🔑 Destrancar / Trancar com a chave. Sem a chave: "🔒 Está trancada" — só arrombando ou, se o mestre
-deixar, forçando a fechadura. Na chave caída no chão, **E** pega direto para a mochila.
+deixar, forçando a fechadura. Na chave caída no chão, **F** pega direto para a mochila.
 
 **Porta do mestre.** ⚙️ Configurar porta → **Porta do mestre** (ou botão direito → 👑): os jogadores não abrem, não
 fecham, não trancam, não usam chave e não forçam a fechadura — só o mestre (e botões/alavancas que ele ligou à porta).
@@ -2329,8 +2338,8 @@ linhas, em todas as qualidades. O 1º fantasma da sessão aparece sem travar.
 ### 🛠️ Mestre e interação
 
 #### 🎒 Guardar na mochila o que você pega do cenário
-- Olhando para um objeto pequeno (vela, garrafa, livro, comida…), o aviso mostra **"E — Pegar … · B guarda na mochila"**.
-  **E** põe na mão; **B** pega e guarda direto na mochila, num passo só.
+- Olhando para um objeto pequeno (vela, garrafa, livro, comida…), o aviso mostra **"F — Pegar … · B guarda na mochila"**.
+  **F** põe na mão; **B** pega e guarda direto na mochila, num passo só.
 - Com algo na mão aparece a etiqueta **"✋ Na mão"** na tela, com **🎒 Guardar (B)**, **⬇️ Largar** e um atalho para abrir
   a mochila. Dá para **arrastar a etiqueta** para dentro da mochila aberta (tecla I) — ou o bloco "✋ Na mão" que aparece
   dentro da própria janela da mochila.
@@ -2469,9 +2478,9 @@ Dê dois cliques em **PlayboyTop Simulator.exe** (na pasta do jogo). Ele prepara
   fica virado para a mira (andando para trás, os passos vão para trás).
 - A lanterna e a arma apontam exatamente para o que está sob a mira.
 - **Botão direito**: aproxima (mira fina) e anda mais devagar. **Botão esquerdo**: ataca com a arma equipada (mesma
-  munição, ritmo e recarga do modo ação; R recarrega). **Botão do meio**: troca o ombro da câmera. **Esc** solta.
+  munição, ritmo e recarga do modo ação; 6 recarrega). **Botão do meio**: troca o ombro da câmera. **Esc** solta.
 - Sentado, deitado, nadando, escalando, dirigindo ou montado, o Y continua só girando a câmera pelo mouse.
-- O modo ação (F) também usa a câmera sobre o ombro e o personagem acompanha a mira.
+- O modo ação (5) também usa a câmera sobre o ombro e o personagem acompanha a mira.
 
 ###### Jogo de cintura
 - Mirando, tronco, ombros, braço e cabeça viram e inclinam para a direção da mira (pistola com as duas mãos, fuzil no

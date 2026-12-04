@@ -22,11 +22,14 @@ import { WaterFx } from '../water/fx.js';
 import { installSwim } from '../water/swim.js';
 import { installWetness } from '../water/wetness.js';
 import { installFloaters, isFloatable } from '../water/floaters.js';
+import { installVehicleWater } from '../water/vehicles.js'; // V8 (C3): veículo terrestre afunda e o motor morre
 import { installUnderwater } from '../water/underwater.js';
 import { installWaterUI, openWaterDialog, WATER_PRESETS } from '../water/ui.js';
 import { installHoles } from '../water/holes.js';
 import { installWaterCover } from '../water/cover.js';
 import { installLandCut } from '../water/landcut.js';
+import { installCarve } from '../water/carve.js'; // V8 (C3): leito escavado no terreno de verdade
+import { isCarved } from '../water/basin.js';
 import { installIce } from '../water/ice.js';
 import { ICE_STATE } from '../water/iceModel.js';
 import { installBodyHandles } from '../water/body.js';
@@ -94,7 +97,7 @@ export function install(app) {
   const wet = installWetness(app, world, fx, swim);
   water.makeWet = wet.makeWet;
   water.wetness = wet.wetness;
-  const fl = installFloaters(app, world);
+  const fl = installFloaters(app, world, fx);
   water.floating = fl.floating;
   water.sunk = fl.sunk;
   water._uw = installUnderwater(app, world);
@@ -110,6 +113,11 @@ export function install(app) {
   water.cover = installWaterCover(app, world);
   // V6 (item 3): água e vida marinha embaixo de terra (ilha/terreno acima do nível) não são desenhadas nem criadas
   water.landCut = installLandCut(app);
+  // V8 (C3): escavar o leito de lagos/rios no relevo (⛏ no painel da água) — o terreno vira o fundo
+  const cv = installCarve(app);
+  water.carve = cv.carve; water.autoCarve = cv.autoCarve; water.carveWhyNot = cv.whyNot; water.isCarved = isCarved;
+  water.fx = fx;
+  water.vehStep = installVehicleWater(app, world, fx).vehStep;
   // V6 (item 6): água congelada com a neve no máximo (ou pelo mestre) — anda-se por cima, deslizando
   water.ice = installIce(app, world);
   water.handles = installBodyHandles(app);

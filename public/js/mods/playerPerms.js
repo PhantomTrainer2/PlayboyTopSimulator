@@ -13,7 +13,8 @@ export function install(app) {
 
 /** Tudo o que pode ser liberado: lista fixa + abas/ferramentas de módulos que não são só do mestre. */
 function features(app) {
-  const list = PLAYER_TOOLS.map(t => ({ ...t }));
+  // V8 (1.4): a tecla da ferramenta vem do registro único (engine/keys.js: tool.measure/template/ping)
+  const list = PLAYER_TOOLS.map(t => { const k = app.keys?.actions.has('tool.' + t.id) ? app.keys.label('tool.' + t.id) : ''; return { ...t, label: k && k !== '—' ? `${t.label} [${k}]` : t.label }; });
   for (const p of app.extraPanels) if (!p.gm && !p.player) list.push({ id: panelPermId(p), icon: p.icon, label: 'Aba ' + p.label, group: 'Abas de módulos', hint: 'Aba de módulo' });
   for (const t of app.interaction.customTools.values()) if (!t.gm) list.push({ id: toolPermId(t.id), icon: t.icon, label: t.label, group: 'Ferramentas de módulos' });
   return list;

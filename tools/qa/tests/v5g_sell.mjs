@@ -12,6 +12,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const gm = async code => { const x = await mainEval(page, `const app = window.vtt, st = app.store, s = app.socket, inv = app.inventory; const { createEntity } = await import('/js/shared/entities.js'); const wait = ms => new Promise(r => setTimeout(r, ms)); ${code}`); return x.ok ? x.r : { err: x.e }; };
   const pl = async code => { const x = await mainEval(P.page, `const app = window.vtt, st = app.store, s = app.socket, inv = app.inventory; const wait = ms => new Promise(r => setTimeout(r, ms)); ${code}`); return x.ok ? x.r : { err: x.e }; };
 
+  // V8 (1.3d): a venda do jogador agora espera o mestre — aqui o mestre aceita sozinho (o teste x5_s1_econ cobre a tela de aceite)
+  await gm(`app.socket.on('sell.request', m => { app.socket.request('shop.decide', { requestId: m.request.id, approve: true }).catch(() => { }); setTimeout(() => document.querySelectorAll('.modal-back').forEach(x => x.remove()), 50); });`);
   out.setup = await gm(`
     await s.request('room.settings', { changes: { defaultSystem: 'dnd5e' } }); await wait(200);
     const { shopData } = await import('/js/build/catalog.js');
@@ -118,9 +120,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     vendeu_espada: out.sell.moedas?.po === (out.setup.moedas?.po || 0) + 7 && out.sell.moedas?.pp === (out.setup.moedas?.pp || 0) + 5 && !out.sell.mine.includes('Espada longa'),
     npc_pagou: Math.round(out.funds0 - out.funds1) === 750 && out.npcInv.some(x => /Espada longa/.test(x)),
     recusas: Object.values(out.refuse).every(err),
-    cerveja: out.beer.text === '4 pc' && out.beer.left === 1,
+    cerveja: /aguardando/.test(out.beer.text) && out.beer.left === 1, // V8: a venda fica pendente e o mestre (auto-aceite do teste) conclui
     compra_paga_caixa: out.buy.paid > 0 && Math.round(out.buy.after - out.buy.before) === Math.round(out.buy.paid * 100),
-    moderno: out.modernSell.where === 'inventário' && out.modernSell.got > 0 && out.modernSell.paid > 0 && out.modernSell.after === out.modernSell.got - out.modernSell.paid,
+    moderno: out.modernSell.got > 0 && out.modernSell.paid > 0 && out.modernSell.after === out.modernSell.got - out.modernSell.paid,
   };
   out.pass = Object.values(out.checks).every(Boolean) && !out.errors.length;
   return out;

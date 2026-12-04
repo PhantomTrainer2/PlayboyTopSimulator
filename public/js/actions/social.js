@@ -45,8 +45,9 @@ export function talkReaction(s, now, out) {
   const k = Math.floor(Math.max(0, now - (s.t || 0)) / TALK_CYCLE);
   const h = hashStr(String(s.g || ''));
   out.k = k;
-  if (N < 2) { out.anim = R.speak[0]; out.speaking = true; return out; } // chamando quem foi convidado
+  if (N < 2) { out.anim = R.speak[0]; out.speaking = true; out.spk = n; return out; } // chamando quem foi convidado
   const spk = mix(h + k * 7919) % N; // quem fala nesta rodada
+  out.spk = spk; // V8 (2.1h): índice de quem fala (a cabeça dos outros vira para ele)
   if (n === spk) { out.anim = R.speak[mix(h ^ (k * 31 + 7)) % R.speak.length]; out.speaking = true; return out; }
   // cada ouvinte numa reação diferente (índices vizinhos), mudando a cada rodada
   out.anim = R.listen[(mix(h + k * 104729) + n) % R.listen.length];
@@ -55,6 +56,42 @@ export function talkReaction(s, now, out) {
 }
 
 const SEATED_TALK = new Set(['sit', 'sit_floor']);
+
+// V8 (2.1h) — olhar da conversa sentada. A cada ~0,25 s (chamado de mods/aim.js): quem escuta olha para quem fala e quem fala olha
+// para um ouvinte (trocando a cada ~1,2 s). out: Map tokenId → vista alvo. Reaproveita mapas/listas (sem alocar por quadro).
+const _grp = new Map(), _tg = { anim: '', speaking: false, k: 0, spk: 0 };
+const GAZE_MS = 1200;
+export function talkGazeScan(app, out) {
+  out.clear();
+  for (const list of _grp.values()) list.length = 0;
+  for (const v of app.scenes.tokens()) {
+    const e = v.e, s = e.social;
+    if (!s || s.k !== 'talk' || !SEATED_TALK.has(e.pose) || !s.g || !socialActive(app, v, e)) continue;
+    let list = _grp.get(s.g);
+    if (!list) _grp.set(s.g, list = []);
+    list.push(v);
+  }
+  const now = serverNow(app);
+  for (const [g, list] of _grp) {
+    if (list.length < 2) { if (!list.length) _grp.delete(g); continue; }
+    const s0 = list[0].e.social;
+    talkReaction(s0, now, _tg);
+    const N = Math.max(1, s0.N | 0);
+    let spkV = null;
+    for (const v of list) if (((v.e.social.n | 0) % N) === _tg.spk) { spkV = v; break; }
+    if (!spkV) continue;
+    const sub = Math.floor(Math.max(0, now - (s0.t || 0)) % TALK_CYCLE / GAZE_MS);
+    for (const v of list) {
+      if (v === spkV) {
+        // quem fala olha para um ouvinte (muda a cada ~1,2 s)
+        const pick = (mix(hashStr(String(g)) + _tg.k * 131 + sub * 17) % (list.length - 1));
+        let j = 0, tgt = null;
+        for (const o of list) { if (o === spkV) continue; if (j++ === pick) { tgt = o; break; } }
+        if (tgt) out.set(v.e.id, tgt);
+      } else out.set(v.e.id, spkV);
+    }
+  }
+}
 /** V6 (13): animação sentada com a reação da conversa ("<sentado>~T<reação>") — ou a própria base. Por quadro, sem alocar. */
 export function seatAnim(app, v, e, base) {
   if (e?.social?.k !== 'talk' || !SEATED_TALK.has(e.pose) || !socialActive(app, v, e)) return base;

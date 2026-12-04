@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { registerPrimitive } from './primitives.js';
 import { surfaceMaterial } from './proceduralTextures.js';
 import { registerPack2 } from './assetPack2.js';
+import { droppedSackView } from '../inventory/groundView.js'; // V8 (2.4b)
 import { PLANT_SWAY, windSwayMaterial } from './wind.js';
 import { buildShrub } from './nature.js';
 import { signFont } from './signFonts.js';
@@ -1359,7 +1360,11 @@ def('tent', {
 });
 def('sack', {
   label: 'Saco', category: 'Medieval', icon: '💰', collider: 'box',
-  build: () => { const g = grp(); const m = std('#a68a5a', 0.95); P(g, blob(42, 2, 0.12, true), m, 0, 0.3, 0, 0, 0, 0, 0.32, 0.38, 0.28); P(g, cyl(0.05, 0.1, 0.15, 10), m, 0, 0.68, 0); P(g, tor(0.06, 0.012, 6, 12), std('#5a4a2a', 1), 0, 0.68, 0, PI / 2); return g; },
+  // V8 (2.4b): saquinho de item largado (inventory.dropped) mostra o modelo real do item (inventory/groundView.js)
+  build: (p, ctx) => {
+    const plain = () => { const g = grp(); const m = std('#a68a5a', 0.95); P(g, blob(42, 2, 0.12, true), m, 0, 0.3, 0, 0, 0, 0, 0.32, 0.38, 0.28); P(g, cyl(0.05, 0.1, 0.15, 10), m, 0, 0.68, 0); P(g, tor(0.06, 0.012, 6, 12), std('#5a4a2a', 1), 0, 0.68, 0, PI / 2); return g; };
+    return ctx?.entity?.inventory?.dropped ? droppedSackView(plain, ctx) : plain();
+  },
 });
 def('tavern-bar', {
   label: 'Balcão de taverna', category: 'Medieval', icon: '🍻', collider: 'box', surface: 'wood',

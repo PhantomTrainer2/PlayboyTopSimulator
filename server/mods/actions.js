@@ -4,9 +4,10 @@
 // Permissões: quem carrega pode mover o carregado; o carregado e o morto não se movem sozinhos. Também libera a
 // chave 'furniture' (sentado/deitado/escondido) para o dono do token e valida gait/stamina/climbing (V4).
 export function register(api) {
-  const { handlers, broadcast, isGM, ownsEntity, ownsActor, canSeeEntity, applyEntityChanges, sendActorChange, scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, postSystem, isDeadToken } = api;
+  const { handlers, broadcast, isGM, ownsEntity, ownsActor, canSeeEntity, applyEntityChanges, sendActorChange, scheduleSave, newId, clone, createEntity, PLAYER_TOKEN_KEYS, permissionHooks, postSystem, isDeadToken, actorChangeHooks, entityChangeHooks } = api;
 
   if (!PLAYER_TOKEN_KEYS.includes('furniture')) PLAYER_TOKEN_KEYS.push('furniture');
+  if (!PLAYER_TOKEN_KEYS.includes('exhausted')) PLAYER_TOKEN_KEYS.push('exhausted'); // V8 (2.1e): instante (ms) da exaustão — o dono escreve, todos veem a pose ofegante
 
   const num3 = p => Array.isArray(p) && p.length === 3 && p.every(n => Number.isFinite(Number(n)));
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -83,6 +84,27 @@ export function register(api) {
     return ((a ? a.effects : t.effects) || []).some(f => DEAD_IDS.has(String(f?.conditionId || '').toLowerCase()));
   }
   api.isDeadTok = deadTok;
+  // V8 (2.1d): CAÍDO = vivo, mas bloqueado como morto nas ações (andar, atacar, usar item…). Fica fora: encerrar turno, chat, voz, ficha, câmera.
+  // O mestre é isento (já levanta pelas condições). Levantar: "Ajudar a levantar" (actions.helpUp) ou cura que leva o PV acima de 0.
+  const DOWN_IDS = new Set(['caido', 'caído', 'prone']);
+  const isDownFx = f => DOWN_IDS.has(String(f?.conditionId || '').toLowerCase());
+  function downTok(room, t) {
+    if (!t || t.kind !== 'token') return false;
+    const a = t.actorId && room.state.actors[t.actorId];
+    return ((a ? a.effects : t.effects) || []).some(isDownFx);
+  }
+  const isDownTok = (room, t) => downTok(room, t) && !deadTok(room, t);
+  api.isDownTok = isDownTok;
+  /** Tira SÓ a condição Caído/prone (ficha ligada: na ficha; token sem ficha: no token). → true se removeu algo. */
+  function clearDown(client, room, sceneId, tok) {
+    const a = tok.actorId && room.state.actors[tok.actorId];
+    const cur = (a ? a.effects : tok.effects) || [];
+    if (!cur.some(isDownFx)) return false;
+    const list = clone(cur).filter(f => !isDownFx(f));
+    if (a) { const before = clone(a); a.effects = list; scheduleSave(room); sendActorChange(room, before, a, { effects: list }); }
+    else applyEntityChanges(client, room, sceneId, tok, { effects: list });
+    return true;
+  }
   /** Jogador "morto": tem token(s) nesta cena e todos estão mortos (mensagens sem o token que age). */
   function playerDead(client, room, sceneId) {
     const sc = room.state.scenes[sceneId || room.state.activeSceneId];
@@ -95,6 +117,20 @@ export function register(api) {
     }
     return mine > 0;
   }
+  /** Jogador "caído": todos os seus tokens desta cena estão caídos (vivos). */
+  function playerDown(client, room, sceneId) {
+    const sc = room.state.scenes[sceneId || room.state.activeSceneId];
+    if (!sc) return false;
+    let mine = 0;
+    for (const t of Object.values(sc.entities)) {
+      if (t.kind !== 'token' || !ownsEntity(client, room, t)) continue;
+      mine++;
+      if (!isDownTok(room, t)) return false;
+    }
+    return mine > 0;
+  }
+  const NO_DOWN = '🛌 Caído — peça ajuda para levantar';
+  const NO_FREE = 'Modo de Ação Livre desligado pelo mestre';
   const NO_DEAD = '☠️ Personagem morto não interage com nada até ser revivido.';
   const NO_WEAPON = '☠️ Morto não ataca nem usa armas.';
   // mensagem → token que age (função) ou null (deduz pelos tokens do jogador)
@@ -105,7 +141,7 @@ export function register(api) {
     'chest.take': null, 'chest.put': null, 'storage.put': null, 'storage.take': null, 'shop.buy': null, 'food.consume': null,
     'cook.make': m => m.tokenId, 'gear.set': m => m.tokenId, 'nature.plant': m => m.tokenId, 'nature.tree': m => m.tokenId, 'nature.shake': m => m.tokenId,
     'water.fish.bite': null, 'water.fish.land': null, 'water.rod.take': null, 'power.set': null, 'power.fuse': m => m.tokenId, 'power.takeFuse': m => m.tokenId,
-    'door.auto': m => m.tokenId, 'rules.steal': m => m.thiefId, 'rules.unlock': m => m.tokenId, 'rules.flip': null,
+    'actions.helpUp': m => m.helperId, 'door.auto': m => m.tokenId, 'rules.steal': m => m.thiefId, 'rules.unlock': m => m.tokenId, 'rules.flip': null,
     'destr.damage': null, 'destr.explode': null, 'destr.ignite': null, 'destr.extinguish': null, 'paint.add': null,
   };
   // armas e golpes: o token que ataca (vale até para o mestre)
@@ -119,10 +155,14 @@ export function register(api) {
     // 1) armas (todos): token morto não atira, não golpeia, não arremessa, não lança poder
     const wf = WEAPON_MSG[msg.t];
     if (wf && deadTok(room, tokIn(room, msg, wf(msg)))) throw new Error(NO_WEAPON);
+    if (wf && !gm && isDownTok(room, tokIn(room, msg, wf(msg)))) throw new Error(NO_DOWN); // V8 (2.1d)
+    // V8 (2.1c): ação livre desligada → fora do combate tático a explosão de arma de jogador não causa dano (o mestre é isento)
+    if (msg.t === 'arms.blast' && !gm && room.state.settings.freeAction === false && !room.state.combat?.active) throw new Error(NO_FREE);
     if (msg.t === 'fx' && msg.fx && typeof msg.fx === 'object') {
       const pick = WEAPON_FX[msg.fx.type];
       const id = pick ? pick(msg.fx) : null;
       if (id && deadTok(room, tokIn(room, msg, id))) throw new Error(NO_WEAPON);
+      if (id && !gm && isDownTok(room, tokIn(room, msg, id))) throw new Error(NO_DOWN); // V8 (2.1d)
       if (msg.fx.type === 'veh.laser' && !gm) { const sc = sceneOfMsg(room, msg); if (sc && Object.values(sc.entities).some(t => t.kind === 'token' && t.vehicleId === msg.fx.id && ownsEntity(client, room, t) && deadTok(room, t))) throw new Error(NO_WEAPON); }
       return;
     }
@@ -131,6 +171,7 @@ export function register(api) {
     if (msg.t === 'actor.applyDelta') {
       const a = room.state.actors[msg.id];
       if (a && !ownsActor(client, a) && Number(msg.delta) < 0 && playerDead(client, room, null)) throw new Error(NO_WEAPON);
+      if (a && !ownsActor(client, a) && Number(msg.delta) < 0 && playerDown(client, room, null)) throw new Error(NO_DOWN); // V8 (2.1d): caído não machuca ninguém
       return;
     }
     // 3) caído de bêbado não é arrastado pelo dono; motorista morto/caído não dirige (ignorados em silêncio)
@@ -138,12 +179,13 @@ export function register(api) {
       const e = tokIn(room, msg, msg.id);
       if (e?.kind === 'token' && drunkDown(e)) return false;
       if (e?.kind === 'token' && !gm && deadTok(room, e) && !carrierOf(sceneOfMsg(room, msg) || { entities: {} }, e.id)) return false; // V6 (24): corpo não é arrastado pelo dono
+      if (e?.kind === 'token' && !gm && isDownTok(room, e) && !carrierOf(sceneOfMsg(room, msg) || { entities: {} }, e.id)) return false; // V8 (2.1d): caído também não
       return;
     }
     if (msg.t === 'veh.sync') {
       const sc = sceneOfMsg(room, msg);
       const drv = sc && tokensOfScene(sc).find(t => t.kind === 'token' && t.vehicleId === msg.id && (t.seat ?? 0) === 0);
-      if (drv && (deadTok(room, drv) || drunkDown(drv))) return false;
+      if (drv && (deadTok(room, drv) || drunkDown(drv) || isDownTok(room, drv))) return false; // V8 (2.1d): motorista caído não dirige
       return;
     }
     // 4) mundo: portas, objetos, veículos, itens, comida, árvores… (o token que age, ou todos os do jogador)
@@ -151,6 +193,8 @@ export function register(api) {
     const pick = ACTING[msg.t];
     const tok = pick ? tokIn(room, msg, pick(msg)) : null;
     if (tok ? deadTok(room, tok) : playerDead(client, room, msg.sceneId)) throw new Error(NO_DEAD);
+    // V8 (2.1d): Caído (vivo) não interage, não pega/guarda item, não carrega… (sair do veículo fica livre, para não prender o jogador)
+    if (!(msg.t === 'interact' && msg.action === 'exit') && (tok ? isDownTok(room, tok) : playerDown(client, room, msg.sceneId))) throw new Error(NO_DOWN);
     if (msg.t === 'interact' && tok && drunkDown(tok) && ['enter', 'seat', 'exit'].includes(msg.action)) throw new Error('🥴 Caído de bêbado — não consegue nem levantar.');
   });
 
@@ -173,14 +217,59 @@ export function register(api) {
       if (keys.includes('pose')) return false;
       for (const k of Object.keys(changes)) if (DEAD_FROZEN.has(k.split('.')[0]) && (k.includes('.') || changes[k] != null)) return false;
     }
+    // V8 (2.1d): Caído (vivo) não anda, não se vira, não monta, não escala — só o mestre move (quem carrega já foi liberado acima)
+    if (downTok(room, e) && !deadTok(room, e) && keys.some(k => ['position', 'rotation', 'facing', 'climbing', 'vehicleId', 'seat', 'mountId', 'gait', 'furniture'].includes(k))) return false;
     // V5 (81): caído de bêbado não anda nem se vira — só o mestre move (quem carrega já foi liberado acima)
     if (drunkDown(e) && keys.some(k => k === 'position' || k === 'rotation' || k === 'facing' || k === 'climbing' || k === 'vehicleId')) return false;
     // V4: valores válidos para modo de andar, fôlego e escalada (o máximo de fôlego, `staminaMax`, é só do mestre)
     if ('gait' in changes && changes.gait != null && !['walk', 'sneak', 'run'].includes(changes.gait)) return false;
     if ('stamina' in changes && changes.stamina != null && !(Number.isFinite(changes.stamina) && changes.stamina >= 0 && changes.stamina <= 1)) return false;
+    if ('exhausted' in changes && changes.exhausted != null && !Number.isFinite(changes.exhausted)) return false; // V8 (2.1e)
     if ('climbing' in changes && changes.climbing != null && (typeof changes.climbing !== 'object' || typeof changes.climbing.id !== 'string' || !sc.entities[changes.climbing.id])) return false;
     if ('climbing.h' in changes && !Number.isFinite(changes['climbing.h'])) return false;
     return undefined;
+  });
+
+  // ---------------------------------------------------------------- V8 (2.1d): levantar quem está Caído
+  // "Ajudar a levantar": o dono do ajudante (de pé), alvo vivo e Caído, a até 2 m. Remove SÓ a condição Caído/prone (o servidor escreve:
+  // jogador não remove condição pelas rotas comuns). O mestre levanta pelas condições.
+  handlers['actions.helpUp'] = (client, room, msg) => {
+    const sc = sceneOf(room, msg);
+    const helper = sc.entities[msg.helperId], target = sc.entities[msg.targetId];
+    control(client, room, helper);
+    if (!target || target.kind !== 'token') throw new Error('Alvo não encontrado');
+    if (helper.id === target.id) throw new Error('Você não consegue se levantar sozinho — peça ajuda');
+    if (deadTok(room, helper)) throw new Error(NO_DEAD);
+    if (!isGM(client) && isDownTok(room, helper)) throw new Error(NO_DOWN);
+    if (deadTok(room, target)) throw new Error('Não dá para ajudar quem está morto');
+    if (!isDownTok(room, target)) throw new Error('Este personagem não está caído');
+    if (dist(helper.position, target.position) > 2.2) throw new Error('Longe demais — chegue a até 2 m');
+    clearDown(client, room, msg.sceneId, target);
+    postSystem(room, `🤝 ${helper.name || 'Alguém'} ajudou ${target.name || 'o aliado'} a levantar.`, client.user?.id || null);
+    return { ok: true };
+  };
+
+  // Cura que leva o PV de zero (ou menos) para cima de zero também põe o personagem de pé: tira o Caído/prone no servidor.
+  const hpOf = a => { const hp = a?.data?.pv ?? a?.data?.hp ?? a?.data?.vida; return hp && typeof hp === 'object' ? (hp.value ?? hp.atual ?? hp.current) : null; };
+  actorChangeHooks?.push((room, before, after) => {
+    const b = hpOf(before), c = hpOf(after);
+    if (typeof b !== 'number' || typeof c !== 'number' || !(b <= 0 && c > 0)) return;
+    const cur = after.effects || [];
+    if (!cur.some(isDownFx)) return;
+    const prev = clone(after);
+    after.effects = clone(cur).filter(f => !isDownFx(f));
+    scheduleSave(room);
+    sendActorChange(room, prev, after, { effects: after.effects });
+  });
+  // token sem ficha (PV em stats.hp, só o mestre muda): lembra o último PV visto para reconhecer a cura
+  const hpSeen = new Map();
+  entityChangeHooks?.push((client, room, sceneId, e, changes) => {
+    if (e?.kind !== 'token' || e.actorId) return;
+    const hp = e.stats?.hp;
+    if (!hp || typeof hp.value !== 'number' || !('stats.hp' in changes || 'stats' in changes)) return;
+    const prev = hpSeen.get(e.id);
+    hpSeen.set(e.id, hp.value);
+    if (typeof prev === 'number' && prev <= 0 && hp.value > 0) clearDown(client, room, sceneId, e);
   });
 
   // ---------------------------------------------------------------- objetos na mão
@@ -375,7 +464,8 @@ export function register(api) {
     if (!isGM(client) && (t.hidden || t.concealed && !ownsEntity(client, room, t))) throw new Error('Alvo inválido');
     if (t.kind === 'prop' && !isGM(client) && (t.locked || t.groupId)) throw new Error('Não dá para carregar isso');
     if (!isGM(client) && dist(c.position, t.position) > 3.2) throw new Error('Longe demais — chegue mais perto');
-    const style = t.kind === 'prop' ? 'object' : (['arms', 'back', 'shoulder', 'grab'].includes(msg.style) ? msg.style : 'arms');
+    // V8 (2.2b): 'drag' = arrastar pelo chão — só cadáver; carregar/arrastar morto nunca pede rolagem (o servidor não rola nada aqui)
+    const style = t.kind === 'prop' ? 'object' : (['arms', 'back', 'shoulder', 'grab'].includes(msg.style) ? msg.style : msg.style === 'drag' && deadTok(room, t) ? 'drag' : 'arms');
     const cc = { carry: { id: t.id, style, kind: t.kind }, furniture: null };
     if (style !== 'grab') cc.pose = 'carry';
     else if (c.pose && c.pose !== 'crouch') cc.pose = null;
@@ -387,7 +477,7 @@ export function register(api) {
       if (t.concealed) tc.concealed = null;
       if (Object.keys(tc).length) applyEntityChanges(client, room, msg.sceneId, t, tc);
     } else if (t.collider !== 'none') applyEntityChanges(client, room, msg.sceneId, t, { collider: 'none', carriedCollider: t.collider || 'box' });
-    const verb = { arms: 'pegou nos braços', back: 'colocou nas costas', shoulder: 'jogou no ombro', grab: 'agarrou', object: 'levantou' }[style];
+    const verb = { arms: 'pegou nos braços', back: 'colocou nas costas', shoulder: 'jogou no ombro', grab: 'agarrou', object: 'levantou', drag: 'começou a arrastar' }[style];
     postSystem(room, `${style === 'grab' ? '🤼' : '🏋️'} ${c.name || 'Alguém'} ${verb} ${t.name || (t.kind === 'prop' ? 'um objeto' : 'alguém')}.`, client.user.id);
     return { ok: true, style };
   };

@@ -38,7 +38,7 @@ export function applyWaterPreset(app, id, presetId) {
   const ch = { ...p.ch };
   if (!ch.infinite) ch.infinite = null;
   if (ch.infinite) ch.path = null;
-  return app.store.updateEntity(id, shapeFix(e, ch)).catch(err => app.toast(err.message, 'error'));
+  return app.store.updateEntity(id, shapeFix(e, ch)).then(r => { app.water?.autoCarve?.(id); return r; }).catch(err => app.toast(err.message, 'error')); // V8 (C3): lago/rio fundo de preset escava o leito sozinho
 }
 
 export function openWaterDialog(app, id) {
@@ -113,12 +113,19 @@ export function openWaterDialog(app, id) {
   const form = buildForm(view, fields, onChange);
   const presets = h('div.water-presets', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px', margin: '6px 0' } },
     WATER_PRESETS.filter(p => !isPath || !p.ch.infinite).map(p => h('button.mini', { onclick: async () => { await applyWaterPreset(app, id, p.id); closeWindow(winId); setTimeout(() => openWaterDialog(app, id), 150); } }, p.label)));
+  // V8 (C3): escavar o leito de verdade no terreno (heightfield), com margem suave; tokens, objetos e veículos usam esse fundo
+  const carveState = h('span.hint', { style: { fontSize: '12px' } });
+  const paintCarve = () => { const cur = st.entity(id); carveState.textContent = cur?.carved ? (app.water.isCarved(cur) ? ' ✔ leito escavado no terreno' : ' ⚠ a água mudou depois de escavar (escave de novo)') : ' (leito ainda virtual)'; };
+  paintCarve();
+  const carveBtn = h('button.mini', { title: 'Baixa o relevo do terreno dentro do contorno da água (margem em rampa, fundo com leve ruído) até o nível − profundidade. Mexer na água depois refaz a escavação sozinho.', onclick: async () => { carveBtn.disabled = true; try { await app.water.carve(id); } finally { carveBtn.disabled = false; paintCarve(); } } }, '⛏ Escavar leito');
+  const carveRow = h('div', { style: { margin: '4px 0' } }, carveBtn, carveState);
+  const offCarve = st.on('entity.updated', (sid, e) => { if (e?.id === id) paintCarve(); });
   const hint = h('p.hint', { style: { fontSize: '12px', opacity: 0.8 } },
     'Selecionada (ferramenta Selecionar), a água mostra a caixa do volume com alças: ▲ estica o topo, ▼ o fundo (até abaixo do chão). ' +
     'Com profundidade > 0 a água ganha uma BACIA REAL embaixo (fundo e paredes com a textura do tipo: pedras de rio, areia e corais do mar, azulejo de piscina, lama de pântano; plantas e cáusticas), vista de dentro da água e de lado; os tokens nadam onde passar do peito e objetos jogados afundam até o leito. ' +
     'No oceano infinito, a posição do objeto é o centro da ilha e a altura é o nível do mar; terreno/objetos acima do nível viram terra. ' +
     'Cores, ondas e opacidade ficam nas Propriedades.');
-  openWindow(winId, { title: `🌊 Água avançada — ${e0.name || 'Água'}`, content: h('div.inspector', presets, form, hint), width: 380 });
+  openWindow(winId, { title: `🌊 Água avançada — ${e0.name || 'Água'}`, content: h('div.inspector', presets, carveRow, form, hint), width: 380, onClose: () => st.off?.('entity.updated', offCarve) });
   const off = st.on('entity.deleted', (sid, ids) => { if (ids.includes(id)) { closeWindow(winId); off(); } });
 }
 
@@ -160,7 +167,7 @@ function installRiverTool(app) {
       shallowColor: '#4a9a8e', deepColor: '#0f3536', floorColor: '#6f6448', waveHeight: 0.03, waveSpeed: 1, foam: true, opacity: 0.9,
     });
     baseY = null;
-    try { await app.store.createEntity(ent); app.toast('🏞️ Rio criado. Botão direito nele → "Água: profundidade, correnteza…" para ajustar.', 'ok', 5000); }
+    try { const r = await app.store.createEntity(ent); app.toast('🏞️ Rio criado. Botão direito nele → "Água: profundidade, correnteza…" para ajustar.', 'ok', 5000); if (r?.ids?.[0]) app.water?.autoCarve?.(r.ids[0]); } // V8 (C3)
     catch (err) { app.toast(err.message, 'error'); }
   };
   const onKey = ev => {
@@ -214,6 +221,7 @@ export function installWaterUI(app) {
     const items = [];
     if (entity?.kind === 'water' && gm) {
       items.push({ icon: '🌊', label: 'Água: profundidade, correnteza, oceano…', action: () => openWaterDialog(app, entity.id) });
+      if (!entity.infinite) items.push({ icon: '⛏', label: 'Escavar leito (baixa o terreno de verdade)', action: () => app.water.carve(entity.id) }); // V8 (C3)
     } else if (entity?.kind === 'prop' && gm) {
       const f = isFloatable(entity);
       items.push({ icon: '🛟', label: f ? 'Não boiar na água' : 'Boiar na água', action: () => st.updateEntity(entity.id, { float: !f }) });
@@ -227,7 +235,7 @@ export function installWaterUI(app) {
         const ch = WATER_PRESETS.find(x => x.id === preset).ch;
         const data = { ...ch, ...extra };
         for (const k of Object.keys(data)) if (data[k] === null) delete data[k];
-        try { const r = await st.createEntity(createEntity('water', data)); app.interaction.select(r.ids); }
+        try { const r = await st.createEntity(createEntity('water', data)); app.interaction.select(r.ids); if (preset !== 'volume' && r?.ids?.[0]) app.water?.autoCarve?.(r.ids[0]); } // V8 (C3): lago fundo escava o terreno
         catch (err) { app.toast(err.message, 'error'); }
       };
       items.push({ icon: '🏞️', label: 'Criar lago fundo aqui', action: () => mk('lago', { name: 'Lago', position: [p[0], p[1] + 0.15, p[2]], size: [16, 12] }) });
@@ -257,6 +265,7 @@ export function installWaterUI(app) {
         chk('drips', 'Gotas pingando de personagens molhados'),
         chk('caustics', 'Cáusticas (luz dançando no fundo) — desligue em PCs fracos'),
       );
+      if (st.isGM) el.append(chk('autoCarve', 'Mestre: escavar o terreno sozinho ao criar lago/rio fundo (⛏)')); // V8 (C3)
       if (st.isGM) {
         const sw = st.scene?.water || {};
         const dry = h('input', { type: 'number', min: 5, max: 3600, step: 5, value: sw.dryTime ?? 90, style: { width: '70px' }, onchange: e => { const v = Math.max(5, Math.min(3600, Number(e.target.value) || 90)); st.updateScene(st.viewSceneId, { 'water.dryTime': v }).catch(err => app.toast(err.message, 'error')); } });

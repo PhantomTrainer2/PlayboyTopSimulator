@@ -4,6 +4,7 @@ import { h, clear, buildForm, contextMenu, prompt, confirm } from '../dom.js';
 import { debounce } from '../../core/util.js';
 import { createScene } from '../../shared/entities.js';
 import { SKY_PRESETS } from '../../engine/sky.js';
+import { VISTA_KINDS, VISTA_LABELS } from '../../engine/vistaRing.js';
 
 /** Mudanças que um preset de céu aplica (hora e clima). */
 export function skyPresetChanges(id, scene) {
@@ -39,12 +40,15 @@ const FIELDS = [
   { path: 'environment.groundSurface', label: 'Chão (som dos passos)', type: 'select', options: [['', 'Pedra (padrão)'], ['grass', 'Grama / mato'], ['dirt', 'Terra'], ['gravel', 'Cascalho / estrada'], ['sand', 'Areia'], ['snow', 'Neve'], ['wood', 'Madeira'], ['tile', 'Piso / azulejo'], ['metal', 'Metal'], ['carpet', 'Carpete'], ['water', 'Água rasa']] },
   { section: 'Céu e clima' },
   { path: 'environment.skyPreset', label: 'Céu', type: 'select', options: SKY_PRESETS.map(p => [p.id, p.label]) },
+  // V8 (S, 3.1a): anel de cenário distante em volta do mapa
+  { path: 'environment.vista', label: 'Horizonte (cenário distante)', type: 'select', options: VISTA_KINDS.map(k => [k, VISTA_LABELS[k]]) },
   { section: 'Iluminação e ciclo dia/noite' },
   { path: 'environment.timeOfDay', label: 'Hora do dia', type: 'range', min: 0, max: 24, step: 0.05 },
   { path: 'environment.timeSpeed', label: 'Avanço automático (h/min real)', type: 'range', min: 0, max: 2, step: 0.05 },
   { path: 'environment.sky', label: 'Céu aberto (ambiente externo)', type: 'checkbox' },
   { path: 'environment.ambient', label: 'Luz ambiente', type: 'range', min: 0, max: 3 },
   { path: 'environment.sunIntensity', label: 'Intensidade do sol', type: 'range', min: 0, max: 10 },
+  { path: 'environment.sunElevationMax', label: 'Altura máxima do sol (°)', type: 'range', min: 15, max: 85, step: 1 },
   { path: 'environment.moonIntensity', label: 'Intensidade da lua', type: 'range', min: 0, max: 3 },
   { section: 'Névoa volumétrica' },
   { path: 'environment.fog.enabled', label: 'Ativar névoa', type: 'checkbox' },
@@ -61,11 +65,9 @@ const FIELDS = [
   { path: 'weather.snowCover.accumulateMinutes', label: 'Minutos até cobrir tudo', type: 'range', min: 0.5, max: 30, step: 0.5, show: s => s.weather?.snowCover?.enabled },
   { path: 'weather.wetGround.enabled', label: '💧 Chão molhado com poças (pingos de chuva)', type: 'checkbox' },
   { section: 'Visão e névoa de guerra' },
-  { path: 'vision.fogOfWar', label: 'Névoa de guerra para jogadores', type: 'checkbox' },
-  { path: 'vision.globalLight', label: 'Luz do dia ilumina tudo', type: 'checkbox' },
-  { path: 'bounds.minX', label: 'Área: X mínimo', type: 'number' },
-  { path: 'bounds.minZ', label: 'Área: Z mínimo', type: 'number' },
-  { path: 'bounds.size', label: 'Área: tamanho (m)', type: 'number' },
+  // V8 (3.2): os campos de névoa/área moram no editor unificado (ui/panels/fowPanel.js); os caminhos abaixo só marcam o que ele cobre
+  { type: 'custom', path: 'vision.fogOfWar', render: () => h('div.panel-toolbar', h('button.primary', { onclick: () => window.vtt?.openFowPanel?.() }, '🌫️ Abrir editor de névoa'), h('span.hint', 'estilo, cor, densidade, raio, área…')) },
+  ...['vision.globalLight', 'vision.style', 'vision.color', 'vision.density', 'vision.exploredBrightness', 'vision.globalRange', 'vision.edge', 'bounds.minX', 'bounds.minZ', 'bounds.size'].map(path => ({ type: 'custom', path, render: () => null })),
   { section: 'Física' },
   { path: 'physics.tokenCollision', label: 'Tokens colidem com paredes', type: 'checkbox' },
 ];
@@ -163,6 +165,7 @@ export function renderScenePanel(app, el) {
     view.physics ||= { tokenCollision: true };
     if (view.physics.tokenCollision === undefined) view.physics.tokenCollision = true;
     view.environment.skyPreset ||= 'auto';
+    view.environment.vista ||= 'auto'; // V8 (S)
     const form = buildForm(view, FIELDS, (path, value) => {
       // acúmulo de neve / chão molhado: marca o início (relógio do servidor) para todos verem igual
       if ((path === 'weather.snowCover.enabled' || path === 'weather.wetGround.enabled') && value) {

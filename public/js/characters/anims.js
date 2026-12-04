@@ -394,6 +394,31 @@ A.throw_grenade = { frames: 20, fps: 18, loop: false, contact: 0.62, prop: 'gren
 ], c), face: t => ({ expr: 'angry', mouth: t > 0.5 && t < 0.75 ? 0.4 : 0 }) };
 A.hold = { frames: 12, fps: 6, loop: true, prop: 'item', ik: true, pose: (t, c) => fin(addPose(merge(SB, { armR: { pitch: 0.55, roll: 0.05, elbow: 1.25, twist: -0.1, hand: 'grip' } }), { breath: (Math.sin(t * TAU) + 1) / 2, armR: { elbow: Math.sin(t * TAU) * 0.03 } }), c), face: t => ({ blink: blinkAt(t, [0.6]) }) };
 A.carry = { frames: 16, fps: 12, loop: true, ik: true, pose: (t, c) => { const s = Math.sin(t * TAU); return fin(merge(SB, { spine: { pitch: -0.12 }, root: { y: -0.015 }, ...both({ pitch: 0.75, roll: 0.25, elbow: 1.35, twist: -0.4, hand: 'grip' }), feet: { L: ft(0.07, 0.03 + 0.02 * s), R: ft(-0.07, -0.03 - 0.02 * s) }, breath: (s + 1) / 2 }), c); } };
+// V8 (2.2b): arrastar um corpo pelo chão — inclinado para a frente, os braços para trás (puxando), passos pesados
+A.drag_pull = { frames: 16, fps: 10, loop: true, ik: true, pose: (t, c) => { const s = Math.sin(t * TAU); return fin(merge(SB, { root: { y: -0.05, pitch: 0.18, z: 0.03 }, spine: { pitch: 0.38 }, head: { pitch: -0.2 }, armL: { pitch: -0.72 + 0.06 * s, roll: 0.2, elbow: 0.25, twist: -0.1, hand: 'grip', curl: 0.8 }, armR: { pitch: -0.7 - 0.06 * s, roll: 0.2, elbow: 0.28, twist: -0.1, hand: 'grip', curl: 0.8 }, feet: { L: ft(0.09, 0.05 + 0.07 * s), R: ft(-0.09, -0.05 - 0.07 * s) }, breath: (s + 1) / 2 }), c); }, face: () => ({ expr: 'pain' }) };
+// V8 (2.1e): sem fôlego — curvado, mãos nos joelhos (mesma pose do vômito de bathAnims.js), peito arfando rápido, boca aberta
+A.pant = { frames: 24, fps: 10, loop: true, ik: true, pose: (t, c) => {
+  const h = (Math.sin(t * TAU * 3) + 1) / 2;
+  return fin(merge(SB, {
+    root: { y: -0.1 - 0.012 * h, pitch: 0.2, z: -0.04 }, spine: { pitch: 0.6 + 0.07 * h }, head: { pitch: -0.18 + 0.06 * h },
+    feet: { L: ft(0.12, 0.05), R: ft(-0.12, -0.05) },
+    armL: { pitch: 1.1, roll: 0.15, twist: 0.1, elbow: 0.25, hand: 'flat', curl: 0.3 }, armR: { pitch: 1.08, roll: 0.17, twist: 0.1, elbow: 0.28, hand: 'flat', curl: 0.3 },
+    breath: h,
+  }), c);
+}, face: t => ({ expr: 'pain', mouth: 0.35 + 0.3 * ((Math.sin(t * TAU * 3) + 1) / 2), blink: blinkAt(t, [0.4, 0.85]) }) };
+// V8 (2.1f): flip no ar — impulso, agrupa (joelhos ao peito, braços abraçando) durante o giro, abre para o pouso (o giro do corpo é da camada de pose)
+A.flip = { frames: 15, fps: 20, loop: false, hold: true, pose: t => keys(t, [
+  [0, { spine: { pitch: 0.1 }, legL: { pitch: 0.4, knee: 0.6 }, legR: { pitch: 0.3, knee: 0.5 }, ...both({ pitch: 2.2, roll: 0.35, elbow: 0.3, hand: 'open' }), ground: false }],
+  [0.25, { spine: { pitch: 0.6 }, head: { pitch: 0.25 }, legL: { pitch: 1.75, knee: 2.0, foot: 0.2 }, legR: { pitch: 1.65, knee: 2.0, foot: 0.2 }, armL: { pitch: 1.2, roll: 0.35, elbow: 1.6, twist: 0.3, hand: 'grip', curl: 0.7 }, armR: { pitch: 1.2, roll: 0.35, elbow: 1.6, twist: 0.3, hand: 'grip', curl: 0.7 }, ground: false }, 'out'],
+  [0.7, { spine: { pitch: 0.6 }, head: { pitch: 0.2 }, legL: { pitch: 1.75, knee: 2.0, foot: 0.2 }, legR: { pitch: 1.65, knee: 2.0, foot: 0.2 }, armL: { pitch: 1.2, roll: 0.35, elbow: 1.6, twist: 0.3, hand: 'grip', curl: 0.7 }, armR: { pitch: 1.2, roll: 0.35, elbow: 1.6, twist: 0.3, hand: 'grip', curl: 0.7 }, ground: false }, 'inOut'],
+  [1, { spine: { pitch: 0.05 }, head: { pitch: -0.1 }, legL: { pitch: 0.55, knee: 0.9, foot: -0.2 }, legR: { pitch: 0.2, knee: 0.7, foot: -0.3 }, ...both({ pitch: 0.4, roll: 1.3, elbow: 0.5, hand: 'open' }), ground: false }, 'out'],
+]), face: t => ({ expr: t < 0.7 ? 'happy' : 'surprised', mouth: 0.15 }) };
+// V8 (2.1f): flip que deu errado — braços abertos agitando, cabeça para trás, pernas desencontradas (cai de mau jeito)
+A.flip_fail = { frames: 12, fps: 20, loop: false, hold: true, pose: t => { const s = Math.sin(t * TAU * 2); return keys(t, [
+  [0, { spine: { pitch: 0.1 }, ...both({ pitch: 2.2, roll: 0.35, elbow: 0.3, hand: 'open' }), ground: false }],
+  [0.4, { spine: { pitch: -0.2, roll: 0.2 }, head: { pitch: -0.4, roll: 0.3 }, legL: { pitch: 0.9, roll: 0.4, knee: 1.1 }, legR: { pitch: 0.2, roll: -0.2, knee: 0.4 }, armL: { pitch: 0.4 + 0.2 * s, roll: 1.9, elbow: 0.3, hand: 'open' }, armR: { pitch: 0.4 - 0.2 * s, roll: 1.7, elbow: 0.3, hand: 'open' }, ground: false }, 'out'],
+  [1, { spine: { pitch: -0.15, roll: 0.3 }, head: { pitch: -0.3, roll: 0.35 }, legL: { pitch: 0.7, roll: 0.45, knee: 0.9 }, legR: { pitch: 0.1, roll: -0.25, knee: 0.5 }, armL: { pitch: 0.5, roll: 1.6, elbow: 0.4, hand: 'open' }, armR: { pitch: 0.6, roll: 1.4, elbow: 0.4, hand: 'open' }, ground: false }, 'inOut'],
+]); }, face: () => ({ expr: 'scared', mouth: 0.4 }) };
 A.carry_shoulder = { frames: 16, fps: 12, loop: true, ik: true, pose: (t, c) => { const s = Math.sin(t * TAU); return fin(merge(SB, { spine: { pitch: 0.12, roll: -0.08 }, head: { roll: 0.12 }, armR: { pitch: 2.4, roll: -0.1, elbow: 1.9, twist: 0.4, hand: 'grip' }, armL: { pitch: -0.1 * s, roll: 0.12, curl: 0.35 }, root: { y: -0.02 }, feet: { L: ft(0.07, 0.02 + 0.02 * s), R: ft(-0.07, -0.02 - 0.02 * s) } }), c); } };
 A.carry_back = { frames: 16, fps: 12, loop: true, ik: true, pose: (t, c) => { const s = Math.sin(t * TAU); return fin(merge(SB, { root: { y: -0.05, pitch: 0.1 }, spine: { pitch: 0.32 }, head: { pitch: -0.3 }, ...both({ pitch: -0.55, roll: 0.35, elbow: 1.3, twist: -0.4, hand: 'grip' }), feet: { L: ft(0.08, 0.03 + 0.02 * s), R: ft(-0.08, -0.03 - 0.02 * s) } }), c); }, face: () => ({ expr: 'pain' }) };
 A.drink = { frames: 16, fps: 10, loop: false, prop: 'cup', ik: true, pose: (t, c) => keysIK(t, [
@@ -549,7 +574,7 @@ export const ANIM_NAMES = Object.keys(A);
 /** Para nomes ausentes: cai para a mais próxima (contrato). */
 const FALLBACK = {
   attack: 'attack_slash', run: 'walk', crouch_walk: 'crouch', sleep: 'lie', death: 'dead', fall: 'jump', land: 'idle', sit_floor: 'sit',
-  slap: 'punch', grab: 'hold', throw: 'attack_slash', carry_shoulder: 'carry', carry_back: 'carry', drink: 'hold', eat: 'hold', ride: 'sit', drive: 'sit', cheer: 'wave',
+  slap: 'punch', grab: 'hold', throw: 'attack_slash', carry_shoulder: 'carry', carry_back: 'carry', drag_pull: 'carry', pant: 'idle', flip: 'jump', flip_fail: 'fall', drink: 'hold', eat: 'hold', ride: 'sit', drive: 'sit', cheer: 'wave',
   'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', hit: 'hurt', 'hit-heavy': 'hurt', victory: 'cheer', fear: 'hurt',
   cook: 'hold', cooking: 'cook', sneak: 'crouch_walk', sprint: 'run', stagger: 'drunk', stumble: 'drunk_fall', fury: 'rage', grenade: 'throw_grenade', spell: 'cast', spell_big: 'cast_big', fish: 'fish_reel',
   'cast-big': 'cast_big', 'throw-grenade': 'throw_grenade', 'flip-table': 'flip_table', mount: 'mount_up', 'enter-car': 'enter_car', 'exit-car': 'exit_car', climb_up: 'climb', ledge: 'hang', getup: 'get_up', 'get-up': 'get_up',

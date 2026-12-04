@@ -80,7 +80,7 @@ export function renderSettingsPanel(app, el) {
         { path: 'allowPlayerActors', label: 'Jogadores podem criar fichas', type: 'checkbox' },
         { path: 'allowPlayerTokens', label: 'Jogadores podem colocar seus tokens', type: 'checkbox' },
         { path: 'playersApplyDamage', label: 'Jogadores aplicam dano/cura em alvos', type: 'checkbox' },
-        { path: 'playersApplyEffects', label: 'Jogadores aplicam condições em alvos', type: 'checkbox' },
+        // V8 (1.1c): condições são só do mestre e das regras — a opção "Jogadores aplicam condições" foi removida
         { path: 'playerCustomize', label: 'Jogadores podem personalizar seus tokens (imagem, personagem, tamanho)', type: 'checkbox' },
         { path: 'faceV3Npc2', label: 'Rostos novos (anime) nos NPCs gerados', type: 'checkbox', hint: 'Desligado (padrão): NPCs gerados novos usam o rosto clássico (fv 2). Ligue para rostos anime nos NPCs novos. Fichas e mapas salvos não mudam' },
         { path: 'playerPassword', label: 'Nova senha da mesa (vazio = sem senha)' },
@@ -93,16 +93,21 @@ export function renderSettingsPanel(app, el) {
         h('button', { onclick: () => window.open(`/api/rooms/${st.state.id}/export?session=${encodeURIComponent(app.session)}`, '_blank') }, '💾 Exportar mesa (backup JSON)'),
       ));
     }
-    el.append(h('div.form-section', '⌨️ Atalhos'), h('div.shortcuts', SHORTCUTS.map(([k, d]) => h('div', h('kbd', k), ' ', d))));
+    el.append(h('div.form-section', '⌨️ Atalhos'), h('div.shortcuts', shortcuts(app).map(([k, d]) => h('div', h('kbd', k), ' ', d))));
   }
   draw();
 }
 
-const SHORTCUTS = [
-  ['Botão direito + arrastar', 'girar câmera'], ['Botão do meio', 'mover câmera'], ['Roda', 'zoom'], ['W A S D / setas', 'mover câmera (ou token em 3ª pessoa)'], ['Q / E', 'girar câmera'],
-  ['1 2 3 4', 'modos de câmera (tática, isométrica, 3ª pessoa, livre)'], ['V', 'selecionar'], ['M', 'régua'], ['X', 'área de efeito'], ['P / Alt+clique', 'ping (Shift = centralizar todos)'],
-  ['T (sobre um token)', 'marcar/desmarcar alvo'], ['G / R / B', 'gizmo mover / girar / escalar'], ['H', 'ocultar/mostrar (mestre)'], ['Del', 'excluir seleção'], ['Ctrl+D', 'duplicar'],
-  ['Alt ao arrastar', 'atravessar paredes (mestre)'], ['Shift ao soltar', 'sem encaixe na grade'], ['Duplo clique', 'abrir ficha / interagir'], ['Esc', 'cancelar ferramenta'],
-];
+// V8 (1.4): as teclas vêm do registro único (engine/keys.js) — seguem o que o jogador trocar em Atalhos.
+const shortcuts = app => {
+  const L = id => app.keys?.label(id) || '—';
+  return [
+    ['Botão direito + arrastar', 'girar câmera'], ['Botão do meio', 'mover câmera'], ['Roda', 'zoom'], ['W A S D / setas', 'mover câmera (ou token em 3ª pessoa)'], [`${L('camera.rotL')} / ${L('camera.rotR')}`, 'girar câmera tática/isométrica'],
+    [`${L('camera.orbit')} ${L('camera.iso')} ${L('camera.follow')} ${L('camera.free')}`, 'modos de câmera (tática, isométrica, 3ª pessoa, livre)'], [L('tool.select'), 'selecionar'], [L('tool.measure'), 'régua'], [L('tool.template'), 'área de efeito'], [`${L('tool.ping')} / Alt+clique`, 'ping (Shift = centralizar todos)'],
+    [`${L('target.toggle')} (sobre um token)`, 'marcar/desmarcar alvo'], [`${L('gizmo.move')} / ${L('gizmo.rotate')} / ${L('gizmo.scale')}`, 'gizmo mover / girar / escalar'], [L('edit.hide'), 'ocultar/mostrar (mestre)'], ['Del', 'excluir seleção'], [L('edit.duplicate'), 'duplicar'],
+    [L('interact'), 'interagir (portas, escadas, veículos)'], [`${L('act.mode')} / ${L('act.draw')} / ${L('act.reload')}`, 'modo ação / sacar-guardar / recarregar'],
+    ['Alt ao arrastar', 'atravessar paredes (mestre)'], ['Shift ao soltar', 'sem encaixe na grade'], ['Duplo clique', 'abrir ficha / interagir'], ['Esc', 'cancelar ferramenta'],
+  ];
+};
 
 export { download };

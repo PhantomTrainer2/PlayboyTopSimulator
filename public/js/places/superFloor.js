@@ -6,6 +6,7 @@
 // Os corredores são gôndolas (grocery-shelf) com o grupo de produto da seção: os produtos são pegáveis (v7r/v7w1e).
 // O mesmo salão serve o supermercado (standalone) e a cidade (lote menor): o número de corredores segue a profundidade.
 import { PI } from '../build/kit3d.js';
+import { SIGN_Y_WALL } from '../engine/generators.js';
 import { shopData } from '../build/catalog.js';
 import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (W1e, 3): freguês da fila tem boneco (senão vira disco 'C')
 
@@ -67,10 +68,10 @@ export function furnishSupermarket(ctx, h) {
   }
   F.place('bread-rack', i.x1 - 4.2, i.z0 + 1.0, 0, {});
   // V8 (D2): letreiro da padaria (seção PADARIA aparece no salão, como as outras seções)
-  F.deco('store-sign', i.x1 - 3.2, i.z0 + 0.2, 0, { y: 2.3, params: { text: 'PADARIA', color: '#ffe9b8', bg: '#7a4a1d' } });
+  F.deco('store-sign', i.x1 - 3.2, i.z0 + 0.2, 0, { y: SIGN_Y_WALL, params: { text: 'PADARIA', color: '#ffe9b8', bg: '#7a4a1d' } });
   // açougue (balcão de cortes com o açougueiro), frios na parede e farmácia com balcão e farmacêutico
   h.counterWithClerk(ctx, 'meat-cuts', 'butcher', { role: 'butcher' });
-  F.deco('store-sign', i.x1 - 0.5, mid(i.z0, i.z1) + 2.2, -PI / 2, { y: 2.3, params: { text: 'AÇOUGUE', color: '#ffe9d6', bg: '#5e0c10' } });
+  F.deco('store-sign', i.x1 - 0.5, mid(i.z0, i.z1) + 2.2, -PI / 2, { y: SIGN_Y_WALL, params: { text: 'AÇOUGUE', color: '#ffe9d6', bg: '#5e0c10' } });
   F.wallItem('deli-case', { sides: ['back'] });
   F.wallItem('display-fridge', { sides: ['back', 'right'], params: { group: 'drinks' } });
   h.counterWithClerk(ctx, 'shop-counter', 'general', { role: 'pharmacist', npcName: 'Farmacêutico ' + R.pick(['Téo', 'Rui', 'Iara']) });
@@ -96,8 +97,8 @@ export function furnishSupermarket(ctx, h) {
     const zc = z0 + (r + 0.5) * span / rows;
     F.grid('grocery-shelf', { x0: xa, x1: xb, z0: zc - 0.5, z1: zc + 0.5, rot: 0, gapX: 1.3, gapZ: 0, max: maxShelves, o: { params: { group: sec.group } } });
     // placa suspensa do corredor (número) no começo do corredor, e placa da seção na ponta da gôndola
-    F.deco('store-sign', i.x0 + 1.0, zc, PI / 2, { y: 2.6, params: { text: `CORREDOR ${r + 1}`, color: '#ffffff', bg: '#111418' } });
-    F.deco('store-sign', xb + 0.9, zc + 0.5, 0, { y: 2.25, params: { text: sec.text, color: '#ffffff', bg: sec.bg } });
+    F.deco('store-sign', i.x0 + 1.0, zc, PI / 2, { y: SIGN_Y_WALL + 0.3, params: { text: `CORREDOR ${r + 1}`, color: '#ffffff', bg: '#111418' } });
+    F.deco('store-sign', xb + 0.9, zc + 0.5, 0, { y: SIGN_Y_WALL - 0.05, params: { text: sec.text, color: '#ffffff', bg: sec.bg } });
     if (sec.end) F.place(sec.end, xb + 1.45, zc, -PI / 2, {});
   }
   return { rows, sections: picked.map(s => s.text), cx, W, D };

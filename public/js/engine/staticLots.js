@@ -212,6 +212,8 @@ export class StaticLots {
     for (const x of geos) x.dispose();
     if (!merged) return;
     merged.computeBoundingSphere();
+    // V8 (1.6d): folga na esfera de recorte (espessura das paredes/pisos): o lote nunca some na borda da tela por arredondamento
+    if (merged.boundingSphere) merged.boundingSphere.radius += 0.5;
     // um material por assinatura (reaproveitado entre reconstruções): descartar o material de cada quadra a cada
     // reconstrução soltava o programa que o aquecimento ainda compilava (GL_INVALID_VALUE: glGetProgramiv)
     const sig = key.slice(0, key.lastIndexOf('@'));

@@ -519,6 +519,16 @@ export function installTemperatureUI(app) {
       },
       fields: [{ key: 'deviceIds', label: 'Aparelhos (ids, vazio = universal)', placeholder: 'id do ar-condicionado' }],
     });
+    // V8 (2.4c): arrastar o controle remoto (do inventário ou da mão) sobre o ar-condicionado/aquecedor abre o painel — o item NÃO é consumido
+    (app.inventoryDropTargets ||= []).push((item, ent, ctx) => {
+      if (item.kind !== 'remote' || !ent || !isClimate(ent)) return false;
+      const tok = ctx.token;
+      if (!tok) { app.toast('Use o controle com um personagem.', 'info'); return true; }
+      if (remoteIds(item).length && !remoteIds(item).includes(ent.id)) { app.toast('🎛️ Este controle não é deste aparelho.', 'info'); return true; }
+      if (dist(tok, ent) > 15) { app.toast('🎛️ Longe demais (até 15 m do aparelho).', 'info'); return true; }
+      devicePanel(ent.id, tok.id);
+      return true;
+    });
   }
 
   // ================================================================ sons dos aparelhos

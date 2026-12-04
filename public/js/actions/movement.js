@@ -3,7 +3,7 @@
 // no topo, tropeçar); bloqueios (morto, carregado, tombo) e "levantar ao andar" (sentado/deitado/escondido).
 // Pedido 24 (lógica): ao pousar, o estado de pulo/queda é limpo e a animação volta a parado/andar/correr.
 // Pedido 41: dentro/perto de veículos e montarias o pulo e o agachar não mexem na pose do assento.
-import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate } from './util.js';
+import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate, playerOwners } from './util.js';
 import { startHop, landSquash } from './poses.js';
 import { jumpHeight } from './skills.js';
 import { distPointSegment } from '../shared/geometry.js';
@@ -59,7 +59,7 @@ function stepMove(app, v, dir, speed, dt, body = v.e) {
 
 // ---------------------------------------------------------------- pulo e queda
 function canJump(app, e) {
-  if (!e || app.scenes.isDead(e) || B.carriers.has(e.id) || inVehicle(e) || (e.drunk || 0) >= 0.95) return false;
+  if (!e || app.scenes.isDead(e) || (!app.store.isGM && app.scenes.isDown(e)) || B.carriers.has(e.id) || inVehicle(e) || (e.drunk || 0) >= 0.95) return false; // V8 (2.1d): caído também não pula
   if (RESTING.has(e.pose || '') || B.scripts.has(e.id) || (B.trips.get(e.id) || 0) > performance.now()) return false;
   return true;
 }
@@ -131,18 +131,22 @@ export function clearAirAnim(v) {
 }
 
 const MANTLE = 0.6; // V6 (10): altura máxima de uma borda acima dos pés que o pulo ainda "agarra" e sobe (as mãos alcançam; parede de casa não)
+const VEH_MANTLE = 1.0; // V8 (2.3d): capô/porta-malas/teto de carro: até 1,0 m acima dos pés (no ar; o pulo dá a altura que falta)
 /** Topo da borda baixa que barrou o pulo perto de `to` (null = nada alcançável: parede alta, nada perto). */
 function ledgeTop(app, body, to, feetY) {
   const r = app.physics.radiusOf(body) + 0.12;
-  let best = null;
+  let best = null, veh = null;
   for (const s of app.scenes.segments) {
     if (!s.move || s.top === undefined || s.top <= feetY + 0.05 || s.bottom >= feetY + 0.5) continue;
     if (distPointSegment(to[0], to[2], s.a[0], s.a[1], s.b[0], s.b[1]).d > r) continue;
+    // V8 (2.3d): carro/caminhão (colisor escalonado): sobe no MAIS BAIXO alcançável; um bloco mais alto ao lado (cabine) não cancela o capô
+    if (s.vehicle) { if (s.top <= feetY + VEH_MANTLE) veh = veh === null ? s.top : Math.min(veh, s.top); continue; }
     if (s.top > feetY + MANTLE) return null; // há algo alto demais ali (parede): não sobe
     const k = s.id ? app.store.entity(s.id)?.kind : null;
     if (k === 'wall' || k === 'door' || k === 'window') return null; // parede/porta/janela: só escalando (janela tem o "pular pela janela")
     best = Math.max(best ?? -Infinity, s.top);
   }
+  if (veh !== null) best = best === null ? veh : Math.max(best, veh);
   return best;
 }
 
@@ -152,16 +156,17 @@ function stepJump(app, v, J, dt) {
   J.t += dt;
   // controle no ar (suave)
   const dir = J.dir;
-  if (dir && !J.fall) {
+  const frozen = J.freezeT > 0; // V8 (2.1f): flip — suspenso no ar enquanto o teste de Acrobacia rola (mín. ~0,35 s)
+  if (dir && !J.fall && !frozen) {
     const sp = Math.max(Math.hypot(J.vx, J.vz), 2.4);
     J.vx += (dir.x * sp - J.vx) * Math.min(1, dt * 3);
     J.vz += (dir.z * sp - J.vz) * Math.min(1, dt * 3);
     e.facing = Math.atan2(dir.z, dir.x);
   }
-  J.vy -= GRAVITY * dt;
+  if (frozen) { J.freezeT -= dt; J.vy = 0; if (J.freezeT <= 0 && J.thawVy) { J.vy = J.thawVy; J.thawVy = 0; } } else J.vy -= GRAVITY * dt; // V8 (2.1f): flip bem-sucedido ganha um impulso ao descongelar
   const body = e.pose === 'crouch' ? crouchBody(e) : e;
   const from = [v.displayPos.x, J.y, v.displayPos.z];
-  const to = [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt];
+  const to = frozen ? from.slice() : [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt];
   const { pos, blocked } = app.physics.constrain(body, from, to);
   // V6 (10): no ar, bateu numa borda baixa (cerca, carro, caixote)? as mãos alcançam até MANTLE acima dos pés → sobe nela
   if (blocked && !J.fall && !J.mantled) {
@@ -188,11 +193,88 @@ function stepJump(app, v, J, dt) {
     scheduleCommit(app, v, 60);
     // dano de queda (V5, 51): o gancho grava posição + "deitado" + dano no servidor numa mensagem só e avisa no chat
     let reported = false;
-    try { reported = !!B.hooks.landed?.(v, { drop, fall: !!J.fall, hurt: J.hurt || false, at }); } catch (err) { console.warn('[ações] queda', err); }
+    try {
+      // V8 (2.1f): flip que falhou — o pouso grava "de mau jeito" (2 de dano fixo pelo servidor); senão o dano de queda comum
+      reported = J.flipFail ? !!B.hooks.flipLanded?.(v, { at }) : !!B.hooks.landed?.(v, { drop, fall: !!J.fall, hurt: J.hurt || false, at });
+    } catch (err) { console.warn('[ações] queda', err); }
     if (drop > 3.2 && app.interaction.canControl(e)) {
       app.cameras.shake?.(Math.min(0.35, drop * 0.04), 0.35);
       if (!reported) app.postChat?.({ type: 'system', text: `💥 **${e.name || 'Alguém'}** caiu de ${drop.toFixed(1).replace('.', ',')} m.` })?.catch?.(() => { });
     }
+  }
+}
+
+// ---------------------------------------------------------------- V8 (2.3d): plataforma móvel (carro/caminhão)
+// Token MEU em cima de um veículo (capô, teto, caçamba) anda junto: a cada quadro aplicamos ao token o movimento rígido do veículo
+// (posição + giro, só LEITURA de view.root do veículo; manager.js não é tocado). Nunca teleporta para fora: o token fica onde estava
+// em relação ao veículo (as caixas de colisão têm o topo abaixo da malha, então os pés nunca entram nelas — manager._follow não expulsa).
+const PLAT = new Map(); // tokenId → { vid, x, y, z (R do veículo no quadro anterior), yaw, scanAt }
+const _plat = { id: null, R: null };
+const PLAT_SCAN_MS = 180;
+/** O token (x, z, pés em feetY) está sobre o topo de uma caixa de colisão do veículo `only` (ou de qualquer um)? → { id, R } | null (objeto reutilizado) */
+function platformUnder(app, x, z, feetY, only = null) {
+  const mgr = app.vehicles?.manager;
+  if (!mgr?.ids?.size) return null;
+  const test = id => {
+    const rt = mgr.rt.get(id), view = app.scenes.view(id);
+    if (!rt?.segBoxes || !view || view.e.collider === 'none') return false;
+    const R = view.root;
+    const dx = x - R.position.x, dz = z - R.position.z;
+    if (dx * dx + dz * dz > 150) return false;
+    const c = Math.cos(R.rotation.y), s = Math.sin(R.rotation.y);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    for (const b of rt.segBoxes) {
+      if (b[6] === 'closed' && rt.trunkA > 0.5) continue;
+      const rel = feetY - (R.position.y + b[5]);
+      if (rel < -0.12 || rel > 0.32) continue; // pés apoiados no topo (a malha fica ~7 cm acima do topo da caixa)
+      if (Math.abs(lx - b[0]) <= b[2] && Math.abs(lz - b[1]) <= b[3]) { _plat.id = id; _plat.R = R; return true; }
+    }
+    return false;
+  };
+  if (only) return test(only) ? _plat : null;
+  for (const id of mgr.ids) if (test(id)) return _plat;
+  return null;
+}
+function tickPlatforms(app, dt) {
+  const mgr = app.vehicles?.manager;
+  if (!mgr?.ids?.size) { if (PLAT.size) PLAT.clear(); return; }
+  const now = performance.now();
+  for (const v of app.scenes.tokens()) {
+    const e = v.e, id = e.id;
+    let P = PLAT.get(id);
+    const p = v.displayPos;
+    if (!P) {
+      // procura em ~5 Hz (só tokens parados/andando sobre algo): pés no topo de uma caixa de veículo. Só os MEUS: o dono carrega o token;
+      // o mestre carrega os que não têm dono jogador (senão dois clientes aplicariam o mesmo deslocamento)
+      if ((v._platScan || 0) > now) continue;
+      v._platScan = now + PLAT_SCAN_MS;
+      if (inVehicle(e) || B.jumps.has(id) || B.climbs.has(id) || B.carriers.has(id) || !(app.store.isGM ? !playerOwners(app, e).length : app.store.ownsEntity(e))) continue;
+      const h = platformUnder(app, p.x, p.z, p.y);
+      if (!h) continue;
+      PLAT.set(id, P = { vid: h.id, x: h.R.position.x, y: h.R.position.y, z: h.R.position.z, yaw: h.R.rotation.y });
+      continue;
+    }
+    const view = app.scenes.view(P.vid);
+    if (!view || inVehicle(e) || B.jumps.has(id) || B.climbs.has(id) || B.carriers.has(id)) { PLAT.delete(id); continue; } // pulou, escalou, entrou no veículo ou o veículo sumiu: solta
+    const R = view.root;
+    const dyaw = R.rotation.y - P.yaw;
+    const mx = R.position.x - P.x, mz = R.position.z - P.z, my = R.position.y - P.y;
+    let nx = p.x, nz = p.z;
+    const moved = Math.abs(mx) + Math.abs(mz) + Math.abs(my) + Math.abs(dyaw) >= 1e-5;
+    if (moved) {
+      // movimento rígido do veículo aplicado à posição ATUAL do token (que pode ter andado neste quadro): gira em torno do veículo e soma o deslocamento
+      const c0 = Math.cos(P.yaw), s0 = Math.sin(P.yaw), c1 = Math.cos(R.rotation.y), s1 = Math.sin(R.rotation.y);
+      const dx = p.x - P.x, dz = p.z - P.z;
+      const lx = dx * c0 - dz * s0, lz = dx * s0 + dz * c0;           // coordenadas locais (mesma convenção de manager._updateSegs)
+      nx = R.position.x + lx * c1 + lz * s1; nz = R.position.z - lx * s1 + lz * c1;
+    }
+    // ainda está em cima? (checa DEPOIS de levar junto: o veículo pode ter andado vários metros num quadro; andou para fora ou o veículo foi embora → solta)
+    if (!platformUnder(app, nx, nz, p.y + my, P.vid)) { PLAT.delete(id); continue; }
+    if (!moved) continue;
+    place(app, v, nx, p.y + my, nz, (e.facing || 0) - dyaw);
+    scheduleCommit(app, v, 250);
+    if (v.act) v.act.teleport = Math.max(v.act.teleport || 0, 1); // o passo do boneco não conta a velocidade do veículo
+    P.x = R.position.x; P.y = R.position.y; P.z = R.position.z; P.yaw = R.rotation.y;
   }
 }
 
@@ -243,7 +325,7 @@ export function crouch(app, tokenId = null) {
   let any = false;
   for (const id of ids) {
     const e = app.store.entity(id);
-    if (!e || app.scenes.isDead(e) || B.carriers.has(id) || inVehicle(e) || e.pose === 'swim') continue; // no veículo o C/Ctrl não mexe no assento; nadando é do pacote D
+    if (!e || app.scenes.isDead(e) || (!app.store.isGM && app.scenes.isDown(e)) || B.carriers.has(id) || inVehicle(e) || e.pose === 'swim') continue; // V8 (2.1d): caído não agacha; // no veículo o C/Ctrl não mexe no assento; nadando é do pacote D
     if ((e.drunk || 0) >= 0.95 && !app.store.isGM) continue; // caído de bêbado
     if (B.climbs.has(id)) { B.hooks.letGo?.(id); any = true; continue; }          // escalando: solta
     if (B.scripts.has(id) || B.jumps.has(id)) continue;
@@ -271,7 +353,7 @@ export function controlled(app) {
 }
 
 /** Levantar (sentado, deitado, escondido): volta para o ponto de saída do móvel. */
-export async function standUp(app, tokenId) {
+export async function standUp(app, tokenId, { keepPos = false } = {}) { // V8 (1.6e): keepPos = arrastado (não teleporta para o ponto de saída)
   if (B.busy.has('stand:' + tokenId)) return;
   const e = app.store.entity(tokenId);
   if (!e || inVehicle(e)) return;
@@ -281,7 +363,7 @@ export async function standUp(app, tokenId) {
     if (e.concealed) changes.concealed = null;
     if (e.expression === 'sleep') changes.expression = null;
     const st = e.furniture?.stand;
-    if (Array.isArray(st)) {
+    if (Array.isArray(st) && !keepPos) {
       changes.position = st.map(r3);
       // quem controla já sai do móvel na hora (andar continua a partir do ponto de saída)
       const v = app.scenes.view(tokenId);
@@ -298,7 +380,15 @@ export function installMovement(app, { tryBreakFree }) {
   const it = app.interaction;
   // V7 (14): quem move o token sabe se ele está no ar (pulo/queda da física = true) ou andando no chão (arrasto ou
   // 3ª pessoa deste cliente = false); de outro cliente = null (a animação estima). Ver characters/airSignals.js.
+  // V8 (1.6e): arrastar um token sentado/deitado/escondido o levanta antes de mover (engine/interaction.js _moveDrag)
+  it.standForDrag = e => {
+    if (!e || inVehicle(e) || B.carriers.has(e.id) || !(RESTING.has(e.pose || '') || e.furniture)) return false;
+    standUp(app, e.id, { keepPos: true });
+    return true;
+  };
   app.tokenAirborne = v => (B.jumps.has(v?.e?.id) ? true : v?.dragging ? false : null);
+  // V8 (2.3d): id do veículo em que este token está EM CIMA (plataforma móvel), ou null — para quem precisar ignorá-lo como "pedestre" (ver relatório: vehicles/manager.js)
+  app.platformOf = id => PLAT.get(id)?.vid || null;
 
   // ganchos de 3ª pessoa (o do veículo do pacote C roda antes e assume quem está no veículo)
   it.followHooks.push(ctx => {
@@ -340,11 +430,13 @@ export function installMovement(app, { tryBreakFree }) {
     if (e?.kind === 'token') {
       if (!app.store.isGM) {
         if (app.scenes.isDead(e)) return { ok: false, reason: '☠️ Morto — só o mestre pode mover este token.' };
+        if (app.scenes.isDown(e)) return { ok: false, reason: '🛌 Caído — peça ajuda para levantar' }; // V8 (2.1d)
         // V6 (24): PV zerado também conta como morto no servidor (isDeadToken) — sem isto o token andava e voltava
         const d = e.actorId ? app.store.actor(e.actorId)?.data : null, hp = d && (d.pv ?? d.hp ?? d.vida);
         const cur = hp && typeof hp === 'object' ? hp.value ?? hp.atual ?? hp.current : null;
         if (typeof cur === 'number' && cur <= 0 && (hp.max ?? hp.maximo ?? 1) > 0) return { ok: false, reason: '☠️ Sem PV — só o mestre pode mover este token.' };
         if ((e.drunk || 0) >= 0.95) return { ok: false, reason: '🥴 Caído de bêbado — só o mestre pode mover.' };
+        if (B.hooks.exhausted?.(e)) return { ok: false, reason: '😮‍💨 Sem fôlego — recuperando o ar…' }; // V8 (2.1e): 5 s parado e ofegante
         const c = B.carriers.get(e.id);
         if (c && c.e?.carry?.style !== 'grab') return { ok: false, reason: `Você está sendo carregado(a) por ${c.e.name || 'alguém'}.` };
       }
@@ -362,6 +454,7 @@ export function installMovement(app, { tryBreakFree }) {
       stepJump(app, v, J, dt);
     }
     if (B.scripts.size) tickScripts(app, dt);
+    tickPlatforms(app, dt); // V8 (2.3d): em cima de um veículo, anda junto
     // pedido 24: animação de pulo/queda presa depois de pousar (token.anim 'jump' com 'hold') → volta ao normal
     for (const v of app.scenes.tokens()) {
       if (!v.oneShot || !['jump', 'fall'].includes(v.animState)) { if (v.act) v.act.airT = 0; continue; }
@@ -375,6 +468,19 @@ export function installMovement(app, { tryBreakFree }) {
 
   // teclas configuráveis (⚙️ Ajustes → Atalhos)
   app.keys.on('move.jump', () => jump(app));
+  // V8 (1.4a): FLIP = Ctrl apertado NO AR depois do pulo (ou Ctrl+Espaço). No chão o Ctrl continua agachando (sem conflito).
+  // Aqui só nasce o evento — a Fase 2 anima: app.events.on('move.flip', ({ tokenIds }) => …).
+  app.keys.airborne = () => controlled(app).some(id => B.jumps.has(id));
+  let flipUsed = false;
+  app.keys.on('move.flip', ev => {
+    if (ev.code === 'Space') jump(app); // Ctrl+Espaço no chão: pula e já gira (o Espaço simples não dispara com Ctrl apertado)
+    const ids = controlled(app).filter(id => { const j = B.jumps.get(id); return j && !j.flipped; });
+    if (!ids.length) return ev.code === 'Space';
+    for (const id of ids) B.jumps.get(id).flipped = true;
+    flipUsed = true; pendingMod = null; // este Ctrl foi do flip: soltar não alterna o agachar
+    app.events?.emit('move.flip', { tokenIds: ids, source: 'key' });
+    return true;
+  });
   // agachar: tecla comum alterna ao apertar; Ctrl alterna ao SOLTAR sem combinação (não briga com Ctrl+Z)
   let pendingMod = null;
   const isMod = code => /^(Control|Shift|Alt|Meta)/.test(code || '');
@@ -383,6 +489,7 @@ export function installMovement(app, { tryBreakFree }) {
     return crouch(app);
   });
   app.keys.on('move.crouch', ev => {
+    if (flipUsed) { flipUsed = false; pendingMod = null; return false; }
     if (pendingMod && ev.code === pendingMod) { pendingMod = null; crouch(app); }
     return false;
   }, { up: true });

@@ -633,7 +633,7 @@ function genTokyoV6(o, R) {
   const res = genCityV5({ ...o, theme: 'japan', night, road: 7.5, auto: AUTO_TOKYO, names: THEME_NAMES.tokyo, hooks: { street: tokyoStreet, park: tokyoPark, vacant: tokyoVacant } }, R);
   const s = res.scene;
   s.name = 'Tóquio';
-  s.environment = { ...s.environment, ambient: night ? 0.8 : 1, fog: { enabled: true, color: night ? '#2c3446' : '#c9d2dc', density: night ? 0.008 : 0.004, height: 4, falloff: 0.3, noise: 0.4 } };
+  s.environment = { ...s.environment, vista: 'skyline', ambient: night ? 0.8 : 1, fog: { enabled: true, color: night ? '#2c3446' : '#c9d2dc', density: night ? 0.008 : 0.004, height: 4, falloff: 0.3, noise: 0.4 } };
   s.weather = { type: night && R.chance(0.4) ? 'rain' : 'none', intensity: 0.4, ...(night ? { wetGround: 0.6 } : {}) };
   s.background = { color: '#2e3034' };
   res.entities.push(createEntity('note', { name: 'Entrada', title: R.pick(['Shimokitazawa', 'Kōenji', 'Yanaka', 'Sangenjaya', 'Nakano']), text: 'Ruas estreitas, fios cruzando o céu, konbini aberto 24 h e o zumbido das máquinas de bebidas.', icon: '🗼', position: [0, 0, r3(s.bounds.minZ + s.bounds.size - 30)], hidden: false, level: 0 }));
@@ -654,7 +654,7 @@ function genCyberV6(o, R) {
   // V9 (W3): anéis das calçadas para os pedestres visuais (só números; o servidor ignora; mapas antigos não têm)
   s.traffic.walks = buildCyberWalks(res.blocks); delete res.blocks;
   // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom com limiar baixo (néon sem luz branca)
-  s.environment = { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
+  s.environment = { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
     // V7 (U-atmosfera2): cor da névoa por quadrante (ciano/magenta/verde/laranja, sem custo extra) e cor da chuva ácida (só tinge a gota)
     cyberAtmos: { zones: true, rainTint: '#b8ff2e' } };
   s.weather = { type: 'rain', intensity: 0.65, wetGround: 1 };

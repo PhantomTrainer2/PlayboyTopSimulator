@@ -18,14 +18,16 @@
 //   (✂️ cortar / 🌱 repor) e altura por amostra (📏 grama alta/baixa), sincronizadas no campo 'g' dos blocos.
 import * as THREE from 'three';
 import { getSurfaceTextures } from './proceduralTextures.js';
-import { GRASS_SHARED, makeGrassMaterial, makeGrassMesh, makeFlowerMesh, setGrassLook, updateGrassShared, setGrassTokens, NATURE_U, seasonFactors, DEFAULT_FLOWERS } from './nature.js';
+import { GRASS_SHARED, FLORA_U, updateGrassShared, setGrassTokens, NATURE_U, seasonFactors, DEFAULT_FLOWERS } from './nature.js';
+import { FloraRing } from './floraRing.js';
+import { BIOMES, FIELD_REG } from '../build/floraArchetypes.js';
 import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
 import { BURN_U, BURN_GLSL } from './burn.js';
 import { patchHoleShader, holeDepthMaterial, holeAtCPU, waterCoverAt } from './waterHoles.js';
+import { waterInfo, waterShape, riverSamples } from './water.js'; // V8 (C3): escavar o leito de uma água no relevo
 import { noPointShadow } from './optimize.js';
 import { h as el } from '../ui/dom.js';
-import { vcol } from '../build/kit3d.js'; // V8 (B2): material de cor por vértice já usado pelas flores de campo (mesmo programa)
 
 const TILE = 32;
 const BASE_H = 0.2;           // altura normalizada do "chão" (y ≈ 0)
@@ -40,22 +42,30 @@ const LOD_D = [60, 140, 300, 620];  // distâncias (m) das trocas de detalhe 1�
 const GRASS_R = 88;            // raio (m) dos blocos de grama ativos (a grama some em 75 m)
 const G_DEF = 255, T_DEF = 128; // máscara de grama (255 = normal) e altura (128 = 1×)
 let _app = null;               // definido em install(): chão/grade da cena
+const EMPTY_MAP = new Map(), EMPTY_ARR = [];
+const _fdir = new THREE.Vector3();
 let _holeDepth = null;         // V5 (S): material de sombra com o recorte da água (compartilhado)
 
 /** Grade da cena desenhada SOBRE o relevo (o plano de grade do núcleo fica escondido sob o terreno). */
 const GRID_U = {
   uGridCell: { value: 1.5 }, uGridColor: { value: new THREE.Color(1, 1, 1) }, uGridOpacity: { value: 0 },
   uGridOff: { value: new THREE.Vector2() }, uGridFade: { value: new THREE.Vector3(0, 0, 60) }, uGridSnow: { value: 0 },
+  // V8 (3.3b): grade inteligente — mesmos focos (x, z, raio) e base do GridShader do mundo (engine/sceneManager.js); só uniforms
+  uGridFocus: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uGridFocusN: { value: 0 }, uGridBase: { value: 1 },
 };
 const GRID_GLSL = /* glsl */`
 uniform float uGridCell; uniform vec3 uGridColor; uniform float uGridOpacity; uniform vec2 uGridOff; uniform vec3 uGridFade; uniform float uGridSnow;
+uniform vec3 uGridFocus[4]; uniform float uGridFocusN; uniform float uGridBase;
 float vttGridA(vec3 w) {
   if (uGridOpacity <= 0.0) return 0.0;
   vec2 c = (w.xz - uGridOff) / uGridCell;
   vec2 g = abs(fract(c - 0.5) - 0.5) / fwidth(c);
   float line = 1.0 - min(min(g.x, g.y), 1.0);
   float fade = 1.0 - smoothstep(uGridFade.z * 0.6, uGridFade.z, distance(w.xz, uGridFade.xy));
-  return line * uGridOpacity * fade * (1.0 - 0.9 * uGridSnow);
+  // V8 (3.3b): nos focos (cursor, token selecionado) a grade volta à opacidade cheia (opacidade / base), borda suave
+  float f = 0.0;
+  for (int i = 0; i < 4; i++) { if (float(i) < uGridFocusN) f = max(f, 1.0 - smoothstep(uGridFocus[i].z * 0.5, uGridFocus[i].z, distance(w.xz, uGridFocus[i].xy))); }
+  return min(line * uGridOpacity * fade * mix(1.0, 1.0 / max(uGridBase, 0.02), f), 1.0) * (1.0 - 0.9 * uGridSnow);
 }
 `;
 
@@ -187,7 +197,6 @@ export class TerrainView {
     this.root.name = 'terrain';
     this._localDirty = new Set();   // blocos editados localmente e ainda não enviados
     this._inflight = new Map();     // bloco → envios ainda sem eco [{ sig, t }] (ignora ecos atrasados)
-    this._dirtyChunks = new Set();
     this._ngById = new Map();       // V5 (45): entidade → retângulo sem grama
     this._ng = [];
     this._build(e);
@@ -458,6 +467,13 @@ export class TerrainView {
       GRID_U.uGridSnow.value = Math.min(1, (_app.groundCover?.snowAmount || 0) * 2);
       GRID_U.uGridOff.value.set(sc.grid.position.x, sc.grid.position.z);
       GRID_U.uGridFade.value.set(gm.fadeCenter.value.x, gm.fadeCenter.value.z, gm.fadeDist.value);
+      // V8 (3.3b): grade inteligente (contrato app.smartGrid): base e focos copiados a cada quadro do GridShader do mundo (sem alocação)
+      if (gm.uFocus) {
+        GRID_U.uGridBase.value = gm.uBase?.value ?? 1;
+        const n = gm.uFocusN.value | 0;
+        GRID_U.uGridFocusN.value = n;
+        for (let i = 0; i < n && i < 4; i++) GRID_U.uGridFocus.value[i].copy(gm.uFocus.value[i]);
+      }
       sc.grid.visible = false;
     }
   }
@@ -545,212 +561,86 @@ export class TerrainView {
     return m;
   }
 
-  // ---------------------------------------------------------------- grama
-  _buildGrass(gs) {
-    this._disposeGrass();
+  // ---------------------------------------------------------------- grama, flores e sub-bosque (V8: anel global de InstancedMesh)
+  // Antes: ~60-140 desenhos (1-2 por bloco de 16 m). Agora: engine/floraRing.js mantém ~13 InstancedMesh globais em volta da
+  // câmera (camadas: rasteira, tufos, alta, juncos, samambaia, arbusto, ervas, pedras + 5 arquétipos de flor), preenchidos por
+  // células de 8 m com orçamento de ms por quadro. Densidade/alcance vêm do preset (engine.settings.grassDensity/grassRadius).
+  _floraSettings() {
+    const s = _app?.engine?.settings || this.ctx?.engine?.settings || {};
+    return { d: Number(s.grassDensity) > 0 ? Number(s.grassDensity) : 1, r: Number(s.grassRadius) > 0 ? Number(s.grassRadius) : 80 };
+  }
+
+  /** Bioma da vegetação: grass.biome (mapas gerados) ou detecção por objetos do mapa (torii, pagode, cerejeira → Japão). */
+  _biome() {
+    const b = this.grassCfg?.biome;
+    if (b && BIOMES[b]) return b;
+    const ents = _app?.store?.scene?.entities;
+    if (ents) {
+      let jp = 0;
+      for (const e of Object.values(ents)) {
+        if (e.kind !== 'prop') continue;
+        if (/torii|pagoda|zen-garden|stone-lantern|hill-jp|shrine/i.test(e.primitive || '') || e.params?.species === 'sakura') { if (++jp >= 2) return 'japan'; }
+      }
+    }
+    return 'medieval';
+  }
+
+  _buildGrass(gs, keepMat = null) {
+    this._disposeGrass(!!keepMat);
     this.grassCfg = { enabled: true, density: 22, height: 0.35, width: 1, color: '#4c7a31', colorVariance: 0.25, wind: 0.6, flowers: 0.05, flowerColors: DEFAULT_FLOWERS, ...gs };
-    this.grassGroup = new THREE.Group();
-    this.grassGroup.name = 'grass';
-    this.grassGroup.userData.noAO = true;
-    this.grassGroup.userData.noDepth = true;
-    this.root.add(this.grassGroup);
-    this.gch = new Map();      // blocos ativos (perto da câmera): chave → { cx, cz, mesh, flower, count, center }
-    this._gPool = [];          // malhas livres para reaproveitar
-    this._gScan = null;
     this._ngInit();
     const n = Math.max(1, Math.ceil(this.size / CHUNK));
     this.chunkSize = this.size / n; this.chunksPerSide = n;
-    this._buildFlowerPatches(this.grassCfg.flowerPatches); // V8 (B2): clareiras de flores (só se o mapa mandar)
     if (!this.grassCfg.enabled || !(this.grassCfg.density > 0)) return;
-    const terr = { heightTex: this.heightTex, splatTex: this.splatTex, tMin: this.tMin, tSize: this.tSize, hRange: this.hRange, hOffset: this.hOffset };
-    const gc = this.grassCfg;
-    this.grassMat = makeGrassMaterial({ color: gc.color, height: gc.height, wind: gc.wind, variance: gc.colorVariance, width: gc.width ?? 1, fadeDist: 70, terrain: terr });
-    this.flowerMat = (gc.flowers || 0) > 0 ? makeGrassMaterial({ color: gc.color, height: gc.height, wind: gc.wind, variance: gc.colorVariance, fadeDist: 60, terrain: terr, flower: true, flowerColors: gc.flowerColors }) : null;
-    const cs = this.chunkSize;
-    this._gCap = Math.ceil(cs * cs * Math.min(80, gc.density) * 1.05);
-    // blocos perto do foco já na construção (o resto entra aos poucos no tick)
-    const cam = this.ctx?.engine?.camera?.position;
-    if (cam) this._grassScan(cam, 64);
+    const fs = this._floraSettings();
+    this._floraSet = fs;
+    this.flora = new FloraRing(this, this.grassCfg, { density: fs.d, radius: fs.r, biome: this._biome(), material: keepMat })
+    this.floraGroup = this.flora.group;
+    this.grassMat = this.flora.material;       // apelido (testes/ferramentas antigos)
+    this.root.add(this.floraGroup);
+    FIELD_REG.attach(this.flora);
+    this._floraPrimed = false;
+    this._bioT = 0;
   }
 
-  // ---------------------------------------------------------------- manchas de flores no solo (V8 B2)
-  /** Clareiras de flores no chão. list = [{ x, z, r, colors: [hex] }] (vem de grass.flowerPatches; ausente = nada).
-   *  Uma malha só para todas as manchas (1 desenho): leque colorido no chão (de cima, vira mancha) + flores com caule
-   *  e cabeça (de perto). Cor por vértice, material MeshStandard igual ao das flores de campo (mesmo programa).
-   *  Só onde há grama (máscara > 50 %, camada de grama, sem água, buraco ou área sem grama). */
-  _buildFlowerPatches(list) {
-    this._disposeFlowerPatches();
-    if (!Array.isArray(list) || !list.length) return;
-    const pos = [], col = [], nor = [];
-    const GRASS = new THREE.Color(this.grassCfg?.color || '#4c7a31'), STEM = new THREE.Color('#3d6b2a');
-    const V = (q, c) => [q[0], q[1], q[2], c.r, c.g, c.b];
-    const emit = v => { pos.push(v[0], v[1], v[2]); col.push(v[3], v[4], v[5]); nor.push(0, 1, 0); };
-    // triângulos nos dois sentidos: a malha aparece de qualquer lado sem material de face dupla
-    const tri = (a, b, c) => { emit(a); emit(b); emit(c); emit(a); emit(c); emit(b); };
-    const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
-    for (const p of list) {
-      const cx = +p.x, cz = +p.z, R0 = Math.min(9, Math.max(2, +p.r || 5));
-      if (!this._flowerSpotOk(cx, cz)) continue; // centro sem grama (estrada, água, casa): pula a mancha inteira
-      const cols = (p.colors?.length ? p.colors : ['#ff2a1a']).map(h => new THREE.Color(h));
-      const at = (rr, a, y0) => { const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr; return [x, (this.surfaceHeightAt(x, z) ?? 0) + y0, z]; };
-      // leque em 3 anéis: miolo na cor-base da mancha, anel médio com a cor do setor misturada com grama, borda = grama
-      // (cores graduais: sem listras de setor fortes)
-      const SEG = 16, r1 = R0 * 0.4, r2 = R0 * 0.75, base = cols[0];
-      for (let s = 0; s < SEG; s++) {
-        const a0 = s / SEG * Math.PI * 2, a1 = (s + 1) / SEG * Math.PI * 2;
-        const cm = new THREE.Color().copy(cols[s % cols.length]).lerp(GRASS, 0.35);
-        const p0 = at(0, 0, 0.035), q1a = at(r1, a0, 0.035), q1b = at(r1, a1, 0.035), q2a = at(r2, a0, 0.035), q2b = at(r2, a1, 0.035), q3a = at(R0, a0, 0.035), q3b = at(R0, a1, 0.035);
-        tri(V(p0, base), V(q1a, base), V(q1b, base));
-        quad(V(q1a, base), V(q2a, cm), V(q2b, cm), V(q1b, base));
-        quad(V(q2a, cm), V(q3a, GRASS), V(q3b, GRASS), V(q2b, cm));
-      }
-      // flores: caule fino + cabeça (losango visto de cima) + faixa vertical (visto de lado); posições deterministas
-      let sd = (Math.floor(cx * 97 + cz * 31) >>> 0) % 2147483646 + 1;
-      const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-      const nF = Math.min(70, Math.round(R0 * R0 * 1.6));
-      for (let k = 0, t = 0; k < nF && t < nF * 4; t++) {
-        const d = Math.sqrt(rnd()) * R0 * 0.92, b = rnd() * Math.PI * 2;
-        const x = cx + Math.cos(b) * d, z = cz + Math.sin(b) * d;
-        if (!this._flowerSpotOk(x, z)) continue;
-        k++;
-        const y0 = this.surfaceHeightAt(x, z) ?? 0;
-        const hgt = 0.26 + rnd() * 0.16, yaw = rnd() * Math.PI, fc = cols[(rnd() * cols.length) | 0];
-        const hx = Math.cos(yaw) * 0.012, hz = Math.sin(yaw) * 0.012;
-        quad(V([x - hx, y0, z - hz], STEM), V([x + hx, y0, z + hz], STEM), V([x + hx, y0 + hgt, z + hz], STEM), V([x - hx, y0 + hgt, z - hz], STEM));
-        const hy = y0 + hgt + 0.02, hr = 0.05 + rnd() * 0.02, ex = Math.cos(yaw + Math.PI / 2) * hr, ez = Math.sin(yaw + Math.PI / 2) * hr;
-        quad(V([x - hr, hy, z], fc), V([x, hy, z - hr], fc), V([x + hr, hy, z], fc), V([x, hy, z + hr], fc));
-        quad(V([x - ex, hy - hr * 0.7, z - ez], fc), V([x + ex, hy - hr * 0.7, z + ez], fc), V([x + ex, hy + hr * 0.7, z + ez], fc), V([x - ex, hy + hr * 0.7, z - ez], fc));
-      }
-    }
-    if (!pos.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, vcol(0.9, 0)); // compartilhado: não é descartado com a malha
-    mesh.name = 'flowerPatches'; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noAO = true;
-    this.patchMesh = mesh;
-    this.root.add(mesh);
-  }
+  /** Bloco de grama ativo (compatibilidade: o anel não tem mais blocos por malha). */
+  get gch() { return this.flora?.cells || EMPTY_MAP; }
+  get _gPool() { return EMPTY_ARR; }
 
-  /** Ponto onde cabe flor: grama na máscara (não cortada), camada de grama, fora de água, buraco e áreas sem grama. */
-  _flowerSpotOk(x, z) {
-    const st = this.step, R = this.res;
-    const si = clampN(Math.round((x - this.minX) / st), 0, R - 1) + clampN(Math.round((z - this.minZ) / st), 0, R - 1) * R;
-    if (this.gmask[si] / G_DEF < 0.5) return false;
-    if (this._layerWeightAt(x, z, 0) < 0.5) return false;
-    if (this._ng?.length && this._ng.some(q => noGrassHit(q, x, z))) return false;
-    const gy = this.surfaceHeightAt(x, z) ?? 0;
-    return !holeAtCPU(x, z, gy) && !waterCoverAt(x, z, gy);
-  }
+  /** Refaz a flora (pincel, escavação, piso novo) só nas células que tocam o retângulo. */
+  _markChunksXZ(x0, z0, x1, z1) { this.flora?.invalidate(x0, z0, x1, z1); }
 
-  _disposeFlowerPatches() {
-    if (!this.patchMesh) return;
-    this.patchMesh.removeFromParent();
-    this.patchMesh.geometry.dispose();
-    this.patchMesh = null;
-  }
-
-  /** Bloco de grama ativo (malha do estoque ou nova) e preenchido. */
-  _activateG(key) {
-    const n = this.chunksPerSide, cs = this.chunkSize;
-    const cx = key % n, cz = (key / n) | 0;
-    let pm = this._gPool.pop();
-    if (!pm) {
-      const mesh = makeGrassMesh(this.grassMat, this._gCap);
-      pm = { mesh, flower: this.flowerMat ? makeFlowerMesh(mesh, this.flowerMat) : null };
-    }
-    const ch = { key, cx, cz, mesh: pm.mesh, flower: pm.flower, count: 0, center: new THREE.Vector3(this.minX + (cx + 0.5) * cs, 0, this.minZ + (cz + 0.5) * cs) };
-    this.gch.set(key, ch);
-    this.grassGroup.add(ch.mesh);
-    if (ch.flower) this.grassGroup.add(ch.flower);
-    this._fillChunk(ch);
-    return ch;
-  }
-
-  _releaseG(key, ch) {
-    this.gch.delete(key);
-    ch.mesh.removeFromParent();
-    ch.flower?.removeFromParent();
-    if (this._gPool.length < 48) this._gPool.push({ mesh: ch.mesh, flower: ch.flower });
-    else { ch.mesh.geometry.dispose(); ch.flower?.geometry.dispose(); }
-  }
-
-  /** Ativa os blocos dentro do raio (mais perto primeiro, até `budget`) e solta os que ficaram longe. */
-  _grassScan(cam, budget = 2) {
-    if (!this.grassMat) return 0;
-    const n = this.chunksPerSide, cs = this.chunkSize, R = GRASS_R;
-    for (const [key, ch] of this.gch) if (Math.hypot(ch.center.x - cam.x, ch.center.z - cam.z) > R + cs) this._releaseG(key, ch);
-    const c0 = clampN(Math.floor((cam.x - R - this.minX) / cs), 0, n - 1), c1 = clampN(Math.floor((cam.x + R - this.minX) / cs), 0, n - 1);
-    const r0 = clampN(Math.floor((cam.z - R - this.minZ) / cs), 0, n - 1), r1 = clampN(Math.floor((cam.z + R - this.minZ) / cs), 0, n - 1);
-    const want = [];
-    for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) {
-      const key = cz * n + cx;
-      if (this.gch.has(key)) continue;
-      const d = Math.hypot(this.minX + (cx + 0.5) * cs - cam.x, this.minZ + (cz + 0.5) * cs - cam.z);
-      if (d <= R) want.push([d, key]);
-    }
-    want.sort((a, b) => a[0] - b[0]);
-    let made = 0;
-    for (const [, key] of want) { if (made >= budget) break; this._activateG(key); made++; }
-    return want.length - made; // ainda faltam
-  }
-
-  /** Espalha lâminas no bloco só onde há grama (probabilidade = peso da camada × máscara), fora de pisos/casas. */
-  _fillChunk(ch) {
-    const cs = this.chunkSize;
-    const geo = ch.mesh.geometry;
-    const off = geo.getAttribute('aOffset'), rnd = geo.getAttribute('aRand');
-    const cap = ch.mesh.userData.capacity;
-    const density = Math.min(80, this.grassCfg.density);
-    const tries = Math.min(cap, Math.ceil(cs * cs * density));
-    const r = rng((ch.cx + 1) * 73856093 ^ (ch.cz + 1) * 19349663);
-    const x0 = this.minX + ch.cx * cs, z0 = this.minZ + ch.cz * cs;
-    // retângulos sem grama que tocam este bloco
-    const ng = this._ng.length ? this._ng.filter(q => q.x1 > x0 && q.x0 < x0 + cs && q.z1 > z0 && q.z0 < z0 + cs) : null;
-    const R = this.res, st = this.step;
-    let n = 0, ymin = Infinity, ymax = -Infinity;
-    for (let k = 0; k < tries && n < cap; k++) {
-      const x = x0 + r() * cs, z = z0 + r() * cs;
-      const gw = this._layerWeightAt(x, z, 0);
-      const a = r(), b = r(), c = r(), d = r(), keep = r();
-      const si = clampN(Math.round((x - this.minX) / st), 0, R - 1) + clampN(Math.round((z - this.minZ) / st), 0, R - 1) * R;
-      const gm = this.gmask[si] / G_DEF;
-      if (gw < 0.12 || keep > gw * 1.25 * gm) continue;
-      if (ng?.length && ng.some(q => noGrassHit(q, x, z))) continue;
-      const gy = this.surfaceHeightAt(x, z) ?? 0;
-      if (holeAtCPU(x, z, gy)) continue; // V5 (S): sem grama dentro da água funda
-      if (waterCoverAt(x, z, gy)) continue; // V6 (item 4): nem em água rasa, mar, poça ou qualquer água acima do chão
-      off.array[n * 2] = x; off.array[n * 2 + 1] = z;
-      // altura local (📏): hScale = h·(0.55 + 0.9·y) no shader → ajusta y para multiplicar por kT
-      const kT = this.gtall[si] / T_DEF;
-      rnd.array[n * 4] = a; rnd.array[n * 4 + 1] = kT === 1 ? b : (kT * (0.55 + 0.9 * b) - 0.55) / 0.9; rnd.array[n * 4 + 2] = c; rnd.array[n * 4 + 3] = d;
-      const y = gy;
-      if (y < ymin) ymin = y; if (y > ymax) ymax = y;
-      n++;
-    }
-    ch.count = n;
-    geo.instanceCount = n;
-    off.needsUpdate = true; rnd.needsUpdate = true;
-    if (!isFinite(ymin)) { ymin = 0; ymax = 0; }
-    ch.center.y = (ymin + ymax) / 2;
-    const hgt = (this.grassCfg.height || 0.35) * 3;
-    geo.boundingSphere = new THREE.Sphere(ch.center.clone(), Math.hypot(cs, cs) / 2 + (ymax - ymin) / 2 + hgt + 1);
-    ch.mesh.visible = n > 0;
-    if (ch.flower) { ch.flower.geometry.boundingSphere = geo.boundingSphere; ch.flower.geometry.instanceCount = 0; }
+  /** Anel por quadro: centro (câmera; vista alta usa o alvo), orçamento de ms, mudança de preset e estação das flores. */
+  _floraTick(cam3) {
+    const ring = this.flora;
+    if (!ring) return;
+    const fs = this._floraSettings();
+    if (fs.d !== this._floraSet.d || fs.r !== this._floraSet.r) { this._buildGrass(this.grassCfg, ring.material); return; } // preset: mesmo material (0 programas novos)
+    const cam = GRASS_SHARED.uCamPos.value;
+    let cx = cam.x, cz = cam.z;
+    const tgt = _app?.cameras?.target;
+    if (tgt && cam.y > 14) { const k = Math.min(1, (cam.y - 14) / 26); cx += (tgt.x - cx) * k; cz += (tgt.z - cz) * k; }
+    let fx = 0, fz = 1;
+    if (cam3) { cam3.getWorldDirection(_fdir); const l = Math.hypot(_fdir.x, _fdir.z); if (l > 0.05) { fx = _fdir.x / l; fz = _fdir.z / l; } }
+    const ry = this.surfaceHeightAt(cx, cz) ?? 0;
+    const sf = seasonFactors(NATURE_U.uNatSeason.value).flowers;
+    FLORA_U.uFlowerK.value = Math.min(1, sf * 1.25);
+    // bioma (os objetos do mapa chegam depois do terreno): reavalia de vez em quando
+    if ((this._bioT -= 1) <= 0) { this._bioT = 240; const b = this._biome(); if (b !== ring.biomeId) ring.setBiome(b); }
+    if (!this._floraPrimed) { this._floraPrimed = true; ring.prime(cx, cz, fx, fz, 40, ry); return; }
+    ring.update(cx, cz, fx, fz, 2.2, ry);
   }
 
   _applyGrassSettings(gs) {
     const prev = this.grassCfg || {};
     const next = { ...prev, ...gs };
-    const rebuild = next.enabled !== prev.enabled || next.density !== prev.density || (next.flowers > 0) !== (prev.flowers > 0);
-    if (!rebuild && next.flowerPatches !== prev.flowerPatches) this._buildFlowerPatches(next.flowerPatches); // V8 (B2)
-    if (rebuild || !this.grassMat) { this._buildGrass(next); return; }
+    const rebuild = next.enabled !== prev.enabled || next.density !== prev.density;
+    if (rebuild || !this.flora) { this._buildGrass(next); return; }
     this.grassCfg = next;
-    const look = { color: next.color, height: next.height, wind: next.wind, variance: next.colorVariance, width: next.width, flowerColors: next.flowerColors };
-    setGrassLook(this.grassMat, look);
-    if (this.flowerMat) setGrassLook(this.flowerMat, look);
+    this.flora.cfg = next;
+    if (next.flowerPatches !== prev.flowerPatches) this.flora.setPatches(next.flowerPatches); // V8 (B2)
+    if (next.flowers !== prev.flowers || next.biome !== prev.biome) { this.flora.setBiome(this._biome()); this.flora.invalidateAll(); }
+    this.flora.setLook({ color: next.color, height: next.height, wind: next.wind, variance: next.colorVariance, width: next.width });
   }
 
   /** Tokens que dobram a grama (compartilhado com toda grama). */
@@ -980,21 +870,11 @@ export class TerrainView {
     this._markChunksXZ(x0, z0, x1, z1);
   }
 
-  _markChunksXZ(x0, z0, x1, z1) {
-    if (!this.gch?.size) return;
-    const cs = this.chunkSize, n = this.chunksPerSide;
-    for (let cz = Math.max(0, Math.floor((z0 - this.minZ) / cs)); cz <= Math.min(n - 1, Math.floor((z1 - this.minZ) / cs)); cz++)
-      for (let cx = Math.max(0, Math.floor((x0 - this.minX) / cs)); cx <= Math.min(n - 1, Math.floor((x1 - this.minX) / cs)); cx++) {
-        const key = cz * n + cx;
-        if (this.gch.has(key)) this._dirtyChunks.add(key);
-      }
-  }
-
   /** Preenche tudo com uma camada (retorna todos os blocos). */
   fillLayer(layer = 'grass') {
     this._applyOp({ op: 'fill', layer });
     if (layer === 'grass') this.gmask.fill(G_DEF);
-    for (const ch of this.gch?.keys() || []) this._dirtyChunks.add(ch);
+    this.flora?.invalidateAll();
     return this._commitRegion(0, 0, this.res - 1, this.res - 1, true);
   }
 
@@ -1004,8 +884,48 @@ export class TerrainView {
     return this._commitRegion(0, 0, this.res - 1, this.res - 1, false);
   }
 
+  /**
+   * V8 (C3): escava o leito de uma água (lago, rio, pântano) no relevo — baixa `heights` dentro do contorno até
+   * `nível − profundidade` com o MESMO perfil de margem do leito virtual (engine/water.js waterInfo: rampa suave + ruído),
+   * só para baixo (nunca ergue). A areia/terra substitui a grama no leito. Devolve a região alterada ou null.
+   */
+  _carveRaw(w) {
+    if (!w?.position || w.infinite || waterShape(w) === 'ocean') return null;
+    const level = w.position[1], depth = Math.max(0, Number(w.depth) || 0);
+    if (depth <= 0.05) return null;
+    const box = waterWorldBox(w);
+    if (!box) return null;
+    const R = this.res, st = this.step, H = this.heights, S = this.splat;
+    const i0 = Math.max(0, Math.floor((box[0] - this.minX) / st) - 1), i1 = Math.min(R - 1, Math.ceil((box[2] - this.minX) / st) + 1);
+    const j0 = Math.max(0, Math.floor((box[1] - this.minZ) / st) - 1), j1 = Math.min(R - 1, Math.ceil((box[3] - this.minZ) / st) + 1);
+    if (i0 > i1 || j0 > j1) return null;
+    const hr = this.hRange, ho = this.hOffset;
+    let n = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const info = waterInfo(w, this.minX + i * st, this.minZ + j * st);
+      if (!info || !(info.bed > 0.001)) continue;
+      const idx = j * R + i, target = level - info.bed;
+      if (target >= H[idx] * hr + ho - 0.004) continue;
+      H[idx] = clampN((target - ho) / hr, 0, 1);
+      const p = idx * 4, k = info.bed < 0.8 ? 3 : 1; // areia na margem rasa, terra no fundo
+      S[p] = S[p + 1] = S[p + 2] = S[p + 3] = 0; S[p + k] = 255;
+      this.gmask[idx] = 0;
+      n++;
+    }
+    return n ? { i0, j0, i1, j1, n } : null;
+  }
+
+  /** V8 (C3): escava o leito da água `w` e sobe a região para a GPU/malha. Devolve o Set de blocos alterados (para encodeTiles). */
+  carveWater(w) {
+    const r = this._carveRaw(w);
+    if (!r) return new Set();
+    this._lastCarve = r;
+    return this._commitRegion(r.i0, r.j0, r.i1, r.j1, true);
+  }
+
   _applyOp(op) {
     if (!op) return;
+    if (op.op === 'carve') { this._carveRaw(op.water); return; } // V8 (C3): operação de escavar (dados apenas; quem chama sobe tudo)
     if (op.op === 'fill') {
       const k = Math.max(0, LAYER_IDS.indexOf(op.layer || 'grass'));
       for (let p = 0; p < this.splat.length; p += 4) { this.splat[p] = this.splat[p + 1] = this.splat[p + 2] = this.splat[p + 3] = 0; this.splat[p + k] = 255; }
@@ -1116,62 +1036,24 @@ export class TerrainView {
     updateGrassShared(scene, cam3, t);
     this._syncWorld();
     if (cam3) this._lodTick(cam3.position);
-    // grama: blocos sujos (pintura) primeiro, depois os que entram no raio da câmera — no máximo 2 por quadro
-    let n = 0;
-    for (const key of this._dirtyChunks) {
-      const ch = this.gch?.get(key);
-      this._dirtyChunks.delete(key);
-      if (ch) this._fillChunk(ch);
-      if (++n >= 2) break;
-    }
-    const cam = GRASS_SHARED.uCamPos.value;
-    if (this.grassMat && n < 2) {
-      const sc = this._gScan;
-      if (!sc || sc.left > 0 || Math.hypot(cam.x - sc.x, cam.z - sc.z) > 2) {
-        const left = this._grassScan(cam, 2 - n);
-        this._gScan = { x: cam.x, z: cam.z, left };
-      }
-    }
+    this._floraTick(cam3);
     if (this._boundsDirty && !this._painting) this._finishBounds();
-    // LOD por distância (menos lâminas longe da câmera)
-    const ff = Math.max(0, Math.min(0.3, this.grassCfg?.flowers || 0)) * seasonFactors(NATURE_U.uNatSeason.value).flowers;
-    for (const ch of this.gch?.values() || []) {
-      const d = Math.hypot(cam.x - ch.center.x, cam.z - ch.center.z) - this.chunkSize * 0.5;
-      const f = d < 22 ? 1 : d < 40 ? 0.55 : d < 60 ? 0.28 : d < 75 ? 0.12 : 0;
-      ch.mesh.geometry.instanceCount = Math.floor(ch.count * f);
-      ch.mesh.visible = ch.mesh.geometry.instanceCount > 0;
-      if (ch.flower) {
-        const nf = d < 45 ? Math.floor(ch.count * f * ff) : 0;
-        ch.flower.geometry.instanceCount = nf;
-        ch.flower.visible = nf > 0;
-      }
-    }
   }
 
   /** Estatísticas para medir (testes). */
   stats() {
     let tris = 0, vis = 0;
     for (const ch of this.rchunks || []) { const i = ch.mesh.geometry.index; tris += i ? i.count / 3 : 0; }
-    for (const ch of this.gch?.values() || []) if (ch.mesh.visible) vis++;
+    if (this.flora) for (const L of this.flora.layers) if (L.mesh.visible) vis++;
     const lods = {};
     for (const ch of this.rchunks || []) lods[ch.lod] = (lods[ch.lod] || 0) + 1;
-    return { size: this.size, res: this.res, step: +this.step.toFixed(3), chunks: this.rchunks?.length || 0, tris, lods, grassActive: this.gch?.size || 0, grassVisible: vis, grassPool: this._gPool?.length || 0, noGrass: this._ng.length };
+    return { size: this.size, res: this.res, step: +this.step.toFixed(3), chunks: this.rchunks?.length || 0, tris, lods, grassActive: this.flora?.cells.size || 0, grassVisible: vis, grassPool: 0, noGrass: this._ng.length, flora: this.flora?.stats() || null };
   }
 
   // ---------------------------------------------------------------- descarte
-  _disposeGrass() {
-    this._disposeFlowerPatches();
-    for (const ch of this.gch?.values() || []) { ch.mesh.removeFromParent(); ch.mesh.geometry.dispose(); if (ch.flower) { ch.flower.removeFromParent(); ch.flower.geometry.dispose(); } }
-    for (const p of this._gPool || []) { p.mesh.geometry.dispose(); p.flower?.geometry.dispose(); }
-    this.gch = new Map();
-    this._gPool = [];
-    this._dirtyChunks.clear();
-    this.grassMat?.dispose();
-    this.grassMat = null;
-    this.flowerMat?.dispose();
-    this.flowerMat = null;
-    this.grassGroup?.removeFromParent();
-    this.grassGroup = null;
+  _disposeGrass(keepMat = false) {
+    if (this.flora) { FIELD_REG.detach(this.flora); this.flora.dispose(keepMat); }
+    this.flora = null; this.floraGroup = null; this.grassMat = null;
   }
 
   _disposeAll() {
@@ -1215,6 +1097,34 @@ function encodeTileFrom(d, ti, tj) {
   if (grass) v.g = b64encode(gb);
   return v;
 }
+
+/** V8 (C3): caixa [x0, z0, x1, z1] (mundo) que contém a água (retângulo/lago/rio com rotação), ou null (oceano/sem forma). */
+export function waterWorldBox(w) {
+  if (!w?.position || w.infinite) return null;
+  let b;
+  if (waterShape(w) === 'path') {
+    const rs = riverSamples(w.path);
+    if (!rs) return null;
+    const hw = Math.max(0.2, (w.width ?? 4) / 2);
+    b = [rs.bbox[0] - hw, rs.bbox[1] - hw, rs.bbox[2] + hw, rs.bbox[3] + hw];
+  } else {
+    const [sw, sd] = w.size || [10, 10];
+    b = [-sw / 2, -sd / 2, sw / 2, sd / 2];
+  }
+  const ry = w.rotation?.[1] || 0, c = Math.cos(ry), s = Math.sin(ry);
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const [lx, lz] of [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) {
+    const x = w.position[0] + c * lx + s * lz, z = w.position[2] - s * lx + c * lz;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  return [x0, z0, x1, z1];
+}
+
+/** V8 (C3): menor altura (m) do leito de uma água (nível − profundidade × 1,13 do ruído do fundo). */
+export function carveMinY(w) { return (w.position?.[1] ?? 0) - Math.max(0, Number(w.depth) || 0) * 1.13; }
+
+/** V8 (C3): altura máxima (m) que o terreno precisa para alcançar `minY` (BASE_H fixa y ≈ 0,01: o piso é −mh/4 + 0,01). */
+export function maxHeightFor(minY, cur = 3) { return Math.min(60, Math.max(cur, Math.ceil(4 * (0.01 - minY + 0.12) * 2) / 2)); }
 
 /**
  * Reamostra o terreno numa área nova (ampliar/recortar) mantendo pintura, relevo e grama.

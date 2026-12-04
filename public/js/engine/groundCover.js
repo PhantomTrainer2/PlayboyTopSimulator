@@ -129,10 +129,16 @@ export const SURF_U = {
   uVttCoverArea: { value: new THREE.Vector4(0, 0, 1, 0) },   // minX, minZ, tamanho, topo da câmera
   uVttCoverDepth: { value: new THREE.Vector3(0, 1, 0) },     // near, far-near, ativo
   uVttOutdoor: { value: 1 },      // valor sem máscara (céu aberto = 1, interior = 0)
+  // V8 (B2, 2.3e): até 16 pontos molhados locais (onde o jato da mangueira caiu/bateu): xyz do centro + raio atual (m). Independe da chuva.
+  // O uniform entra no shader desde o carregamento (como uVttWet): ligar/desligar/mover é só mudar valores — nunca recompila.
+  uVttWetSpots: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
+  uVttWetSpotN: { value: 0 },
 };
 
 export const SURF_GLSL = /* glsl */`
 uniform float uVttWet, uVttSnow, uVttOutdoor;
+uniform vec4 uVttWetSpots[16];
+uniform float uVttWetSpotN;
 uniform vec3 uVttSkyCol;
 uniform sampler2D uVttCover;
 uniform vec4 uVttCoverArea;
@@ -194,6 +200,29 @@ if (uVttWet + uVttSnow > 0.002) {
     #endif
     float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
     totalEmissiveRadiance += uVttSkyCol * (0.02 + 0.35 * fr) * wk * (0.3 + 0.7 * vttUp) * VTT_WET_SHEEN;
+  }
+}
+// V8 (B2, 2.3e): molhado local do jato (fachadas, janelas, chão) — porta própria, vale com o tempo seco; borda suave com ruído
+if (uVttWetSpotN > 0.5) {
+  vec3 vttSW = (vec4(-vViewPosition, 0.0) * viewMatrix).xyz + cameraPosition;
+  float vttSk = 0.0;
+  for (int i = 0; i < 16; i++) {
+    if (float(i) >= uVttWetSpotN) break;
+    vec4 sp = uVttWetSpots[i];
+    float dd = length(vttSW - sp.xyz);
+    if (dd < sp.w * 1.25) {
+      float nn = vttN2(vec2(vttSW.x + vttSW.z, vttSW.y * 1.7) * 2.3 + sp.xz * 0.31);
+      float rr = sp.w * (0.8 + 0.4 * nn);
+      vttSk = max(vttSk, 1.0 - smoothstep(rr * 0.5, rr, dd));
+    }
+  }
+  if (vttSk > 0.002) {
+    diffuseColor.rgb *= 1.0 - 0.5 * vttSk;
+    #ifdef STANDARD
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.1), vttSk * 0.9);
+    #endif
+    float vttFr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+    totalEmissiveRadiance += uVttSkyCol * (0.03 + 0.3 * vttFr) * vttSk * VTT_WET_SHEEN;
   }
 }
 #endif

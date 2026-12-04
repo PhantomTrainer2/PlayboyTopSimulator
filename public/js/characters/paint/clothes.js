@@ -3,7 +3,7 @@
 // malha de aço, tricô, xadrez…) e detalhes (botões, zíper, bolsos, cinto, gravata, lapelas…).
 import { app, add3 } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, tubePath, cylShade, rimLight, outline, norm, rng, innerShadow, toonCrescent } from './util.js';
-import { levelEdges, torsoSurf, torsoSurfLerp, armSamples, legSamples, tubeFrom, paintTube, footHull, drawHand, lerp3, shadeTorso, pelvisCurve, hull } from './body.js';
+import { levelEdges, torsoSurf, torsoSurfLerp, armSamples, legSamples, tubeFrom, paintTube, footHull, footProj, drawHand, lerp3, shadeTorso, pelvisCurve, sideToHip, sideFromHip, hull } from './body.js';
 import { outfitById, CLOTH_PATTERNS } from '../catalog.js';
 
 // ---------------------------------------------------------------- materiais
@@ -771,9 +771,9 @@ export function drawPelvisWear(S) {
   const o = { L: Lp, R: Rp, V };
   const build = c => {
     c.beginPath(); c.moveTo(Lp[0].x, Lp[0].y);
-    smoothPath(c, Lp.slice(0, Lp.length - 1), false, 0.5, false);
+    sideToHip(c, Lp); // V8 P-BODY (A2b): tangentes do quadril vindas do gancho (sem bico no glúteo)
     pelvisCurve(c, o);
-    smoothPath(c, Rp.slice(0, Rp.length - 1).reverse(), false, 0.5, false);
+    sideFromHip(c, Rp);
     c.quadraticCurveTo((Lp[0].x + Rp[0].x) / 2, Lp[0].y + 0.004, Lp[0].x, Lp[0].y);
     c.closePath();
   };
@@ -848,8 +848,9 @@ export function drawShoe(S, Lg) {
   const color2 = it.color2 || def.color2 || '#3fe0ff';
   // sola acompanhando o pé (calcanhar → planta → dedos dobrados), não uma faixa reta
   const ah = D.ankleH, fl = D.footL, fw = D.footW / 2 + 0.006;
-  const F = (x, y, z) => S.pr(add3(Lg.A, app(Lg.Rf, [x, y, z])));
-  const T = (x, y, z) => S.pr(add3(Lg.ball, app(Lg.Rt, [x, y, z])));
+  const fpr = footProj(S, Lg); // V8 P-BODY (4.1c): pé com inclinação (perspectiva de frente)
+  const F = (x, y, z) => fpr(add3(Lg.A, app(Lg.Rf, [x, y, z])));
+  const T = (x, y, z) => fpr(add3(Lg.ball, app(Lg.Rt, [x, y, z])));
   const solePts = (thick, ext = 0) => hull([
     F(-fw * 0.8, -ah * 0.92 + 0.002, -fl * 0.24 - ext), F(fw * 0.8, -ah * 0.92 + 0.002, -fl * 0.24 - ext), F(-fw * 0.8, -ah * 0.92 - thick, -fl * 0.24 - ext), F(fw * 0.8, -ah * 0.92 - thick, -fl * 0.24 - ext),
     F(-fw, -ah * 0.96 + 0.002, fl * 0.5), F(fw, -ah * 0.96 + 0.002, fl * 0.5), F(-fw, -ah * 0.96 - thick, fl * 0.5), F(fw, -ah * 0.96 - thick, fl * 0.5),
@@ -888,18 +889,15 @@ export function drawShoe(S, Lg) {
     ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(a2.x, a2.y); ctx.moveTo(b1.x, b1.y); ctx.quadraticCurveTo(top.x, top.y, b2.x, b2.y); ctx.stroke();
     return;
   }
-  paintCloth(S, c => { c.beginPath(); roundedPoly(c, h, true); }, color, g.mat === 'metal' ? 'metal' : (g.mat === 'leather_shiny' ? 'leather_shiny' : g.mat), b, { seed: 3 + Lg.side, after: c => {
-    if (g.det?.includes('stripe')) { const p0 = F(Lg.side * fw, -ah * 0.4, -fl * 0.05), p1 = F(Lg.side * fw, -ah * 0.65, fl * 0.38); c.strokeStyle = rgba('#2d5f8e', 0.8); c.lineWidth = 0.004; c.beginPath(); c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y); c.stroke(); }
-    if (g.det?.includes('laces')) { const ball = S.pr(Lg.ball), a = S.pr(Lg.A); c.strokeStyle = rgba(g.mat === 'canvas' ? '#f1efe9' : shade(color, 0.4), 0.8); c.lineWidth = S.px; for (let k = 0; k < 3; k++) { const t = 0.2 + k * 0.25; c.beginPath(); c.moveTo(lerp(a.x, ball.x, t) - 0.008, lerp(a.y, ball.y, t)); c.lineTo(lerp(a.x, ball.x, t) + 0.008, lerp(a.y, ball.y, t) + 0.002); c.stroke(); } }
-    if (g.det?.includes('split')) { const sp = T(-Lg.side * fw * 0.3, 0.004, fl * 0.05), se = T(-Lg.side * fw * 0.3, ah * 0.3, fl * 0.3); c.strokeStyle = rgba('#000', 0.5); c.lineWidth = S.px * 1.2; c.beginPath(); c.moveTo(sp.x, sp.y); c.lineTo(se.x, se.y); c.stroke(); }
-  } });
-  // sola (segue o pé) e salto
+  // sola (segue o pé) e salto — V8 P-BODY (4.1c): a sola é pintada ANTES do cabedal (com a inclinação do pé, a planta cobriria o bico)
   const sp2 = solePts(sole, 0.004);
   ctx.beginPath(); roundedPoly(ctx, sp2, true);
-  ctx.save(); ctx.clip();
-  ctx.fillStyle = g.sole || '#1a1210';
-  ctx.beginPath(); roundedPoly(ctx, sp2, true); ctx.fill();
-  ctx.restore();
+  ctx.fillStyle = g.sole || '#1a1210'; ctx.fill();
+  paintCloth(S, c => { c.beginPath(); roundedPoly(c, h, true); }, color, g.mat === 'metal' ? 'metal' : (g.mat === 'leather_shiny' ? 'leather_shiny' : g.mat), b, { seed: 3 + Lg.side, after: c => {
+    if (g.det?.includes('stripe')) { const p0 = F(Lg.side * fw, -ah * 0.4, -fl * 0.05), p1 = F(Lg.side * fw, -ah * 0.65, fl * 0.38); c.strokeStyle = rgba('#2d5f8e', 0.8); c.lineWidth = 0.004; c.beginPath(); c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y); c.stroke(); }
+    if (g.det?.includes('laces')) { const ball = fpr(Lg.ball), a = fpr(Lg.A); c.strokeStyle = rgba(g.mat === 'canvas' ? '#f1efe9' : shade(color, 0.4), 0.8); c.lineWidth = S.px; for (let k = 0; k < 3; k++) { const t = 0.2 + k * 0.25; c.beginPath(); c.moveTo(lerp(a.x, ball.x, t) - 0.008, lerp(a.y, ball.y, t)); c.lineTo(lerp(a.x, ball.x, t) + 0.008, lerp(a.y, ball.y, t) + 0.002); c.stroke(); } }
+    if (g.det?.includes('split')) { const sp = T(-Lg.side * fw * 0.3, 0.004, fl * 0.05), se = T(-Lg.side * fw * 0.3, ah * 0.3, fl * 0.3); c.strokeStyle = rgba('#000', 0.5); c.lineWidth = S.px * 1.2; c.beginPath(); c.moveTo(sp.x, sp.y); c.lineTo(se.x, se.y); c.stroke(); }
+  } });
   if (g.det?.includes('neon_sole')) neonStroke(S, ctx, color2, Math.max(S.px * 1.2, 0.0025), () => { const a = F(-fw * 0.2, -ah * 0.92 - sole * 0.5, -fl * 0.24), m = F(0, -ah * 0.96 - sole * 0.5, fl * 0.5), z = T(0, -sole * 0.5, fl * 0.26); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(m.x, m.y, z.x, z.y); });
   // W2 G3: salto mais legível — salto afunilado (topo largo na sola, ponta fina) com base de contato
   if (g.heel) { const hp = F(0, -ah * 0.92, -fl * 0.2), hb = { x: hp.x, y: hp.y + 0.036 }; ctx.fillStyle = shade(color, -0.3); ctx.beginPath(); ctx.moveTo(hp.x - 0.01, hp.y); ctx.lineTo(hp.x + 0.01, hp.y); ctx.lineTo(hb.x + 0.0045, Math.max(hb.y, -0.001)); ctx.lineTo(hb.x - 0.0045, Math.max(hb.y, -0.001)); ctx.closePath(); ctx.fill(); ctx.fillRect(hb.x - 0.0055, Math.max(hb.y, -0.001) - 0.002, 0.011, 0.002); }

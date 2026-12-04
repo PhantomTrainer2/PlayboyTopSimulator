@@ -18,6 +18,7 @@ import { goreSettings, sizeClass, GLORY, gloryVariant, FINISH_IDS, finishList, W
 import { BUILTIN_SYSTEMS } from '../rooms.js';
 // V7 (44): alcance e parede da finalização (mesma regra do toque/interação: shared/reach.js)
 import { reachBlocked, reachMessage } from '../../public/js/shared/reach.js';
+import { playerCan } from '../../public/js/shared/playerTools.js';
 
 export function register(api) {
   const { handlers: H, isGM, ownsEntity, applyEntityChanges, sendActorChange, scheduleSave, clone, broadcast, postSystem } = api;
@@ -55,6 +56,42 @@ export function register(api) {
   }
   const sever = (room, sid, tid, limb, from, power = 1.4) => {
     try { return H['gore.limb']?.(SYS, room, { sceneId: sid, tokenId: tid, limbs: [limb], from: from || null, force: true, power }); } catch (err) { console.warn('[gore] membro', err.message); return null; }
+  };
+
+  // ------------------------------------------------------------ V8 (2.2a): jogador decapita/mutila um CADÁVER (menu do corpo)
+  //   gore.corpse { sceneId, id: token de quem age, tokenId: o cadáver, part: 'head'|'arm'|'leg' }
+  //   Confere: gore ligado, permissão da mesa (gore.players ou liberação 'mutilate'), dono do token, vivo, ≤ 2,5 m, sem parede.
+  H['gore.corpse'] = (client, room, msg) => {
+    const sid = msg.sceneId;
+    const part = ['head', 'arm', 'leg'].includes(msg.part) ? msg.part : null;
+    if (!part) throw new Error('Parte inválida');
+    const corpse = tokenIn(room, sid, msg.tokenId);
+    if (!corpse) throw new Error('Corpo não encontrado');
+    if (!deadTok(room, corpse)) throw new Error('Só dá para fazer isso com um corpo.');
+    const cfg = goreSettings(room.state.settings);
+    if (cfg.master === false) throw new Error('🚫 O mestre desligou o gore (interruptor geral).');
+    if (corpse.bleeds === false) throw new Error('Este corpo não pode ser mutilado.');
+    const gm = isGM(client);
+    let actor = null;
+    if (!gm) {
+      if (cfg.players === false && !playerCan(room.state.settings, 'mutilate', client.user?.id)) throw new Error('🚫 O mestre não liberou a mutilação de corpos pelos jogadores.');
+      actor = tokenIn(room, sid, msg.id);
+      if (!actor || !ownsEntity(client, room, actor)) throw new Error('Você não controla este token');
+      if (deadTok(room, actor)) throw new Error('Morto não faz isso.');
+      const d = Math.hypot(actor.position[0] - corpse.position[0], actor.position[2] - corpse.position[2]);
+      if (d > 2.5 || Math.abs(actor.position[1] - corpse.position[1]) > 2.5) throw new Error('Longe demais do corpo (até 2,5 m).');
+      const wall = reachBlocked(Object.values(sceneOf(room, sid).entities), actor, corpse);
+      if (wall) throw new Error(reachMessage(wall));
+    }
+    const have = corpse.limbs || {};
+    const pick = part === 'head' ? ['head'] : part === 'arm' ? ['armL', 'armR'] : ['legL', 'legR'];
+    const free = pick.filter(l => !have[l]);
+    if (!free.length) throw new Error(part === 'head' ? 'Este corpo já não tem cabeça.' : part === 'arm' ? 'Este corpo já não tem braços.' : 'Este corpo já não tem pernas.');
+    const limb = free[Math.floor(Math.random() * free.length)];
+    const from = actor ? actor.position.slice() : null;
+    sever(room, sid, corpse.id, limb, from, part === 'head' ? 1.2 : 1);
+    postSystem(room, part === 'head' ? `🪓 **${actor?.name || 'Alguém'}** decapita **${corpse.name || 'o corpo'}**.` : `🔪 **${actor?.name || 'Alguém'}** mutila **${corpse.name || 'o corpo'}**.`, client.user.id);
+    return { ok: true, limb };
   };
 
   // ------------------------------------------------------------ PV (ficha ou token sem ficha)
@@ -108,17 +145,24 @@ export function register(api) {
     const sid = msg.sceneId;
     const t = tokenIn(room, sid, msg.tokenId);
     if (!t) throw new Error('Token não encontrado');
-    if (!deadTok(room, t)) return { ok: false, alive: true };
+    // V8 (2.3b): vítima VIVA de atropelamento (veh.runover gravou o registro): o motorista (ou o mestre) manda a posição final do
+    // arremesso; o alcance máximo vem do impacto × throwMul calculado pelo servidor.
+    const dead = deadTok(room, t);
+    const rec = api.runovers?.get(room.state.id + '|' + t.id);
+    const recOk = rec && Date.now() - rec.t < 9000 && (isGM(client) || rec.uid === client.user.id);
+    if (!dead && !recOk) return { ok: false, alive: true };
     const key = room.state.id + '|' + t.id, now = Date.now();
     if (now - (ragAt.get(key) || 0) < 2500) return { ok: false, dup: true };
     ragAt.set(key, now);
     if (!num3(msg.position)) throw new Error('Posição inválida');
     const p = msg.position.map(Number);
     const d = Math.hypot(p[0] - t.position[0], p[2] - t.position[2]);
-    if (d > 8 || Math.abs(p[1] - t.position[1]) > 4) throw new Error('Longe demais');
+    const maxD = recOk ? Math.max(8, rec.maxD) : 8;
+    if (d > maxD || Math.abs(p[1] - t.position[1]) > (recOk ? 8 : 4)) throw new Error('Longe demais');
     const ch = { position: p.map(r3) };
     if (Number.isFinite(Number(msg.facing))) ch.facing = r3(msg.facing);
     applyEntityChanges(SYS, room, sid, t, ch);
+    if (!dead) { api.scheduleGetUp?.(room, sid, t.id, 1600); return { ok: true, live: true }; } // vivo: sem poça; levanta daqui a pouco
     // sangue: rastro do deslize, poça crescendo (3 camadas com atraso) e escorrendo para o lado mais baixo
     const D = api.destruction;
     if (!D || t.bleeds === false || goreSettings(room.state.settings).master === false) return { ok: true };

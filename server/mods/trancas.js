@@ -36,6 +36,10 @@ export function register(api) {
   const centerOf = e => R.centerOf(e);
   const keyIds = it => { const d = it?.data || it?.vttData || {}; return [d.doorId, ...(Array.isArray(d.doorIds) ? d.doorIds : [])].filter(x => typeof x === 'string' && x); };
   const opens = (it, d) => !!it && (it.kind === 'key' || it.vttKind === 'key') && keyIds(it).includes(d.id);
+  // V8 (2.4c): chave-mestra da biblioteca (data.master) abre qualquer porta trancada; chave na MÃO (token.held.item) também vale
+  const isMaster = it => !!it && (it.kind === 'key' || it.vttKind === 'key') && !!(it.data?.master || it.vttData?.master);
+  const canOpen = (it, d) => opens(it, d) || isMaster(it);
+  const heldKey = (t, d) => (t?.held?.item && canOpen(t.held.item, d) ? t.held.item : null);
   const sceneOf = (room, sid) => { const sc = room.state.scenes[sid]; if (!sc) throw new Error('Cena não encontrada'); return sc; };
   const doorName = d => (d.name && !/^porta/i.test(d.name) ? `a porta "${d.name}"` : 'a porta');
 
@@ -55,7 +59,7 @@ export function register(api) {
   /** Token (deste cliente, perto) que leva uma chave desta porta → { t, key } ou null. */
   function keyHolder(client, room, sceneId, d, tokenId) {
     for (const t of actors(client, room, sceneId, d, tokenId)) {
-      const key = invItems(room, sceneId, t).find(it => opens(it, d));
+      const key = invItems(room, sceneId, t).find(it => canOpen(it, d)) || heldKey(t, d);
       if (key) return { t, key };
     }
     return null;
@@ -219,4 +223,121 @@ export function register(api) {
     }
     return { keys: out.slice(0, 60) };
   };
+
+  // ---------------------------------------------------------------- V8 (2.4c): arrastar item sobre a porta / o baú
+  // door.useItem { sceneId, doorId, tokenId, itemId }  — itemId 'held' (ou o id) = item na MÃO do token
+  //   chave → destranca (porta ou baú/móvel trancado) e CONSOME a chave · tábuas de madeira → barricada (consome 1)
+  const isPlank = it => !!it && !!(it.data?.plank || /t[aá]buas? de madeira/i.test(it.name || ''));
+  const lockedBox = e => e?.kind === 'prop' && !isPropDoor(e) && (!!e.inventory?.locked || (!!e.interact?.locked && ['chest', 'storage'].includes(e.interact?.type)));
+  const boxKeyOk = (it, e) => !!it && (it.kind === 'key' || it.vttKind === 'key') && ((it.data?.containerId === e.id) || isMaster(it));
+  const sideOf = (e, p) => {
+    if (!e.a || !e.b) return null;
+    const dx = e.b[0] - e.a[0], dz = e.b[1] - e.a[1], L = Math.hypot(dx, dz) || 1;
+    return ((p[0] - e.a[0]) * (-dz / L) + (p[2] - e.a[1]) * (dx / L)) >= 0 ? 'front' : 'back';
+  };
+  const PLANK_HP = 15, MAX_PLANKS = 3;
+  const barOf = (e, side) => (e.barricade && e.barricade[side]) || { planks: 0, hp: 0 };
+  const barricaded = e => !!e && (e.kind === 'door' || e.kind === 'window') && ((e.barricade?.front?.planks || 0) > 0 || (e.barricade?.back?.planks || 0) > 0);
+  const isWallOpening = e => (e?.kind === 'door' || e?.kind === 'window') && Array.isArray(e.a) && Array.isArray(e.b);
+  const consumeItem = (client, room, sceneId, t, item, fromHeld) => {
+    if (fromHeld) api.applyEntityChanges(client, room, sceneId, t, { held: null });
+    else api.inventory.remove(room, sceneId, t.id, item.id, 1, client);
+  };
+  handlers['door.useItem'] = (client, room, msg) => {
+    const sc = sceneOf(room, msg.sceneId), sid = msg.sceneId;
+    const e = sc.entities[msg.doorId];
+    if (!e || (!isDoor(e) && !lockedBox(e) && !isWallOpening(e))) throw new Error('Isso não pode ser usado aqui');
+    const gm = isGM(client);
+    const t = actors(client, room, sid, e, msg.tokenId)[0];
+    if (!t) throw new Error('Chegue perto (até 3 m) com o seu personagem');
+    const fromHeld = msg.itemId === 'held' || (t.held?.item && t.held.item.id === msg.itemId);
+    const item = fromHeld ? t.held?.item : invItems(room, sid, t).find(x => x.id === msg.itemId);
+    if (!item) throw new Error('O item já não está com você');
+    const who = t.name || client.user?.name || 'Alguém';
+    // ---- chave
+    if (item.kind === 'key' || item.vttKind === 'key') {
+      if (e.kind === 'window') throw new Error('Essa chave não serve aqui');
+      if (isDoor(e)) {
+        if (brokenOf(e)) throw new Error('A porta está destruída');
+        if (!gm && gmOnly(e)) throw new Error('👑 Esta porta é do mestre — a fechadura não cede');
+        if (!canOpen(item, e)) throw new Error('🔑 Esta chave não serve nesta porta');
+        if (!lockedOf(e)) throw new Error('A porta não está trancada');
+        api.applyEntityChanges(client, room, sid, e, e.kind === 'door' ? { state: 'closed' } : { 'interact.locked': false });
+      } else {
+        if (!lockedBox(e)) throw new Error('Isso não está trancado');
+        if (!boxKeyOk(item, e)) throw new Error('🔑 Esta chave não serve aqui');
+        const ch = {};
+        if (e.inventory?.locked) ch['inventory.locked'] = false;
+        if (e.interact?.locked) ch['interact.locked'] = false;
+        api.applyEntityChanges(client, room, sid, e, ch);
+      }
+      consumeItem(client, room, sid, t, item, fromHeld);
+      postSystem(room, `🔑 ${who} destrancou ${isDoor(e) ? doorName(e) : (e.name || 'o objeto')} com ${item.name || 'a chave'} (a chave foi usada).`, client.user.id);
+      return { ok: true, result: 'key-unlock', consumed: item.name };
+    }
+    // ---- tábuas de madeira
+    if (isPlank(item)) {
+      if (!isWallOpening(e)) throw new Error('As tábuas só prendem em portas e janelas de parede');
+      if (e.kind === 'door' ? ['open', 'destroyed'].includes(e.state) : (e.open || e.state === 'destroyed')) throw new Error('Feche a abertura antes de barricar');
+      const side = sideOf(e, t.position);
+      const cur = barOf(e, side);
+      if (cur.planks >= MAX_PLANKS) throw new Error('Já há 3 tábuas deste lado');
+      const next = { ...(e.barricade || {}), [side]: { planks: cur.planks + 1, hp: (cur.hp || 0) + PLANK_HP } };
+      api.applyEntityChanges(client, room, sid, e, { barricade: next });
+      consumeItem(client, room, sid, t, item, fromHeld);
+      postSystem(room, `🔨 ${who} pregou uma tábua em ${e.kind === 'door' ? doorName(e) : 'uma janela'} (${cur.planks + 1}/${MAX_PLANKS} deste lado).`, client.user.id);
+      return { ok: true, result: 'barricade', side, planks: cur.planks + 1 };
+    }
+    throw new Error('Este item não tem efeito aqui');
+  };
+  // tirar as tábuas do lado em que o token está (a animação de 3 s é do cliente)
+  handlers['door.barricade.remove'] = (client, room, msg) => {
+    const sc = sceneOf(room, msg.sceneId), sid = msg.sceneId;
+    const e = sc.entities[msg.doorId];
+    if (!isWallOpening(e)) throw new Error('Isso não tem barricada');
+    const t = actors(client, room, sid, e, msg.tokenId)[0];
+    if (!t) throw new Error('Chegue perto (até 3 m) com o seu personagem');
+    const side = isGM(client) && msg.side && ['front', 'back'].includes(msg.side) ? msg.side : sideOf(e, t.position);
+    const cur = barOf(e, side);
+    if (!cur.planks) throw new Error('Não há tábuas deste lado — vá até o outro lado para tirá-las');
+    const next = { ...(e.barricade || {}) };
+    delete next[side];
+    api.applyEntityChanges(client, room, sid, e, { barricade: Object.keys(next).length ? next : null });
+    try { api.inventory.add(room, sid, t.id, { kind: 'generic', name: 'Tábuas de madeira', icon: '🪵', qty: cur.planks, weight: 1.5, data: { plank: true } }, client); } catch { /* sem espaço: as tábuas se perdem */ }
+    postSystem(room, `🔨 ${t.name || 'Alguém'} tirou ${cur.planks} tábua(s) ${e.kind === 'door' ? 'da porta' : 'da janela'}.`, client.user.id);
+    return { ok: true, planks: cur.planks };
+  };
+  // barricada: a abertura não abre nem recebe dano enquanto houver tábua; o dano (chute, arma) quebra as tábuas
+  const dmgOf = v => Math.max(1, Number(typeof v === 'object' ? v?.amount : v) || 1);
+  const barricadeHook = (e, action, value, gm, ctx) => {
+    if (!barricaded(e)) return null;
+    if (action === 'damage' || action === 'force') {
+      if (e.indestructible) return { changes: null, result: 'indestructible' };
+      const sides = ['front', 'back'].filter(s => barOf(e, s).planks > 0).sort((a, b) => barOf(e, b).hp - barOf(e, a).hp);
+      const side = sides[0];
+      const amount = action === 'force' ? 3 + Math.floor(Math.random() * 6) : dmgOf(value);
+      const hp = Math.max(0, barOf(e, side).hp - amount);
+      const planks = Math.ceil(hp / PLANK_HP);
+      const next = { ...(e.barricade || {}) };
+      if (planks > 0) next[side] = { planks, hp: r2(hp) }; else delete next[side];
+      if (ctx?.room && action === 'force') postSystem(ctx.room, `🦶 ${ctx.client?.user?.name || 'Alguém'} chuta a barricada (${amount}) — ${planks > 0 ? planks + ' tábua(s) de pé' : 'as tábuas se partem'}.`, ctx.client?.user?.id);
+      return { changes: { barricade: Object.keys(next).length ? next : null }, result: planks > 0 ? 'barricade-hit' : 'barricade-broken' };
+    }
+    if (gm) return null;
+    if (['toggle', 'open', 'close', 'key.lock', 'key.unlock', 'key.toggle'].includes(action)) return { changes: null, result: 'barricaded' };
+    return null;
+  };
+  // por fora de destruction.js (que também encadeia as duas): a barricada responde primeiro
+  for (const key of ['kind:door', 'kind:window']) {
+    const prev = interactHooks[key];
+    interactHooks[key] = (e, action, value, gm, ctx) => barricadeHook(e, action, value, gm, ctx) || (prev ? prev(e, action, value, gm, ctx) : null);
+  }
+  // o jogador não abre a porta barricada pelo entity.update direto (estado) — nem apaga a barricada
+  permissionHooks.push((client, room, e, changes) => {
+    if (isGM(client) || !e) return undefined;
+    if ((e.kind === 'door' || e.kind === 'window') && Object.keys(changes).some(k => k.split('.')[0] === 'barricade')) return false;
+    if (barricaded(e) && Object.keys(changes).some(k => ['state', 'open'].includes(k.split('.')[0]))) return false;
+    return undefined;
+  });
+  wrap('door.auto', (client, room, msg) => { const d = room.state.scenes[msg.sceneId]?.entities[msg.id]; return d && barricaded(d) ? { result: 'locked' } : undefined; });
 }

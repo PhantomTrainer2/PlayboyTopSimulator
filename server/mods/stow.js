@@ -50,6 +50,7 @@ export function register(api) {
     const it = p.interact?.type;
     if (!p.inventory?.dropped && it && !['none', 'destructible', 'custom'].includes(it)) throw new Error('Isso não vai na mochila');
     if (Object.values(sc.entities).some(t => t.kind === 'token' && t.carry?.id === p.id)) throw new Error('Alguém está carregando isso');
+    if (!p.inventory?.dropped && p.inventory?.items?.length) throw new Error('🛍️ Esta sacola tem itens dentro — pegue-a nas mãos (E) em vez de guardá-la na mochila, ou esvazie-a antes.'); // V8 (2.4a)
     if (!gm && flat(tok.position, p.position) > REACH) throw new Error('Longe demais — chegue mais perto (até 3 m)');
     if (!I.get(room, msg.sceneId, tok.id)) I.commit(room, msg.sceneId, tok.id, [], client); // token sem mochila ainda: cria vazia
     const bag = I.get(room, msg.sceneId, tok.id);

@@ -72,8 +72,8 @@ function genericMesh(it, look) {
   return { g, top };
 }
 
-/** Objeto 3D de um item + tamanho real. */
-function itemObject(it) {
+/** Objeto 3D de um item + tamanho real. (V8: exportado — o conteúdo dos baús e o item no chão reaproveitam.) */
+export function itemObject(it) {
   const prop = it.data?.prop;
   const prim = prop?.primitive || (it.kind === 'jerrycan' ? 'veh:jerrycan' : it.data?.primitive);
   if (prim && getPrimitive(prim) && !String(prim).startsWith('veh:') || prim === 'veh:jerrycan') {
@@ -112,7 +112,7 @@ export const cargoWarmMaterial = () => iconMat('📦');
 /** Reconstrói a carga visível do veículo (chamar quando o inventário mudar). warm(obj) → Promise: pré-compila.
  *  V7 (41): vale para a caçamba (meta.cargo) e para o porta-malas (meta.trunkCargo). No máximo MAX_VISUAL itens
  *  desenhados; o resto (e o que não cabe) vira UMA "pilha de N" na própria área de carga, sem sair dela. */
-export function buildCargo(rt, view, meta, items, warm = null) {
+export function buildCargo(rt, view, meta, items, warm = null, maxVisual = MAX_VISUAL, fromBack = false) {
   const C = meta.cargo || meta.trunkCargo;
   if (!C) return;
   disposeCargo(rt);
@@ -126,7 +126,7 @@ export function buildCargo(rt, view, meta, items, warm = null) {
     const q = Math.max(1, Math.round(it.qty || 1));
     total += q;
     const n = Math.min(PER_STACK, q);
-    for (let i = 0; i < n && list.length < MAX_VISUAL; i++) list.push(it);
+    for (let i = 0; i < n && list.length < maxVisual; i++) list.push(it);
   }
   const objs = list.map(it => itemObject(it));
   const W = C.x1 - C.x0, D = C.z1 - C.z0, H = C.h ?? 0.9;
@@ -141,7 +141,7 @@ export function buildCargo(rt, view, meta, items, warm = null) {
       if (x + w > W) { x = 0; rowZ += rowD + gap; rowD = 0; }
       if (rowZ + d > D) { rowZ = 0; rowD = 0; x = 0; layerY += layerH + 0.01; layerH = 0; }
       if (layerY + o.h > H + 0.02 || w > W + 0.01 || d > D + 0.01) return null;
-      const p = { o, x: C.x0 + x + w / 2, y: C.y + layerY, z: C.z1 - rowZ - d / 2, rot: rot + Math.sin(i * 12.9898) * 0.06 };
+      const p = { o, x: C.x0 + x + w / 2, y: C.y + layerY, z: fromBack ? C.z0 + rowZ + d / 2 : C.z1 - rowZ - d / 2, rot: rot + Math.sin(i * 12.9898) * 0.06 }; // V8: fromBack (recipientes) começa pelo fundo (z0)
       x += w + gap; rowD = Math.max(rowD, d); layerH = Math.max(layerH, o.h);
       return p;
     };

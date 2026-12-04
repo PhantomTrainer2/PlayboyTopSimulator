@@ -2,11 +2,11 @@
 // escolhe o prato pelo livro de receitas (combinação, categorias e qualidade — "Frango + Maçã = espetinho de
 // maçã, Frango + Sapo = gororoba podre"). Livro editável pelo mestre; jogadores veem as receitas que já fizeram.
 import { h, clear, openWindow, closeWindow, isWindowOpen, modal, confirm } from '../ui/dom.js';
-import { isCookStation, stars } from './recipes.js';
+import { isCookStation, stars, inedible } from './recipes.js';
 import { tagsOf } from '../inventory/model.js';
 import { EFFECT_TYPES } from './catalog.js';
 
-const COOKABLE = new Set(['food', 'fruit', 'ingredient', 'drink', 'potion', 'generic']);
+const COOKABLE = new Set(['food', 'fruit', 'ingredient', 'drink', 'potion', 'generic']); // V8 (2.4e): a lista da mochila mostra TUDO (⚠ = não comestível: explode); isto só ordena os comestíveis primeiro
 
 export function installCooking(app) {
   const st = app.store;
@@ -29,6 +29,22 @@ export function installCooking(app) {
     }
     return best;
   }
+
+  // V8 (2.4e): ajustes do mestre para a cozinha explosiva (room.settings.cooking)
+  app.settingsSections?.push({
+    title: '🍳 Cozinha explosiva',
+    render(el) {
+      if (!st.isGM) { el.append(h('p.hint', 'Cozinhar algo que não é comida (arma, bateria, telefone, metal…) faz a panela explodir.')); return; }
+      const s = st.state.settings?.cooking || {};
+      const set = (k, v) => app.socket.request('room.settings', { changes: { ['cooking.' + k]: v } }).catch(toastErr);
+      el.append(
+        h('label.check-row', h('input', { type: 'checkbox', checked: s.boom !== false, onchange: ev => set('boom', ev.target.checked) }), 'Algo não comestível na panela explode (desligado: vira "Gororoba duvidosa")'),
+        h('label.form-row', h('span.form-label', 'Dano da explosão'), h('input', { value: String(s.damage ?? '2d6'), style: { width: '90px' }, onchange: ev => set('damage', String(ev.target.value).trim() || '2d6') }), h('span.hint', 'fórmula (2d6, 1d4+1) — 0 = só cômico, sem dano')),
+        h('label.form-row', h('span.form-label', 'Raio'), h('input', { type: 'number', min: 0.5, max: 12, step: 0.5, value: s.radius ?? 2.5, style: { width: '80px' }, onchange: ev => set('radius', Math.min(12, Math.max(0.5, Number(ev.target.value) || 2.5))) }), h('span.hint', 'm')),
+        h('label.check-row', h('input', { type: 'checkbox', checked: !!s.quiet, onchange: ev => set('quiet', ev.target.checked) }), 'Sem estrago no cenário (só ferem pessoas; não derruba objetos nem causa fogo em cadeia)'),
+      );
+    },
+  });
 
   // ---------------------------------------------------------------- janela da panela
   function open({ tokenId, stationId = null, preselect = null } = {}) {
@@ -59,16 +75,16 @@ export function installCooking(app) {
       const btn = h('button.primary', { disabled: !pot.size || (!near && !st.isGM), onclick: () => doCook(t, station) }, '🍳 Cozinhar');
       body.append(h('div.panel-toolbar', btn, h('button.mini', { onclick: () => { pot.clear(); render(); } }, 'Esvaziar'), h('span.grow'), h('button.mini', { onclick: () => openBook() }, '📖 Receitas')));
       // ingredientes da mochila
-      const cand = items.filter(it => COOKABLE.has(it.kind));
+      const cand = items.slice().sort((a, b) => (COOKABLE.has(b.kind) ? 1 : 0) - (COOKABLE.has(a.kind) ? 1 : 0)); // V8 (2.4e): qualquer item cabe na panela (os não comestíveis explodem)
       body.append(h('div.form-section', '🎒 Da mochila'));
       if (!cand.length) body.append(h('div.empty', 'Nada para cozinhar na mochila.'));
       const grid = h('div.inv-grid.compact');
       for (const it of cand) {
         const used = pot.get(it.id) || 0;
         grid.append(h('div.inv-slot.filled' + (used ? '.sel' : ''), {
-          title: `${it.name}${it.qty > 1 ? ' ×' + it.qty : ''}\n${tagsOf(it).join(', ')}`,
+          title: `${it.name}${it.qty > 1 ? ' ×' + it.qty : ''}\n${inedible(it) ? '⚠️ Não comestível — vai explodir na panela!\n' : ''}${tagsOf(it).join(', ')}`,
           onclick: () => { if (units() >= 5) return app.toast('No máximo 5 ingredientes.', 'info'); if (used < it.qty) { pot.set(it.id, used + 1); render(); } },
-        }, h('span.inv-icon', it.icon || '📦'), h('span.inv-qty', `${it.qty - used}`)));
+        }, h('span.inv-icon', it.icon || '📦'), h('span.inv-qty', `${it.qty - used}`), inedible(it) ? h('span', { style: { position: 'absolute', top: '1px', left: '2px', fontSize: '11px' } }, '⚠') : null));
       }
       body.append(grid);
       if (st.isGM && pot.size) {
@@ -83,7 +99,8 @@ export function installCooking(app) {
       try {
         const r = await app.socket.request('cook.make', { sceneId: st.viewSceneId, tokenId: t.id, stationId: station?.id || null, items });
         pot.clear();
-        app.toast(`${r.result.icon} ${r.result.name} ${stars(r.quality)}${r.failed ? ' — eca!' : ''}`, r.failed ? 'info' : 'ok', 5000);
+        if (r.boom) app.toast(`💥 BUM! Isso não era comida${r.damage ? ` (${r.damage} de dano)` : ''}.`, 'error', 5000);
+        else app.toast(`${r.result.icon} ${r.result.name} ${stars(r.quality)}${r.failed ? ' — eca!' : ''}`, r.failed ? 'info' : 'ok', 5000);
         if (r.recipe) loadBook();
       } catch (err) { toastErr(err); }
       render();

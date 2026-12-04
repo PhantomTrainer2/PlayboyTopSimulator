@@ -21,6 +21,10 @@ import { statueParams } from './assetStatues.js'; // V7 (W2c, 24)
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 import { waterInfo } from './water.js';
 
+/** V8 (1.6g): o letreiro 'store-sign' já tem o painel a 2,45 m da sua origem; em deco() o `y` é DESLOCAMENTO da origem
+ *  (room.y + y). Com y = -0.15 o centro do letreiro fica a 2,3 m do piso, abaixo do forro de 3 m (antes y = 2.3 punha a
+ *  placa a ~4,75 m, em cima do telhado). */
+export const SIGN_Y_WALL = -0.15;
 export const FLOOR_H = 3;
 
 export const MAP_TYPES = [
@@ -333,7 +337,12 @@ export class Builder {
     if (o.circuit && POWERED.has(id)) { extra.circuit = o.circuit; extra.powered = o.powered !== false; }
     const fd = FOOD[id];
     if (fd && !extra.food) extra.food = { edible: true, drink: !!fd.drink, portions: fd.portions, max: fd.portions, ...(fd.alcohol ? { alcohol: true } : {}) };
-    return this.prop('pack:' + id, x, y, z, rot, { name: o.name || meta[3], collider: o.collider || meta[4] || 'box', level: o.level, scale: o.scale, params: o.params, surface: o.surface, extra });
+    const made = this.prop('pack:' + id, x, y, z, rot, { name: o.name || meta[3], collider: o.collider || meta[4] || 'box', level: o.level, scale: o.scale, params: o.params, surface: o.surface, extra });
+    // V8 (2.4a): sacola de lixo portátil ao lado de algumas lixeiras (~1 em 4; determinístico pela posição)
+    if (id === 'trash-can' && o.storage !== false && Math.abs(Math.floor((x * 7.13 + z * 3.71) * 100)) % 4 === 0) {
+      this.prop('pack:trash-bag', x + 0.55, y, z + 0.1, rot, { name: 'Sacola de lixo', collider: 'none', level: o.level, extra: { inventory: { slots: 6, items: fillLoot('bin', { theme: o.theme || this.theme || 'modern', seed: `${r3(x)},${r3(z)},bag`, id: 'trash-bag' }), name: 'Sacola de lixo', reach: 0.8 } } });
+    }
+    return made;
   }
   /** V5 (56): veículo de verdade (dirigível, abastece; sem groupId — não é parte da construção). */
   vehicle(kind, x, y, z, rot = 0, o = {}) { return this.push(vehicleEntity(kind, this.V(x, y, z), this.R(rot), o)); }
@@ -2010,7 +2019,7 @@ function genCity(o, R) {
     const tryPut = (id, x, z, rot2) => { if (occ.take(id, x, z, rot2, 0.25)) { B.item(id, x, 0.12, z, rot2, {}); return true; } return false; };
     const [hx, hz] = corner(R.pick([-1, 1]), R.pick([-1, 1]));
     tryPut('fire-hydrant', hx, hz, 0);
-    for (let k = 0; k < 2; k++) { const [tx, tz] = corner(R.pick([-1, 1]), R.pick([-1, 1])); tryPut(R.pick(['trash-can', 'bench-park', 'potted-plant']), tx + R.range(-3, 3), tz, r3(R.range(0, 6.28))); }
+    for (let k = 0; k < 2; k++) { const [tx, tz] = corner(R.pick([-1, 1]), R.pick([-1, 1])); const pid = R.pick(['trash-can', 'bench-park', 'potted-plant']), px = tx + R.range(-3, 3); tryPut(pid, px, tz, pid === 'bench-park' ? r3(Math.atan2(px - cx, tz - cz)) : r3(R.range(0, 6.28))); } // V8 (1.6h): banco de costas para o quarteirão, de frente para a rua
     if (R.chance(0.4)) { const [dx, dz] = corner(R.pick([-1, 1]), R.pick([-1, 1])); tryPut('dumpster', dx, dz, 0); }
     bi++;
   }

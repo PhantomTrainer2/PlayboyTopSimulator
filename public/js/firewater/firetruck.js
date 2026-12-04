@@ -122,10 +122,23 @@ export function buildFireTruck(p = {}) {
 
   // ---------------- meta: colisão do baú, estribo traseiro, sirene própria, tanque, carretel e bomba
   meta.size = [W, H + 0.42, L];
-  meta.boxes.push([0, zc, hw, len / 2, 0.35, H + 0.36]);
+  meta.boxes.push([0, zc, hw, len / 2, 0.35, H + 0.28]); // V8 (2.3d): topo 8 cm abaixo (quem sobe no baú não é expulso)
   for (const s of [1, -1]) meta.seats.push({ pos: [s * 0.55, 0.66, zR - 0.24], pose: 'stand', scale: 0.95, label: 'Estribo traseiro', exit: [s * 0.7, 0, zR - 1.1], cargoSeat: true, standOn: true });
+  // V8 (B2, 2.3e): canhão (monitor) no teto, do lado direito da escada: pedestal fixo + cabeça que gira (yaw) com o cano que sobe/desce (pitch).
+  // As duas peças animadas são giradas por firewater/render.js a partir da mira de quem opera (token com nozzle.cannon); só materiais já usados no caminhão.
+  const [cx, cy0, cz] = FT.cannon;
+  P(body, cyl(0.1, 0.13, cy0 - H - 0.2, 12), M.steel(), cx, (cy0 + H + 0.2) / 2 - 0.1, cz);
+  P(body, cyl(0.2, 0.2, 0.06, 14), M.alloy(), cx, H + 0.09, cz);
+  const gunYaw = part(body, 'ftCannon', cx, cy0, cz);
+  P(gunYaw, cyl(0.09, 0.09, 0.2, 12), M.chrome(), 0, -0.12, 0);
+  const gunPitch = part(gunYaw, 'ftCannonGun', 0, 0, 0);
+  P(gunPitch, cyl(0.1, 0.1, 0.2, 12), M.chrome(), 0, 0, 0, 0, 0, Math.PI / 2);
+  P(gunPitch, cyl(0.055, 0.075, 0.5, 12), M.chrome(), 0, 0, 0.3, Math.PI / 2, 0, 0);
+  P(gunPitch, cyl(0.07, 0.055, 0.12, 12), M.matte('#d22a1e', 0.4, 0.3), 0, 0, 0.58, Math.PI / 2, 0, 0);
+  P(gunPitch, box(0.04, 0.04, 0.3), M.steel(), 0, -0.1, -0.2).castShadow = false; // cabo de apoio do operador
+  meta.seats.push({ pos: FT.cannonSeat.slice(), pose: 'stand', scale: 0.95, label: 'Canhão do teto (operador)', exit: [-hw - 0.7, 0, FT.cannonSeat[2]], cargoSeat: true, standOn: true });
   Object.assign(meta, {
-    siren: true, sirenSound: false, fire: { reel: FT.reel, pump: FT.pump, tank: FT.tank },
+    siren: true, sirenSound: false, fire: { reel: FT.reel, pump: FT.pump, tank: FT.tank, cannon: FT.cannon },
     trunkLabel: 'compartimentos', trunkSlots: 20, noLid: true, tip: false,
     cam: { dist: 11 + L * 0.3, height: 4.4, look: 2.2 },
     phys: { ...meta.phys, maxSpeed: 25, mass: 12000 },

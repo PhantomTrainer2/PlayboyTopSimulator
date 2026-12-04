@@ -62,8 +62,8 @@ const ensureCss = () => { if (!document.getElementById('hx-style')) document.hea
 const clone = o => JSON.parse(JSON.stringify(o));
 
 /** Abre o criador. opts: { design?, position?, tokenId? } — app.horror (mods/horror.js) cuida de salvar e criar no mapa. */
-import { WAR_CREATURE_PRESETS } from '../build/warCreatures.js'; // V8 W2 (H): criaturas alienígenas de guerra (criáveis)
-const PRESET_IDS = id => [...PRESETS, ...WAR_CREATURE_PRESETS].some(p => p.id === id);
+import { WAR_CREATURE_PRESETS, FACTION_CREATURE_PRESETS } from '../build/warCreatures.js'; // V8 W2 (H): criaturas alienígenas de guerra (criáveis)
+const PRESET_IDS = id => [...PRESETS, ...WAR_CREATURE_PRESETS, ...FACTION_CREATURE_PRESETS].some(p => p.id === id);
 
 export function openHorrorCreator(app, opts = {}) {
   const st = app.store;
@@ -256,7 +256,7 @@ export function openHorrorCreator(app, opts = {}) {
     };
     if (saved.length) { presetsBox.append(h('div.hx-h', `Salvos nesta mesa (${saved.length})`)); for (const d of saved) presetsBox.append(card(d, null, true)); }
     presetsBox.append(h('div.hx-h', 'Criaturas prontas'));
-    for (const p of [...PRESETS, ...WAR_CREATURE_PRESETS]) presetsBox.append(card(p.design, p.blurb, false)); // V8 W2 (H): criaturas de guerra
+    for (const p of [...PRESETS, ...WAR_CREATURE_PRESETS, ...FACTION_CREATURE_PRESETS]) presetsBox.append(card(p.design, p.blurb, false)); // V8 W2 (H): criaturas de guerra
   }
   const TABS = [
     { icon: '🧬', label: 'Corpo', render: p => p.append(
@@ -270,7 +270,7 @@ export function openHorrorCreator(app, opts = {}) {
     { icon: '🦴', label: 'Partes', render: p => p.append(
       chips('Braços', [[2, '2'], [4, '4'], [6, '6']], () => S.d.arms, v => { S.d.arms = v; }),
       pick('Cabeça', 'head', HEADS), pick('Olhos', 'eyes', EYES), pick('Boca', 'mouth', MOUTHS), pick('Cabelo', 'hair', HAIRS),
-      h('div.hx-two', toggle('Garras', 'claws'), toggle('Costelas expostas', 'ribs'), toggle('Pele costurada', 'stitches'), toggle('Espinhos de osso', 'spikes'), toggle('Boca na barriga', 'bellyMouth')),
+      h('div.hx-two', toggle('Garras', 'claws'), toggle('Costelas expostas', 'ribs'), toggle('Pele costurada', 'stitches'), toggle('Espinhos de osso', 'spikes'), toggle('Boca na barriga', 'bellyMouth'), toggle('Placas dorsais (quitina)', 'plates'), toggle('Lâminas orgânicas', 'blades')),
       slider('Tentáculos', 'tentacles', 0, 6, 1, v => String(v)), pick('Asas', 'wings', WINGS)) },
     { icon: '⛓️', label: 'Arma', render: p => p.append(
       pick('Arma gigante (mão direita)', 'weapon', WEAPONS), toggle('Arrasta a arma no chão ao andar', 'drag'),

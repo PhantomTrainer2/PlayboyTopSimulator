@@ -24,6 +24,26 @@ export function register(api) {
     const v = Number(own != null && own !== '' ? own : (c.speed ?? RUN_SPEED));
     return Number.isFinite(v) && v > 0 ? Math.max(0.5, Math.min(60, v)) : 0;
   }
+  // V8 (2.3d): quem está EM CIMA de um veículo andando (capô, teto, caçamba) é levado por ele (o cliente aplica o movimento do
+  // veículo ao token): sem esta exceção o balde de distância (≈9 m/s) puxava o token de volta a cada passo (veículo a 13+ m/s).
+  // Vale só para posições de continuidade: a nova E a última aceita ficam a ≤ 5,6 m do MESMO veículo e acima da base dele.
+  const RIDE_R = 5.6;
+  const RX_RIDEABLE = /^veh:(?!(bicycle|skate|ramp|gas-station|fuel-pump|jerrycan)$)/;
+  function ridingOn(room, tok, p, last) {
+    if (!last) return false;
+    for (const sc of Object.values(room.state.scenes || {})) {
+      if (sc.entities?.[tok.id] !== tok) continue;
+      for (const e of Object.values(sc.entities)) {
+        if (e.kind !== 'prop' || !RX_RIDEABLE.test(e.primitive || '') || !Array.isArray(e.position)) continue;
+        const vx = e.position[0], vy = e.position[1] || 0, vz = e.position[2];
+        if (Math.hypot(p[0] - vx, p[2] - vz) > RIDE_R || Math.hypot(last[0] - vx, last[2] - vz) > RIDE_R + 3) continue;
+        if ((Number(p[1]) || 0) < vy + 0.3 || (Number(last[1]) || 0) < vy + 0.3) continue; // os DOIS em cima do veículo (o 1º pulo para cima passa pelo balde normal)
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
   const buckets = new WeakMap(); // room → Map(tokenId → { p, ep, t, budget })
   const stats = new WeakMap();   // room → { clamped }
   /** Limita a posição pedida pelo jogador (devolve a posição aceita). */
@@ -46,6 +66,8 @@ export function register(api) {
     const d = dist(b.p, p);
     let out = p;
     if (d > b.budget + 1e-6) {
+      // V8 (2.3d): só aqui (onde o balde cortaria) vale conferir se é carona em cima de um veículo andando — varrer as entidades a cada passo seria caro
+      if (ridingOn(room, tok, p, b.p)) { b.p = p.slice(); b.budget = cap; m.set(tok.id, b); return pos; }
       const k = Math.max(0, b.budget) / d;
       out = [r3(b.p[0] + (p[0] - b.p[0]) * k), r3(b.p[1] ?? p[1]), r3(b.p[2] + (p[2] - b.p[2]) * k)];
       b.budget = 0;

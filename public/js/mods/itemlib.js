@@ -323,6 +323,8 @@ export function install(app) {
     async function sell(ref, it, qty) {
       try {
         const r = await app.socket.request('npc.sell', { sceneId: st.viewSceneId, tokenId: me.id, targetId: npcId, from: ref, itemId: it.id, qty });
+        // V8 (1.3d): jogador não vende sozinho — o pedido vai para o mestre aceitar (a resposta chega em 'sell.result')
+        if (r?.pending) { app.toast(`⏳ Pedido enviado: ${qty > 1 ? qty + '× ' : ''}${it.name} por ${fmt(r.price)} — aguardando o mestre aceitar. O item continua com você até lá.`, 'info', 6000); return; }
         app.audio?.playOneShot('pickup', { volume: 0.6 });
         app.toast(`💰 Vendeu ${qty > 1 ? qty + '× ' : ''}${it.name} por ${r.text}${r.where === 'ficha' ? ' (na ficha)' : ''}.`, 'ok');
         refreshFunds();

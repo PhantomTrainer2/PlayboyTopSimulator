@@ -10,10 +10,11 @@ import { cellMeters, sceneDistance, UNIT_LABEL, createEntity } from '../shared/e
 import { TemplateView } from './entities/miscViews.js';
 
 export const TOOLS = [
-  { id: 'select', icon: '🖐️', label: 'Selecionar / mover', key: 'V' },
-  { id: 'measure', icon: '📏', label: 'Régua 3D', key: 'M' },
-  { id: 'template', icon: '🔺', label: 'Área de efeito', key: 'X' },
-  { id: 'ping', icon: '📍', label: 'Marcar ponto (ping)', key: 'P' },
+  // V8 (1.4): as teclas das ferramentas moram no registro único (engine/keys.js: tool.select/measure/template/ping)
+  { id: 'select', icon: '🖐️', label: 'Selecionar / mover' },
+  { id: 'measure', icon: '📏', label: 'Régua 3D' },
+  { id: 'template', icon: '🔺', label: 'Área de efeito' },
+  { id: 'ping', icon: '📍', label: 'Marcar ponto (ping)' },
   { id: 'wall', icon: '🧱', label: 'Paredes', gm: true },
   { id: 'door', icon: '🚪', label: 'Porta', gm: true },
   { id: 'window', icon: '🪟', label: 'Janela', gm: true },
@@ -287,6 +288,58 @@ export class Interaction extends Emitter {
     window.addEventListener('keydown', ev => this._onKey(ev));
   }
 
+  /**
+   * V8 (1.4): atalhos da mesa pelo registro único de teclas (app.keys) — ferramentas, alvo, gizmo, esconder,
+   * desfazer/refazer e copiar/colar. Antes eram letras fixas aqui (e brigavam com habilidades, veículos, pesca…).
+   */
+  bindKeys(keys) {
+    const gm = () => this.store.isGM;
+    keys.on('target.toggle', () => { if (!this.hover) return false; this.toggleTarget(this.hover); return true; });
+    for (const id of ['select', 'measure', 'template', 'ping']) {
+      keys.on('tool.' + id, () => { const t = TOOLS.find(x => x.id === id); if (t.gm && !gm()) return false; this.setTool(id); return true; });
+    }
+    for (const [id, mode] of [['move', 'translate'], ['rotate', 'rotate'], ['scale', 'scale']]) {
+      keys.on('gizmo.' + id, () => { if (!gm()) return false; this.setGizmoEnabled(true); this.setGizmoMode(mode); return true; });
+    }
+    keys.on('edit.hide', () => {
+      if (!gm() || !this.selected.size) return false;
+      const ents = this.selectedEntities();
+      const to = !ents.every(e => e.hidden);
+      this.store.updateEntities(ents.map(e => ({ id: e.id, changes: { hidden: to } })));
+      return true;
+    });
+    keys.on('edit.duplicate', () => { if (!gm() || !this.selected.size) return false; this.duplicateSelected(); return true; });
+    keys.on('edit.copy', () => { if (!gm() || !this.selected.size) return false; this.copySelected(false); return true; });
+    keys.on('edit.cut', () => { if (!gm() || !this.selected.size) return false; this.copySelected(true); return true; });
+    keys.on('edit.paste', () => { if (!gm()) return false; this.paste(); return true; });
+    const hist = redo => {
+      (redo ? this.store.redo() : this.store.undo()).then(msg => this.emit('toast', msg ? (redo ? '↪️ Refeito: ' : '↩️ Desfeito: ') + msg : (redo ? 'Nada para refazer.' : 'Nada para desfazer.'))).catch(err => this.emit('toast', err.message));
+      return true;
+    };
+    keys.on('undo', () => hist(false));
+    keys.on('redo', () => hist(true));
+  }
+
+  /**
+   * V8 (1.6a): cancela qualquer arrasto/captura de ponteiro em curso (janela sem foco, aba oculta, pointercancel,
+   * lostpointercapture, entrar/sair de veículo). Arrasto de token = solta onde está (como um pointerup); o resto só é abandonado.
+   */
+  resetPointer() {
+    const d = this.drag, info = this.downInfo;
+    this.downInfo = null;
+    clearTimeout(this._hoverTimer);
+    if (d) {
+      this.drag = null;
+      try {
+        if (d.type === 'move') this._endDrag(d, { shiftKey: false, altKey: false, pointerId: d.pointerId });
+        else if (d.type === 'box') this.emit('boxselect', null);
+        else this.cancelDraw();
+      } catch (e) { console.warn('[reset do ponteiro]', e); }
+      try { if (d.pointerId != null) this.dom.releasePointerCapture?.(d.pointerId); } catch { }
+    }
+    if (d || info) this.cameras.controls.enabled = (this.cameras.mode === 'orbit' || this.cameras.mode === 'iso') && !this.cameras.locked;
+  }
+
   _onDown(ev) {
     if (this.suspended) return; // modo ação (armas) ou câmera cinematográfica controlam o mouse
     if (this.gizmoActive || this.gizmo.dragging) return;
@@ -399,6 +452,17 @@ export class Interaction extends Emitter {
       if (Math.hypot(ev.clientX - this.downInfo.x, ev.clientY - this.downInfo.y) < 4) return;
       d.started = true;
       for (const id of d.ids) { const v = this.scenes.view(id); if (v) v.dragging = true; }
+      // V8 (1.6e): arrastar um token sentado/deitado/escondido LIBERA o assento antes de mover (mesmo caminho do "levantar":
+      // servidor limpa pose/furniture/ocupante); Y volta para o piso e a colisão parte do chão, não de dentro do móvel
+      for (const id of d.ids) {
+        const v = this.scenes.view(id);
+        if (!v || v.e.kind !== 'token' || !this.standForDrag?.(v.e)) continue;
+        const p = v.displayPos;
+        const fy = this.scenes.surfaceHeightAt(p.x, p.z, p.y + 0.3, id);
+        const dep = this.physics.depenetrate(v.e, [p.x, fy, p.z]);
+        d.last.set(id, dep);
+        v.displayPos.y = fy; v.targetPos.y = fy;
+      }
       this.dom.style.cursor = 'grabbing';
     }
     const ground = this.scenes.groundPoint(ndc, d.anchor);
@@ -923,27 +987,8 @@ export class Interaction extends Emitter {
       if (ids.length) { this.store.deleteEntities(ids).catch(err => this.emit('error', err.message)); this.clearSelection(); }
       return;
     }
-    if (ev.ctrlKey && k === 'd' && this.store.isGM && this.selected.size) { ev.preventDefault(); this.duplicateSelected(); return; }
-    if ((ev.ctrlKey || ev.metaKey) && this.store.isGM && (k === 'c' || k === 'x') && this.selected.size) { ev.preventDefault(); this.copySelected(k === 'x'); return; }
-    if ((ev.ctrlKey || ev.metaKey) && this.store.isGM && k === 'v') { ev.preventDefault(); this.paste(); return; }
-    if ((ev.ctrlKey || ev.metaKey) && (k === 'z' || k === 'y')) {
-      ev.preventDefault();
-      const redo = k === 'y' || ev.shiftKey;
-      (redo ? this.store.redo() : this.store.undo()).then(msg => this.emit('toast', msg ? (redo ? '↪️ Refeito: ' : '↩️ Desfeito: ') + msg : (redo ? 'Nada para refazer.' : 'Nada para desfazer.'))).catch(err => this.emit('toast', err.message));
-      return;
-    }
-    if (ev.ctrlKey || ev.metaKey) return;
-    if (k === 't' && this.hover) { this.toggleTarget(this.hover); return; }
-    if (['g', 'r', 'b'].includes(k) && this.store.isGM) {
-      this.setGizmoEnabled(true);
-      return this.setGizmoMode({ g: 'translate', r: 'rotate', b: 'scale' }[k]);
-    }
-    if (k === 'h' && this.store.isGM && this.selected.size) {
-      const ents = this.selectedEntities();
-      const to = !ents.every(e => e.hidden);
-      this.store.updateEntities(ents.map(e => ({ id: e.id, changes: { hidden: to } })));
-      return;
-    }
+    // V8 (1.4): Ctrl+Z/Y/D/C/X/V, T, gizmo, esconder e as ferramentas agora vêm do registro de teclas (bindKeys)
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     for (const t of [...TOOLS, ...this.customTools.values()]) if (t.key && t.key.toLowerCase() === k && (!t.gm || this.store.isGM)) { this.setTool(t.id); return; }
   }
 
@@ -1034,7 +1079,7 @@ export class Interaction extends Emitter {
     }
     if (gate && !gate.ok) { if (!this._gateWarned) { this._gateWarned = true; this.emit('toast', '⏳ ' + gate.reason); setTimeout(() => { this._gateWarned = false; }, 3000); } }
     else if (dir && v && this.canControl(v.e)) {
-      const run = this.cameras.bindings ? this.cameras.bindings.isDown('move.run') : this.cameras.keys.has('ShiftLeft');
+      const run = ctx ? ctx.run : (this.cameras.bindings ? this.cameras.bindings.isDown('move.run') : this.cameras.keys.has('ShiftLeft')); // V8 (2.1e): o gancho do modo de andar pode proibir a corrida (exausto)
       const speed = ctx ? ctx.speed : 3.2 * (run ? 1.8 : 1);
       const from = [v.displayPos.x, v.targetPos.y, v.displayPos.z];
       const to = [from[0] + dir.x * speed * dt, from[1], from[2] + dir.z * speed * dt];

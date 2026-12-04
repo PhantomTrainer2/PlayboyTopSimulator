@@ -1,0 +1,172 @@
+// Vento global + zonas de vento locais. Uma fonte só para grama, árvores, panos (bandeiras, varais,
+// estandartes, tendas), partículas e outros pacotes (velas de navio):
+//   app.wind.at(x, z) → { dir: [x, z] (unitário), strength (0..~3) }
+//   app.wind.zones    → [{ id, x, z, radius, strength, angle, mode: 'add'|'calm', gust }]
+// Vento global = scene.weather.wind ([x, z]; o comprimento é a força) + scene.weather.gust (rajadas 0..1)
+// + scene.weather.windRandom (vento aleatório 0..1: manchas de rajada irregulares, força e direção variando).
+// Zonas = props com primitive 'wind-zone' (params: radius, strength, angle em graus, mode, gust).
+// Na GPU: uniforms compartilhados WIND_U + função GLSL `vttWindAt(vec2 xz)` (WIND_GLSL).
+import * as THREE from 'three';
+
+export const MAX_WIND_ZONES = 8;
+
+/** Uniforms compartilhados (mesmo objeto em todos os materiais → atualiza tudo de uma vez). */
+export const WIND_U = {
+  uWindGlobal: { value: new THREE.Vector2(0.5, 0.2) },   // direção × força
+  uWindGust: { value: 0.5 },
+  uWindTime: { value: 0 },
+  uWindZones: { value: Array.from({ length: MAX_WIND_ZONES }, () => new THREE.Vector4(0, 0, 1, 0)) },   // x, z, raio, força
+  uWindZoneDirs: { value: Array.from({ length: MAX_WIND_ZONES }, () => new THREE.Vector4(1, 0, 0, 0)) }, // dx, dz, rajada, calmaria(1)
+  uWindZoneCount: { value: 0 },
+  uWindTurb: { value: 0 },   // vento aleatório 0..1 (só uniform: ligar/desligar não recompila)
+};
+
+/** Plantas soltas (props do pacote de assets) que balançam: altura de referência (m) e amplitude no topo (m por unidade de vento). */
+export const PLANT_SWAY = {
+  bush: { h: 0.9, amp: 0.1 }, flowers: { h: 0.4, amp: 0.07 }, fern: { h: 0.65, amp: 0.12 }, reeds: { h: 1.4, amp: 0.22 },
+};
+
+/** GLSL: vento (direção × força) num ponto do mundo e rajada animada. Inclua uma vez por shader. */
+export const WIND_GLSL = /* glsl */`
+uniform vec2 uWindGlobal; uniform float uWindGust; uniform float uWindTime;
+uniform vec4 uWindZones[${MAX_WIND_ZONES}]; uniform vec4 uWindZoneDirs[${MAX_WIND_ZONES}]; uniform int uWindZoneCount;
+uniform float uWindTurb;
+// resposta da vegetação ao vento (árvores, frutas, grama, flores, plantas): V5 — a força do slider move bem mais
+#define VTT_SWAY 1.75
+float vttWH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vttWN(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(vttWH(i), vttWH(i + vec2(1.0, 0.0)), f.x), mix(vttWH(i + vec2(0.0, 1.0)), vttWH(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// vento aleatório: manchas de rajada que correm a favor do vento (cada árvore/touceira pega a sua em hora diferente),
+// com força e direção variando (±40°). Mesmo sem vento global sobra uma brisa irregular.
+vec3 vttWindRand(vec2 p, vec3 w) {
+  float L = length(w.xy);
+  vec2 d = L > 1e-4 ? w.xy / L : vec2(0.7071, 0.7071);
+  vec2 q = p * 0.11 - d * uWindTime * (0.5 + 0.35 * L);
+  float burst = smoothstep(0.35, 0.85, vttWN(q)) * 1.7 + vttWN(q * 2.7 + 13.0) * 0.5 - 0.55;
+  float ang = (vttWN(q * 0.6 + vec2(37.0, 11.0)) - 0.5) * 1.4;
+  float ca = cos(ang), sa = sin(ang);
+  vec2 dd = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+  float s = max(L, 0.35) * max(0.0, 1.0 + burst);
+  return vec3(mix(w.xy, dd * s, uWindTurb), clamp(w.z + 0.35 * uWindTurb, 0.0, 1.0));
+}
+vec3 vttWindAt(vec2 p) {
+  vec2 w = uWindGlobal; float gust = uWindGust;
+  for (int i = 0; i < ${MAX_WIND_ZONES}; i++) {
+    if (i >= uWindZoneCount) break;
+    vec4 z = uWindZones[i]; vec4 d = uWindZoneDirs[i];
+    float f = 1.0 - smoothstep(z.z * 0.55, z.z, distance(p, z.xy));
+    if (f <= 0.0) continue;
+    if (d.w > 0.5) { w *= 1.0 - f * clamp(z.w, 0.0, 1.0); gust *= 1.0 - f * 0.8; }
+    else { w += d.xy * z.w * f; gust = mix(gust, d.z, f); }
+  }
+  vec3 r = vec3(w, gust);
+  if (uWindTurb > 0.001) r = vttWindRand(p, r);
+  return r;
+}
+// fator de rajada (0.2..1.4) que percorre o campo na direção do vento
+float vttGust(vec2 p, vec2 w, float gust) {
+  float L = length(w); vec2 d = L > 1e-4 ? w / L : vec2(1.0, 0.0);
+  float g = sin(uWindTime * 1.3 - dot(p, d) * 0.21) * 0.5 + 0.5;
+  g = g * g * (0.7 + 0.3 * sin(uWindTime * 0.37 + p.x * 0.05));
+  return mix(0.85, 0.25 + 1.15 * g, clamp(gust, 0.0, 1.0));
+}
+`;
+
+const DEG = Math.PI / 180;
+const _v = new THREE.Vector2();
+
+export class WindField {
+  constructor() {
+    this.global = [0.5, 0.2];
+    this.gust = 0.5;
+    this.zones = [];
+    this._t = 0;
+  }
+
+  /** Lê a cena (vento global, rajadas, vento aleatório) e as zonas (lista já resolvida). */
+  setGlobal(wind, gust, random = 0) {
+    const w = Array.isArray(wind) ? wind : [0.5, 0.2];
+    this.global = [Number(w[0]) || 0, Number(w[1]) || 0];
+    this.gust = typeof gust === 'number' ? Math.max(0, Math.min(1, gust)) : 0.5;
+    this.random = Math.max(0, Math.min(1, Number(random) || 0));
+    WIND_U.uWindGlobal.value.set(this.global[0], this.global[1]);
+    WIND_U.uWindGust.value = this.gust;
+    WIND_U.uWindTurb.value = this.random;
+  }
+
+  setZones(list) {
+    this.zones = list.slice(0, MAX_WIND_ZONES);
+    const n = this.zones.length;
+    for (let i = 0; i < n; i++) {
+      const z = this.zones[i];
+      const a = (Number(z.angle) || 0) * DEG;
+      WIND_U.uWindZones.value[i].set(z.x, z.z, Math.max(0.5, z.radius || 6), z.mode === 'calm' ? Math.min(1, z.strength ?? 1) : (z.strength ?? 1));
+      WIND_U.uWindZoneDirs.value[i].set(Math.cos(a), Math.sin(a), z.gust ?? 0.5, z.mode === 'calm' ? 1 : 0);
+    }
+    WIND_U.uWindZoneCount.value = n;
+  }
+
+  tick(t) { this._t = t; WIND_U.uWindTime.value = t % 3600; }
+
+  /** Vento no ponto (mesma conta do shader, sem a rajada animada). */
+  at(x, z) {
+    let wx = this.global[0], wz = this.global[1], gust = this.gust;
+    for (const zn of this.zones) {
+      const r = Math.max(0.5, zn.radius || 6);
+      const d = Math.hypot(x - zn.x, z - zn.z);
+      const t = Math.max(0, Math.min(1, (d - r * 0.55) / (r * 0.45)));
+      const f = 1 - t * t * (3 - 2 * t);
+      if (f <= 0) continue;
+      if (zn.mode === 'calm') { const k = 1 - f * Math.min(1, zn.strength ?? 1); wx *= k; wz *= k; gust *= 1 - f * 0.8; }
+      else { const a = (Number(zn.angle) || 0) * DEG; wx += Math.cos(a) * (zn.strength ?? 1) * f; wz += Math.sin(a) * (zn.strength ?? 1) * f; gust += ((zn.gust ?? 0.5) - gust) * f; }
+    }
+    const s = Math.hypot(wx, wz);
+    _v.set(wx, wz);
+    return { dir: s > 1e-5 ? [wx / s, wz / s] : [1, 0], strength: s, gust };
+  }
+}
+
+/**
+ * Material que balança com o vento (plantas soltas: arbusto, flores, samambaia, juncos). Cópia por material de
+ * origem e tipo de planta, criada na construção do objeto (antes do pré-aquecimento) — nunca troca a variante de
+ * um material já na tela. O deslocamento cresce com a altura local do vértice (0 na base presa ao chão).
+ */
+const _sway = new WeakMap();
+export function windSwayMaterial(src, kind) {
+  const cfg = PLANT_SWAY[kind];
+  if (!cfg || !src || src.isShaderMaterial) return src;
+  let per = _sway.get(src);
+  if (!per) _sway.set(src, per = new Map());
+  let m = per.get(kind);
+  if (m) return m;
+  m = src.clone();
+  m.userData = { ...src.userData, sway: kind };
+  const u = { uSwayH: { value: cfg.h }, uSwayAmp: { value: cfg.amp } };
+  m.onBeforeCompile = (sh, r) => {
+    THREE.Material.prototype.onBeforeCompile.call(m, sh, r); // remendos globais (chuva/neve, cel-shading)
+    Object.assign(sh.uniforms, WIND_U, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform float uSwayAmp;\n' + WIND_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      {
+        vec3 swB = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec4 swP = modelMatrix * vec4(transformed, 1.0);
+        float swH = clamp(position.y / uSwayH, 0.0, 1.6);
+        vec3 swW = vttWindAt(mix(swB.xz, swP.xz, 0.35));
+        float swL = min(length(swW.xy), 3.0);
+        vec2 swD = length(swW.xy) > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0);
+        float swG = vttGust(swB.xz, swW.xy, swW.z);
+        float swPh = dot(swB.xz, vec2(0.37, 0.61)) + dot(position.xz, vec2(3.1, 2.3));
+        float sw = (0.6 * swG + 0.25 * sin(uWindTime * 1.9 + swPh) + 0.15 * sin(uWindTime * 4.3 + swPh * 2.1)) * swL;
+        vec2 swO = swD * sw + vec2(-swD.y, swD.x) * sin(uWindTime * 1.4 + swPh * 1.7) * 0.25 * swL;
+        float swK = swH * swH * uSwayAmp * VTT_SWAY;
+        mat3 swM = mat3(modelMatrix); float swS = max(dot(swM[0], swM[0]), 1e-6);
+        transformed += transpose(swM) * vec3(swO.x * swK, -abs(sw) * swK * 0.15, swO.y * swK) / swS;
+      }`);
+  };
+  m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|sway1';
+  per.set(kind, m);
+  return m;
+}

@@ -326,7 +326,7 @@ body.side-collapsed .hud-toggle { right: 40px; }
 .tl-fx { position: absolute; top: -8px; left: -4px; display: flex; font-size: 12px; }
 .tl-item.pending { border-style: dashed; opacity: .8; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { border-color: var(--warn); } }
-.tl-move, .tl-lock { white-space: nowrap; font-size: 12px; color: var(--text-dim); padding: 0 4px; }
+.tl-move, .tl-lock, .tl-act { white-space: nowrap; font-size: 12px; color: var(--text-dim); padding: 0 4px; }
 .combat-settings { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; }
 .combat-settings summary { cursor: pointer; color: var(--text-dim); font-size: 12px; }
 .tl-next { white-space: nowrap; background: var(--warn); border-color: var(--warn); color: #000; font-weight: 700; }
@@ -411,6 +411,8 @@ details.layers summary { cursor: pointer; color: var(--text-dim); font-size: 12p
 .keys-box summary, .mod-settings summary { cursor: pointer; color: var(--text-dim); font-size: 12px; }
 .key-row { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
 .key-btn { min-width: 90px; font-family: monospace; }
+.key-alias { grid-column: 2 / 4; font-size: 11px; color: var(--text-dim); text-align: right; }
+.key-warn { font-size: 12px; font-weight: 600; color: #ff8a7a; margin: 2px 0 6px; }
 .weapon-icon { vertical-align: middle; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
 .ars-wpn { display: inline-flex; align-items: center; gap: 4px; }
 .act-name { display: inline-flex; align-items: center; gap: 6px; }

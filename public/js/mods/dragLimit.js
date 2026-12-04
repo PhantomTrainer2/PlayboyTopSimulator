@@ -6,6 +6,8 @@
 // O servidor confere (server/mods/moveLimit.js): posição mais rápida que o permitido é limitada.
 import * as THREE from 'three';
 import { h, prompt } from '../ui/dom.js';
+import { usesStamina, drainStamina, staminaOf, exhaustState, isExhausted, runFactor } from '../actions/climb.js'; // V8 (2.1e): correr gasta fôlego
+import { carryFactor } from '../actions/skills.js'; // V8 (2.2b)
 
 export const RUN_SPEED = 5.76; // mesma corrida da 3ª pessoa (actions/gait.js)
 
@@ -69,7 +71,17 @@ export function install(app) {
       if (!v || v.e?.kind !== 'token') { chases.delete(c.id); continue; }
       if (it.drag && it.drag !== c.d && it.drag.ids?.includes(c.id)) { chases.delete(c.id); continue; } // arrastou de novo
       if (!c.goal) { if (c.released) finish(c, v); continue; }
-      const lim = limitOf(v.e) || RUN_SPEED;
+      let lim = limitOf(v.e) || RUN_SPEED;
+      // V8 (2.1e): correr atrás do mouse gasta fôlego como na 3ª pessoa — cansado fica mais lento; exausto para (5 s) e depois só caminha
+      const stam = usesStamina(app, v.e);
+      if (stam) {
+        const ex = exhaustState(app, c.id);
+        if (ex === 'pant' || isExhausted(app, v.e)) { v.dragRun = false; continue; }
+        if (ex === 'walk') lim = Math.min(lim, 2.7);
+        else if (lim > 3.6) lim *= runFactor(staminaOf(app, v.e));
+      }
+      // V8 (2.2b): carregando/arrastando um corpo — mais lento pela Força
+      if (v.e.carry?.id) lim *= carryFactor(app, c.id) * (v.e.carry.style === 'drag' ? 0.85 : 1);
       const from = c.last;
       const dx = c.goal[0] - from[0], dz = c.goal[2] - from[2];
       const dist = Math.hypot(dx, dz);
@@ -90,6 +102,7 @@ export function install(app) {
       c.last = [pos[0], surf, pos[2]];
       c.d.last.set(c.id, c.last);
       v.hovering = hover > 0.05;
+      if (stam && moved / step > 3.6) drainStamina(app, c.id, 0.09 * step); // V8 (2.1e): acima de ~3,6 m/s conta como correr
       v.dragRun = true;
       v.dragging = true;
       it.sendDrag(c.id, [pos[0], surf + hover, pos[2]], v.e.facing, v.hovering);

@@ -14,7 +14,7 @@ export function levelEdges(S, i, inf = 0, hwMul = 1) {
   const L = S.J.levels[i];
   const D = S.D;
   let hw = L.hw * hwMul;
-  if (L.t === 'crotch' || L.t === 'hips') hw = Math.max(hw, D.hipJX + D.thighW * (L.t === 'crotch' ? 0.5 : 0.5));
+  if (L.t === 'crotch' || L.t === 'hips') hw = Math.max(hw, D.hipJX + D.thighW * (L.t === 'crotch' ? 0.5 : 0.3)); // V8 P-BODY (A2b): quadril menos largo que a coxa (sem canto no quadril)
   if (L.t === 'chest' || L.t === 'shoulder') hw *= 1 + S.breath * 0.012;
   const zf = L.zf * (L.t === 'chest' || L.t === 'bust' ? 1 + S.breath * 0.03 : 1);
   const th = S.theta - S.J.yawAt[i];
@@ -227,14 +227,41 @@ export function pelvisBottom(o) {
   const w = rc.x - lc.x;
   return { l9: { x: lerp(lc.x, cx, f), y: lc.y + w * 0.02 * (1 - f) }, C: { x: cx, y: cy + w * (0.03 + 0.06 * (1 - f)) }, r9: { x: lerp(rc.x, cx, f), y: rc.y + w * 0.02 * (1 - f) } };
 }
-/** Desenha (continuando o caminho) do quadril esquerdo, pelo gancho, até o quadril direito. */
+/**
+ * V8 P-BODY (A2b): trecho de Catmull-Rom i0 -> i1 de uma lista, usando os vizinhos REAIS da lista inteira como tangentes
+ * (smoothPath com a lista cortada gira a tangente da ponta e cria o "bico" no quadril). Continua o caminho (sem moveTo).
+ */
+export function smoothSeg(c, pts, i0, i1, tension = 0.5) {
+  const n = pts.length, k = tension / 3;
+  const P = i => pts[clamp(i, 0, n - 1)];
+  for (let i = i0; i < i1; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    c.bezierCurveTo(p1.x + (p2.x - p0.x) * k, p1.y + (p2.y - p0.y) * k, p2.x - (p3.x - p1.x) * k, p2.y - (p3.y - p1.y) * k, p2.x, p2.y);
+  }
+}
+/** Lado esquerdo do tronco/calça até o quadril (nível n-2), com a tangente do quadril vinda do gancho (n-1). */
+export function sideToHip(c, L) { smoothSeg(c, L, 0, L.length - 2); }
+/** Lado direito subindo do quadril (n-2) até o topo; o gancho (n-1) só entra como vizinho da tangente. */
+export function sideFromHip(c, R) { smoothSeg(c, R.slice().reverse(), 1, R.length - 1); }
+/**
+ * Desenha (continuando o caminho) do quadril esquerdo, pelo gancho, até o quadril direito. V8 P-BODY (A2b): curva Bézier
+ * contínua (G1/C1) com os trechos que chegam e saem (tangentes de Catmull-Rom do contorno inteiro) e fundo arredondado:
+ * sem vértice agudo no glúteo no perfil nem no 3/4.
+ */
 export function pelvisCurve(c, o) {
   const n = o.L.length;
   const { l9, C, r9 } = pelvisBottom(o);
   const lh = o.L[n - 2], rh = o.R[n - 2];
-  c.bezierCurveTo(lh.x, lerp(lh.y, l9.y, 0.6), lerp(l9.x, lh.x, 0.2), l9.y, lerp(l9.x, C.x, 0.25), lerp(l9.y, C.y, 0.5));
-  c.quadraticCurveTo(C.x, C.y + (C.y - l9.y) * 0.3, lerp(r9.x, C.x, 0.25), lerp(r9.y, C.y, 0.5));
-  c.bezierCurveTo(lerp(r9.x, rh.x, 0.2), r9.y, rh.x, lerp(rh.y, r9.y, 0.6), rh.x, rh.y);
+  const lp = o.L[n - 3] || lh, rp = o.R[n - 3] || rh, lc = o.L[n - 1], rc = o.R[n - 1];
+  const P = [lp, lh, l9, C, r9, rh, rp];
+  const kk = 0.36;
+  for (let i = 1; i < 5; i++) {
+    const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+    const t1 = i === 1 ? { x: lc.x - lp.x, y: lc.y - lp.y } : { x: p2.x - p0.x, y: p2.y - p0.y };
+    const t2 = i === 4 ? { x: rp.x - rc.x, y: rp.y - rc.y } : { x: p3.x - p1.x, y: p3.y - p1.y };
+    const d = Math.hypot(p2.x - p1.x, p2.y - p1.y), l1 = Math.hypot(t1.x, t1.y) || 1, l2 = Math.hypot(t2.x, t2.y) || 1; // alavancas proporcionais ao trecho (curva redonda, sem canto)
+    c.bezierCurveTo(p1.x + t1.x / l1 * d * kk, p1.y + t1.y / l1 * d * kk, p2.x - t2.x / l2 * d * kk, p2.y - t2.y / l2 * d * kk, p2.x, p2.y);
+  }
 }
 export function torsoPathFrom(o, bottom = 'crotch') {
   return c => {
@@ -243,9 +270,9 @@ export function torsoPathFrom(o, bottom = 'crotch') {
     c.moveTo(L[0].x, L[0].y);
     if (bottom === 'crotch' && L.length > 3) {
       const n = L.length;
-      smoothPath(c, L.slice(0, n - 1), false, 0.5, false);
+      sideToHip(c, L); // V8 P-BODY (A2b)
       pelvisCurve(c, o);
-      smoothPath(c, R.slice(0, n - 1).reverse(), false, 0.5, false);
+      sideFromHip(c, R);
       const lt = L[0], rt = R[0];
       c.quadraticCurveTo((lt.x + rt.x) / 2, Math.min(lt.y, rt.y) - (rt.x - lt.x) * 0.08, lt.x, lt.y);
       c.closePath();
@@ -269,23 +296,42 @@ export function torsoPathFrom(o, bottom = 'crotch') {
   };
 }
 
+/**
+ * V8 P-BODY (A1, emenda do pescoço): contorno ABERTO do tronco (do nível 0 esquerdo, pela lateral e pelo gancho, até o nível 0 direito)
+ * SEM a aresta de cima — a base do pescoço (onde a pele continua) não pode ganhar traço, sombra de borda nem luz de recorte.
+ * lift > 0 fecha o caminho bem acima do pescoço (só para a sombra interna não escurecer a base do pescoço).
+ */
+export function torsoOpenPath(o, lift = 0) {
+  return c => {
+    const { L, R } = o;
+    const n = L.length;
+    c.beginPath();
+    c.moveTo(L[0].x, L[0].y);
+    sideToHip(c, L);
+    pelvisCurve(c, o);
+    sideFromHip(c, R);
+    if (lift) { c.lineTo(R[0].x, R[0].y - lift); c.lineTo(L[0].x, L[0].y - lift); c.closePath(); }
+  };
+}
+
 export function drawTorsoSkin(S) {
   const { ctx } = S;
   const o = torsoOutline(S, 0, S.J.levels.length - 1, 0);
   const build = torsoPathFrom(o, 'crotch');
+  const open = torsoOpenPath(o); // V8 P-BODY: sem a aresta de cima (base do pescoço)
   build(ctx);
   ctx.fillStyle = S.skin;
   ctx.fill();
   ctx.save();
   ctx.clip();
   shadeTorso(S, o, true);
-  { const bx = { x0: Math.min(...o.L.map(p => p.x)), x1: Math.max(...o.R.map(p => p.x)), y0: o.L[0].y, y1: o.L[o.L.length - 1].y }; const bw = bx.x1 - bx.x0; innerShadow(ctx, S, build, bx, { blur: bw * 0.18, alpha: 0.32 * S.L.contrast, dx: -bw * 0.07, dy: bw * 0.02, color: S.L.skinShadow }); }
+  { const bx = { x0: Math.min(...o.L.map(p => p.x)), x1: Math.max(...o.R.map(p => p.x)), y0: o.L[0].y - 0.2, y1: o.L[o.L.length - 1].y }; const bw = bx.x1 - bx.x0; innerShadow(ctx, S, torsoOpenPath(o, 0.12), bx, { blur: bw * 0.18, alpha: 0.32 * S.L.contrast, dx: -bw * 0.07, dy: bw * 0.02, color: S.L.skinShadow }); }
   anatomy(S);
   if (S.skinFx) S.skinFx(ctx, { x0: Math.min(...o.L.map(p => p.x)) - 0.02, x1: Math.max(...o.R.map(p => p.x)) + 0.02, y0: o.L[0].y - 0.04, y1: o.L[o.L.length - 1].y + 0.06 });
-  build(ctx);
+  open(ctx);
   rimLight(ctx, S, Math.min(...o.L.map(p => p.x)), Math.max(...o.R.map(p => p.x)), S.rimW);
   ctx.restore();
-  build(ctx);
+  open(ctx);
   outline(ctx, S, S.skin);
   return o;
 }
@@ -449,15 +495,15 @@ export function handGeom(S, A) {
   });
   // polegar: base perto do pulso, do lado +z; "thumb" aproxima-o da palma (oposição)
   const tb = [-s * th * 0.25, -pl * 0.22, pw * 0.42];
-  const open = nrm3([-s * 0.25, -0.55, 0.75]);
+  const open = nrm3([-s * 0.25, -0.72, 0.6]); // V8 P-BODY (4.1c): polegar relaxado desce junto ao indicador (antes saía quase reto para a frente: "palito" de perfil)
   const opp = nrm3([-s * 0.85, -0.45, -0.2]);
   let td = nrm3(lerp3(open, opp, thumb * 0.8));
-  const tl = H * 0.5;
+  const tl = H * 0.45;
   const tsegs = [0.42, 0.32, 0.26].map(k => k * tl);
   const tpts = [P(tb)];
   let cur = tb;
   for (let j = 0; j < 3; j++) {
-    const bend = j === 0 ? 0 : thumb * (j === 1 ? 0.5 : 0.7) + curl * 0.15;
+    const bend = j === 0 ? 0 : thumb * (j === 1 ? 0.5 : 0.7) + curl * 0.15 + (j === 1 ? 0.2 : 0.3); // curva natural das falanges
     td = nrm3(lerp3(td, [-s, -0.2, -0.3], clamp(bend, 0, 0.9) * 0.5));
     cur = add3(cur, sc3(td, tsegs[j]));
     tpts.push(P(cur));
@@ -553,8 +599,18 @@ function strokeFinger(S, P2, w, color, lineC, metal = false) {
 
 // ---------------------------------------------------------------- pés
 /** Contorno do pé (casco convexo projetado de calcanhar + planta + dedos). inf infla (sapato), sole = sola. */
+/**
+ * V8 P-BODY (4.1c): projeção do PÉ com leve inclinação de câmera (só nos pés): o que está mais perto da câmera que o tornozelo
+ * desce na tela e o que está mais longe sobe — de frente o bico do sapato/pé aparece com o peito do pé (antes um bloco reto sem
+ * perspectiva). De perfil a profundidade quase não varia ao longo do pé, então nada muda.
+ */
+export function footProj(S, Lg, tilt = 0.3) {
+  const pr = S.pr, dA = pr(Lg.A).d;
+  return p3 => { const q = pr(p3); q.y += tilt * (q.d - dA); return q; };
+}
 export function footHull(S, Lg, inf = 0, sole = 0, opts = {}) {
-  const { D, pr } = S;
+  const { D } = S;
+  const pr = footProj(S, Lg);
   const ah = D.ankleH, fl = D.footL, fw = D.footW / 2 + inf;
   const F = (x, y, z) => pr(add3(Lg.A, app(Lg.Rf, [x, y, z])));
   const T = (x, y, z) => pr(add3(Lg.ball, app(Lg.Rt, [x, y, z])));
@@ -597,7 +653,7 @@ export function drawFootSkin(S, Lg) {
   g.addColorStop(0, rgba(S.L.skinShadow, 0)); g.addColorStop(1, rgba(S.L.skinShadow, 0.35));
   ctx.fillStyle = g; ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
   // tornozelo (maléolo)
-  if (S.detail > 0) { const m = S.pr(add3(Lg.A, app(Lg.Rf, [0, 0, 0]))); ctx.fillStyle = rgba(S.L.light, 0.14); ctx.beginPath(); ctx.arc(m.x, m.y, S.D.ankleW * 0.32, 0, Math.PI * 2); ctx.fill(); }
+  if (S.detail > 0) { const m = footProj(S, Lg)(add3(Lg.A, app(Lg.Rf, [0, 0, 0]))); ctx.fillStyle = rgba(S.L.light, 0.14); ctx.beginPath(); ctx.arc(m.x, m.y, S.D.ankleW * 0.32, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
   ctx.beginPath(); roundedPoly(ctx, H.all, true); outline(ctx, S, S.skin);
   // dedos
@@ -605,7 +661,8 @@ export function drawFootSkin(S, Lg) {
     const D = S.D;
     ctx.strokeStyle = rgba(S.L.skinShadow, 0.45); ctx.lineWidth = S.px * 0.9;
     for (const k of [-0.45, -0.1, 0.22, 0.5]) {
-      const a = S.pr(add3(Lg.ball, app(Lg.Rt, [k * D.footW * 0.5, D.ankleH * 0.3, D.footL * 0.1]))), z = S.pr(add3(Lg.ball, app(Lg.Rt, [k * D.footW * 0.55, D.ankleH * 0.2, D.footL * 0.24])));
+      const fp = footProj(S, Lg);
+      const a = fp(add3(Lg.ball, app(Lg.Rt, [k * D.footW * 0.5, D.ankleH * 0.3, D.footL * 0.1]))), z = fp(add3(Lg.ball, app(Lg.Rt, [k * D.footW * 0.55, D.ankleH * 0.2, D.footL * 0.24])));
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(z.x, z.y); ctx.stroke();
     }
   }

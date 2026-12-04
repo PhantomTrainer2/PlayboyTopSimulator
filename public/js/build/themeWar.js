@@ -13,6 +13,8 @@ import { createEntity } from '../shared/entities.js';
 import { randomRecipe, applyOutfit, normalize } from '../characters/catalog.js';
 import { warOrderSetId } from '../characters/warOrders.js'; // V8 W2 (H): conjuntos das ordens de guerra
 import { WAR_CREATURE_PRESETS, warCreatureToken } from './warCreatures.js'; // W4 (guerra, item 45): monstros alienígenas
+import { WAR_LAYOUTS } from '../characters/warFactions.js'; // V8 P-WAR (4.2): facções em conflito (seletor "Formato")
+import { createArmies } from './warFactionsMap.js';
 import './campAssets.js';   // torre de vigia, tendas, monte de saque
 import './castleAssets.js'; // ameias, tenda de feira, alvos de treino
 import './assetsFire.js';   // fogueira e fogo de barril
@@ -68,6 +70,7 @@ function genWar(o, R) {
   const size = bySize(o, [64, 84, 104]), half = size / 2;
   const scale = size / 84; // quantidades pelo tamanho (pequeno ≈ 0,76; grande ≈ 1,24)
   const n = k => Math.max(1, Math.round(k * scale));
+  const AR = createArmies(o); // V8 P-WAR: null no formato clássico (mapa idêntico ao de antes); senão as facções do conflito
   const zT = [-half * 0.26, half * 0.26]; // linhas de trincheira (norte e sul)
   const road = [[0, -half + 3], [R.range(-1.5, 1.5), 0], [R.range(-1.5, 1.5), half - 3]].map(([x, z]) => [r3(x), r3(z)]);
   const trench = zT.map(z => [[-half + 8, z], [-half * 0.45, z + R.range(-0.8, 0.8)], [0, z], [half * 0.45, z + R.range(-0.8, 0.8)], [half - 8, z]].map(([x, zz]) => [r3(x), r3(zz)]));
@@ -151,20 +154,24 @@ function genWar(o, R) {
   // ---- gente: base norte (soldados, sargento, atirador, pesado, médica, oficial) e sul (bestiais)
   const npcList = [];
   const rng = () => R.range(0, 1);
-  const place = (role, x, z, rot, hostile = false) => {
+  const place = (role, x, z, rot, hostile = false, Fo = null) => {
     const k = Math.floor(rng() * 3);
     const fem = rng() < 0.4;
-    const recipe = warRoleRecipe(role, fem, k);
+    const F = AR ? (Fo || AR.next(hostile ? 'b' : 'a')) : null; // V8 P-WAR: facção da unidade (alterna entre as do lado)
+    const crea = !!F && AR.isCreature(F);
+    const recipe = crea ? null : F ? AR.recipe(F, role, k, fem) : warRoleRecipe(role, fem, k);
     const names = NAMES[role] || ['Tropa'];
     const seed = Math.floor(R.range(1, 1e9));
     const [X, Z] = B.P(x, z);
     const dx = Math.sin(rot), dz = Math.cos(rot);
     const wx = dx * B.c + dz * B.s, wz = -dx * B.s + dz * B.c;
+    const nm = names[Math.floor(rng() * names.length)];
+    if (crea) { const ec = B.push(AR.creature(F, role, k, { x: X, y: B.baseY, z: Z, facing: r3(Math.atan2(wz, wx)), groupId: B.groupId, hostile })); npcList.push(ec); return ec; }
     const e = B.push(createEntity('token', {
-      name: names[Math.floor(rng() * names.length)], position: [r3(X), r3(B.baseY + 0.02), r3(Z)], facing: r3(Math.atan2(wz, wx)),
+      name: F ? AR.name(F, seed) : nm, position: [r3(X), r3(B.baseY + 0.02), r3(Z)], facing: r3(Math.atan2(wz, wx)),
       disposition: hostile ? 'hostile' : 'neutral', level: 0, groupId: B.groupId,
       npc: { role, seed, era: 'guerra' }, showName: false, vision: { enabled: false, range: 10, mode: 'normal' },
-      media: { type: 'doll', recipe }, size: tokenSizeOf(recipe), collider: { radius: 0.25, height: +recipe.body.height.toFixed(2) },
+      media: { type: 'doll', recipe }, size: tokenSizeOf(recipe), collider: { radius: F ? 0.3 : 0.25, height: +recipe.body.height.toFixed(2) },
       ...(ACT[role] ? { clinic: { anim: ACT[role] } } : {}),
     }));
     npcList.push(e);
@@ -180,7 +187,7 @@ function genWar(o, R) {
   place('medic', med[0] + 2.4, med[1], Math.PI / 2);
   place('heavy', -half * 0.4, -half * 0.12, 0);
   // sul: bestiais em volta das crateras e atrás das barricadas
-  const hostiles = Math.max(2, n(4));
+  const hostiles = Math.max(2, n(4), AR ? AR.conflict.b.length : 0);
   for (let k = 0; k < hostiles; k++) { const p = spot(zT[1] + 4, half - 6); if (p) place('beast', p[0], p[1], Math.PI, true); }
   // W4 (guerra, item 45): 2 a 4 criaturas alienígenas (warCreatures.js) soltas no sul, voltadas para o norte. Sorteadas depois
   // dos bestiais (o resto do mapa não muda); um token cada, sem luz nem emissor.
@@ -191,14 +198,22 @@ function genWar(o, R) {
     if (!occ.free(bx)) continue;
     occ.add(bx);
     const [X, Z] = B.P(p[0], p[1]);
+    if (AR) { // V8 P-WAR: invasores das facções do conflito (criatura do Enxame/Sepulcro ou humanoide da Sucata/Renegados)
+      const F = AR.next('b');
+      if (AR.isCreature(F)) B.push(AR.creature(F, ['sergeant', 'heavy', 'soldier', 'sniper'][made % 4], made, { x: X, y: B.baseY, z: Z, facing: cFace, groupId: B.groupId, hostile: true }));
+      else place(['sergeant', 'heavy'][made % 2], p[0], p[1], Math.PI, true, F);
+      made++; continue;
+    }
     B.push(warCreatureToken(R.pick(WAR_CREATURE_PRESETS).id, { x: X, y: B.baseY, z: Z, facing: cFace, groupId: B.groupId, hostile: true })); made++;
   }
+  // V8 P-WAR: estátuas das facções (uma de cada, voltadas para o lado oposto) e monólitos do Sepulcro
+  if (AR) AR.placeStatues(B, occ, side => side === 'a' ? spot(-half + 6, zT[0] - 6) : spot(zT[1] + 6, half - 6));
 
   return {
     entities: B.ents,
     scene: {
       name: 'Campo de guerra',
-      environment: { sky: true, skyPreset: 'dusk', timeOfDay: 18.2, ambient: 0.9, fog: { enabled: true, color: '#6e6a62', density: 0.008, height: 2.5, falloff: 0.5, noise: 0.5 } },
+      environment: { vista: 'mountains', sky: true, skyPreset: 'afternoon', timeOfDay: 18.2, ambient: 0.9, fog: { enabled: true, color: '#6e6a62', density: 0.008, height: 2.5, falloff: 0.5, noise: 0.5 } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.3, layers: [{ type: 'embers', intensity: 0.12 }] },
       background: { color: '#4a4640' },
@@ -208,5 +223,5 @@ function genWar(o, R) {
   };
 }
 
-registerMapType({ id: 'war', label: 'Campo de guerra', icon: '🛡️', desc: 'Campo de batalha futurista genérico em ruínas: crateras, trincheiras com muretas de concreto, barricadas, torres de vigia, tendas de comando e enfermaria, veículos, fogueiras e soldados em guarda contra criaturas bestiais', cat: 'tema', era: 'guerra' }, genWar);
+registerMapType({ id: 'war', label: 'Campo de guerra', icon: '🛡️', desc: 'Campo de batalha futurista genérico em ruínas: crateras, trincheiras com muretas de concreto, barricadas, torres de vigia, tendas de comando e enfermaria, veículos, fogueiras e soldados em guarda contra criaturas bestiais', cat: 'tema', era: 'guerra', layouts: WAR_LAYOUTS, layoutsAuto: 'Ordens clássicas (padrão)', layoutsLabel: 'Facções em conflito' }, genWar);
 export { genWar };

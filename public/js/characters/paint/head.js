@@ -7,9 +7,9 @@ import { headLevelsV3, shadeHeadV3, drawFaceV3 } from './headV3.js'; // V8 fv 3:
 
 // V7 Z (fv 2): ajuste por formato do rosto (mandíbula, queixo, maçãs e altura). Só a receita nova usa.
 const FV2_SHAPE = {
-  oval: {}, round: { cheek: 1.06, y: 0.97 }, square: { jaw: 1.14, chin: 1.1 }, heart: { jaw: 0.8, chin: 0.8, cheek: 1.05 },
-  long: { y: 1.1 }, diamond: { cheek: 1.12, jaw: 0.78, chin: 0.86 }, triangle: { jaw: 1.22, cheek: 0.92 },
-  pear: { jaw: 1.2, cheek: 0.9, chin: 1.05 }, vshape: { jaw: 0.72, chin: 0.66, cheek: 1.02 },
+  oval: {}, round: { cheek: 1.018, y: 0.991 }, square: { jaw: 1.042, chin: 1.03 }, heart: { jaw: 0.94, chin: 0.94, cheek: 1.015 },
+  long: { y: 1.03 }, diamond: { cheek: 1.036, jaw: 0.934, chin: 0.958 }, triangle: { jaw: 1.066, cheek: 0.976 },
+  pear: { jaw: 1.06, cheek: 0.97, chin: 1.015 }, vshape: { jaw: 0.916, chin: 0.898, cheek: 1.006 },
 };
 // níveis da cabeça: [y (×H a partir do centro), meia-largura (×W/2), frente (×D/2), costas (×D/2)]
 // crânio arredondado (mais largo acima das orelhas), maçãs do rosto, ângulo da mandíbula e queixo
@@ -80,6 +80,28 @@ function toonLevels(lv, D, v2 = false) {
   }
 }
 
+// V8 P-FACE (A1): razão largura/altura do crânio limitada a 0,76-0,94 (nada de cabeça de cone nem de batata).
+// Largura = maior meia-largura dos níveis × headW; altura = distância coroa → queixo × headH (a escala toon da cabeça se cancela).
+export const SKULL_RATIO_MIN = 0.76, SKULL_RATIO_MAX = 0.94;
+export function skullRatio(lv, D) {
+  let wmax = 0;
+  for (const row of lv) if (row[1] > wmax) wmax = row[1];
+  const span = Math.abs(lv[0][0] - lv[lv.length - 1][0]) || 1;
+  return (wmax * D.headW) / (span * D.headH);
+}
+function skullGuard(lv, D) {
+  const r = skullRatio(lv, D);
+  const t = r < SKULL_RATIO_MIN ? SKULL_RATIO_MIN : r > SKULL_RATIO_MAX ? SKULL_RATIO_MAX : r;
+  if (t !== r && r > 0) { const k = t / r; for (const row of lv) row[1] *= k; }
+}
+/** Níveis finais da cabeça (os mesmos de makeHead): perfil do estilo, toon e guarda do crânio. guard=false só para medir o antes. */
+export function headLevelsFinal(D, f, toon, guard = true) {
+  const lv = f.fv === 3 ? headLevelsV3(D, f) : headLevels(D, f);
+  if (toon && f.fv !== 3) toonLevels(lv, D, f.fv === 2);
+  if (guard && f.fv >= 2) skullGuard(lv, D);
+  return lv;
+}
+
 /** Contexto geométrico da cabeça para o quadro atual. */
 /** V7 face5 (fv 2, toon): cabeça ~12% maior na pintura. Escala em torno do ponto de encaixe do pescoço (J.neckTop),
  *  então o pescoço e os ombros (rig.js: shY) não mudam; só a malha e a pintura da cabeça crescem. headH não muda. */
@@ -95,8 +117,7 @@ export function makeHead(S) {
   const fwd = app(Rh, [0, 0, 1]);
   const yawH = Math.atan2(fwd[0], fwd[2]);
   const thh = S.theta - yawH;
-  const lv = f.fv === 3 ? headLevelsV3(D, f) : headLevels(D, f);
-  if (S.toon && f.fv !== 3) toonLevels(lv, D, f.fv === 2);
+  const lv = headLevelsFinal(D, f, S.toon); // V8 P-FACE (A1): inclui a guarda de proporção do crânio (fv 2 e 3)
   const HC = { c, Rh, H, W, Dp, yawH, thh, lv, f, cos: Math.cos(thh), sin: Math.sin(thh) };
   HC.P3 = (x, y, z) => add3(c, app(Rh, [x * W / 2, y * H, z * Dp / 2]));
   HC.P = (x, y, z) => pr(HC.P3(x, y, z));
@@ -137,7 +158,21 @@ export function makeHead(S) {
   const ax = pr.dir(app(Rh, [1, 0, 0]));
   const ay = pr.dir(app(Rh, [0, -1, 0]));
   HC.ax = ax; HC.ay = ay;
-  HC.rollAng = Math.atan2(ax.y, ax.x === 0 ? 1e-6 : ax.x) * (ax.x < 0 ? 1 : 1);
+  // V8 P-FACE (A2a): no perfil o eixo x local some na tela (|ax| ~ 0) e sobra só a rolagem da pose; normalizar isso dava um eixo
+  // quase vertical e o olho/íris/sobrancelha colapsavam (det ~ 0), com sinal que dependia de ruído (esquerdo x direito).
+  // fv >= 2: eixo = perpendicular de ay (sempre definido), misturado com o eixo real quando ele tem comprimento (ax.x >= 0,3 = igual a antes).
+  // axs = lado da tela para onde aponta o +x local, estável (no perfil segue o sinal do giro). fv 1 fica pixel a pixel como antes.
+  const axReal = norm(ax.x, ax.y);
+  if (f.fv >= 2) {
+    const alt = norm(ay.y, -ay.x), t = clamp(ax.x / 0.3, 0, 1);
+    HC.axn = norm(lerp(alt.x, axReal.x, t), lerp(alt.y, axReal.y, t));
+    HC.axs = Math.abs(ax.x) > 0.08 ? Math.sign(ax.x) : (HC.sin >= 0 ? 1 : -1);
+    HC.rollAng = Math.atan2(HC.axn.y, HC.axn.x);
+  } else {
+    HC.axn = axReal;
+    HC.axs = Math.sign(ax.x) || 1;
+    HC.rollAng = Math.atan2(ax.y, ax.x === 0 ? 1e-6 : ax.x) * (ax.x < 0 ? 1 : 1);
+  }
   HC.upAng = Math.atan2(ay.x, ay.y);
   return HC;
 }
@@ -163,7 +198,9 @@ function drawEar(S, HC, side) {
   const { ctx } = S;
   const f = HC.f;
   const kind = f.ears;
-  const center = HC.P3(side * 0.97, -0.07, -0.12);
+  // V8 P-FACE (A1): a orelha fica na lateral REAL do crânio redimensionado (meia-largura do nível, não 0,97 fixo) — fv >= 2
+  const earY = -0.07, earX = f.fv >= 2 ? HC.at(earY)[1] * 0.99 : 0.97;
+  const center = HC.P3(side * earX, earY, -0.12);
   const p = S.pr(center);
   // a orelha aponta para o lado (normal ±x, girada um pouco para a frente)
   const n = app(HC.Rh, [side * 0.92, 0, 0.38]);
@@ -312,7 +349,7 @@ function drawFace(S, HC, f, E) {
 function featureFrame(S, HC, p, fx, outSign) {
   const { ctx } = S;
   ctx.save();
-  const ax = norm(HC.ax.x, HC.ax.y), ay = norm(HC.ay.x, HC.ay.y);
+  const ax = HC.axn || norm(HC.ax.x, HC.ax.y), ay = norm(HC.ay.x, HC.ay.y); // V8 P-FACE (A2a): eixo estável no perfil (fv >= 2)
   ctx.transform(ax.x * fx * outSign, ax.y * fx * outSign, ay.x, ay.y, p.x, p.y);
 }
 

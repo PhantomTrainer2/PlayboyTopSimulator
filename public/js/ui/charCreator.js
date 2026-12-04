@@ -25,6 +25,9 @@ function clothCat(o) {
 import { dollTokenSize } from '../characters/dollMedia.js';
 import { makeCanvas } from '../characters/paint/util.js';
 import { createDnd } from '../dnd/creatorTabs.js';
+import { WAR_FACTIONS, VG_ORDERS, warFactionById, warFactionSetId } from '../characters/warFactions.js'; // V8 P-WAR (4.2): facções de guerra
+import { applyFaction } from '../characters/warFactionRecipe.js';
+import { FACTION_CREATURE_PRESETS, factionCreatureRecipe } from '../build/warCreatures.js';
 const HAIR_GREYS = ['#6e655c', '#8a8078', '#a8a29a', '#dcd8d0']; // V7 (46): grisalhos (sal e pimenta) e branco
 
 const WIN = 'char-creator';
@@ -225,7 +228,7 @@ export function openCharacterCreator(app, opts = {}) {
       chips('Raça (rosto mais provável)', [['', 'Todas'], ['elfo', 'Elfo'], ['anao', 'Anão'], ['halfling', 'Halfling'], ['draconato', 'Draconato'], ['tiferino', 'Tiferino']], () => faceFilter.race, v => { faceFilter.race = v; }, { after: paintFaceGrid }),
       h('div.cc2-label', 'Preset: ', cur ? cur.label : 'automático (da semente)'));
     faceGridEl = h('div.cc2-faces');
-    out.push(faceGridEl, h('div.cc2-two', slider('Largura da cabeça', 'face.hw', 0.8, 1.25, 0.01), slider('Altura do rosto', 'face.fh', 0.8, 1.25, 0.01)));
+    out.push(faceGridEl, h('div.cc2-two', slider('Largura da cabeça', 'face.hw', 0.93, 1.07, 0.01), slider('Altura do rosto', 'face.fh', 0.93, 1.07, 0.01)));
     paintFaceGrid();
     return out;
   }
@@ -332,7 +335,24 @@ export function openCharacterCreator(app, opts = {}) {
     } },
     { icon: '👕', label: 'Roupas', render: p => {
       p.append(field('Época', chips(null, ERAS, () => S.era, v => { S.era = v; }, { after: rerender })));
-      const sets = OUTFIT_SETS.filter(s => !S.era || s.era === S.era || s.era === 'todos');
+      // V8 P-WAR (4.2): facções da guerra futurista (Vanguarda com as 5 Ordens, Sucata, Renegados; Enxame e Sepulcro são criaturas)
+      if (S.era === 'guerra') {
+        const W = S.war || (S.war = { f: '', order: VG_ORDERS[0].id, role: '' });
+        const apply = () => {
+          const F = warFactionById(W.f); if (!F) return;
+          const keep = S.recipe.name;
+          if (F.kind === 'creature') { const pr = FACTION_CREATURE_PRESETS.find(x => x.id === W.role) || FACTION_CREATURE_PRESETS.find(x => x.faction === F.id); S.recipe = normalize(factionCreatureRecipe(pr.design)); }
+          else S.recipe = applyFaction(S.recipe, W.f, W.role || F.roles[0], { order: W.order });
+          S.recipe.name = keep; nameInput.value = keep || ''; changed(); rerender();
+        };
+        const F = warFactionById(W.f);
+        p.append(field('Facção de guerra (conjunto completo: corpo, armadura, armas e cores)', chips(null, [['', 'Nenhuma'], ...WAR_FACTIONS.map(f => [f.id, f.icon + ' ' + f.label])], () => W.f, v => { W.f = v; W.role = ''; }, { after: () => { if (W.f) apply(); else rerender(); } })));
+        if (F) p.append(h('div.cc2-label', F.desc));
+        if (F?.id === 'vanguarda') p.append(field('Ordem (cores da armadura)', chips(null, VG_ORDERS.map(o => [o.id, o.label]), () => W.order, v => { W.order = v; }, { after: apply })));
+        if (F?.kind === 'humanoid') p.append(field('Papel', chips(null, F.roles.map(r => [r, (OUTFIT_SETS.find(s => s.id === warFactionSetId(F.id, r, W.order))?.label || r).replace(/ \(.*\)$/, '')]), () => W.role || F.roles[0], v => { W.role = v; }, { after: apply })));
+        if (F?.kind === 'creature') p.append(field('Criatura', chips(null, FACTION_CREATURE_PRESETS.filter(x => x.faction === F.id).map(x => [x.id, x.name]), () => W.role, v => { W.role = v; }, { after: apply })));
+      }
+      const sets = OUTFIT_SETS.filter(s => !s.faction && (!S.era || s.era === S.era || s.era === 'todos'));
       p.append(field('Conjuntos prontos (roupa, acessórios, armas e cabelo do tema)', h('div.cc2-row', sets.map(s => h('button.chip', { title: ERAS.find(e => e[0] === s.era)?.[1] || '', onclick: () => { S.recipe = applyOutfit(S.recipe, s.id, { extras: true }); changed(); rerender(); } }, s.label)))));
       for (const [slot, title] of OUTFIT_SLOTS) {
         const items = OUTFITS.filter(o => o.slot === slot && (!S.era || o.era === S.era || o.era === 'todos' || o.id === 'none' || o.id === 'barefoot'));
@@ -414,7 +434,9 @@ export function openCharacterCreator(app, opts = {}) {
   ];
   if (dnd) {
     TABS.unshift(dnd.tabs.race);
-    TABS.splice(TABS.findIndex(t => t.label === 'Arma') + 1, 0, dnd.tabs.equip);
+    // V8 (1.3b): a aba Equipamento (escolher armas/armaduras/pacotes com preço) é do mestre — o jogador recebe equipamento
+    // de lojas, baús e do mestre, não da criação de personagem. (Não há kit inicial gratuito de classe/antecedente aqui.)
+    if (st.isGM) TABS.splice(TABS.findIndex(t => t.label === 'Arma') + 1, 0, dnd.tabs.equip);
     if (st.isGM) TABS.push(dnd.tabs.monsters);
     const want = { raca: 'Raça', equipamento: 'Equipamento', monstros: 'Monstros' }[opts.tab];
     if (want && TABS.some(t => t.label === want)) S.tab = TABS.findIndex(t => t.label === want);
@@ -480,9 +502,11 @@ export function openCharacterCreator(app, opts = {}) {
       const media = out.media;
       const size = dollTokenSize(recipe);
       const aId = actorId && (st.ownsActor ? st.ownsActor(st.actor(actorId)) : st.isGM) ? actorId : null;
-      if (aId) await st.updateActor(aId, { ...(out.portraitUrl ? { img: out.portraitUrl } : {}), tokenMedia: media, tokenSize: size });
+      // V8 (1.1c): ficha travada pelo mestre → não grava na ficha (o servidor recusaria e o token nem seria atualizado); o visual do TOKEN segue valendo
+      const sheetOpen = !!aId && !(st.actor(aId)?.sheetLocked && !st.isGM);
+      if (aId && sheetOpen) await st.updateActor(aId, { ...(out.portraitUrl ? { img: out.portraitUrl } : {}), tokenMedia: media, tokenSize: size });
       // V5: raça e equipamento na ficha D&D (atributos, CA, ataques, inventário, traços…)
-      if (aId && dnd) { try { const notes = await dnd.applySheet(aId); if (notes?.length) app.toast('📜 ' + notes.join(' '), 'info', 6000); } catch (e) { app.toast('Ficha D&D: ' + e.message, 'error'); } }
+      if (aId && sheetOpen && dnd) { try { const notes = await dnd.applySheet(aId); if (notes?.length) app.toast('📜 ' + notes.join(' '), 'info', 6000); } catch (e) { app.toast('Ficha D&D: ' + e.message, 'error'); } }
       if (token) {
         const changes = { media, size };
         changes.collider = { ...(token.collider || {}), radius: 0.25, height: +recipe.body.height.toFixed(2) }; // o servidor limita o do jogador
@@ -569,7 +593,7 @@ export function install(app) {
       return [{ icon: '🧑‍🎨', label: 'Criar/editar personagem 2D', action: () => openCharacterCreator(app, { tokenId: entity.id }) }];
     }
     if (!point) return [];
-    if (!st.isGM && (st.state.settings?.allowPlayerTokens === false || !st.myActor())) return [];
+    if (!st.isGM) return []; // V8 (1.3a): jogador não cria personagens 2D novos (o servidor também recusa); só edita a aparência do próprio token
     return [{ icon: '🧑‍🎨', label: 'Novo personagem 2D aqui', action: () => openCharacterCreator(app, { position: point.toArray() }) }];
   });
 }

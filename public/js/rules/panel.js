@@ -111,6 +111,18 @@ export function installPanel(app, flipApi) {
     fillSheet(selId);
     root.append(h('h4', '🔍 Conferir uma ficha'), h('div.rules-box', h('div.rules-line', h('span', 'Token'), tokSel), h('div.hint', 'Como cada teste rola com a ficha deste token (bônus equivalente num d20; Ordem Paranormal: dados de atributo + bônus; CoC: % da perícia).'), sheetBox));
 
+    // ---- V8 (2.1c): Modo de Ação Livre (só o mestre liga/desliga; o servidor recusa mudança de jogador em room.settings)
+    const freeOn = st.state?.settings?.freeAction !== false;
+    root.append(
+      h('h4', '⚔️ Modo de Ação Livre'),
+      h('div.rules-box',
+        h('label.rules-check', h('input', { type: 'checkbox', checked: freeOn, onchange: ev => app.socket.request('room.settings', { changes: { freeAction: ev.target.checked } }).catch(err => app.toast(err.message, 'error')) }), h('b', 'Ação livre ligada (golpes, tiros e arremessos fora de combate)')),
+        h('div.hint', freeOn
+          ? 'Ligada: cada golpe ou tiro rola um d20 + bônus de ataque contra a CA do alvo (objeto: CA 10; parede/estrutura: acerto automático) e, se acertar, rola o dano. Dentro do combate tático valem as regras de ação do turno.'
+          : 'Desligada: fora do combate tático, golpes, tiros e arremessos dos jogadores NÃO causam dano em ninguém nem no cenário ("Modo de Ação Livre desligado pelo mestre"). O mestre continua podendo atacar. Dentro do combate tático valem as regras de ação do turno.'),
+      ),
+    );
+
     // ---- mesa para o alto
     const f = c.flip;
     const undoBtn = h('button.danger', { onclick: async () => { await flipApi.unflip(); refreshCount(); } }, '↩ Voltar tudo ao lugar');
@@ -160,6 +172,7 @@ export function installPanel(app, flipApi) {
       box.append(
         h('div.hint', on.length ? 'Ações que pedem teste: ' + on.join(' · ') : 'O mestre não ligou testes automáticos.'),
         h('div.hint', c.who === 'click' ? 'Você clica em "🎲 Rolar" quando um teste aparecer.' : 'Os testes rolam sozinhos quando você tenta a ação.'),
+        ...(st.state?.settings?.freeAction === false ? [h('div.hint', '⚔️ Modo de Ação Livre desligado pelo mestre: fora de combate, golpes e tiros não causam dano.')] : []),
         c.flip.allowed || st.isGM ? h('button', { onclick: () => doFlip() }, '🙃 Virar a mesa!') : h('div.hint', '🙃 Virar a mesa: o mestre ainda não liberou.'),
       );
     },

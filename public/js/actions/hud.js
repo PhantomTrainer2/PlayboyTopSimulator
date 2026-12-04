@@ -30,7 +30,7 @@ export function installHud(app) {
     const e = v?.e;
     const s = e ? staminaOf(app, e) : 1;
     const climbing = !!(e && (B.climbs.has(e.id) || e.climbing));
-    const wantRing = !!e && (climbing || s < 0.995) && v.root.visible;
+    const wantRing = !!e && (climbing || s < 0.995 || !!B.hooks.exhausted?.(e)) && v.root.visible; // V8 (2.1e): também correndo (fôlego < 1) e exausto
     const g = e ? gaitOf(e) : 'walk';
     const wantBadge = !!e && g !== 'walk' && cams.mode === 'follow' && v.root.visible;
     if (!wantRing && !wantBadge) { if (shown) { el.style.display = 'none'; shown = false; } if (badgeOn) { badge.style.display = 'none'; badgeOn = false; } return; }

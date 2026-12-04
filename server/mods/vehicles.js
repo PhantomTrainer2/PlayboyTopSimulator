@@ -119,6 +119,88 @@ export function register(api) {
   const boardOf = (k, value, e, seat) => ({ k, t: Date.now(), d: clamp(Number(value?.dur) || 1.1, 0.2, 3), vid: e.id, seat, ...(finite(value?.from) ? { from: value.from } : {}) });
   const animOf = name => (typeof name === 'string' && /^[a-z_]{2,24}$/.test(name) ? { name, t: Date.now() } : undefined);
 
+  // ---------------------------------------------------------------- V8 (2.3b): atropelamento com ragdoll
+  const lastSync = new Map();   // roomId|veículo → { s: velocidade (m/s), t: instante }
+  const runCool = new Map();    // roomId|token → instante do último atropelamento
+  const getUps = new Map();     // roomId|token → timeout de "levanta depois do arremesso"
+  api.runovers ||= new Map();   // roomId|token → { t, maxD, uid, sid, vid } (server/mods/gore.js confere a posição final do ragdoll)
+  const isDeadTk = (room, t) => t.pose === 'dead' || t.dead === true || !!api.isDeadToken?.(room, t);
+  /** Levanta a vítima viva depois do arremesso (deitada → de pé), se ainda estiver deitada por causa do atropelamento. */
+  function scheduleGetUp(room, sid, tid, ms) {
+    const key = room.state.id + '|' + tid;
+    clearTimeout(getUps.get(key));
+    const tm = setTimeout(() => {
+      getUps.delete(key);
+      const t = room.state.scenes[sid]?.entities[tid];
+      if (!t || t.kind !== 'token' || t.pose !== 'lie' || isDeadTk(room, t) || t.ko || t.glory) return;
+      applyEntityChanges(SYS, room, sid, t, { pose: null, anim: { name: 'get_up', t: Date.now() } });
+      api.runovers.delete(key);
+    }, ms);
+    tm.unref?.();
+    getUps.set(key, tm);
+  }
+  api.scheduleGetUp = scheduleGetUp;
+  /**
+   * veh.runover { sceneId, vehId, tokenId, impact } — quem DIRIGE (ou o mestre) avisa que o veículo bateu num token vivo.
+   * O servidor confere: motorista, velocidade do último veh.sync (≤ 1,5 s), distância, espera entre atropelamentos; aplica o dano
+   * (api.destruction.hurt: vai ao anfitrião ou, sem mestre online, desconta o PV direto) e manda o arremesso (fx 'gore.fall' vivo)
+   * com velocidade ∝ impacto × settings.vehicles.throwMul (0 = só passa por cima, sem arremesso).
+   */
+  handlers['veh.runover'] = (client, room, msg) => {
+    const sid = msg.sceneId;
+    const scene = room.state.scenes[sid];
+    const e = scene?.entities[msg.vehId];
+    const t = scene?.entities[msg.tokenId];
+    if (!isVehicle(e) || !t || t.kind !== 'token') return { ok: false };
+    const gm = isGM(client);
+    const drv = driverOf(scene, e.id);
+    if (!gm && !(drv && ownsEntity(client, room, drv))) throw new Error('Só quem dirige atropela');
+    const cfg = room.state.settings?.vehicles || {};
+    if (cfg.runOver === false) return { ok: false, off: true };
+    if (t.vehicleId || t.mountId || isDeadTk(room, t) || t.id === drv?.id) return { ok: false };
+    const sy = lastSync.get(room.state.id + '|' + e.id);
+    const now = Date.now();
+    if (!gm && (!sy || now - sy.t > 1500)) return { ok: false, stale: true };
+    const speed = Math.max(Math.abs(sy?.s || 0), gm ? Number(msg.impact) || 0 : 0);
+    const impact = clamp(Number(msg.impact) || 0, 0, speed + 2);
+    if (impact < 3) return { ok: false, slow: true };
+    const key = room.state.id + '|' + t.id;
+    if (now - (runCool.get(key) || 0) < 3500) return { ok: false, cool: true }; // um atropelo por vez (a vítima ainda está voando/deslizando)
+    const dx0 = t.position[0] - e.position[0], dz0 = t.position[2] - e.position[2];
+    const hd = Math.hypot(dx0, dz0);
+    if (hd > 7 || Math.abs(t.position[1] - e.position[1]) > 3) return { ok: false, far: true };
+    runCool.set(key, now);
+    // dano proporcional ao impacto (o mesmo de antes: 1,5 PV por m/s)
+    const amount = Math.round(impact * 1.5);
+    try { api.destruction?.hurt?.(room, sid, [{ id: t.id, amount, type: 'impacto' }], e.position); } catch (err) { console.warn('[veículos] atropelo', err.message); }
+    // direção: para onde o veículo andava (frente × sinal da velocidade) com um pouco de "para fora" do centro
+    const yaw = e.rotation?.[1] || 0, sg = (sy?.s ?? 1) < 0 ? -1 : 1;
+    const dx = Math.sin(yaw) * sg * 0.85 + (hd > 0.05 ? dx0 / hd : 0) * 0.15, dz = Math.cos(yaw) * sg * 0.85 + (hd > 0.05 ? dz0 / hd : 0) * 0.15;
+    const r = throwVictim(room, sid, t, { dx, dz, impact, uid: client.user.id, from: e.position, vid: e.id });
+    return { ok: true, amount, thrown: !!r, ...(r || {}) };
+  };
+  /**
+   * Arremessa a vítima VIVA (ragdoll): velocidade ∝ impacto × settings.vehicles.throwMul (0 = não arremessa). Deita o token, avisa todos
+   * (fx 'gore.fall' vivo; quem tem `uid` simula e grava a posição final em gore.ragdoll) e agenda o "levanta". Também usado pelo
+   * tráfego do cyberpunk (api.runoverThrow).
+   */
+  function throwVictim(room, sid, t, { dx, dz, impact, uid, from = null, vid = null }) {
+    const mul = clamp(Number.isFinite(Number(room.state.settings?.vehicles?.throwMul)) ? Number(room.state.settings.vehicles.throwMul) : 1, 0, 5);
+    if (mul <= 0 || !uid) return null;
+    const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    const v = Math.min(40, impact * 0.45 * mul);
+    const vy = Math.min(14, (1.2 + impact * 0.12) * Math.min(mul, 2.5));
+    const tAir = (2 * vy) / 9.8;
+    const maxD = Math.min(70, (v * tAir + (v * v) / 8) * 1.6 + 3); // alcance máximo do corpo (voo + deslize) — o ragdoll do cliente é validado contra isto
+    const now = Date.now();
+    api.runovers.set(room.state.id + '|' + t.id, { t: now, maxD, uid, sid, vid });
+    applyEntityChanges(SYS, room, sid, t, { pose: 'lie', furniture: null, anim: { name: 'lie', t: now } });
+    broadcast(room, { t: 'fx', sceneId: sid, fx: { type: 'gore.fall', id: t.id, d: [Math.round(dx * 1000) / 1000, Math.round(dz * 1000) / 1000], s: Math.round(v * 100) / 100, w: Math.round((Math.random() * 3 - 1.5) * 100) / 100, vy: Math.round(vy * 100) / 100, live: true, owner: uid, from: from ? [from[0], from[1], from[2]] : null, vid }, by: 'sistema' });
+    scheduleGetUp(room, sid, t.id, 4800); // volta a levantar (o ragdoll termina em ≤ 3,6 s; gore.ragdoll reagenda)
+    return { v, vy, maxD };
+  }
+  api.runoverThrow = throwVictim;
+
   // ---------------------------------------------------------------- sincronização do motorista
   handlers['veh.sync'] = (client, room, msg) => {
     const sid = msg.sceneId;
@@ -133,6 +215,7 @@ export function register(api) {
     e.position = msg.p;
     e.rotation = msg.r;
     e.vehicle ||= {};
+    lastSync.set(room.state.id + '|' + e.id, { s: +msg.s || 0, t: Date.now() }); // V8 (2.3b): velocidade do último veh.sync (valida veh.runover)
     if (Array.isArray(prev) && prev.length === 3) e.vehicle.run = (e.vehicle.run || 0) + Math.min(20, Math.hypot(msg.p[0] - prev[0], msg.p[2] - prev[2]));
     if (typeof msg.f === 'number' && Number.isFinite(msg.f)) e.vehicle.fuel = clamp(msg.f, 0, isGM(client) ? 1e4 : (e.vehicle.fuel ?? 1e4));
     const moved = [];
@@ -172,6 +255,8 @@ export function register(api) {
         const t = tok(value?.tokenId);
         const seat = Math.max(0, Math.min(31, Math.floor(Number(value?.seat) || 0)));
         if (mountDead(e)) return { changes: null, result: 'dead' };
+        // V8 (B2): veículo em chamas (prestes a explodir) ou destruído não aceita quem ainda está fora (quem já está dentro pode trocar de lugar)
+        if ((V.doom || V.wreck) && t.vehicleId !== e.id) throw new Error('Veículo em chamas/destruído');
         if (V.locked && !gm && t.vehicleId !== e.id && !driverHasKey(room, sceneId, scene, e, t)) return { changes: null, result: 'locked' };
         const other = ridersOf(scene, e.id).find(x => (x.seat ?? 0) === seat && x.id !== t.id);
         if (other) return { changes: null, result: 'occupied' };
@@ -201,11 +286,13 @@ export function register(api) {
         const t = tok(value?.tokenId);
         if (t.vehicleId !== e.id) return { changes: null, result: 'notinside' };
         const seat = t.seat ?? 0;
-        const ch = { vehicleId: null, seat: null, pose: null, board: boardOf('out', value, e, seat) };
-        const a = animOf(value?.anim); if (a) ch.anim = a;
+        // V8 (2.3c): veículo prestes a explodir → desvincula NA HORA (sem animação de desembarque bloqueando; a posição de saída vale neste mesmo tick)
+        const doom = !!V.doom && !V.wreck;
+        const ch = { vehicleId: null, seat: null, pose: null, board: doom ? null : boardOf('out', value, e, seat) };
+        const a = doom ? null : animOf(value?.anim); if (a) ch.anim = a;
         if (finite(value?.position)) ch.position = value.position;
         applyEntityChanges(client, room, sceneId, t, ch);
-        const vc = { 'vehicle.doorPulse': { i: Math.floor(Number(value?.door ?? 0)) || 0, t: Date.now(), d: clamp(Number(value?.dur) || 1, 0.2, 3) } };
+        const vc = doom ? {} : { 'vehicle.doorPulse': { i: Math.floor(Number(value?.door ?? 0)) || 0, t: Date.now(), d: clamp(Number(value?.dur) || 1, 0.2, 3) } };
         if (seat === 0) { vc['vehicle.driverCid'] = null; if (hasEngine(e) && V.engine) vc['vehicle.engine'] = false; vc['vehicle.signal'] = null; }
         return { changes: vc, result: 'exited' };
       }
@@ -303,12 +390,19 @@ export function register(api) {
       }
       case 'damage': {
         const amount = Math.max(0, Number(typeof value === 'object' ? value?.amount : value) || 0);
-        if (!amount || V.wreck || e.wreck?.s === 'exploded') return { changes: null, result: 'damage' };
+        if (!amount || V.wreck || V.doom || e.wreck?.s === 'exploded') return { changes: null, result: 'damage' };
         const it = e.interact || {};
         const max = it.maxHp || 100;
         const hp = Math.max(0, (it.hp ?? max) - amount);
         const ch = { 'interact.hp': Math.round(hp * 10) / 10 };
         if (typeof value === 'object' && finite(value.at) && amount >= 3) ch['vehicle.dents'] = [...(V.dents || []), [...value.at.map(n => Math.round(n * 100) / 100), Math.min(12, amount)]].slice(-10);
+        if (hp <= 0 && !isMount(e) && api.destruction?.fuseOf) {
+          // V8 (2.3c): PV 0 não destrói na hora: o veículo entra em "prestes a explodir" (queimando, com o pavio do explosivo
+          // do mestre — padrão 7 s). Ninguém é ejetado: quem sair se desvincula na hora (case 'exit'); quem ainda estiver
+          // dentro na detonação é ejetado deitado (server/mods/destruction.js → detonate).
+          ch['vehicle.doom'] = { t0: Date.now(), fuse: api.destruction.fuseOf(e) }; ch['vehicle.lights'] = false; ch['vehicle.siren'] = false; ch['vehicle.engine'] = false;
+          return { changes: ch, result: 'doom' };
+        }
         if (hp <= 0) {
           ch['vehicle.wreck'] = true; ch['vehicle.wreckAt'] = Date.now(); ch['vehicle.lights'] = false; ch['vehicle.driverCid'] = null; ch['vehicle.siren'] = false; ch['vehicle.engine'] = false;
           ridersOf(scene, e.id).forEach((t, i) => {
@@ -320,7 +414,7 @@ export function register(api) {
       }
       case 'repair':
         if (!gm) throw new Error('Apenas o mestre pode fazer isso');
-        return { changes: { 'interact.hp': e.interact?.maxHp || 100, 'vehicle.dents': [], 'vehicle.glass': {}, 'vehicle.tip': false, 'vehicle.wreck': false, 'vehicle.wreckAt': null, wreck: null, burn: null, collider: e.wreck?.c || 'box' }, result: 'repaired' };
+        return { changes: { 'interact.hp': e.interact?.maxHp || 100, 'vehicle.dents': [], 'vehicle.glass': {}, 'vehicle.tip': false, 'vehicle.wreck': false, 'vehicle.wreckAt': null, 'vehicle.doom': null, wreck: null, burn: null, collider: e.wreck?.c || 'box' }, result: 'repaired' };
       case 'fuel': {
         if (!gm) throw new Error('Apenas o mestre pode fazer isso');
         const cap = fuelCap(e) || Number(value?.cap) || 60;

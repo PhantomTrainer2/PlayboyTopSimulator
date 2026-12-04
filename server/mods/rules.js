@@ -6,7 +6,7 @@ export function register(api) {
   const { handlers, broadcast, send, isGM, ownsEntity, applyEntityChanges, scheduleSave, newId, clone, postSystem } = api;
 
   // padrões iguais aos do cliente (public/js/rules/config.js)
-  const DEFAULT_ON = { destroy: true, steal: true, hide: true, climb: true, jump: false, drive: false, pilot: false, lockpick: true, drink: false, grab: true, breakfree: true, swim: false, sneak: false, throw: false };
+  const DEFAULT_ON = { destroy: true, steal: true, hide: true, climb: true, jump: false, drive: false, pilot: false, lockpick: true, drink: false, grab: true, breakfree: true, swim: false, sneak: false, throw: false, repair: true };
   const FLIP_DEFAULTS = { allowed: false, radius: 8, tokens: true, knock: true, dice: true, power: 1, cooldown: 20 };
   const FLIP_KEYS = new Set(['position', 'rotation', 'facing', 'pose', 'furniture']);
   const MAX_UNDO = 10;
@@ -193,4 +193,7 @@ export function register(api) {
   };
 
   handlers['rules.flipInfo'] = (client, room, msg) => ({ count: (room.state.rulesFlips?.[msg.sceneId] || []).length });
+
+  // V8 (2.4d): outros módulos do servidor (server/mods/leaks.js) conferem testes de perícia pelo mesmo caminho
+  api.rulesCheck = { requireCheck, verifyRoll, wants };
 }

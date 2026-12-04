@@ -74,7 +74,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const walked = await mainEval(pp, `const n = await __p.walk(${sx}, ${sz}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(700); return n;`, 120000);
     out.walks = [...(out.walks || []), walked.r];
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.style.display !== 'none' ? document.querySelector('.tp-hint')?.textContent : null;`);
-    await pp.keyboard.press('KeyE');
+    await pp.keyboard.press('KeyF');
     await pp.waitForTimeout(700);
     return hint.r;
   };
@@ -170,7 +170,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     if (!need) continue;
     const fx = Math.sin(r.ry), fz = Math.cos(r.ry);
     await mainEval(pp, `await __p.go(${r.pos[0] + fx * 1.0}, ${r.pos[2] + fz * 1.0}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(600); return 1;`);
-    for (let k = 0; k < need; k++) { await pp.keyboard.press('KeyE'); await pp.waitForTimeout(450); }
+    for (let k = 0; k < need; k++) { await pp.keyboard.press('KeyF'); await pp.waitForTimeout(450); }
   }
   await pp.waitForTimeout(700);
   const ruS = await solved(RU.id), ruDoor = await doorState(RU.door);

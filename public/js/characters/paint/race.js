@@ -335,6 +335,7 @@ export function drawTail(S, phase) {
   const kind = f?.tail;
   const def = TAILS[kind];
   if (!def) return;
+  if (kind === 'horse' && f.legs === 'horse') return; // V8 (4.1b): a cauda do centauro é desenhada junto do corpo equino (centaur.js)
   const { J, pr } = S;
   const L8 = J.levels[8];
   const root = add3(L8.c, app(L8.R, [0, -0.012, -(L8.zb || 0.06) * 0.92]));
@@ -389,6 +390,7 @@ export function drawShell(S, phase) {
 export function drawRaceLeg(S, Lg) {
   const kind = S.r.feat?.legs;
   if (none(kind)) return false;
+  if (kind === 'horse') return true; // V8 (4.1b): as pernas humanas somem; as 4 patas do cavalo são desenhadas em centaur.js
   const furC = kind === 'bird' ? '#c8a050' : S.r.feat.tailColor || mix(S.r.hair.color || S.skin, S.skin, 0.25);
   const smp = legSamples(S, Lg);
   if (kind === 'bird') {
@@ -411,38 +413,8 @@ export function drawRaceLeg(S, Lg) {
   paintCloth(S, c => { c.beginPath(); roundedPoly(c, hoof, true); }, '#2a201a', 'lacquer', boxOf(hoof), { seed: 61 });
   return true;
 }
-/** Corpo de cavalo (centauro): barril e patas traseiras atrás da pelve. */
-export function drawHorseBody(S, phase) {
-  if (S.r.feat?.legs !== 'horse') return;
-  const { J, pr, D } = S;
-  const L8 = J.levels[8];
-  const R = J.Rp;
-  const c = add3(L8.c, app(R, [0, -0.04, -0.34]));
-  const behind = pr(c).d < pr(L8.c).d + 0.02;
-  if ((phase === 'behind') !== behind) return;
-  const col = S.r.feat.tailColor || mix(S.r.hair.color || '#6e4a2a', '#7a5233', 0.5);
-  const len = 0.34, rad = 0.13 + D.fa * 0.03;
-  const pts3 = [];
-  for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI * 2; for (const z of [-len, -len * 0.5, 0, len * 0.5, len]) { const k = Math.sqrt(Math.max(0, 1 - (z / (len * 1.05)) ** 2)); pts3.push(add3(c, app(R, [Math.cos(a) * rad * 0.95 * k, Math.sin(a) * rad * k, z]))); } }
-  // patas traseiras (seguem o balanço das pernas da frente, em contrafase)
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const Lg = s > 0 ? J.legL : J.legR;
-    const sw = (Lg.K[2] - Lg.H[2]) * -0.8;
-    const top = add3(c, app(R, [s * rad * 0.55, -rad * 0.4, -len * 0.75]));
-    const knee = [top[0], Math.max(0.2, top[1] - 0.2), top[2] - 0.04 + sw];
-    const foot = [top[0], 0.03, top[2] + sw * 1.4];
-    legs.push([top, knee, foot]);
-  }
-  const ctx = S.ctx;
-  for (const [a, b, f] of legs) {
-    const P = [a, b, f].map(p => pr(p));
-    cone(S, [{ x: P[0].x, y: P[0].y, w: 0.05 }, { x: P[1].x, y: P[1].y, w: 0.032 }, { x: P[2].x, y: P[2].y, w: 0.022 }], shade(col, -0.08), { gloss: 0.1 });
-    ctx.fillStyle = '#2a201a'; ctx.beginPath(); ctx.ellipse(P[2].x, P[2].y, 0.026, 0.016, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  const hullPts = hull(pts3.map(p => pr(p)));
-  paintCloth(S, cx => { cx.beginPath(); roundedPoly(cx, hullPts, true); }, col, 'fur', boxOf(hullPts), { seed: 71 });
-}
+// V8 (4.1b): o corpo de cavalo do centauro (barril, 4 patas articuladas, cauda em mechas) vive em paint/centaur.js.
+export { drawHorseBody } from './centaur.js';
 
 // ---------------------------------------------------------------- asas de fada (costas)
 export function drawFairyWings(S, col) {

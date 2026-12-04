@@ -28,6 +28,11 @@ export const DEFAULT_RECIPES = [
   R('elixir', 'Elixir caseiro', '🧪', [{ tag: 'magico', qty: 1 }, { tag: 'erva', qty: 1 }], { kind: 'potion', data: { effect: { type: 'heal', amount: '3d4+3', label: 'Elixir', color: '#c77dff' } } }, { priority: 6 }),
 ];
 
+/** V8 (2.4e): tipos que nunca vão à panela sem explodir (além da etiqueta nao_comestivel). */
+export const INEDIBLE_KINDS = new Set(['weapon', 'ammo', 'magazine', 'battery', 'grenade', 'phone', 'radio', 'flashlight', 'nvg', 'key', 'fuse', 'jerrycan', 'fishing_rod', 'money', 'book', 'note']);
+/** V8 (2.4e): o item NÃO é comestível? (tipo de metal/eletrônico/arma, etiqueta nao_comestivel ou "ferro/pedra/osso…" no nome) */
+export const inedible = it => !!it && (INEDIBLE_KINDS.has(it.kind) || tagsOf(it).includes('nao_comestivel'));
+
 /** Expande os ingredientes [{ item, qty }] em unidades com nome/tags/qualidade. */
 function units(list) {
   const out = [];
@@ -63,9 +68,15 @@ function tryRecipe(r, us) {
  * Decide o prato. ingredients = [{ item, qty }]. Retorna { recipe, result, quality, failed, reason }.
  * Sem receita: algo não comestível → "Gororoba duvidosa"; senão um prato simples do ingrediente principal.
  */
-export function cook(recipes, ingredients) {
+export function cook(recipes, ingredients, opts = {}) {
   const us = units(ingredients);
   if (!us.length) return null;
+  // V8 (2.4e): algo não comestível na panela (arma, munição, bateria, granada, telefone, metal…) = explosão na estação,
+  // antes de qualquer receita ("carne + pistola" não vira carne assada). Com boom desligado cai na gororoba de sempre.
+  if (opts.boom !== false) {
+    const bad = us.filter(u => inedible(u.item));
+    if (bad.length) return { recipe: null, failed: true, boom: true, quality: 1, bad: [...new Set(bad.map(u => u.item.name))], result: { kind: 'food', name: 'Explosão na cozinha', icon: '💥', qty: 1, desc: 'Isso não era comida.', data: { heal: 0, quality: 1 } } };
+  }
   let best = null;
   for (const r of recipes || []) {
     const m = tryRecipe(r, us);
@@ -82,7 +93,7 @@ export function cook(recipes, ingredients) {
     result.desc ||= best.r.desc || `Feito com ${ingredients.map(x => x.item.name).join(', ')}.`;
     return { recipe: best.r, result, quality: result.data.quality, failed: bad };
   }
-  if (us.some(u => u.tags.includes('nao_comestivel'))) {
+  if (us.some(u => inedible(u.item))) {
     return { recipe: null, failed: true, quality: 1, result: { kind: 'food', name: 'Gororoba duvidosa', icon: '🫕', qty: 1, desc: 'Ninguém sabe o que é isso. Talvez não devesse ter colocado aquilo na panela.', data: { heal: 1, quality: 1 } } };
   }
   const main = us[0].item;

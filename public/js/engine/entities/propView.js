@@ -6,6 +6,7 @@ import { extractMarkers } from '../assets.js';
 import { rectSegments } from '../../shared/geometry.js';
 import { buildPrimitive as buildRegistered, getPrimitive } from '../primitives.js';
 import { mergeStatic } from '../optimize.js';
+const _topAxis = new THREE.Vector3(); // V8 (2.3a): eixo da queda de poste/cerca
 
 /**
  * Escada andável (V5, 28): sobe-se pela frente (pé da escada) e sai-se pelo topo; bloqueia as laterais (corrimão) e
@@ -186,11 +187,16 @@ export class PropView {
       await this._build();
     }
     this._applyGhost();
+    this._applyTopple(); // V8 (2.3a)
     if (this.parts.treasure) this.parts.treasure.visible = (e.interact?.items?.length || 0) > 0;
     const prevI = this._istate;
     this._istate = e.interact?.state;
     if (prev && changes && prevI !== this._istate) this._onStateChange(prevI, this._istate);
   }
+
+  /** V8 (C3): o baú LEGADO (primitiva 'chest', já espalhado nos mapas salvos) usa a vista do 'pack:chest' (oco, tampa de cúpula,
+   *  conteúdo 3D do inventário: invOf já lê o `interact.items` antigo). Mesma pegada 1×0,6×0,5 e mesmo collider: mapas intactos. */
+  _regPrim(e) { return e.primitive === 'chest' && !e.model && getPrimitive('pack:chest') ? 'pack:chest' : e.primitive; }
 
   async _build() {
     const e = this.e;
@@ -215,10 +221,10 @@ export class PropView {
         console.warn('[prop] modelo falhou', err);
         content = buildPrimitive('box', std(0xff00ff)).group;
       }
-    } else if (getPrimitive(e.primitive)) {
+    } else if (getPrimitive(this._regPrim(e))) {
       // primitiva registrada (pacote de assets, arquitetura, natureza...)
       try {
-        const reg = buildRegistered(e.primitive, e.params || {}, { envMap: this.ctx.envFor?.(e.position), assets: this.ctx.assets, entity: e, isGM: this.ctx.isGM(), material: e.material });
+        const reg = buildRegistered(this._regPrim(e), e.params || {}, { envMap: this.ctx.envFor?.(e.position), assets: this.ctx.assets, entity: e, isGM: this.ctx.isGM(), material: e.material });
         content = reg.object;
         // materiais do cache ficam compartilhados (menos programas/trocas de estado); só viram cópia
         // desta instância quando precisam mudar (fantasma do mestre) — ver _ownMaterials()
@@ -267,9 +273,34 @@ export class PropView {
       content.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
     }
     this.anim = (e.interact?.state === 'open' || e.interact?.state === 'on') ? 1 : 0;
+    this._applyTopple(); // V8 (2.3a): poste/cerca tombado fica deitado também depois de recarregar a página
     this.ctx.onReflectiveChanged?.(this);
     // V6: o conteúdo entra depois do pré-aquecimento — os segmentos calculados antes (sem conteúdo) saíram vazios
     if (e.collider !== 'none' || getPrimitive(e.primitive)?.segments) this.ctx.onSegmentsChanged?.();
+  }
+
+  /**
+   * V8 (2.3a): poste/semáforo/cerca tombado (e.wreck.s === 'toppled', dir = [x, z] da queda): o conteúdo gira em torno da base até
+   * ficar deitado. this._tk = progresso 0..1 da animação (mods/destruction.js); indefinido = já caído. Desfaz quando o reparo limpa o wreck.
+   */
+  _applyTopple() {
+    const e = this.e, c = this.content;
+    const on = e?.wreck?.s === 'toppled';
+    if (!c || (!on && !this._toppleOn)) return;
+    if (!on) { c.quaternion.identity(); c.position.y = this._cy0 ?? 0; c.updateMatrix(); this._toppleOn = false; this._tk = undefined; this._instOff = false; return; }
+    if (this._cy0 === undefined) this._cy0 = c.position.y;
+    this._toppleOn = true; this._instOff = true; // fora do agrupamento por instâncias (a rotação do conteúdo não entraria)
+    const k = this._tk === undefined ? 1 : Math.max(0, Math.min(1, this._tk));
+    const dir = Array.isArray(e.wreck.dir) ? e.wreck.dir : [1, 0];
+    const ry = this.root.rotation.y, cs = Math.cos(ry), sn = Math.sin(ry);
+    // direção da queda do mundo para o espaço local do objeto; eixo = cima × direção (gira o topo para a direção)
+    const lx = dir[0] * cs - dir[1] * sn, lz = dir[0] * sn + dir[1] * cs;
+    _topAxis.set(lz, 0, -lx);
+    if (_topAxis.lengthSq() < 1e-6) _topAxis.set(0, 0, -1);
+    _topAxis.normalize();
+    c.quaternion.setFromAxisAngle(_topAxis, (Math.PI / 2 - 0.03) * k);
+    c.position.y = this._cy0 + 0.07 * k;
+    c.updateMatrix();
   }
 
   /** Troca materiais compartilhados por cópias desta instância (antes de alterá-los). */
@@ -341,6 +372,7 @@ export class PropView {
 
   segments() {
     const e = this.e;
+    if (e.wreck?.s === 'toppled') return []; // V8 (2.3a): poste/cerca caído no chão não bloqueia
     // V6: primitiva com contorno próprio (ponte: só os corrimãos bloqueiam, o tabuleiro é chão) — vale com collider 'none'
     const own = this.content && e.collider !== 'box' && e.collider !== 'markers' ? getPrimitive(e.primitive)?.segments : null;
     if (own) { try { return own(e, this.root) || []; } catch (err) { console.warn('[prop] contorno', e.primitive, err); return []; } }
@@ -386,6 +418,7 @@ export class PropView {
     try { this._primDispose?.(); } catch { }
     this._primTick = null; this._primDispose = null;
     this._ownedMats = false;
+    this._cy0 = undefined; this._toppleOn = false; // V8 (2.3a)
     this.content = null;
     this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): sai do lote antes do conteúdo ser descartado
     this.ctx.instancing?.()?.markDirty(this); // V7 (P5): sai do grupo de instâncias antes do conteúdo ser descartado

@@ -165,7 +165,7 @@ export function buildTruck(kind = 'box', p = {}) {
   const bedLen = zBed1 - zBed0, zBedC = (zBed0 + zBed1) / 2;
   const seatsCargo = [];
   let cargo = null;
-  const boxes = [[0, zF - D / 2, hw, D / 2, 0.35, yR + 0.05]];
+  const boxes = [[0, zF - D / 2, hw, D / 2, 0.35, yR - 0.08]]; // V8 (2.3d): teto da cabine 13 cm abaixo (a caixa antiga passava do teto visível)
   if (kind === 'box') {
     const fy = 1.24, H = 3.45, t = 0.05;
     const side = M.tex('trk-ribs', ribTex(), { roughness: 0.45, metalness: 0.5 });
@@ -189,7 +189,7 @@ export function buildTruck(kind = 'box', p = {}) {
     parts.trunk = tg;
     parts.trunkAnim = a => { for (const [leaf, s] of leaves) leaf.rotation.y = s * a * 1.62; };
     cargo = { x0: -hw + 0.12, x1: hw - 0.12, z0: zBed0 + 0.12, z1: zBed1 - 0.12, y: fy + 0.02, h: H - fy - 0.1 };
-    boxes.push([hw - 0.03, zBedC, 0.04, bedLen / 2, 0.35, H], [-hw + 0.03, zBedC, 0.04, bedLen / 2, 0.35, H], [0, zBed1, hw, 0.05, 0.35, H], [0, zBedC, hw, bedLen / 2, 0.35, fy], [0, zBed0, hw, 0.05, 0.35, H, 'closed']);
+    boxes.push([hw - 0.03, zBedC, 0.04, bedLen / 2, 0.35, H], [-hw + 0.03, zBedC, 0.04, bedLen / 2, 0.35, H], [0, zBed1, hw, 0.05, 0.35, H], [0, zBedC, hw, bedLen / 2, 0.35, fy - 0.04], [0, zBed0, hw, 0.05, 0.35, H, 'closed']); // V8 (2.3d): piso 4 cm abaixo da malha (quem está em cima não é expulso)
     for (const [x, z] of [[0.6, -0.8], [-0.6, -0.8], [0.6, 0.8], [-0.6, 0.8]]) seatsCargo.push({ pos: [x, fy + 0.02, zBedC + z], pose: 'sit_floor', scale: 0.7, label: 'Baú', exit: [x > 0 ? 0.6 : -0.6, 0, zR - 0.9], cargoSeat: true });
   } else if (kind === 'dump') {
     const fy = 1.3, H = 1.15;
@@ -225,7 +225,7 @@ export function buildTruck(kind = 'box', p = {}) {
     };
     parts.tip(0);
     cargo = { x0: -hw + 0.12, x1: hw - 0.12, z0: zBed0 + 0.12, z1: zBed1 - 0.4, y: fy + 0.0, h: H, attach: bed, local: inner };
-    boxes.push([hw - 0.03, zBedC, 0.05, bedLen / 2, 0.35, fy + H], [-hw + 0.03, zBedC, 0.05, bedLen / 2, 0.35, fy + H], [0, zBed1, hw, 0.1, 0.35, fy + H + 0.3], [0, zBedC, hw, bedLen / 2, 0.35, fy], [0, zBed0, hw, 0.05, 0.35, fy + H]);
+    boxes.push([hw - 0.03, zBedC, 0.05, bedLen / 2, 0.35, fy + H], [-hw + 0.03, zBedC, 0.05, bedLen / 2, 0.35, fy + H], [0, zBed1, hw, 0.1, 0.35, fy + H + 0.3], [0, zBedC, hw, bedLen / 2, 0.35, fy - 0.04], [0, zBed0, hw, 0.05, 0.35, fy + H]);
     for (const [x, z] of [[0.6, -1.2], [-0.6, -1.2], [0.6, 0.6], [-0.6, 0.6]]) seatsCargo.push({ pos: [x, fy + 0.02, zBedC + z], pose: 'sit_floor', scale: 0.7, label: 'Caçamba', exit: [x > 0 ? hw + 0.7 : -hw - 0.7, 0, zBedC + z], cargoSeat: true });
   } else if (kind !== 'fire') {
     const fy = 1.28, Hs = 0.62;
@@ -241,7 +241,7 @@ export function buildTruck(kind = 'box', p = {}) {
     mergePart(tg);
     parts.trunk = tg; parts.trunkAxis = -1;
     cargo = { x0: -hw + 0.1, x1: hw - 0.1, z0: zBed0 + 0.12, z1: zBed1 - 0.14, y: fy, h: 1.4 };
-    boxes.push([hw - 0.03, zBedC, 0.04, bedLen / 2, 0.35, fy + Hs], [-hw + 0.03, zBedC, 0.04, bedLen / 2, 0.35, fy + Hs], [0, zBed1, hw, 0.05, 0.35, fy + Hs + 0.35], [0, zBedC, hw, bedLen / 2, 0.35, fy], [0, zBed0, hw, 0.04, 0.35, fy + Hs, 'closed']);
+    boxes.push([hw - 0.03, zBedC, 0.04, bedLen / 2, 0.35, fy + Hs], [-hw + 0.03, zBedC, 0.04, bedLen / 2, 0.35, fy + Hs], [0, zBed1, hw, 0.05, 0.35, fy + Hs + 0.35], [0, zBedC, hw, bedLen / 2, 0.35, fy - 0.04], [0, zBed0, hw, 0.04, 0.35, fy + Hs, 'closed']);
     for (const [x, z] of [[0.7, -1.4], [-0.7, -1.4], [0.7, 0.2], [-0.7, 0.2], [0, 1.4]]) seatsCargo.push({ pos: [x, fy, zBedC + z], pose: 'stand', scale: 0.95, label: 'Carroceria', exit: [x >= 0 ? hw + 0.7 : -hw - 0.7, 0, zBedC + z], cargoSeat: true, standOn: true });
   }
 

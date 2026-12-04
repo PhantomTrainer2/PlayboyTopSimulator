@@ -901,8 +901,8 @@ function genCityV5(o, R) {
     scene: {
       name: horror ? 'Cidade fantasma' : 'Cidade',
       environment: horror
-        ? { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.6, fog: { enabled: true, color: '#3a3f44', density: 0.022, height: 6, falloff: 0.35, noise: 0.7 } }
-        : { sky: true, skyPreset: night ? 'night' : 'afternoon', timeOfDay: night ? 21.5 : 15.5, ambient: 1, fog: { enabled: night, color: '#3a4250', density: 0.005, height: 4, falloff: 0.3, noise: 0.4 } },
+        ? { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.6, fog: { enabled: true, color: '#3a3f44', density: 0.022, height: 6, falloff: 0.35, noise: 0.7 } }
+        : { vista: 'skyline', sky: true, skyPreset: night ? 'night' : 'afternoon', timeOfDay: night ? 21.5 : 15.5, ambient: 1, fog: { enabled: night, color: '#3a4250', density: 0.005, height: 4, falloff: 0.3, noise: 0.4 } },
       vision: { fogOfWar: true, globalLight: !night },
       weather: horror ? { type: 'groundfog', intensity: 0.5 } : { type: 'none', intensity: 0.5 },
       background: { color: horror ? '#22251f' : '#3c4a30' },
@@ -991,7 +991,9 @@ function storefront(ents, p, o, R) {
   const face = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.PI / 2 }[side];
   for (const [u, id] of [[R.range(0.05, 0.25), R.pick(['potted-plant', 'trash-can'])], [R.range(0.75, 0.95), R.pick(['potted-plant', 'bench-park'])]]) {
     const [x, z] = at(u, 1.1);
-    item(ents, id, x, 0.06, z, id === 'bench-park' ? face + Math.PI : face, {});
+    // V8 (1.6h): a frente do 'bench-park' é +Z e `face` já aponta para fora da fachada → encosto na loja, assento para a
+    // calçada/rua (antes o +PI virava o banco para a parede)
+    item(ents, id, x, 0.06, z, face, {});
   }
 }
 
@@ -1341,8 +1343,8 @@ function genVillageV5(o, R) {
     scene: {
       name: horror ? 'Vila assombrada' : 'Vila',
       environment: horror
-        ? { sky: true, skyPreset: 'night', timeOfDay: 23.5, ambient: 0.65, fog: { enabled: true, color: '#5c6470', density: 0.03, height: 2.2, falloff: 0.7, noise: 0.8 } }
-        : { sky: true, skyPreset: 'day', timeOfDay: 11, ambient: 1, fog: { enabled: false } },
+        ? { vista: 'forest', sky: true, skyPreset: 'night', timeOfDay: 23.5, ambient: 0.65, fog: { enabled: true, color: '#5c6470', density: 0.03, height: 2.2, falloff: 0.7, noise: 0.8 } }
+        : { vista: 'hills', sky: true, skyPreset: 'day', timeOfDay: 11, ambient: 1, fog: { enabled: false } },
       vision: { fogOfWar: true, globalLight: !horror },
       weather: horror ? { type: 'groundfog', intensity: 0.65 } : { type: 'none', intensity: 0.5 },
       background: { color: horror ? '#22251f' : '#4a6b34' },

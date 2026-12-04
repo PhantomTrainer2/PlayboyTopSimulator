@@ -14,6 +14,7 @@ import { drawTorsoGarment, drawSleeves, drawGloveAndHand, drawPauldron, drawLegW
 import { drawHat, drawGlasses, drawMask, drawNeckAcc, drawEarrings, drawWrist, drawBelt, drawBackItem, mountedWeapons, weaponShape, handHeld, castGlow, drawFlashlight, drawUnderProp, drawImplants } from './paint/gear.js';
 import { outfitById } from './catalog.js';
 import { drawBag } from './paint/accessories.js'; // V7 (C2b): bolsas e pochete
+import { centaurCut } from './paint/centaur.js'; // V8 (4.1b): corte do torso humano na cintura do centauro
 import { skinPattern, hidesHumanNose, hasFeat, drawTail, drawShell, drawHorseBody, drawRaceLeg, raceHeadBack, raceHeadFront, drawSnout, drawTusks, drawGlow } from './paint/race.js';
 import { horrorPose, horrorPrep } from './paint/horror.js';
 import { HX_ZOOM } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
@@ -131,6 +132,7 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     rimW: Math.max(1.3 / k, 0.0035),
     skin: P.skin, browColor: P.browColor, facialColor: P.facialColor,
     breath: pose.breath || 0, hairSwing: pose.hairSwing || 0,
+    animName: fd.name, animT: fd.t, // V8 (4.1b): fase do ciclo para a marcha das patas do centauro
     expr: exprParams(fd.face.expr ? null : (opts.expr || r.face.expression || 'neutral'), fd.face),
     gaze: opts.gaze || null,
     rand: () => rs(), randFixed: (s = 0) => rng(seed * 131 + s * 977 + 17),
@@ -334,6 +336,8 @@ function drawCharacter(S, fd) {
   mark('blitLimbs');
   // ---- 4) pescoço e tronco
   drawNeck(S);
+  const cut = centaurCut(S); // V8 (4.1b): centauro — só o torso acima da cintura (o resto é o corpo equino)
+  if (cut) cut.begin(S.ctx);
   drawTorsoSkin(S);
   drawImplants(S, 'torso');
   if (!hx) underwear(S); // monstro sem roupa: pele lisa, como um manequim
@@ -347,6 +351,7 @@ function drawCharacter(S, fd) {
     if (slot === 'top') drawBelt(S);
   }
   if (!order.includes('top')) drawBelt(S);
+  if (cut) cut.end(S.ctx);
   if (hx) hx.paint('torso');
   mark('garments');
   // ---- 5) joelhos/coxas na frente da pelve (sentado, agachado de frente) — saia/hakama/vestido longo cobrem
@@ -572,7 +577,7 @@ function finish(S, W, H, k, ox, oy) {
   const ctx = S.main;
   // caixa do personagem (cabelo/chapéu/capa com folga): todo o acabamento trabalha só nela
   const J = S.J;
-  const bb = pixBox(S, [J.head, J.neckTop, J.P0, ...J.levels.map(l => l.c), J.armL.S, J.armL.E, J.armL.W, J.armL.T, J.armR.S, J.armR.E, J.armR.W, J.armR.T, J.legL.K, J.legL.A, J.legL.toe, J.legL.heel, J.legR.K, J.legR.A, J.legR.toe, J.legR.heel, ...(S.hx?.bb || [])], 0.2);
+  const bb = pixBox(S, [J.head, J.neckTop, J.P0, ...J.levels.map(l => l.c), J.armL.S, J.armL.E, J.armL.W, J.armL.T, J.armR.S, J.armR.E, J.armR.W, J.armR.T, J.legL.K, J.legL.A, J.legL.toe, J.legL.heel, J.legR.K, J.legR.A, J.legR.toe, J.legR.heel, ...(S.hx?.bb || []), ...(S.xbb || [])], 0.2);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-atop';

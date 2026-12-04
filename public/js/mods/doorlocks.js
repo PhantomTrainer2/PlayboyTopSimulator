@@ -88,9 +88,15 @@ export function install(app) {
     }
     return (st.myTokens?.() || []).filter(t => !isDead(t) && dist(t, c) <= r && Math.abs((t.position[1] || 0) - (c[1] || 0)) < 2.6).sort((a, b) => dist(a, c) - dist(b, c));
   }
-  /** Chave desta porta num token meu perto → { t, key } | null. */
+  // V8 (2.4c): a chave-mestra (data.master) abre qualquer porta; a chave na MÃO (token.held.item) também vale
+  const isMasterKey = it => !!it && (it.kind === 'key' || it.vttKind === 'key') && !!(it.data?.master || it.vttData?.master);
+  const canOpenWith = (it, d) => opens(it, d) || isMasterKey(it);
+  /** Chave desta porta num token meu perto (mochila ou mão) → { t, key } | null. */
   function myKeyFor(d) {
-    for (const t of nearMine(d)) { const key = itemsOf(t).find(it => opens(it, d)); if (key) return { t, key }; }
+    for (const t of nearMine(d)) {
+      const key = itemsOf(t).find(it => canOpenWith(it, d)) || (t.held?.item && canOpenWith(t.held.item, d) ? t.held.item : null);
+      if (key) return { t, key };
+    }
     return null;
   }
   const act = (d, action, tokenId) => st.interact(d.id, action, tokenId ? { tokenId } : undefined).catch(toastErr);
@@ -264,9 +270,116 @@ export function install(app) {
     app.toast(`🗝️ ${me.name || 'Você'} pegou a chave.`, 'ok', 2000);
   }
 
+  // ---------------------------------------------------------------- V8 (2.4c): arrastar chave / tábuas sobre a porta, a janela ou o baú
+  const isOpening = e => (e?.kind === 'door' || e?.kind === 'window') && Array.isArray(e.a) && Array.isArray(e.b);
+  const lockedBox = e => e?.kind === 'prop' && !isPropDoor(e) && (!!e.inventory?.locked || (!!e.interact?.locked && ['chest', 'storage'].includes(e.interact?.type)));
+  const isPlankItem = it => !!it && !!(it.data?.plank || /t[aá]buas? de madeira/i.test(it.name || ''));
+  const barOf = (e, s) => (e?.barricade && e.barricade[s]) || { planks: 0, hp: 0 };
+  const barricadedC = e => isOpening(e) && (barOf(e, 'front').planks > 0 || barOf(e, 'back').planks > 0);
+  /** Lado (front/back) em que um ponto está em relação à linha a→b (igual ao servidor). */
+  function sideOf(e, p) {
+    const dx = e.b[0] - e.a[0], dz = e.b[1] - e.a[1], L = Math.hypot(dx, dz) || 1;
+    return ((p[0] - e.a[0]) * (-dz / L) + (p[2] - e.a[1]) * (dx / L)) >= 0 ? 'front' : 'back';
+  }
+  /** Porta/janela de parede mais perto de um ponto do chão (até r m): o clique pode cair na parede, não na folha. */
+  function openingNear(pt, r = 0.8) {
+    if (!pt) return null;
+    let best = null, bd = r;
+    for (const e of ents()) {
+      if (!isOpening(e) || e.state === 'destroyed') continue;
+      const ax = e.a[0], az = e.a[1], bx = e.b[0], bz = e.b[1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const k = Math.max(0, Math.min(1, ((pt[0] - ax) * dx + (pt[2] - az) * dz) / L2));
+      const dd = Math.hypot(pt[0] - (ax + dx * k), pt[2] - (az + dz * k));
+      if (dd < bd) { bd = dd; best = e; }
+    }
+    return best;
+  }
+  const pos3 = e => { const c = centerOf(e); return [c[0], (c[1] || 0) + 1.1, c[2]]; };
+  const busy = new Set();
+  /** Animação de martelar: o personagem vira para a abertura e dá marteladas (3 × 0,5 s = ~1,5 s). */
+  async function hammer(tok, e, n = 3, ms = 500) {
+    const c = centerOf(e), pt = pos3(e);
+    st.updateEntity(tok.id, { facing: +Math.atan2(c[2] - tok.position[2], c[0] - tok.position[0]).toFixed(3) }).catch(() => { });
+    for (let i = 0; i < n; i++) {
+      app.arms?.animate?.(tok.id, 'attack-thrust', { targetPoint: pt });
+      app.audio?.playOneShot('wood-hit', { position: pt, volume: 0.85 });
+      app.cameras?.shake?.(0.02, 0.12);
+      await new Promise(r => setTimeout(r, ms));
+    }
+  }
+  /** Arrastar tábuas: anima ~1,5 s e pede ao servidor (que confere alcance, estado, lado e consome 1 tábua). */
+  async function barricade(e, tok, itemId) {
+    const key = e.id + '|' + tok.id;
+    if (busy.has(key)) return;
+    busy.add(key);
+    try {
+      await hammer(tok, e);
+      await app.socket.request('door.useItem', { sceneId: st.viewSceneId, doorId: e.id, tokenId: tok.id, itemId });
+      app.toast('🔨 Tábuas pregadas.', 'ok', 1800);
+    } catch (err) { toastErr(err); } finally { busy.delete(key); }
+  }
+  /** Tirar as tábuas do meu lado (3 s). */
+  async function unbarricade(e, tok, side = null) {
+    const key = 'rm|' + e.id;
+    if (busy.has(key)) return;
+    busy.add(key);
+    try {
+      app.toast('🔨 Arrancando as tábuas…', 'info', 2500);
+      await hammer(tok, e, 6, 500);
+      await app.socket.request('door.barricade.remove', { sceneId: st.viewSceneId, doorId: e.id, tokenId: tok.id, side });
+      app.audio?.playOneShot('wood-break', { position: pos3(e), volume: 0.7 });
+    } catch (err) { toastErr(err); } finally { busy.delete(key); }
+  }
+  (app.inventoryDropTargets ||= []).push((item, ent, ctx) => {
+    const key = item.kind === 'key' || item.vttKind === 'key';
+    const plank = isPlankItem(item);
+    if (!key && !plank) return false;
+    let target = ent && (key ? (isDoor(ent) || lockedBox(ent)) : isOpening(ent)) ? ent : null;
+    if (!target && key) { const o = openingNear(ctx.point); target = o?.kind === 'door' ? o : null; }
+    if (!target && plank) target = openingNear(ctx.point);
+    if (!target) return false;
+    const tok = ctx.token;
+    if (!tok) { app.toast('Escolha um personagem para usar o item.', 'info'); return true; }
+    if (app.scenes.isDead?.(tok) && !st.isGM) { app.toast('☠️ Morto não faz nada.', 'info'); return true; }
+    const c = centerOf(target);
+    if (!st.isGM && dist(tok, c) > REACH + 0.4) { app.toast('Chegue mais perto (até 3 m) para usar o item.', 'info'); return true; }
+    const itemId = ctx.held ? 'held' : ctx.itemId;
+    if (plank) { barricade(target, tok, itemId); return true; }
+    app.socket.request('door.useItem', { sceneId: st.viewSceneId, doorId: target.id, tokenId: tok.id, itemId })
+      .then(() => { app.audio?.playOneShot('unlock', { position: pos3(target), volume: 0.9 }); app.toast(`🔑 Destrancou com ${item.name || 'a chave'} — a chave foi usada.`, 'ok', 2600); })
+      .catch(toastErr);
+    return true;
+  });
+  // menu: remover / usar tábuas, nas portas e nas janelas
+  app.contextMenuProviders.push(({ entity: e }) => {
+    if (!isOpening(e) || !st.state || st.isSpectator) return null;
+    const items = [];
+    if (st.isGM) {
+      if (barricadedC(e)) {
+        const tok = nearMine(e, 40)[0];
+        for (const [s, lbl] of [['front', 'frente'], ['back', 'trás']]) if (barOf(e, s).planks && tok) items.push({ icon: '🔨', label: `Tirar as tábuas (${lbl}, ${barOf(e, s).planks})`, action: () => unbarricade(e, tok, s) });
+      }
+      return items.length ? items : null;
+    }
+    const near = nearMine(e)[0];
+    if (!near) return null;
+    const mine = sideOf(e, near.position);
+    if (barOf(e, mine).planks > 0) items.push({ icon: '🔨', label: `Tirar as tábuas deste lado (${barOf(e, mine).planks}) — 3 s`, action: () => unbarricade(e, near) });
+    else if (barricadedC(e)) items.push({ icon: '🔨', label: 'Há tábuas do outro lado — vá até lá para tirá-las', disabled: true, action: () => { } });
+    const plank = itemsOf(near).find(isPlankItem);
+    if (plank && !(e.kind === 'door' ? ['open', 'destroyed'].includes(e.state) : (e.open || e.state === 'destroyed')) && barOf(e, mine).planks < 3) items.push({ icon: '🪵', label: `Barricar com tábuas (${barOf(e, mine).planks}/3)`, action: () => barricade(e, near, plank.id) });
+    return items.length ? items : null;
+  });
+  app.interactLabelProviders?.unshift(e => (barricadedC(e) && !st.isGM ? '🔨 Barricada — tire as tábuas do seu lado' : null));
+
   // ---------------------------------------------------------------- respostas do servidor (sons e avisos)
   st.on('interact', m => {
     const d = st.entity(m.entityId, m.sceneId);
+    if (isOpening(d) && ['barricaded', 'barricade-hit', 'barricade-broken'].includes(m.result)) {
+      app.audio?.playOneShot(m.result === 'barricade-broken' ? 'wood-break' : 'wood-hit', { position: pos3(d), volume: 0.8 });
+      if (m.by === st.user.id && m.result === 'barricaded') app.toast('🔨 Barricada — tire as tábuas do seu lado para abrir.', 'info', 2600);
+      return;
+    }
     if (!isDoor(d)) return;
     const c = centerOf(d), pos = [c[0], (c[1] || 0) + 1.1, c[2]];
     const mine = m.by === st.user.id;
@@ -280,5 +393,5 @@ export function install(app) {
     if (T[m.result]) app.toast(T[m.result], m.result === 'gmonly' ? 'info' : 'ok', 2200);
   });
 
-  app.doorLocks = { createKey, createKeyDialog, keysOf, keysWindow, myKeyFor, force, configSection, isDoor, lockedOf };
+  app.doorLocks = { createKey, createKeyDialog, keysOf, keysWindow, myKeyFor, force, configSection, isDoor, lockedOf, barricade, unbarricade };
 }

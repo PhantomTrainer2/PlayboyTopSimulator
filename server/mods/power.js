@@ -190,7 +190,10 @@ export function register(api) {
   handlers['power.fuse'] = (client, room, msg) => {
     const scene = sceneOf(room, msg);
     const b = breakerOf(room, msg);
-    const t = myToken(client, room, scene, msg.tokenId, b);
+    // V8 (2.4c): fusível arrastado sobre o GERADOR — a distância vale até o gerador (o disjuntor ligado a ele pode estar longe)
+    const gen = msg.generatorId ? scene.entities[msg.generatorId] : null;
+    const viaGen = gen && gen.kind === 'prop' && gen.interact?.type === 'generator' && gen.generatorFor === b.id ? gen : null;
+    const t = myToken(client, room, scene, msg.tokenId, viaGen || b);
     if (!isGM(client) && b.interact.locked) throw new Error('O quadro está trancado');
     const wasRunning = running(b);
     if (msg.action === 'remove') {

@@ -15,6 +15,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const pa = async code => { const x = await mainEval(A.page, `${pre} ${code}`); return x.ok ? x.r : { err: x.e }; };
   const pb = async code => { const x = await mainEval(B.page, `${pre} ${code}`); return x.ok ? x.r : { err: x.e }; };
 
+  // V8 (1.3d): a venda ao NPC espera o mestre e dar item a outra jogadora espera o aceite dela — o teste aceita sozinho (x5_s1_econ cobre as telas)
+  await gm(`app.socket.on('sell.request', m => { app.socket.request('shop.decide', { requestId: m.request.id, approve: true }).catch(() => { }); });`);
+  await pb(`app.socket.on('inv.offer', m => { app.socket.request('inv.accept', { offerId: m.offer.id, accept: true }).catch(() => { }); });`);
   out.setup = await gm(`
     await s.request('room.settings', { changes: { defaultSystem: 'dnd5e', 'economy.currency': 'auto' } }); await wait(200);
     const { shopData } = await import('/js/build/catalog.js');
@@ -73,7 +76,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   out.b0 = await pb(`return st.actor(${J(actorB)}).data.moedas;`);
   out.trade = await pa(`
     const it = inv.get(${J(ta)}).items.find(i => i.name === 'Lanterna tática');
-    await inv.move(${J(ta)}, ${J(tb)}, it.id, 1, { as: ${J(ta)} }); await wait(500);
+    await inv.move(${J(ta)}, ${J(tb)}, it.id, 1, { as: ${J(ta)} }); await wait(1200);
     const r = await s.request('money.pay', { sceneId: st.viewSceneId, fromId: ${J(ta)}, toId: ${J(tb)}, amount: 300 }); await wait(600);
     return { text: r.text, poA: st.actor(${J(actorA)}).data.moedas.po };`);
   out.tradeB = await pb(`

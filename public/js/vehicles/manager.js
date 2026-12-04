@@ -642,8 +642,9 @@ export class VehicleManager {
     rt.gList = this._surfaces(rt, sim.x, sim.z, Math.max(meta.size?.[2] || 4, 4) + Math.abs(sim.speed) * 0.6 + 4);
     const V = e.vehicle || {};
     env.fuel = meta.fuel ? (V.fuel ?? null) : null;
-    env.wreck = !!V.wreck;
+    env.wreck = !!V.wreck || !!V.doom; // V8 (2.3c): prestes a explodir = sem motor
     env.engine = !meta.sound || !ENGINES[meta.sound] ? true : this.engineOn(e, meta);
+    if (rt.flooded) env.engine = false; // V8 (C3): alagado (água > ~1 m): motor morto (water/vehicles.js)
     // V7 (X2): peças do motor (potência, freio, aderência, bateria, superaquecimento, consumo)
     const pfx = this._partsFx(rt, e, meta);
     let mEff = meta;
@@ -661,12 +662,14 @@ export class VehicleManager {
     env.skill = skillOf(this.app, drv, meta).c;
     const sub = dt > 0.034 ? 2 : 1;
     let res = null;
+    const x0 = sim.x, z0 = sim.z; // V8 (2.3a): posição antes do passo (anti-atravessar: a colisão anda em passos curtos)
     for (let i = 0; i < sub; i++) res = step(sim, inp, mEff, env, dt / sub) || res;
+    this.app.water?.vehStep?.(rt, e, view, meta, sim, dt); // V8 (C3): carro na água afunda até o leito e o motor morre
     // colisões (paredes próximas, outros veículos, tokens a pé)
     if (meta.type !== 'plane' || !sim.air) {
       const others = rt.others;
       let n = 0;
-      const put = (x, z, r, id, veh, token, soft) => { const o = others[n] || (others[n] = {}); o.x = x; o.z = z; o.r = r; o.id = id; o.veh = veh; o.token = token; o.soft = soft; n++; };
+      const put = (x, z, r, id, veh, token, soft) => { const o = others[n] || (others[n] = {}); o.x = x; o.z = z; o.r = r; o.id = id; o.veh = veh; o.token = token; o.soft = soft; o.ghost = !!token; n++; }; // V8 (2.3b): token a pé é "fantasma": o carro atropela (detecta) e segue, não quica
       for (const oid of this.ids) {
         if (oid === e.id) continue;
         const ov = this.app.scenes.view(oid); const om = ov?.content?.userData.veh?.meta;
@@ -682,11 +685,28 @@ export class VehicleManager {
         if (tv.e?.kind !== 'token' || tv.e.vehicleId || !tv.root.visible || this.boarding.has(tv.e.id)) continue;
         const dx = tv.displayPos.x - sim.x, dz = tv.displayPos.z - sim.z;
         if (dx * dx + dz * dz > 100 || Math.abs(tv.displayPos.y - sim.y) > 2) continue;
+        // V8 (2.2c): cadáver não é obstáculo — o carro passa por cima (lombada visual em _corpseBump)
+        if (this._isCorpse(tv.e)) continue;
+        if (this.app.platformOf?.(tv.e.id) === e.id) continue; // V8 (2.3d): em cima do próprio veículo não é pedestre
         put(tv.displayPos.x, tv.displayPos.z, 0.3, tv.e.id, false, true, true);
       }
       rt.nOthers = n;
       const skip = this._skip || (this._skip = id => this.ids.has(id));
-      const hit = collide(sim, meta, this._segsNear(rt, sim.x, sim.z), skip, others, sim.y + 0.25 - (meta.hover || 0), sim.y + (meta.size?.[1] || 1.5), n);
+      // V8 (2.3a): o deslocamento do quadro (até 40 m/s) é refeito em passos de no máx. 0,25 m, com colisão em cada um;
+      // no 1º choque o resto do passo é descartado (a resposta da colisão já ajustou a velocidade). Impede atravessar parede fina.
+      const ddx = sim.x - x0, ddz = sim.z - z0, dd = Math.hypot(ddx, ddz);
+      const yMin = sim.y + 0.25 - (meta.hover || 0), yMax = sim.y + (meta.size?.[1] || 1.5);
+      const segs = this._segsNear(rt, sim.x, sim.z);
+      let hit = null;
+      if (dd > 0.25) {
+        const N = Math.min(24, Math.ceil(dd / 0.25));
+        sim.x = x0; sim.z = z0;
+        for (let i = 1; i <= N; i++) {
+          sim.x = x0 + ddx * i / N; sim.z = z0 + ddz * i / N;
+          const h1 = collide(sim, meta, segs, skip, others, yMin, yMax, n);
+          if (h1) { if (!hit || h1.impact > hit.impact || hit.other?.ghost) hit = h1; if (!h1.other?.ghost) break; } // fantasma (atropelo) não interrompe o passo
+        }
+      } else hit = collide(sim, meta, segs, skip, others, yMin, yMax, n);
       if (hit && (!res || hit.impact > (res.impact || 0))) res = hit;
     }
     if (res && res.impact > 3.5 && !rt.hitCd) this._impact(rt, e, view, meta, res);
@@ -750,7 +770,10 @@ export class VehicleManager {
 
   _impact(rt, e, view, meta, res) {
     rt.hitCd = 0.45;
-    const amount = Math.round((res.impact - 3.5) * 4 * (meta.dmgScale ?? 1));
+    const runover = !!res.other?.token; // V8 (2.3b): atropelar quase não machuca o carro (25%) e só tira um pouco de velocidade
+    const amount = Math.round((res.impact - 3.5) * 4 * (meta.dmgScale ?? 1) * (runover ? 0.25 : 1));
+    if (runover && rt.sim) { rt.sim.vx *= 0.94; rt.sim.vz *= 0.94; }
+    const driving = !!this.myDriving() && this.myDriving().vehicleId === e.id;
     let at = null;
     if (res.point) { _v.set(res.point[0], view.root.position.y + 0.6, res.point[1]); view.root.worldToLocal(_v); at = [_v.x, _v.y, _v.z].map(n => Math.round(n * 100) / 100); }
     this.app.cameras.shake?.(Math.min(0.35, res.impact * 0.02), 0.35);
@@ -763,9 +786,90 @@ export class VehicleManager {
     }
     const other = res.other;
     if (other?.veh && amount > 0) this.app.store.interact(other.id, 'damage', { amount: Math.round(amount * 0.8), by: 'colisão' }).catch(() => { });
-    if (other?.token && res.impact > 5 && this.app.store.isGM && this.app.vehicles?.runOverDamage !== false) {
-      this.app.applyDamage?.(other.id, Math.round(res.impact * 1.5)).catch(() => { });
+    // V8 (2.3b): atropelamento — quem dirige (ou o mestre) pede ao servidor, que confere a velocidade do veh.sync, aplica o dano
+    // (funciona sem mestre online) e arremessa a vítima com ragdoll (multiplicador do mestre em settings.vehicles.throwMul)
+    if (other?.token && res.impact > 3 && this.app.vehicles?.runOverDamage !== false && (driving || this.app.store.isGM)) {
+      this.app.socket.request('veh.runover', { sceneId: this.app.store.viewSceneId, vehId: e.id, tokenId: other.id, impact: Math.round(res.impact * 100) / 100 }).catch(() => { });
     }
+    // V8 (2.3a): a estrutura/objeto atingido também sofre dano (proporcional ao impacto); parede leva no máx. ~1/3 do PV por batida
+    // (um choque só não derruba o prédio nem deixa o carro atravessar); poste/cerca que zera PV tomba (server/mods/destruction.js)
+    if (!other && res.id && driving && res.impact > 4) this._structDamage(res);
+  }
+
+  /** V8 (2.3a): dano à estrutura atingida (res.id) — parede, porta, janela ou objeto. */
+  _structDamage(res) {
+    const st = this.app.store, s = st.entity(res.id);
+    if (!s || this.ids.has(s.id)) return;
+    const dmg = Math.round((res.impact - 3.5) * 5);
+    if (dmg <= 0) return;
+    const dir = [-res.nx, -res.nz]; // do carro para o obstáculo
+    if (s.kind === 'wall') {
+      const max = s.maxHp || { wood: 30, planks: 30, parquet: 30, plaster: 25, wallpaper: 25, tiles: 35, brick: 60, stone: 90, rock: 120, marble: 80, concrete: 100, metal: 120, 'rusty-metal': 90 }[s.material || 'plaster'] || 40;
+      st.interact(s.id, 'damage', Math.max(1, Math.min(dmg, Math.round(max * 0.34)))).catch(() => { });
+    } else if (s.kind === 'door' || s.kind === 'window' || s.kind === 'prop') {
+      st.interact(s.id, 'damage', { amount: dmg, type: 'impacto', by: 'veículo', dir }).catch(() => { });
+    }
+  }
+
+  /** V8 (2.3b): multiplicador de arremesso da mesa (0–5; padrão 1). */
+  throwMul() { const v = Number(this.app.store.state?.settings?.vehicles?.throwMul); return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : 1; }
+
+  /** V8 (2.2c): token morto (inclui "cadáver" de horror sem ficha, pose 'dead'). */
+  _isCorpse(e) { return !!e && (e.pose === 'dead' || e.dead === true || this.app.scenes.isDead(e)); }
+
+  /** V8 (2.2c): cadáveres da cena (lista refeita 2×/s; sem alocação por quadro). */
+  _corpseList() {
+    const t = this.app.engine.elapsed;
+    if (t - (this._cpT ?? -9) < 0.5 && this._cpScene === this.app.store.viewSceneId) return this._cps;
+    this._cpT = t; this._cpScene = this.app.store.viewSceneId;
+    const out = this._cps || (this._cps = []);
+    out.length = 0;
+    for (const tv of this.app.scenes.tokens()) {
+      const e = tv.e;
+      if (e?.kind !== 'token' || e.vehicleId || e.mountId || !tv.root.visible || !this._isCorpse(e)) continue;
+      out.push({ id: e.id, x: tv.displayPos.x, y: tv.displayPos.y, z: tv.displayPos.z });
+    }
+    return out;
+  }
+
+  /**
+   * V8 (2.2c): "lombada" — a roda que passa sobre um cadáver sobe um pouquinho (suspensão) e a carroceria dá um solavanco curto
+   * (pitch + altura). Só visual (não toca em sim/posição do veículo, sem dano nem _impact); roda em todos os clientes
+   * (motorista e quem vê) com a mesma conta, então não precisa de sincronia.
+   */
+  _corpseBump(rt, view, h, dt) {
+    const ws = h.parts.wheels, meta = h.meta;
+    if (!ws || meta.type === 'mount' || meta.type === 'board' || meta.type === 'boat' || meta.type === 'plane' || meta.type === 'heli') return;
+    const cps = this._corpseList();
+    const sp = Math.abs(rt.speed);
+    const b = rt.bump || (rt.bump = ws.list.map(() => ({ t: 0, cd: 0 })));
+    if (!rt._bumpOn && (!cps.length || sp < 0.8)) return;
+    const P = view.root.position, yaw = view.root.rotation.y, sn = Math.sin(yaw), cs = Math.cos(yaw);
+    let pitch = 0, lift = 0, any = false;
+    for (let i = 0; i < ws.list.length; i++) {
+      const wh = ws.list[i], bi = b[i];
+      if (bi.cd > 0) bi.cd -= dt;
+      if (bi.t > 0) bi.t -= dt;
+      if (sp >= 0.8 && bi.cd <= 0 && cps.length) {
+        // o corpo passa por baixo da carroceria: vale se está no eixo desta roda (ao longo do carro) e entre/ao lado das rodas
+        for (let k = 0; k < cps.length; k++) {
+          const c = cps[k], rx = c.x - P.x, rz = c.z - P.z;
+          if (rx * rx + rz * rz > 36 || Math.abs(P.y - c.y) > 1.6) continue;
+          const lx = rx * cs - rz * sn, lz = rx * sn + rz * cs;
+          if (Math.abs(lz - wh.z) > 0.55 || Math.abs(lx - wh.x) > Math.abs(wh.x) + 0.45) continue;
+          bi.t = 0.34; bi.cd = 0.75;
+          if (this.app.engine.camera.position.distanceToSquared(P) < 3600) this.app.audio.playOneShot('hit', { position: [c.x, c.y + 0.2, c.z], volume: 0.35, rate: 0.55 });
+          break;
+        }
+      }
+      const s = bi.t > 0 ? Math.sin(Math.PI * (1 - bi.t / 0.34)) : 0;
+      const want = 0.13 * s;
+      if (ws.susp[i] !== want) { ws.susp[i] = want; any = true; }
+      if (s > 0) { pitch += (wh.z >= 0 ? -1 : 1) * s * 0.045; lift += s * 0.045; }
+    }
+    if (any) updateWheels(ws);
+    rt._bumpOn = lift > 0 || any;
+    if (lift > 0) { view.root.position.y += lift; view.root.rotation.x += pitch; }
   }
 
   /** Tiro/impacto perto de um vidro do veículo → quebra (chamado por quem atirou). */
@@ -822,6 +926,7 @@ export class VehicleManager {
     const tn = now();
     if (parts.interior) parts.interior.visible = near;
     const chase = this.chaseSpin?.(e, view) || 0;
+    if (!wreck && dist < 80) this._corpseBump(rt, view, h, dt); // V8 (2.2c)
     // rodas
     if (parts.wheels) {
       const ws = parts.wheels;

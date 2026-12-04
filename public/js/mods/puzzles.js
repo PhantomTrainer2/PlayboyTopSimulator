@@ -6,6 +6,8 @@
 //     enigma abre/acende/revela — inclusive "ligar os objetos selecionados" —, travar depois de resolvido,
 //     armadilha ao errar), 🔄 Resetar, ✅ Resolver agora; menu do chão → "🧩 Enigma aqui…" (enigma avulso).
 //   - app.puzzles = { open(id), list(), create(kind, point, o), reset(id), solve(id) }.
+import '../build/dungeonShell.js'; // V8 (D1): masmorra antiga com teto + utilidades de teto/anti-burla
+import '../build/dungeonModular.js'; // V8 (D1, 5.1c): masmorra modular (abóbadas, 4 zonas) — carrega dungeonAssets/dungeonProps
 import '../build/dungeonPuzzles.js';
 import { buildPuzzleAt } from '../build/dungeonPuzzles.js';
 import { PUZZLE_KINDS, SYMBOLS, DIRS, DIR_NAMES, WIRES, EFFECT_ACTIONS, symName, dirToward, defaultHint } from '../build/puzzleDefs.js';
@@ -174,7 +176,7 @@ export function install(app) {
       } else if (P.kind === 'mirrors') {
         const ms = main('mirror');
         const rcv = pcs.find(p => p.interact.role === 'receiver');
-        body.append(h('div.hint', `${ms.length} espelhos · o feixe ${rcv?.interact.state === 'lit' ? 'ACERTA' : 'não acerta'} o cristal agora. A solução é a geometria: para mudar, embaralhe o início ou gire os espelhos (E) e use "posição atual vira o início".`));
+        body.append(h('div.hint', `${ms.length} espelhos · o feixe ${rcv?.interact.state === 'lit' ? 'ACERTA' : 'não acerta'} o cristal agora. A solução é a geometria: para mudar, embaralhe o início ou gire os espelhos (${app.keys?.label('interact') || 'F'}) e use "posição atual vira o início".`));
         body.append(row('', h('button.mini', { onclick: () => { d.start = ms.map(() => Math.round(Math.random())); app.toast('Novo início sorteado — salve e resete para aplicar.', 'info'); } }, '🔀 Embaralhar o início'), h('button.mini', { onclick: () => { d.start = ms.map(m => m.interact.dir | 0); app.toast('Início = posição atual (salve).', 'info'); } }, '📌 Posição atual vira o início')));
       } else if (P.kind === 'traps') {
         const panel = pcs.find(p => p.interact.role === 'panel');

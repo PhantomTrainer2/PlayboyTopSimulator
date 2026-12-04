@@ -70,7 +70,7 @@ export function install(app) {
       return [{ icon: '🖼️', label: isP ? 'Editar personagem de PNG' : 'Personagem a partir de PNG', action: () => open({ tokenId: entity.id }) }];
     }
     if (!point || Array.isArray(app.characters?.creatorExtensions)) return [];
-    if (!st.isGM && (st.state.settings?.allowPlayerTokens === false || !st.myActor?.())) return [];
+    if (!st.isGM) return []; // V8 (1.3a): só o mestre cria personagem novo (o servidor também recusa)
     return [{ icon: '🖼️', label: 'Novo personagem a partir de PNG aqui', action: () => open({ position: point.toArray() }) }];
   });
 

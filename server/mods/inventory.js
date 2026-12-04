@@ -120,7 +120,7 @@ export function register(api) {
   }
   function hasKeyFor(room, sc, client, e) {
     for (const t of tokensOf(client, room, sc)) {
-      for (const it of invOf(t)?.items || []) {
+      for (const it of [...(invOf(t)?.items || []), ...(t.held?.item ? [t.held.item] : [])]) { // V8 (2.4c): a chave na mão também vale
         if (it.kind !== 'key') continue;
         const d = it.data || {};
         if (d.containerId === e.id || d.vehicleId === e.id || (d.master && it.kind === 'key')) return true;
@@ -266,11 +266,39 @@ export function register(api) {
 
   const label = c => (c.type === 'actor' ? `ficha de ${c.actor.name}` : (c.e.inventory?.name || c.e.name || 'um contêiner'));
 
-  handlers['inv.move'] = (client, room, msg) => {
+  // ---- V8 (1.3d): dar um item a OUTRO jogador exige o aceite dele (nada de empurrar item na mochila alheia)
+  const offers = new Map(); // id → { id, roomId, client, msg, fromUid, itemId, toId, at, … }
+  const OFFER_TTL = 5 * 60 * 1000;
+  /** Jogadores (não-mestres) que são donos deste token, menos quem está mandando. */
+  function foreignOwners(room, e, client) {
+    const ids = new Set([...(e.ownerIds || []), ...(e.actorId ? room.state.actors[e.actorId]?.ownerIds || [] : [])]);
+    return [...ids].filter(id => id !== client.user.id && room.state.users?.[id]?.role === 'player');
+  }
+  function offerMove(client, room, msg, from, to, owners) {
+    const src = read(from).items.find(x => x.id === msg.itemId);
+    if (!src) throw new Error('O item já não está aí');
+    const qty = Math.max(1, Math.min(src.qty || 1, Math.round(Number(msg.qty) || src.qty || 1)));
+    const online = [...room.clients].filter(c => !c.isStream && owners.includes(c.user?.id));
+    if (!online.length) throw new Error(`${to.e.name || 'O personagem'} está com o jogador offline — não dá para entregar itens agora.`);
+    const now = Date.now();
+    for (const [k, o] of offers) if (now - o.at > OFFER_TTL || (o.roomId === room.state.id && o.fromUid === client.user.id && o.itemId === msg.itemId && o.toId === to.e.id)) offers.delete(k);
+    if ([...offers.values()].filter(o => o.roomId === room.state.id && o.fromUid === client.user.id).length >= 6) throw new Error('Você já tem ofertas demais aguardando resposta.');
+    const fromName = (from.type === 'entity' && from.e.kind === 'token' ? from.e.name : null) || client.user.name;
+    const o = { id: newId('of'), at: now, roomId: room.state.id, client, fromUid: client.user.id, itemId: msg.itemId, toId: to.e.id, owners, fromName, toName: to.e.name || 'um personagem', name: src.name, icon: src.icon || '', qty,
+      msg: { sceneId: msg.sceneId, from: msg.from, fromPath: msg.fromPath, to: msg.to, toPath: msg.toPath, itemId: msg.itemId, qty, toSlot: msg.toSlot, as: msg.as, quiet: true } };
+    offers.set(o.id, o);
+    for (const c of online) api.send?.(c, { t: 'inv.offer', offer: { id: o.id, fromName, toName: o.toName, name: o.name, icon: o.icon, qty } });
+    return { ok: true, pending: true, moved: 0, left: 0, offerId: o.id };
+  }
+  const moveImpl = (client, room, msg, offered = false) => {
     const from = resolve(room, msg.sceneId, msg.from, msg.fromPath);
     const to = resolve(room, msg.sceneId, msg.to, msg.toPath);
     access(client, room, from, msg.as);
     access(client, room, to, msg.as, from.type === 'entity' && to.type === 'entity' && from.e === to.e ? 'take' : 'put');
+    if (!offered && !isGM(client) && to.type === 'entity' && to.e.kind === 'token' && !(from.type === 'entity' && from.e === to.e) && !ownsEntity(client, room, to.e)) {
+      const owners = foreignOwners(room, to.e, client);
+      if (owners.length) return offerMove(client, room, msg, from, to, owners);
+    }
     const toSlot = Number.isInteger(msg.toSlot) && msg.toSlot >= 0 && msg.toSlot < MAX_SLOTS ? msg.toSlot : null;
     // mesmo contêiner: reordenar / dividir / juntar pilhas
     if (from.type === 'entity' && to.type === 'entity' && from.e === to.e) {
@@ -315,6 +343,28 @@ export function register(api) {
     const fromOther = from.type === 'entity' && from.e.kind !== 'token' && !from.e.inventory?.dropped && to.type === 'entity' && to.e.kind === 'token';
     if (fromOther && !msg.quiet) postSystem(room, `🎒 ${to.e.name || 'Alguém'} pegou ${placed > 1 ? placed + '× ' : ''}${moved.icon || ''} ${moved.name} (${label(from)}).`, client.user.id);
     return { ok: true, moved: placed, left: want - placed };
+  };
+  handlers['inv.move'] = (client, room, msg) => moveImpl(client, room, msg, false);
+
+  // o destinatário responde à oferta: { offerId, accept }
+  handlers['inv.accept'] = (client, room, msg) => {
+    const o = offers.get(msg.offerId);
+    if (!o || o.roomId !== room.state.id) throw new Error('A oferta já foi resolvida');
+    if (!o.owners.includes(client.user.id)) throw new Error('Esta oferta não é para você');
+    offers.delete(o.id);
+    const tell = (ok, note) => {
+      if ([...room.clients].includes(o.client)) api.send?.(o.client, { t: 'inv.offerResult', accepted: ok, name: o.name, toName: o.toName, note: note || null });
+      for (const c of room.clients) if (c !== client && o.owners.includes(c.user?.id)) api.send?.(c, { t: 'inv.offerClosed', id: o.id });
+    };
+    if (!msg.accept) { tell(false); return { ok: true, accepted: false }; }
+    if (Date.now() - o.at > OFFER_TTL) { tell(false, 'A oferta expirou.'); throw new Error('A oferta expirou'); }
+    if (![...room.clients].includes(o.client)) throw new Error('Quem ofereceu saiu da mesa');
+    try {
+      const r = moveImpl(o.client, room, o.msg, true);
+      tell(true);
+      postSystem(room, `🎁 ${o.fromName} deu ${o.qty > 1 ? o.qty + '× ' : ''}${o.icon} ${o.name} para ${o.toName}.`, o.fromUid);
+      return { ok: true, accepted: true, moved: r.moved };
+    } catch (err) { tell(false, err.message); throw err; }
   };
 
   handlers['inv.add'] = (client, room, msg) => {
@@ -394,6 +444,27 @@ export function register(api) {
     if (!p && !near) throw new Error('Onde largar?');
     const pos = p || near.position.slice();
     if (!isGM(client) && near && distXZ(near.position, pos) > 3.5) throw new Error('Longe demais');
+    // V8 (2.4b): já existe um saquinho largado a ≤ 0,4 m → junta nele (uma entidade só; a vista vira pilha quando há mais de 1 item)
+    const pile = Object.values(sc.entities).find(x => x.kind === 'prop' && x.primitive === 'pack:sack' && x.inventory?.dropped && !x.hidden && x.id !== c.e?.id
+      && distXZ(x.position, pos) <= 0.4 && Math.abs((x.position[1] || 0) - (pos[1] || 0)) <= 0.7 && (x.inventory.items || []).length < 12);
+    if (pile) {
+      const pc = { type: 'entity', e: pile, sc, sceneId: msg.sceneId, ref: pile.id };
+      try {
+        const src = read(c).items.find(x => x.id === msg.itemId);
+        if (!src) throw new Error('O item já não está aí');
+        const want = Math.max(1, Math.min(src.qty || 1, Math.round(Number(msg.qty) || src.qty || 1)));
+        const pinv = read(pc);
+        if (pinv.slots <= pinv.items.length) applyEntityChanges(client, room, msg.sceneId, pile, { 'inventory.slots': Math.min(MAX_SLOTS, pinv.items.length + 2) });
+        put(client, room, pc, { ...src, qty: want, slot: undefined }, { commit: false }); // sonda: cabe? (lança se não)
+        let moved = take(client, room, c, msg.itemId, msg.qty);
+        moved = unequipIfGear(client, room, c, msg.itemId, moved);
+        const { slot: _s, ...mrest } = moved;
+        put(client, room, pc, mrest);
+        const nItems = read(pc).items.length;
+        applyEntityChanges(client, room, msg.sceneId, pile, { name: nItems > 1 ? `🎒 Itens largados (${nItems})` : `${mrest.icon || ''} ${mrest.name}`.trim() });
+        return { ok: true, id: pile.id, merged: true };
+      } catch (err) { if (/já não está/.test(err.message)) throw err; /* sem espaço na pilha: cai no saquinho novo */ }
+    }
     let it = take(client, room, c, msg.itemId, msg.qty);
     it = unequipIfGear(client, room, c, msg.itemId, it);
     const { slot, ...rest } = it;
@@ -522,6 +593,8 @@ export function register(api) {
     const t = controlTok(client, room, sc, msg.tokenId);
     const held = t.held;
     if (!held) throw new Error('Nada na mão');
+    // V8 (2.4a): sacola/objeto com itens dentro não cabe na mochila (os dados aninhados se perderiam) — solte ou esvazie antes
+    if (held.entity?.inventory?.items?.length) throw new Error('🛍️ Esta sacola tem itens dentro — largue-a (ou esvazie) em vez de guardá-la na mochila.');
     const c = { type: 'entity', e: t, sc, sceneId: msg.sceneId, ref: t.id };
     const base = held.item ? { ...held.item, qty: 1 } : { name: held.name, icon: held.icon, qty: 1, ...(held.weight > 0 ? { weight: held.weight } : {}) /* V6 (11): peso estimado (mods/stow.js) */, data: { ...(held.entity ? { prop: held.entity } : {}), ...(held.consumable ? { consumable: held.consumable } : {}) } };
     if (held.left != null && held.left < 1) base.data = { ...(base.data || {}), left: held.left };

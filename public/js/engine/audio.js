@@ -10,6 +10,8 @@
 // Trilhas do YouTube tocam num player IFrame escondido (fora do Web Audio): volume calculado em JS.
 // Posições são arrays [x,y,z] (também aceita objetos {x,y,z}).
 
+import { segmentsIntersect } from '../shared/geometry.js';
+
 export const SYNTH_SOUNDS = [
   { id: 'dice', label: 'Dados rolando' },
   { id: 'door-open', label: 'Porta abrindo' },
@@ -102,6 +104,66 @@ const len3 = v => Math.hypot(v[0], v[1], v[2]);
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 function norm3(v) { const l = len3(v); return l > 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : null; }
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// V8 (1.5c): oclusão fracionária. Cada parede vale 1; porta/janela abertas deixam passar parte do som (fator de
+// vazamento × abertura 0..1). O corte do passa-baixas segue esta tabela (interpolação em escala log):
+//   sem obstrução 20 kHz · porta aberta (~0,15) ≈ 13 kHz · 1 parede ≈ 750 Hz · 2 paredes ≈ 560 Hz · 3+ ≈ 450 Hz
+const OCC_CURVE = [[0, 20000], [0.1, 16500], [0.3, 8500], [0.5, 3200], [1, 750], [2, 560], [3, 450], [6, 350]];
+export function occlusionCutoff(w) {
+  if (!(w > 0)) return 20000;
+  const C = OCC_CURVE;
+  if (w >= C[C.length - 1][0]) return C[C.length - 1][1];
+  for (let i = 1; i < C.length; i++) {
+    if (w <= C[i][0]) {
+      const [w0, f0] = C[i - 1], [w1, f1] = C[i], t = (w - w0) / (w1 - w0);
+      return Math.exp(Math.log(f0) + (Math.log(f1) - Math.log(f0)) * t);
+    }
+  }
+  return 350;
+}
+/** Ganho (linear) para `w` paredes equivalentes: −8 dB por parede, até −30 dB. */
+export const occlusionGain = w => Math.pow(10, Math.max(-30, -8 * w) / 20);
+const _loss = { w: 0, open: 0 };
+/** Perda de uma linha: soma (1 − vazamento·abertura) dos segmentos cruzados; `open` = maior abertura cruzada. */
+function lineLoss(grid, portals, ax, az, bx, bz, skip, out) {
+  let w = 0, open = 0;
+  if (grid) {
+    const idx = grid.query(ax, az, bx, bz, grid._qo || (grid._qo = []));
+    for (let j = 0; j < idx.length; j++) {
+      const i = idx[j], s = grid.segs[i];
+      if (s === skip) continue;
+      if (!segmentsIntersect(ax, az, bx, bz, grid.ax[i], grid.az[i], grid.bx[i], grid.bz[i])) continue;
+      const o = s.open > 0 ? s.open : 0;
+      w += 1 - (s.leak ?? 0.85) * o;
+      if (o > open) open = o;
+    }
+  }
+  if (portals) {
+    for (let j = 0; j < portals.length; j++) {
+      const s = portals[j];
+      if (s === skip || !(s.open > 0.001)) continue;
+      if (!segmentsIntersect(ax, az, bx, bz, s.a[0], s.a[1], s.b[0], s.b[1])) continue;
+      w += 1 - (s.leak ?? 0.85) * s.open;
+      if (s.open > open) open = s.open;
+    }
+  }
+  out.w = w; out.open = open;
+  return w;
+}
+/** Quantos dos 4 lados (raio de 8 m) têm parede fechada: ≥3 = ambiente fechado ("dentro"). */
+function enclosedAt(grid, x, z) {
+  let n = 0;
+  for (let k = 0; k < 4; k++) {
+    const dx = k === 0 ? 8 : k === 1 ? -8 : 0, dz = k === 2 ? 8 : k === 3 ? -8 : 0;
+    const idx = grid.query(x, z, x + dx, z + dz, grid._qe || (grid._qe = []));
+    for (let j = 0; j < idx.length; j++) {
+      const i = idx[j], s = grid.segs[i];
+      if (!(s.sound && !(s.open > 0.5))) continue;
+      if (segmentsIntersect(x, z, x + dx, z + dz, grid.ax[i], grid.az[i], grid.bx[i], grid.bz[i])) { n++; break; }
+    }
+  }
+  return n;
+}
 
 const _warned = new Set();
 function warnOnce(key, ...msg) { if (_warned.has(key)) return; _warned.add(key); console.warn(...msg); }
@@ -964,8 +1026,10 @@ export class AudioEngine {
         if (!this._build()) return Promise.resolve(false);
         this._syncAll();
       }
-      if (this.ctx.state === 'suspended') {
-        return this.ctx.resume().then(() => { this._syncAll(); return true; }).catch(() => false);
+      // V8 (1.5a): retoma de qualquer estado que não seja "running"/"closed" (inclui 'interrupted' do Safari/iOS e o
+      // que o navegador/sistema suspende ao abrir o microfone)
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
+        return this.ctx.resume().then(() => { this._syncAll(); return this.ctx.state === 'running'; }).catch(() => false);
       }
       return Promise.resolve(this.ctx.state === 'running');
     } catch (e) {
@@ -974,15 +1038,39 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * V8 (1.5a): tenta retomar o contexto sem gesto (depois de getUserMedia, em statechange e ao voltar à aba). Se o
+   * navegador recusar (sem gesto), arma uma tentativa única no próximo clique/tecla. Nunca cria outro contexto.
+   */
+  resumeNow() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return Promise.resolve(!!ctx && ctx.state === 'running');
+    return ctx.resume().then(() => { this._syncAll(); return true; }).catch(() => {
+      if (!this._resumeArmed) {
+        this._resumeArmed = true;
+        const retry = () => {
+          window.removeEventListener('pointerdown', retry, true);
+          window.removeEventListener('keydown', retry, true);
+          this._resumeArmed = false;
+          this.resumeNow();
+        };
+        window.addEventListener('pointerdown', retry, true);
+        window.addEventListener('keydown', retry, true);
+      }
+      return false;
+    });
+  }
+
   _build() {
     const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
     if (!AC) { warnOnce('noac', '[áudio] Web Audio API não suportada neste navegador.'); return false; }
     const ctx = this.ctx = new AC({ latencyHint: 'interactive' });
     this.master = ctx.createGain();
-    // limitador suave no master para evitar clipping
+    // limitador de picos no master (V8: antes -4 dB/12:1 "bombeava" a mix com música + efeitos + voz; agora só pega
+    // os picos perto do 0 dBFS — abaixo disso o sinal passa intacto)
     const lim = this.limiter = ctx.createDynamicsCompressor();
-    lim.threshold.value = -4; lim.knee.value = 4; lim.ratio.value = 12;
-    lim.attack.value = 0.003; lim.release.value = 0.2;
+    lim.threshold.value = -1.5; lim.knee.value = 2; lim.ratio.value = 20;
+    lim.attack.value = 0.002; lim.release.value = 0.25;
     this.master.connect(lim);
     lim.connect(ctx.destination);
     for (const name of BUS_NAMES) {
@@ -998,7 +1086,16 @@ export class AudioEngine {
     // música geral (trilha + camadas): passa pelo ganho de ducking das músicas de área
     this.musicMain = ctx.createGain();
     this.musicMain.connect(this.buses.music);
-    ctx.onstatechange = () => { if (ctx.state === 'running') this._syncAll(); };
+    ctx.onstatechange = () => {
+      if (ctx.state === 'running') this._syncAll();
+      else if (ctx.state === 'suspended' || ctx.state === 'interrupted') this.resumeNow(); // V8 (1.5a)
+    };
+    if (typeof document !== 'undefined' && !this._visBound) {
+      this._visBound = true;
+      // V8 (1.5a): ao voltar para a aba (ou depois de trocar de fone/dispositivo) o contexto é retomado
+      this._visFn = () => { if (!document.hidden) this.resumeNow(); };
+      document.addEventListener('visibilitychange', this._visFn);
+    }
     return true;
   }
 
@@ -1271,6 +1368,52 @@ export class AudioEngine {
     for (const c of this._chains) c.nextCheck = 0;
   }
 
+  /**
+   * V8 (1.5c): oclusão fracionária entre dois pontos [x,y,z] pela grade de segmentos de som (`grid`: SegGrid) e pela
+   * lista de aberturas abertas (`portals`: portas abertas, fora da grade). Devolve "paredes equivalentes" (0 = livre).
+   * Porta/janela aberta vale pouco (1 − vazamento·abertura); se a linha reta bate em parede mas há uma abertura
+   * perto de quem fala/ouve, também vale o caminho PELA abertura (min dos dois) — o som sai pela porta aberta.
+   * info.open (saída) = abertura (0..1) que decidiu o resultado (para aumentar o alcance perto dela);
+   * info.inA/info.inB = ambiente fechado na origem/destino (para a noção dentro/fora).
+   */
+  occlusionAcross(grid, portals, a, b, info = null) {
+    const ax = a[0], az = a[2], bx = b[0], bz = b[2];
+    const L = _loss;
+    let w = lineLoss(grid, portals, ax, az, bx, bz, null, L);
+    let open = L.open;
+    if (w > 0.6 && grid) {
+      // caminho por aberturas próximas (até 4 candidatas, a menos de 8 m de uma ponta)
+      const direct = Math.hypot(bx - ax, bz - az);
+      let best = w, bestOpen = open, tries = 0;
+      const tryOpening = s => {
+        const mx = (s.a[0] + s.b[0]) / 2, mz = (s.a[1] + s.b[1]) / 2;
+        const d1 = Math.hypot(mx - ax, mz - az), d2 = Math.hypot(bx - mx, bz - mz);
+        if (Math.min(d1, d2) > 8 || d1 + d2 > direct * 2 + 8) return;
+        tries++;
+        lineLoss(grid, portals, ax, az, mx, mz, s, L); const w1 = L.w;
+        lineLoss(grid, portals, mx, mz, bx, bz, s, L); const w2 = L.w;
+        const via = w1 + w2 + 0.1 + (1 - (s.leak ?? 0.85) * s.open) + 0.01 * Math.max(0, d1 + d2 - direct);
+        if (via < best) { best = via; bestOpen = s.open; }
+      };
+      if (portals) for (let j = 0; j < portals.length && tries < 4; j++) if (portals[j].open > 0.3) tryOpening(portals[j]);
+      if (tries < 4) {
+        const r = 8;
+        for (const [px, pz] of [[ax, az], [bx, bz]]) {
+          const idx = grid.query(px - r, pz - r, px + r, pz + r, grid._qw || (grid._qw = []));
+          for (let j = 0; j < idx.length && tries < 4; j++) { const s = grid.segs[idx[j]]; if (s.open > 0.3 && s.window) tryOpening(s); }
+        }
+      }
+      if (best < w) { w = best; open = bestOpen; }
+    }
+    // dentro × fora: ambientes fechados diferentes valem pelo menos uma parede (mesmo sem parede na linha reta)
+    if (grid && w < 0.8 && Math.hypot(bx - ax, bz - az) > 2) {
+      const ea = enclosedAt(grid, ax, az) >= 3, eb = enclosedAt(grid, bx, bz) >= 3;
+      if (ea !== eb) w = Math.max(w, 0.8 * (1 - 0.7 * open));
+    }
+    if (info) info.open = open;
+    return w;
+  }
+
   setReverbZones(zones = []) {
     const known = new Set(Object.keys(IR_DEFS));
     this._zones = (zones || []).map(z => {
@@ -1396,20 +1539,25 @@ export class AudioEngine {
   _refreshChain(c, immediate = false) {
     if (!c.position) return;
     const lp = c.area ? this.earPosition : this._listenerPos;
+    // V8 (1.5c): oclusão fracionária (porta/janela aberta vaza parte do som); info.open amplia o alcance perto da abertura
     let walls = 0;
+    const info = this._occInfo || (this._occInfo = { open: 0 });
+    info.open = 0;
     if (c.occlusion && this._occlusionFn) {
-      try { walls = Math.max(0, Math.floor(Number(this._occlusionFn(c.position, lp)) || 0)); }
+      try { walls = Math.max(0, Number(this._occlusionFn(c.position, lp, info)) || 0); }
       catch (e) { warnOnce('occfn', '[áudio] função de oclusão lançou erro:', e); }
     }
-    const cutoff = walls <= 0 ? 20000 : walls === 1 ? 900 : 400;
-    let g = Math.pow(10, Math.max(-24, -6 * walls) / 20);
+    // rampas suaves (setTargetAtTime em _target): sem clique ao abrir/fechar porta
+    const cutoff = occlusionCutoff(walls);
+    let g = occlusionGain(walls);
+    const reach = 1 + 0.5 * info.open * (1 - clamp(walls, 0, 1)); // porta/janela aberta: alcance até 50% maior
     if (c.area) {
       // volume cheio até "inner", cai suave até zero na borda do raio
-      const inner = Math.min(c.inner, c.radius * 0.95);
-      c.presence = 1 - smoothstep(inner, c.radius, dist3(c.position, lp));
+      const inner = Math.min(c.inner, c.radius * 0.95) * reach, radius = c.radius * reach;
+      c.presence = 1 - smoothstep(inner, radius, dist3(c.position, lp));
       g *= c.presence;
     } else if (c.rangeFade) {
-      const m = c.panner.maxDistance;
+      const m = c.panner.maxDistance * reach;
       if (Number.isFinite(m) && m < 1e4) g *= 1 - smoothstep(m * 0.8, m, dist3(c.position, lp));
     }
     this._target(c.filter.frequency, cutoff, 0.12, immediate);
@@ -2239,6 +2387,7 @@ export class AudioEngine {
   }
 
   dispose() {
+    if (this._visFn) { try { document.removeEventListener('visibilitychange', this._visFn); } catch { /* ignora */ } this._visFn = null; this._visBound = false; }
     try {
       this._bgm?.stop(0);
       for (const tr of this._layers.values()) tr.stop(0);

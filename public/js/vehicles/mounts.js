@@ -1199,6 +1199,48 @@ export function buildAnimal(species, params = {}) {
   return rig;
 }
 
+// V8 (2.1g) — ataques de montaria (tecla R): rig.atk = { kind, t } é consumido aqui por ~0,6 s. Sobrepõe (soma) a marcha:
+//   kick = coice (pernas traseiras) · bite = mordida (pescoço/cabeça avançam) · swipe = patada (pata dianteira) · trunk = tromba + pisada
+export const ATK_DUR = 0.6;
+const atkEase = k => k * k * (3 - 2 * k);
+function atkPose(rig, dt) {
+  const A = rig.atk;
+  A.t += dt;
+  const k = A.t / ATK_DUR;
+  rig.baseZ ??= rig.root.position.z; // z do osso raiz e rotações em z não são reescritos pela marcha: aqui são absolutos e voltam ao fim
+  if (k >= 1) { rig.atk = null; rig.root.position.z = rig.baseZ; rig.head.rotation.z = 0; rig.legs[0][0].rotation.z = 0; return; }
+  // antecipação a (0→1 até 40%, some no golpe) e golpe s (40–55% sobe, depois volta)
+  const a = k < 0.4 ? atkEase(k / 0.4) : k < 0.55 ? 1 - atkEase((k - 0.4) / 0.15) : 0;
+  const s = k < 0.4 ? 0 : k < 0.55 ? atkEase((k - 0.4) / 0.15) : 1 - atkEase((k - 0.55) / 0.45);
+  const { legs, root, neck1, neck2, head, trunk } = rig, K = rig.k;
+  switch (A.kind) {
+    case 'kick':
+      root.rotation.x += 0.05 * a + 0.14 * s;
+      root.position.y += 0.05 * K * s;
+      for (let i = 2; i < legs.length; i++) { legs[i][0].rotation.x += -0.5 * a + 1.35 * s; legs[i][2].rotation.x += -0.3 * s; }
+      neck1.rotation.x += 0.15 * s;
+      break;
+    case 'bite':
+      root.rotation.x += -0.06 * a + 0.1 * s;
+      root.position.z = rig.baseZ + 0.35 * K * s - 0.1 * K * a;
+      neck1.rotation.x += -0.25 * a + 0.55 * s; neck2.rotation.x += -0.15 * a + 0.4 * s;
+      head.rotation.x += -0.35 * s; head.rotation.z = k > 0.55 ? Math.sin(k * 42) * 0.28 * (1 - k) : 0;
+      break;
+    case 'swipe':
+      root.rotation.x += -0.2 * a + 0.1 * s;
+      legs[0][0].rotation.x += -1.5 * a + 0.4 * s; legs[0][0].rotation.z = 0.35 * a - 0.55 * s; legs[0][1].rotation.x += -0.5 * a;
+      neck1.rotation.x += -0.15 * a + 0.25 * s;
+      break;
+    case 'trunk':
+      root.rotation.x += -0.04 * a + 0.05 * s;
+      legs[0][0].rotation.x += -0.9 * a + 0.15 * s;
+      neck1.rotation.x += -0.1 * a;
+      if (trunk) trunk.forEach((b, i) => { b.rotation.x += (-0.95 * a + 1.4 * s) * (i === 0 ? 1 : 0.8); });
+      break;
+    default: break;
+  }
+}
+
 /** Anima o esqueleto. st = { speed, steer, dt, t, air, ridden }. */
 export function animateRig(rig, st) {
   const { S, k } = rig;
@@ -1247,6 +1289,7 @@ export function animateRig(rig, st) {
   if (S.trunk) { rig.ears[0].rotation.y = Math.sin(st.t * 1.2) * 0.25; rig.ears[1].rotation.y = -Math.sin(st.t * 1.2 + 0.4) * 0.25; rig.trunk.forEach((b, i) => { b.rotation.x = Math.sin(st.t * 0.8 + i * 0.7) * 0.15 + (gait ? Math.sin(ph2 * 2 + i) * 0.1 : 0); b.rotation.z = Math.sin(st.t * 0.5 + i) * 0.12; }); }
   const tailUp = gait === 3 ? 0.6 : gait === 2 ? 0.3 : 0;
   rig.tail.forEach((b, i) => { b.rotation.x = -tailUp * (i === 0 ? 1 : 0.3) + Math.sin(st.t * (gait ? 6 : 1.8) + i * 0.6) * 0.05 * (i + 1); b.rotation.z = Math.sin(st.t * (gait ? 3 : 1.3) + i * 0.8) * (gait ? 0.08 : 0.22) * (i + 1) * 0.6; });
+  if (rig.atk) atkPose(rig, st.dt); // V8 (2.1g): coice/mordida/patada/tromba por cima da marcha
   return gait;
 }
 
@@ -1333,6 +1376,7 @@ export function buildMount(species, params = {}) {
     }
     if (!st.near && st.dist > 70) return;
     const prev = rig.phase;
+    if (parts.attack) { rig.atk = { kind: parts.attack.kind, t: 0 }; parts.attack = null; } // V8 (2.1g): gatilho { kind } consumido aqui (mods/animalAttack.js)
     ast.speed = st.speed; ast.steer = st.steer; ast.dt = st.dt; ast.t = st.t; ast.air = st.extra?.air; ast.ridden = st.riders > 0;
     ast.float = !!parts.float; ast.fire = parts.firing; ast.aim = parts.aim || 0; ast.aimYaw = parts.aimYaw || 0;
     const gait = animateRig(rig, ast);

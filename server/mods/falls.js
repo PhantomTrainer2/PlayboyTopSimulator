@@ -8,6 +8,18 @@ import { BUILTIN_SYSTEMS } from '../rooms.js';
 export function register(api) {
   const { handlers, isGM, ownsEntity, applyEntityChanges, sendActorChange, scheduleSave, clone, postSystem } = api;
   const last = new Map(); // tokenId → instante da última queda (anti-repetição)
+  // V8 (2.1f): flip no ar. O dono avisa o início ('flip.start', no ar); a falha ('climb.fall' cause 'flip') só vale UMA vez, até 8 s depois
+  // do aviso, do dono do token (ou mestre) — dano fixo de 2, sem rolar dado.
+  const flips = new Map(); // tokenId → { at, used }
+  const FLIP_DAMAGE = 2, FLIP_WINDOW_MS = 8000;
+  handlers['flip.start'] = (client, room, msg) => {
+    const sc = room.state.scenes[msg.sceneId];
+    const tok = sc?.entities[msg.id];
+    if (!tok || tok.kind !== 'token') throw new Error('Token não encontrado');
+    if (!isGM(client) && (!ownsEntity(client, room, tok) || tok.locked)) throw new Error('Você não controla este token');
+    flips.set(tok.id, { at: Date.now(), used: false });
+    return { ok: true };
+  };
   const r3 = n => Math.round(Number(n) * 1000) / 1000;
   const num3 = p => Array.isArray(p) && p.length === 3 && p.every(n => Number.isFinite(Number(n)));
 
@@ -19,14 +31,23 @@ export function register(api) {
     if (!isGM(client) && (!ownsEntity(client, room, tok) || tok.locked)) throw new Error('Você não controla este token');
     const cfg = fallConfig(room.state.settings);
     const height = Math.max(0, Math.min(120, Number(msg.height) || 0));
-    const cause = ['stamina', 'check', 'fall'].includes(msg.cause) ? msg.cause : 'fall';
-    if (cause === 'fall' && !cfg.any) return { ok: false, reason: 'queda comum sem dano' };
-    const dice = fallDice(cfg, height);
+    const cause = ['stamina', 'check', 'fall', 'flip'].includes(msg.cause) ? msg.cause : 'fall';
     const now = Date.now();
-    if (!dice || now - (last.get(tok.id) || 0) < 1500) return { ok: false, dice: 0 };
-    last.set(tok.id, now);
-    const rolls = Array.from({ length: dice }, () => 1 + Math.floor(Math.random() * cfg.die));
-    const damage = rolls.reduce((a, b) => a + b, 0);
+    let dice, rolls, damage;
+    if (cause === 'flip') {
+      // V8 (2.1f): flip que falhou — 2 de dano FIXOS, só se o dono estava no ar (aviso recente), uma vez; fora da regra de altura e do anti-repetição das quedas
+      const f = flips.get(tok.id);
+      if (!f || f.used || now - f.at > FLIP_WINDOW_MS) return { ok: false, reason: 'sem flip no ar' };
+      f.used = true;
+      dice = 0; rolls = [FLIP_DAMAGE]; damage = FLIP_DAMAGE;
+    } else {
+      if (cause === 'fall' && !cfg.any) return { ok: false, reason: 'queda comum sem dano' };
+      dice = fallDice(cfg, height);
+      if (!dice || now - (last.get(tok.id) || 0) < 1500) return { ok: false, dice: 0 };
+      last.set(tok.id, now);
+      rolls = Array.from({ length: dice }, () => 1 + Math.floor(Math.random() * cfg.die));
+      damage = rolls.reduce((a, b) => a + b, 0);
+    }
     // PV: ficha (recurso de dano do sistema) ou o PV simples do token sem ficha
     let hp = null;
     const actor = tok.actorId && room.state.actors[tok.actorId];
@@ -69,7 +90,8 @@ export function register(api) {
     applyEntityChanges(client, room, msg.sceneId, tok, changes);
     const ft = Math.round(height * M_TO_FT);
     const why = cause === 'stamina' ? ' (sem fôlego)' : cause === 'check' ? ' (falhou na escalada)' : '';
-    postSystem(room, `🤕 **${tok.name || 'Alguém'}** caiu de ${height.toFixed(1).replace('.', ',')} m (${ft} pés)${why} e sofreu **${damage}** de dano (${dice}d${cfg.die}: ${rolls.join(' + ')}).`, client.user.id);
+    if (cause === 'flip') postSystem(room, `🤸 **${tok.name || 'Alguém'}** errou o flip, caiu de mau jeito e sofreu **${damage}** de dano.`, client.user.id);
+    else postSystem(room, `🤕 **${tok.name || 'Alguém'}** caiu de ${height.toFixed(1).replace('.', ',')} m (${ft} pés)${why} e sofreu **${damage}** de dano (${dice}d${cfg.die}: ${rolls.join(' + ')}).`, client.user.id);
     return { ok: true, damage, dice, die: cfg.die, rolls, hp, prone: !!changes.pose };
   };
 }

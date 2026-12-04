@@ -60,7 +60,7 @@ export function createInventoryApi(app) {
     return distXZ(tp, e.position) <= reach && Math.abs((tp[1] || 0) - (e.position[1] || 0)) <= 2.6;
   }
   function hasKeyFor(e) {
-    for (const t of myTokens()) for (const it of invOf(t)?.items || []) {
+    for (const t of myTokens()) for (const it of [...(invOf(t)?.items || []), ...(t.held?.item ? [t.held.item] : [])]) { // V8 (2.4c): chave na mão
       if (it.kind === 'key' && (it.data?.containerId === e.id || it.data?.vehicleId === e.id || it.data?.master)) return true;
     }
     return false;
@@ -100,6 +100,9 @@ export function createInventoryApi(app) {
     // modelo (puro) — útil para outros pacotes
     invOf, isContainer, isLockedEntity, trunkName, normItem, canStack, totalWeight, itemWeight, slotMap, tagsOf, durabilityHint, chargeNow, REACH, DEFAULT_SLOTS, MAX_SLOTS, sheetPath,
     get,
+    /** V8 (2.4c): alvos para soltar um item sobre um objeto do mapa — fn(item, entity|null, ctx) → true se tratou (antes do ramo de contêiner). */
+    // (a lista vive em app.inventoryDropTargets: os mods que carregam antes de mods/inventory.js já podem registrar)
+    dropTargets: (app.inventoryDropTargets ||= []),
     items: ref => get(ref)?.items || [],
     has: (ref, pred) => (get(ref)?.items || []).some(predOf(pred)),
     count: (ref, pred) => (get(ref)?.items || []).filter(predOf(pred)).reduce((s, x) => s + (x.qty || 1), 0),

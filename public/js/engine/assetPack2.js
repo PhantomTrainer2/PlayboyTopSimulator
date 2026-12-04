@@ -369,12 +369,72 @@ def('medical-cabinet', {
     fill: (add, k) => { const rr = rng(13); for (const y of [0.92, 1.27, 1.62]) for (let i = 0; i < 7; i++) { const c = ['#ffffff', '#f1c453', '#e63946', '#8ecae6', '#90be6d'][Math.floor(rr() * 5)]; k.cyl(0.03, 0.03, 0.08 + rr() * 0.08, c, -0.38 + i * 0.125, y + 0.02, 0, 8); } k.box(0.6, 0.12, 0.3, '#e63946', 0, 0.48, 0); },
   }, ctx),
 });
+// V8 (2.4a): recipientes OCOS — fundo rebaixado + 4 paredes com espessura (antes: caixa maciça / sem parede do pé).
+// O conteúdo 3D (inventory.items) é montado dentro da região interna quando a tampa abre (inventory/contents.js).
+/** Caixa oca: fundo + 4 paredes (t = espessura), forro de cor `inner` sobre o fundo. Topo aberto. */
+function hollowBox(k, { w, d, h, t, floor, y0 = 0, wall, inner }) {
+  k.box(w, floor, d, wall, 0, y0, 0);
+  k.box(w, h - floor, t, wall, 0, y0 + floor, d / 2 - t / 2);
+  k.box(w, h - floor, t, wall, 0, y0 + floor, -d / 2 + t / 2);
+  k.box(t, h - floor, d - 2 * t, wall, -w / 2 + t / 2, y0 + floor, 0);
+  k.box(t, h - floor, d - 2 * t, wall, w / 2 - t / 2, y0 + floor, 0);
+  k.box(w - 2 * t, 0.008, d - 2 * t, inner, 0, y0 + floor, 0);
+}
+/**
+ * Objeto que abre (tampa/portas) com conteúdo 3D: apply(k) move as peças (0..1); region = interior { x0,x1,z0,z1,y,h }.
+ * O conteúdo só é carregado (módulo sob demanda) na 1ª vez que o recipiente abre.
+ */
+function openable(ctx, root, apply, region, opts = {}) {
+  root.userData.animated = true;
+  let kk = 0, rig = null, loading = false;
+  const anim = openAnimator(ctx, k => { kk = k; apply(k); }, opts.speed || 5);
+  const tick = dt => {
+    anim(dt);
+    if (!rig) {
+      if (loading || !(kk > 0.02 || liveEntity(ctx)?.interact?.state === 'open')) return;
+      loading = true;
+      import('../inventory/contents.js').then(m => { rig = m.createContents(ctx, root, region, opts); }).catch(err => console.warn('[conteúdo] módulo', err));
+      return;
+    }
+    rig.tick(dt, kk);
+  };
+  return { object: root, tick, dispose: () => { rig?.dispose(); rig = null; } };
+}
 def('coffin', {
   label: 'Caixão', category: 'Terror', icon: '⚰️', collider: 'box', surface: 'wood', interact: { type: 'storage', state: 'closed', items: [], furniture: 'coffin', hideSpot: true },
-  build: (p, ctx) => cabinet('coffin', {
-    w: 0.75, h: 0.5, d: 1.95, y0: 0.04, body: '#3a2416', inner: '#7a1020', wood: true, plinth: '#2a1a10', lid: { color: '#45291a', axis: 'x', h: 0.05, cross: '#c9a227' },
-    fill: (add, k) => { k.box(0.6, 0.08, 1.8, '#8c1c2c', 0, 0.07, 0); k.sph(0.12, '#b30f24', 0, 0.2, -0.75, 1.6, 0.6, 1); },
-  }, ctx),
+  build: (p, ctx) => {
+    const g = grp(), W = 0.75, D = 1.95, H = 0.5, T = 0.05, FL = 0.12, Y0 = 0.04;
+    M(g, colored('coffin8:body', (add, k) => {
+      k.box(W - 0.04, Y0, D - 0.06, '#2a1a10', 0, 0, 0);
+      hollowBox(k, { w: W, d: D, h: H, t: T, floor: FL, y0: Y0, wall: '#3a2416', inner: '#7a1020' });
+      k.box(W - 2 * T, 0.05, 0.28, '#8c1c2c', 0, Y0 + FL + 0.008, D / 2 - T - 0.18); // travesseiro
+      k.box(0.05, 0.03, D + 0.02, '#c9a227', -W / 2 - 0.004, Y0 + 0.12, 0); k.box(0.05, 0.03, D + 0.02, '#c9a227', W / 2 + 0.004, Y0 + 0.12, 0); // frisos
+    }), woodV());
+    const lid = part(grp()); lid.position.set(-W / 2, Y0 + H, 0); g.add(lid);
+    M(lid, colored('coffin8:lid', (add, k) => { k.box(W + 0.02, 0.05, D + 0.02, '#45291a', W / 2, 0, 0); k.box(0.06, 0.012, D * 0.5, '#c9a227', W / 2, 0.05, -D * 0.1); k.box(W * 0.5, 0.012, 0.06, '#c9a227', W / 2, 0.05, -D * 0.2); }), woodV());
+    const region = { x0: -W / 2 + T + 0.02, x1: W / 2 - T - 0.02, z0: -D / 2 + T + 0.02, z1: D / 2 - T - 0.02, y: Y0 + FL + 0.06, h: 0.3 };
+    return openable(ctx, g, k => { lid.rotation.z = k * 1.9; }, region, { max: 8 });
+  },
+});
+// baú de tesouro/madeira: caixa oca com tampa de cúpula articulada (o baú antigo 'chest' do PropView continua como estava)
+def('chest', {
+  label: 'Baú (oco, mostra o conteúdo)', category: 'Masmorra', icon: '🧰', collider: 'box', surface: 'wood', interact: { type: 'storage', state: 'closed', items: [], furniture: 'chest' },
+  build: (p, ctx) => {
+    const g = grp(), W = 1.0, D = 0.6, H = 0.5, T = 0.05, FL = 0.14;
+    M(g, colored('chest8:body', (add, k) => {
+      hollowBox(k, { w: W, d: D, h: H, t: T, floor: FL, wall: '#6e4724', inner: '#3a2412' });
+      for (const x of [-0.32, 0.32]) for (const s of [-1, 1]) k.box(0.05, H * 0.92, 0.012, '#9a8048', x, 0.02, s * (D / 2 + 0.006));
+      for (const s of [-1, 1]) { k.box(W + 0.02, 0.03, T + 0.012, '#9a8048', 0, H - 0.03, s * (D / 2 - T / 2)); k.box(T + 0.012, 0.03, D - 2 * T, '#9a8048', s * (W / 2 - T / 2), H - 0.03, 0); }
+      k.box(0.12, 0.14, 0.02, '#c9a24a', 0, H - 0.22, D / 2 + 0.01);
+    }), vcol(0.6, 0.25));
+    const lid = part(grp()); lid.position.set(0, H, -D / 2); g.add(lid);
+    const dome = geo('chest8dome', () => { const c = new THREE.CylinderGeometry(D / 2, D / 2, W, 16, 1, false, 0, PI); c.rotateZ(PI / 2); return c; });
+    M(lid, dome, std('#6e4724', 0.75), 0, 0, D / 2);
+    M(lid, dome, std('#3a2412', 0.95, 0, { side: THREE.BackSide }), 0, 0, D / 2).scale.setScalar(0.99);
+    for (const x of [-0.3, 0.3]) M(lid, geo('chest8band', () => new THREE.TorusGeometry(D / 2 + 0.006, 0.014, 6, 16, PI)), std('#9a8048', 0.4, 0.8), x, 0, D / 2, 0, PI / 2, 0).rotation.set(0, PI / 2, 0);
+    const region = { x0: -W / 2 + T + 0.02, x1: W / 2 - T - 0.02, z0: -D / 2 + T + 0.02, z1: D / 2 - T - 0.02, y: FL + 0.01, h: 0.34 };
+    return openable(ctx, g, k => { lid.rotation.x = -k * 1.9; }, region, { max: 12 });
+  },
 });
 
 // ---- mais objetos que abrem (pacote G v4): todos guardam itens (inventory) e têm som/animação
@@ -427,38 +487,53 @@ def('trash-can', {
   label: 'Lixeira', category: 'Moderno', icon: '🗑️', collider: 'box', interact: ST('bin'),
   build: (p, ctx) => {
     const g = grp();
-    M(g, lathe2('trash', [[0, 0], [0.24, 0], [0.28, 0.85], [0.29, 0.86], [0.29, 0.88], [0, 0.88]]), std('#2f5a3a', 0.45, 0.5));
-    M(g, cyl(0.26, 0.26, 0.02, 16), std('#3a3530', 0.9), 0, 0.7, 0);
+    // casca oca (parede externa → borda → parede interna → fundo): dá para ver o lixo/itens lá dentro com a tampa aberta
+    M(g, lathe2('trash8', [[0, 0], [0.24, 0], [0.28, 0.86], [0.30, 0.88], [0.30, 0.9], [0.265, 0.9], [0.25, 0.82], [0.22, 0.08], [0, 0.08]]), std('#2f5a3a', 0.45, 0.5));
     const lid = part(grp()); lid.position.set(0, 0.88, -0.29); g.add(lid);
-    M(lid, lathe2('trashlid', [[0.3, 0], [0.31, 0.02], [0.2, 0.09], [0, 0.11]]), std('#2f5a3a', 0.45, 0.5), 0, 0, 0.29);
-    return hinged(g, ctx, k => { lid.rotation.x = -k * 1.8; });
+    M(lid, lathe2('trashlid', [[0.3, 0], [0.31, 0.02], [0.2, 0.09], [0, 0.11]]), std('#2f5a3a', 0.45, 0.5, { side: THREE.DoubleSide }), 0, 0, 0.29);
+    return openable(ctx, g, k => { lid.rotation.x = -k * 1.8; }, { x0: -0.14, x1: 0.14, z0: -0.14, z1: 0.14, y: 0.09, h: 0.7 }, { max: 6 });
   },
 });
 def('dumpster', {
   label: 'Caçamba de lixo', category: 'Moderno', icon: '🗑️', collider: 'box', surface: 'metal', interact: ST('bin', { hideSpot: true }),
   build: (p, ctx) => {
-    const g = grp();
-    CM(g, 'dumpster2', (add, k) => {
-      k.box(1.9, 1.05, 1.15, '#2c5b3d', 0, 0.15, 0); for (const y of [0.45, 0.9]) k.box(1.94, 0.06, 1.19, '#244d33', 0, y, 0);
+    const g = grp(), T = 0.06, FL = 0.3, Y0 = 0.15;
+    CM(g, 'dumpster8', (add, k) => {
+      hollowBox(k, { w: 1.9, d: 1.15, h: 1.05, t: T, floor: FL, y0: Y0, wall: '#2c5b3d', inner: '#1f2a22' });
+      for (const y of [0.45, 0.9]) { k.box(1.94, 0.06, T + 0.02, '#244d33', 0, y, 1.15 / 2 - T / 2 + 0.01); k.box(1.94, 0.06, T + 0.02, '#244d33', 0, y, -1.15 / 2 + T / 2 - 0.01); }
       for (const x of [-0.8, 0.8]) for (const z of [-0.45, 0.45]) k.cyl(0.07, 0.07, 0.06, '#1a1a1a', x, 0.05, z, 12, PI / 2);
-      k.box(1.8, 0.02, 1.05, '#3a3328', 0, 1.0, 0); for (let i = 0; i < 6; i++) k.sph(0.22, ['#1d1d1d', '#2b2b2b', '#3a3a3a'][i % 3], -0.6 + i * 0.25, 1.05, (i % 2 ? 0.2 : -0.2), 1, 0.7, 1);
     }, 0.55, 0.5);
     const lids = [-0.48, 0.48].map(x => { const l = part(grp()); l.position.set(x, 1.22, -0.6); g.add(l); M(l, box(0.96, 0.04, 1.25), std('#1f3f2a', 0.6, 0.3), 0, 0, 0.62); return l; });
-    return hinged(g, ctx, k => { lids[0].rotation.x = -k * 1.9; lids[1].rotation.x = -k * 1.75; });
+    return openable(ctx, g, k => { lids[0].rotation.x = -k * 1.9; lids[1].rotation.x = -k * 1.75; }, { x0: -0.85, x1: 0.85, z0: -0.5, z1: 0.5, y: Y0 + FL + 0.01, h: 0.6 }, { max: 10 });
   },
 });
 def('sarcophagus', {
   label: 'Sarcófago', category: 'Masmorra', icon: '⚰️', collider: 'box', surface: 'stone', interact: ST('coffin', { hideSpot: true }),
   build: (p, ctx) => {
-    const g = grp();
-    CM(g, 'sarco2', (add, k) => {
-      k.box(1.0, 0.75, 2.2, '#b6ae9e', 0, 0, 0); for (const x of [-0.5, 0.5]) k.box(0.02, 0.4, 1.8, '#9c958a', x, 0.15, 0);
-      k.box(0.86, 0.02, 2.06, '#2a2420', 0, 0.74, 0);
-      k.box(0.5, 0.12, 1.5, '#d8cfb8', 0, 0.6, 0.0); k.sph(0.13, '#e8e0cc', 0, 0.75, -0.82, 1, 0.9, 1.1);
+    const g = grp(), W = 1.0, D = 2.2, H = 0.75, T = 0.12, FL = 0.34;
+    CM(g, 'sarco8', (add, k) => {
+      hollowBox(k, { w: W, d: D, h: H, t: T, floor: FL, wall: '#b6ae9e', inner: '#6e675a' });
+      for (const x of [-0.5, 0.5]) k.box(0.02, 0.4, 1.8, '#9c958a', x * 1.02, 0.15, 0);
+      k.box(W + 0.04, 0.05, D + 0.04, '#a39b8a', 0, 0, 0); // soco
     }, 0.9);
-    const lid = part(grp()); lid.position.set(0, 0.75, 0); g.add(lid);
-    CM(lid, 'sarcolid', (add, k) => { k.box(1.1, 0.12, 2.3, '#a8a08f', 0, 0, 0); k.cyl(0.24, 0.24, 1.2, '#b6ae9e', 0, 0.2, 0.05, 10, PI / 2); k.sph(0.2, '#b6ae9e', 0, 0.2, -0.78, 1, 0.55, 1.1); }, 0.9);
-    return hinged(g, ctx, k => { lid.position.x = k * 0.75; lid.position.y = 0.75 - k * 0.08; lid.rotation.z = -k * 0.18; }, 1.6);
+    // tampa que DESLIZA para o lado e levanta um pouco (sobra torta, como quem empurrou)
+    const lid = part(grp()); lid.position.set(0, H, 0); g.add(lid);
+    CM(lid, 'sarcolid8', (add, k) => { k.box(1.1, 0.12, 2.3, '#a8a08f', 0, 0, 0); k.box(0.5, 0.12, 1.5, '#d8cfb8', 0, 0.12, 0.0); k.sph(0.13, '#e8e0cc', 0, 0.2, -0.82, 1, 0.9, 1.1); }, 0.9);
+    const region = { x0: -W / 2 + T + 0.02, x1: W / 2 - T - 0.02, z0: -D / 2 + T + 0.02, z1: D / 2 - T - 0.02, y: FL + 0.02, h: 0.36 };
+    return openable(ctx, g, k => { lid.position.x = k * 0.85; lid.position.y = H + k * 0.06; lid.rotation.y = k * 0.14; }, region, { speed: 1.6, max: 10 });
+  },
+});
+// sacola de lixo portátil (6 espaços): pega/guarda como objeto pequeno e leva os itens junto (hold/drop clonam a entidade)
+def('trash-bag', {
+  label: 'Sacola de lixo', category: 'Moderno', icon: '🛍️', collider: 'none', holdable: true, inventory: { slots: 6, items: [], name: 'Sacola de lixo', reach: 0.8 },
+  build: () => {
+    const g = grp();
+    CM(g, 'tbag8', (add, k) => {
+      k.sph(0.27, '#17181b', 0, 0.25, 0, 1, 0.92, 0.82); k.sph(0.15, '#1d1e22', 0.12, 0.38, 0.06, 1, 1, 1); k.sph(0.13, '#121316', -0.14, 0.34, -0.05, 1, 0.9, 1);
+      k.cone(0.09, 0.16, '#17181b', 0, 0.5, 0, 8); k.cyl(0.025, 0.04, 0.06, '#17181b', 0, 0.62, 0, 7);
+      k.box(0.02, 0.012, 0.07, '#e8e8ea', 0.1, 0.18, 0.24); // etiqueta
+    }, 0.3, 0.1);
+    return g;
   },
 });
 def('safe', {
@@ -807,6 +882,28 @@ def('creepy-doll', { label: 'Boneca macabra', category: 'Terror', icon: '🎎', 
 def('note-paper', { label: 'Bilhete', category: 'Terror', icon: '📃', collider: 'none', holdable: true, build: () => { const g = grp(); M(g, geo('paper', () => { const gg = new THREE.PlaneGeometry(0.21, 0.29, 4, 4); const pa = gg.attributes.position; for (let i = 0; i < pa.count; i++) pa.setZ(i, Math.sin(pa.getX(i) * 20) * 0.006); gg.rotateX(-PI / 2); gg.translate(0, 0.006, 0); return gg; }), mat('paperm', () => new THREE.MeshStandardMaterial({ map: ctex('paper', 128, 176, (c, w, h) => { c.fillStyle = '#efe6cf'; c.fillRect(0, 0, w, h); c.strokeStyle = 'rgba(40,30,20,.75)'; c.lineWidth = 2; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(12, 24 + i * 16); for (let x = 12; x < w - 12; x += 6) c.lineTo(x, 24 + i * 16 + Math.sin(x * 0.5 + i) * 2); c.stroke(); } c.fillStyle = 'rgba(110,10,16,.7)'; c.beginPath(); c.arc(w - 30, h - 30, 12, 0, PI * 2); c.fill(); }), roughness: 0.95, side: THREE.DoubleSide })), 0, 0, 0, 0, 0.3); return g; } });
 def('key-item', { label: 'Chave', category: 'Terror', icon: '🗝️', collider: 'none', holdable: true, build: () => { const g = grp(); CM(g, 'keyitem', (add, k) => { k.torus(0.035, 0.009, '#d8a93c', 0, 0.012, 0, PI / 2); k.box(0.11, 0.012, 0.014, '#d8a93c', 0.08, 0.006, 0); k.box(0.012, 0.012, 0.03, '#d8a93c', 0.12, 0.006, 0.02); k.box(0.012, 0.012, 0.022, '#d8a93c', 0.095, 0.006, 0.016); }, 0.25, 1); M(g, sph(0.012, 6, 4), glow('#ffd76a', 2.5), 0.0, 0.03, 0); return g; } });
 def('boarded-window', { label: 'Janela tapada (tábuas)', category: 'Terror', icon: '🪵', collider: 'none', build: () => { const g = grp(); WM(g, 'boards', (add, k) => { const r = rng(3); for (let i = 0; i < 4; i++) k.box(1.5, 0.16, 0.03, ['#6b4a2e', '#5a3d26', '#7d5a3c'][i % 3], 0, 1.0 + i * 0.32, 0.04, 0, 0, (r() - 0.5) * 0.35); }); return g; } });
+
+// ======================== V8 (2.4a/2.4b): modelos pequenos de itens (ocultos da biblioteca) — inventory/itemModels.js
+const ITEM = { category: 'Itens', hidden: true, collider: 'none', holdable: true };
+def('item-coins', { ...ITEM, label: 'Moedas', icon: '🪙', defaults: { color: '#e0b040' }, build: p => {
+  const g = grp(); const c = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#e0b040';
+  CM(g, 'icoins' + c, (add, k) => { const r = rng(5); const L = [[7, 0.062, 0], [4, 0.032, 0.009], [1, 0, 0.018]]; for (const [n, rad, y] of L) for (let i = 0; i < n; i++) { const a = (i / n) * PI * 2 + r(); k.cyl(0.036, 0.036, 0.008, c, Math.cos(a) * rad, y, Math.sin(a) * rad, 10, (r() - 0.5) * 0.25, (r() - 0.5) * 0.25); } }, 0.3, 0.9);
+  return g; } });
+def('item-gold-bar', { ...ITEM, label: 'Barra de ouro', icon: '🥇', build: () => { const g = grp(); CM(g, 'igbar', (add, k) => { k.box(0.2, 0.05, 0.09, '#e0b040', 0, 0, 0); k.box(0.16, 0.025, 0.06, '#f0c860', 0, 0.05, 0); }, 0.25, 1); return g; } });
+def('item-cash', { ...ITEM, label: 'Maço de dinheiro', icon: '💵', build: () => { const g = grp(); CM(g, 'icash', (add, k) => { k.box(0.16, 0.03, 0.07, '#5d8a54', 0, 0, 0); k.box(0.16, 0.03, 0.07, '#6f9b62', 0.01, 0.03, 0.005, 0.1); k.box(0.02, 0.065, 0.072, '#d8d0b0', 0, 0, 0); }, 0.8); return g; } });
+def('item-bone', { ...ITEM, label: 'Osso', icon: '🦴', build: () => { const g = grp(); CM(g, 'ibone', (add, k) => { add(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6), '#e3dccb', 0, 0.014, 0, 0, 0, PI / 2); for (const x of [-0.15, 0.15]) for (const z of [-0.012, 0.012]) k.sph(0.022, '#e3dccb', x, 0.016, z); }, 0.7); return g; } });
+def('item-skull', { ...ITEM, label: 'Crânio', icon: '💀', build: () => { const g = grp(); CM(g, 'iskull', (add, k) => { k.sph(0.07, '#e8e0cc', 0, 0.075, 0, 1, 0.95, 1.1); k.box(0.06, 0.03, 0.05, '#e3dccb', 0, 0.0, 0.045); for (const s of [-1, 1]) k.sph(0.016, '#1a1612', s * 0.03, 0.085, 0.058); }, 0.7); return g; } });
+def('item-gem', { ...ITEM, label: 'Gema', icon: '💎', defaults: { color: '#bfe8ff' }, build: p => { const g = grp(); const c = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#bfe8ff'; M(g, geo('igemoct', () => new THREE.OctahedronGeometry(0.05, 0)), std(c, 0.12, 0.3), 0, 0.05, 0, 0, 0.4, 0); return g; } });
+def('item-ring', { ...ITEM, label: 'Anel', icon: '💍', build: () => { const g = grp(); CM(g, 'iring', (add, k) => { k.torus(0.022, 0.006, '#e0b040', 0, 0.022, 0, 0, 0); k.sph(0.011, '#d62839', 0, 0.047, 0); }, 0.25, 1); return g; } });
+def('item-amulet', { ...ITEM, label: 'Amuleto', icon: '📿', build: () => { const g = grp(); CM(g, 'iamulet', (add, k) => { k.torus(0.07, 0.004, '#c9a24a', 0, 0.004, 0, PI / 2); k.sph(0.025, '#2b8a6a', 0, 0.026, 0.075, 1, 0.5, 1); k.torus(0.03, 0.005, '#c9a24a', 0, 0.01, 0.075, PI / 2); }, 0.3, 0.9); return g; } });
+def('item-chalice', { ...ITEM, label: 'Cálice', icon: '🏆', build: () => { const g = grp(); CM(g, 'ichal', (add, k) => { k.lathe([[0, 0], [0.05, 0], [0.015, 0.03], [0.015, 0.08], [0.055, 0.11], [0.06, 0.17], [0.05, 0.17], [0.045, 0.12], [0, 0.11]], '#e0b040', 0, 0, 0, 14); }, 0.25, 1); return g; } });
+def('item-crown', { ...ITEM, label: 'Coroa', icon: '👑', build: () => { const g = grp(); CM(g, 'icrown', (add, k) => { k.torus(0.07, 0.012, '#e0b040', 0, 0.015, 0, PI / 2); for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; k.cone(0.015, 0.05, '#e0b040', Math.cos(a) * 0.07, 0.015, Math.sin(a) * 0.07, 6); } }, 0.25, 1); return g; } });
+def('item-book', { ...ITEM, label: 'Livro', icon: '📕', build: () => { const g = grp(); CM(g, 'ibook', (add, k) => { k.box(0.15, 0.04, 0.2, '#7a1f24', 0, 0, 0); k.box(0.14, 0.032, 0.19, '#efe6cf', 0.005, 0.004, 0.005); k.box(0.012, 0.042, 0.2, '#5a1519', -0.07, 0, 0); }, 0.85); return g; } });
+def('item-scroll', { ...ITEM, label: 'Pergaminho', icon: '📜', build: () => { const g = grp(); CM(g, 'iscroll', (add, k) => { add(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 8), '#e8dcc0', 0, 0.02, 0, 0, 0, PI / 2); for (const x of [-0.11, 0.11]) add(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 8), '#7a4a2a', x, 0.02, 0, 0, 0, PI / 2); }, 0.9); return g; } });
+def('item-potion', { ...ITEM, label: 'Frasco', icon: '🧪', defaults: { color: '#7a3fd0' }, build: p => { const g = grp(); const c = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#7a3fd0'; CM(g, 'ipot' + c, (add, k) => { k.lathe([[0, 0], [0.04, 0], [0.045, 0.06], [0.02, 0.09], [0.018, 0.13], [0, 0.13]], c, 0, 0, 0, 10); k.cyl(0.02, 0.02, 0.03, '#8a5a30', 0, 0.13, 0, 8); }, 0.2); return g; } });
+def('item-blade', { ...ITEM, label: 'Lâmina', icon: '🗡️', build: () => { const g = grp(); CM(g, 'iblade', (add, k) => { k.box(0.42, 0.012, 0.05, '#c9ced6', 0.27, 0.0, 0); k.box(0.02, 0.02, 0.15, '#b08d3c', 0.05, 0, 0); add(new THREE.CylinderGeometry(0.014, 0.014, 0.13, 8), '#3a2a1c', -0.02, 0.014, 0, 0, 0, PI / 2); k.sph(0.02, '#b08d3c', -0.09, 0.016, 0); }, 0.35, 0.8); return g; } });
+def('item-gun', { ...ITEM, label: 'Arma de fogo', icon: '🔫', build: () => { const g = grp(); CM(g, 'igun', (add, k) => { k.box(0.17, 0.03, 0.026, '#2c2c30', 0.02, 0.05, 0); k.box(0.07, 0.03, 0.022, '#222226', 0.14, 0.055, 0); k.box(0.035, 0.07, 0.026, '#3a2a1c', -0.04, 0, 0, 0, 0, 0.25); k.box(0.05, 0.012, 0.02, '#222226', 0.01, 0.04, 0); }, 0.4, 0.6); return g; } });
+def('item-planks', { ...ITEM, label: 'Tábuas de madeira', icon: '🪵', build: () => { const g = grp(); CM(g, 'iplanks', (add, k) => { for (let i = 0; i < 3; i++) k.box(0.55, 0.022, 0.1, ['#8a6038', '#7a5430', '#966a3e'][i], 0, i * 0.023, (i - 1) * 0.015, (i - 1) * 0.08); }, 0.85); return g; } });
 
 // ------------------------------------------------------------------ registro
 export const PACK2_IDS = Object.keys(DEFS);

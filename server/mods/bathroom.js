@@ -26,7 +26,7 @@
 import { needDef, needOn, needsCfg, tracked, registerNeed, levelOf } from '../../public/js/needs/registry.js';
 import {
   bathCfg, BATH_DEFAULT, BATH_NEEDS, isToilet, isWasher, insideWasher, bowlPoint, toiletFront, sexOf, itemSize, maskPower, dollMask,
-  isPlunger, stinkSources, stinkAt, conMod, resistFactor, attrPaths, packCells, KIND_SIZES,
+  isPlunger, stinkSources, stinkAt, conMod, resistFactor, attrPaths, packCells, KIND_SIZES, isSink, pipeOf,
 } from '../../public/js/bathroom/model.js';
 import { scanStructure, airSegments, AirGrid, levelOfY } from '../../public/js/temperature/space.js';
 import { registerEntityKind } from '../../public/js/shared/entities.js';
@@ -330,7 +330,8 @@ export function register(api) {
       m.gkey = gkey;
     }
     const G = m.grid;
-    const p = isToilet(toilet) ? toiletFront(toilet, 0.2) : (leakOf(room, sid, toilet)?.at || toilet.position);
+    // V8 (2.4d): vaso quebrado/pia: a água nasce na PONTA do cano que sobrou (não mais na frente do vaso)
+    const p = isToilet(toilet) && !toilet.wreck ? toiletFront(toilet, 0.2) : (leakOf(room, sid, toilet)?.at || (isToilet(toilet) || isSink(toilet) ? pipeOf(toilet).tip : toilet.position));
     const F = G.field(p[0], p[2], R);
     const cells = [];
     // chave = distância (mm) × 1e5 + índice da célula (ordena pela distância sem alocar objetos)
@@ -365,6 +366,13 @@ export function register(api) {
     for (const fn of leakers) { try { const r = fn(room, sid, e, now); if (r) return r; } catch { } }
     return null;
   }
+  // V8 (2.4d): pia quebrada vaza pelo cano que sobrou (mesmo mecanismo do hidrante), até fechar o registro ou consertar
+  leakers.push((room, sid, e) => {
+    if (!isSink(e) || !e.wreck || e.bath?.shut) return null;
+    const c = cfgOf(room);
+    if (!c.geyser) return null;
+    return { rate: c.floodRate * 0.7, max: c.floodMax, at: pipeOf(e).tip };
+  });
   function tickFloods(room, sid, sc, cfg, now) {
     const L = layerOf(room, sid, false);
     // vasos com água saindo (entupido + descarga) ou quebrados (jato)
@@ -903,7 +911,7 @@ export function register(api) {
     if (!isGM(client)) throw new Error('Apenas o mestre');
     const sc = sceneOf(room, msg.sceneId);
     const e = sc.entities[msg.id];
-    if (!e || !(isToilet(e) || isWasher(e))) throw new Error('Vaso/chuveiro não encontrado');
+    if (!e || !(isToilet(e) || isWasher(e) || isSink(e))) throw new Error('Vaso/chuveiro/pia não encontrado');
     const ch = {};
     if ('clog' in msg) { const c = r2(clampN(msg.clog, 0, 1, 0)); ch['bath.clog'] = c || null; if (c < 1) ch['bath.leak'] = null; }
     if ('shut' in msg) ch['bath.shut'] = msg.shut ? true : null;

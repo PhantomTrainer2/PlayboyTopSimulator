@@ -10,9 +10,10 @@
 // diretor, scripts...) nunca entra aqui: o servidor recusa para jogadores em qualquer caso.
 
 export const PLAYER_TOOLS = [
-  { id: 'measure', icon: '📏', label: 'Régua 3D (M)', group: 'Ferramentas', hint: 'Medir distâncias no mapa (os outros veem a régua)' },
-  { id: 'template', icon: '🔺', label: 'Áreas de efeito (X)', group: 'Ferramentas', hint: 'Desenhar esferas/cones/linhas — inclusive as de magias e cartões com área' },
-  { id: 'ping', icon: '📍', label: 'Ping no mapa (P, Alt+clique, menu)', group: 'Ferramentas', hint: 'Marcar um ponto para todos verem' },
+  { id: 'measure', icon: '📏', label: 'Régua 3D', group: 'Ferramentas', hint: 'Medir distâncias no mapa (os outros veem a régua)' },
+  { id: 'template', icon: '🔺', label: 'Áreas de efeito', group: 'Ferramentas', hint: 'Desenhar esferas/cones/linhas — inclusive as de magias e cartões com área' },
+  { id: 'ping', icon: '📍', label: 'Ping no mapa (Alt+clique, menu)', group: 'Ferramentas', hint: 'Marcar um ponto para todos verem' },
+  { id: 'mutilate', icon: '🪓', label: 'Decapitar/mutilar cadáveres (vale mesmo com o desmembramento de jogadores desligado)', group: 'Ferramentas', hint: 'V8: libera o item "Decapitar/Mutilar" do menu de um cadáver' },
   { id: 'library', icon: '🗂️', label: 'Aba Biblioteca', group: 'Abas', hint: 'Arquivos da mesa (imagens, modelos, áudio) e envio de arquivos' },
   { id: 'combat', icon: '⚔️', label: 'Aba Combate', group: 'Abas', hint: 'Lista de iniciativa (entrar no combate e rolar a própria iniciativa)' },
   { id: 'audio', icon: '🎵', label: 'Aba Áudio', group: 'Abas', hint: '"Tocando agora" e o mixer pessoal (quem controla a música é sempre o mestre)' },

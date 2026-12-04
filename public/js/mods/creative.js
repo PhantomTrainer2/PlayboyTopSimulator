@@ -235,12 +235,13 @@ class Creative {
     list.length = 0;
     for (const v of sc.views.values()) {
       if (!v.root?.visible || v._shadowOnly) continue;
+      if (!sc.layerAllows(v.e?.kind)) continue; // V8: camada de edição do mestre (zonas de áudio/efeito não atrapalham o clique fora da camada)
       const s = v.e && v.e.kind !== 'token' ? this.spheres.get(v.e.id) : null;
       if (s && ray.distanceSqToPoint(s.center) > s.r2) continue;
       const p = v.pickables;
       if (p) for (const o of p) if (o) list.push(o);
     }
-    const bm = sc.batcher?.meshes?.();
+    const bm = sc.layer !== 'audio' ? sc.batcher?.meshes?.() : null; // V8: na camada de Áudio só valem as zonas de áudio (como em scenes.pickables)
     if (bm) for (const m of bm) list.push(m);
     let res = null;
     for (const hit of rc.intersectObjects(list, true)) {
@@ -773,10 +774,10 @@ class Creative {
       h('b.cr-title', '🛠️ Criativo'),
       ...Object.values(this.modeBtns), this.snapBtn, this.settleBtn,
       h('span.cr-sep'),
-      btn('📑', 'Duplicar (Ctrl+D)', () => it.duplicateSelected()),
+      btn('📑', `Duplicar (${this.app.keys?.label('edit.duplicate') || 'Ctrl+D'})`, () => it.duplicateSelected()),
       btn('🗑', 'Apagar seleção (Del)', () => { const ids = it.selectedEntities().map(e => e.id); if (ids.length) { st.deleteEntities(ids).catch(err => this.app.toast(err.message, 'error')); it.clearSelection(); } }),
-      btn('↩️', 'Desfazer (Ctrl+Z)', () => st.undo().then(m => this._status(m ? '↩️ ' + m : 'Nada para desfazer.'))),
-      btn('↪️', 'Refazer (Ctrl+Y)', () => st.redo().then(m => this._status(m ? '↪️ ' + m : 'Nada para refazer.'))),
+      btn('↩️', `Desfazer (${this.app.keys?.label('undo') || 'Ctrl+Z'})`, () => st.undo().then(m => this._status(m ? '↩️ ' + m : 'Nada para desfazer.'))),
+      btn('↪️', `Refazer (${this.app.keys?.label('redo')?.split(' / ')[0] || 'Ctrl+Shift+Z'})`, () => st.redo().then(m => this._status(m ? '↪️ ' + m : 'Nada para refazer.'))),
       h('span.cr-sep'),
       btn('🧾', 'Abrir o Editor (campos da seleção)', () => this._openEditor(true)),
       btn('🗺️', 'Cena: grade, mapa, céu, clima, luz, natureza, vento, terreno, grama e o resto dos dados', () => this.openScene()),
@@ -861,6 +862,7 @@ class Creative {
   _emptyEditor() {
     const ents = Object.values(this.st.scene?.entities || {});
     const by = {};
+    const K = id => this.app.keys?.label(id) || '—'; // V8 (1.4): dicas de tecla pelo registro
     for (const e of ents) by[e.kind] = (by[e.kind] || 0) + 1;
     return h('div',
       h('div.hint', 'Clique em QUALQUER coisa do cenário para editar: objetos, paredes, pisos, telhados, árvores, arbustos, luzes, sons, zonas, água, tokens, veículos… Clique no chão para o terreno e a grama.'),
@@ -868,8 +870,8 @@ class Creative {
       h('div.cr-help',
         h('div', '🖱️ Arraste move · Alt+arraste: altura · Shift: sem grade'),
         h('div', '⇧ Shift+clique soma · Ctrl+clique: construção inteira · arraste no vazio: caixa'),
-        h('div', '⌨️ G/R/B gizmo · , . giram · [ ] tamanho · PgUp/PgDn altura'),
-        h('div', 'Del apaga · Ctrl+D duplica · Ctrl+C/X/V · Ctrl+Z/Y · H oculta · Esc/F4 sai')),
+        h('div', `⌨️ ${K('gizmo.move')}/${K('gizmo.rotate')}/${K('gizmo.scale')} gizmo · , . giram · [ ] tamanho · PgUp/PgDn altura`),
+        h('div', `Del apaga · ${K('edit.duplicate')} duplica · ${K('edit.copy')}/${K('edit.cut')}/${K('edit.paste')} · ${K('undo')}/${K('redo')} · ${K('edit.hide')} oculta · Esc/F4 sai`)),
       h('div.hint', 'Nesta cena: ' + Object.entries(by).map(([k, n]) => `${KIND_ICON[k] || ''} ${n} ${KIND_LABELS[k] || k}`).join(' · ')),
       this._layersSection(ents),
     );
@@ -899,9 +901,9 @@ class Creative {
     const g = ents[0].groupId && ents.every(e => e.groupId === ents[0].groupId) ? ents[0].groupId : null;
     const same = ents.length === 1 ? Object.values(st.scene?.entities || {}).filter(x => x.kind === ents[0].kind && (x.primitive || '') === (ents[0].primitive || '')).length : 0;
     return h('div.cr-row',
-      h('button', { title: 'Duplicar (Ctrl+D)', onclick: () => it.duplicateSelected() }, '📑 Duplicar'),
+      h('button', { title: `Duplicar (${this.app.keys?.label('edit.duplicate') || 'Ctrl+D'})`, onclick: () => it.duplicateSelected() }, '📑 Duplicar'),
       h('button.danger', { title: 'Apagar (Del) — Ctrl+Z desfaz', onclick: () => { st.deleteEntities(ids).catch(err => this.app.toast(err.message, 'error')); it.clearSelection(); } }, '🗑 Apagar'),
-      h('button', { title: 'Camada do mestre (H)', onclick: () => st.updateEntities(ids.map(id => ({ id, changes: { hidden: !allHidden } }))) }, allHidden ? '👁 Mostrar' : '🙈 Ocultar'),
+      h('button', { title: `Camada do mestre (${this.app.keys?.label('edit.hide') || '—'})`, onclick: () => st.updateEntities(ids.map(id => ({ id, changes: { hidden: !allHidden } }))) }, allHidden ? '👁 Mostrar' : '🙈 Ocultar'),
       h('button', { title: 'Travado não se move no modo criativo', onclick: () => st.updateEntities(ids.map(id => ({ id, changes: { locked: !allLocked } }))) }, allLocked ? '🔓 Destravar' : '🔒 Travar'),
       g ? h('button', { title: 'Seleciona todas as peças desta construção (paredes, pisos, telhado, portas, móveis, luzes)', onclick: () => this.selectGroup(g) }, '🏠 Construção') : null,
       same > 1 ? h('button', { title: 'Seleciona todos deste tipo na cena (edição em lote)', onclick: () => this.selectSame(ents[0]) }, `🔁 Iguais (${same})`) : null,

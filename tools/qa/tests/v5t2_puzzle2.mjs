@@ -108,7 +108,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const p = drop.r.pos;
     await mainEval(pp, `await __p.go(${p[0] + 0.9}, ${p[2]}, Math.PI); __p.follow(); await __p.sleep(800); return 1;`);
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.textContent;`);
-    await pp.keyboard.press('KeyE');
+    await pp.keyboard.press('KeyF');
     await pp.waitForTimeout(900);
     return hint.r;
   };
@@ -122,7 +122,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const px = ax ? cx + s * 1.0 : cx, pz = ax ? cz : cz + s * 1.0;
     await mainEval(pp, `await __p.go(${px}, ${pz}, ${Math.atan2(cz - pz, cx - px)}); __p.follow(); await __p.sleep(800); return 1;`);
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.textContent;`);
-    await pp.keyboard.press('KeyE');
+    await pp.keyboard.press('KeyF');
     await pp.waitForTimeout(1000);
     return hint.r;
   };

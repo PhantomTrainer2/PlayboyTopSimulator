@@ -25,8 +25,13 @@ const gen = (cat, id, name, icon, weight, price, extra = {}) => add(cat, id, { k
 // ---------------------------------------------------------------- ferramentas e utilidades (Livro do Jogador / preço real)
 gen('Ferramentas e utilidades', 'crowbar', 'Pé de cabra', '🪛', 2.5, [2, 80], { desc: 'Vantagem para forçar portas e baús.' });
 gen('Ferramentas e utilidades', 'hammer', 'Martelo', '🔨', 1.5, [1, 40]);
+// V8 (2.4c): tábuas de madeira — arraste sobre uma porta ou janela para barricar (consome 1 tábua; até 3 por lado)
+gen('Ferramentas e utilidades', 'planks', 'Tábuas de madeira', '🪵', 1.5, [0.2, 25], { desc: 'Arraste sobre uma porta ou janela para barricar (3 por lado, 15 PV cada). Consome a tábua.', data: { plank: true } });
 gen('Ferramentas e utilidades', 'thieves-tools', 'Ferramentas de ladrão (gazuas)', '🗝️', 0.5, [25, 150], { desc: 'Abrir fechaduras e desarmar armadilhas.' });
 gen('Ferramentas e utilidades', 'toolkit', 'Kit de ferramentas', '🧰', 3, [8, 300]);
+// V8 (2.4d): ferramentas de conserto — vaso/pia/hidrante quebrado só se conserta com uma delas (data.tool = 'repair') e um teste de perícia
+gen('Ferramentas e utilidades', 'toolbox-repair', 'Caixa de ferramentas', '🧰', 4, [8, 350], { desc: 'Conserta vasos, pias e hidrantes quebrados (precisa passar num teste de perícia).', data: { tool: 'repair' } });
+gen('Ferramentas e utilidades', 'wrench', 'Chave inglesa', '🔧', 1, [2, 60], { desc: 'Conserta vasos, pias e hidrantes quebrados (precisa passar num teste de perícia).', data: { tool: 'repair' } });
 gen('Ferramentas e utilidades', 'screwdriver', 'Chave de fenda', '🪛', 0.2, [null, 20]);
 gen('Ferramentas e utilidades', 'shovel', 'Pá', '⛏️', 2.5, [2, 60]);
 gen('Ferramentas e utilidades', 'pickaxe', 'Picareta', '⛏️', 4.5, [2, 90]);

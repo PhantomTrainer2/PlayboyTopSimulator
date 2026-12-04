@@ -17,8 +17,15 @@ export const PUZZLE_KINDS = {
   mirrors: { label: 'Espelhos e feixe de luz', icon: '🔦', desc: 'Gire os espelhos até o feixe de luz acertar o cristal' },
   keys: { label: 'Portas trancadas e chaves', icon: '🗝️', desc: 'Labirinto de salas: cada chave abre a porta da próxima' },
   traps: { label: 'Armadilha desarmável', icon: '💣', desc: 'Corredor com armadilhas: corte o fio certo do painel para desarmar' },
+  // V8 (D1, 5.1a): condição composta — sem peças; resolve quando os enigmas de `requires` estão resolvidos (E = todos, OU = qualquer um)
+  gate: { label: 'Condição composta (E / OU)', icon: '🔀', desc: 'Abre quando TODOS (E) ou QUALQUER (OU) dos enigmas ligados estiverem resolvidos', virtual: true },
 };
 export const PUZZLE_IDS = Object.keys(PUZZLE_KINDS);
+/** Tipos que o gerador sorteia (a condição composta não tem sala própria). */
+export const GENERATOR_IDS = PUZZLE_IDS.filter(k => !PUZZLE_KINDS[k].virtual);
+/** V8 (D1): dificuldades do gerador de masmorra de enigmas ('' = clássico, sem extras). */
+export const DIFFICULTIES = [['easy', 'Fácil — enigmas diretos, sem dano ao errar'], ['medium', 'Médio — pistas acumuladas, iscas'], ['hard', 'Difícil — iscas, tempo, enigma de volta à entrada, condição E']];
+export const GATE_MODES = [['and', 'E — todos resolvidos'], ['or', 'OU — qualquer um resolvido']];
 
 /** Símbolos gravados (alavancas, placas, runas): [id, nome, enigma]. */
 export const SYMBOLS = [
@@ -56,6 +63,7 @@ export function defaultHint(p, pieces = []) {
     case 'mirrors': return 'A luz da tocha eterna deve tocar o cristal. Gire os espelhos.';
     case 'traps': return `O mecanismo cala quando se corta o fio ${WIRE_HINTS[p.solution?.[0] ?? 0]}. Os outros acordam a armadilha.`;
     case 'keys': return 'Cada chave abre a porta seguinte. Procure bem — nos ossos, nos caixotes, nos cantos.';
+    case 'gate': return p.mode === 'or' ? 'Qualquer um dos mecanismos ligados basta.' : 'Todos os mecanismos ligados precisam estar ativos ao mesmo tempo.';
     default: return '';
   }
 }
@@ -106,8 +114,23 @@ export function sanitizeEdit(p, ch, counts = {}) {
   if (ch.onFail === 'reset' || ch.onFail === 'trap') out.onFail = ch.onFail;
   if (typeof ch.failDamage === 'string' && /^[0-9dD+\- ]{1,20}$/.test(ch.failDamage)) out.failDamage = ch.failDamage.replace(/\s+/g, '');
   if (typeof ch.locked === 'boolean') out.locked = ch.locked; // trava as peças depois de resolvido
+  // V8 (D1, 5.1a): encadeamento, condição E/OU, tempo e pistas acumuladas
+  if (ch.requires !== undefined) {
+    if (!Array.isArray(ch.requires)) throw new Error('Pré-requisitos inválidos');
+    const ids = [...new Set(ch.requires.map(String))];
+    if (ids.length > 8 || ids.some(i => !/^[\w-]{1,64}$/.test(i))) throw new Error('Pré-requisitos inválidos (até 8 enigmas)');
+    out.requires = ids;
+  }
+  if (p.kind === 'gate' && ch.mode !== undefined) { if (ch.mode === 'and' || ch.mode === 'or') out.mode = ch.mode; else throw new Error('Condição inválida (E / OU)'); }
+  if (ch.timerSec !== undefined) {
+    const t = Number(ch.timerSec);
+    if (!ch.timerSec && ch.timerSec !== 0) out.timerSec = 0;
+    else if (Number.isInteger(t) && (t === 0 || (t >= 5 && t <= 3600))) out.timerSec = t;
+    else throw new Error('Tempo inválido (0 = sem tempo, ou 5 a 3600 s)');
+  }
+  if (Array.isArray(ch.fragments)) out.fragments = ch.fragments.slice(0, 6).map(x => String(x ?? '').slice(0, 300));
   const n = counts.main || 0;
-  if (Array.isArray(ch.solution)) {
+  if (Array.isArray(ch.solution) && p.kind !== 'gate') {
     const s = ch.solution.map(Number);
     if (p.kind === 'levers' && (ch.mode ?? p.mode) === 'pattern') { if (s.length === n && s.every(v => v === 0 || v === 1) && s.some(v => v)) out.solution = s; else throw new Error('Combinação inválida'); }
     else if (p.kind === 'levers' || p.kind === 'plates') { if (s.length >= 1 && s.length <= 12 && s.every(v => isInt(v, 0, n - 1))) out.solution = s; else throw new Error('Sequência inválida'); }

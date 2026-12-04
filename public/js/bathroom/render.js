@@ -6,7 +6,7 @@
 //     subindo) → 1 THREE.Points com cor por partícula; nada de luzes; sem alocação por quadro.
 // Dados: entidade 'filth' da cena (list/floods), prop.bath (vaso/chuveiro), token.bath.act (ação em andamento).
 import * as THREE from 'three';
-import { floodCells, isToilet, isWasher, isTub, bowlPoint, showerHead, propPoint, insideWasher, bathCfg, stinkSources } from './model.js';
+import { floodCells, isToilet, isWasher, isTub, bowlPoint, showerHead, propPoint, insideWasher, bathCfg, stinkSources, isSink, pipeOf } from './model.js';
 
 const MAX_PUD = 240, MAX_PILE = 160, MAX_P = 1800;
 const COL = {
@@ -185,13 +185,13 @@ export function installBathRender(app) {
 
   // ---------------------------------------------------------------- dados da cena → instâncias
   let layer = null;       // entidade 'filth' da cena vista
-  let toilets = [], washers = [];
+  let toilets = [], washers = [], sinks = []; // V8 (2.4d): pias quebradas também jorram
   let dirty = true, dryT = 0;
   const scan = () => {
-    layer = null; toilets = []; washers = [];
+    layer = null; toilets = []; washers = []; sinks = [];
     for (const e of Object.values(st.scene?.entities || {})) {
       if (e.kind === 'filth') layer = e;
-      else if (e.kind === 'prop') { if (isToilet(e)) toilets.push(e); else if (isWasher(e)) washers.push(e); }
+      else if (e.kind === 'prop') { if (isToilet(e)) toilets.push(e); else if (isWasher(e)) washers.push(e); else if (isSink(e)) sinks.push(e); }
     }
     dirty = true;
     syncFloods();
@@ -316,6 +316,7 @@ export function installBathRender(app) {
       if (e.wreck && !e.bath?.shut && c.geyser) geysers.add(e);
       if (Number(e.bath?.leak) > now) leaking.add(e);
     }
+    for (const e of sinks) if (e.wreck && !e.bath?.shut && c.geyser) geysers.add(e);
   }
   const camPos = new THREE.Vector3();
   const near = (x, y, z, d = 30) => (camPos.x - x) ** 2 + (camPos.y - y) ** 2 + (camPos.z - z) ** 2 < d * d;
@@ -390,14 +391,20 @@ export function installBathRender(app) {
         emit(hd[0] + Math.cos(a) * r, hd[1] - 0.02, hd[2] + Math.sin(a) * r, Math.cos(a) * sp, tub ? -0.2 : rnd(-1.6, -0.8), Math.sin(a) * sp, w.position[1] + (tub ? 0.12 : 0.07), COL.water, tub ? 1.0 : 0.95, 1.6);
       }
     }
-    // vaso quebrado: jato para cima
+    // vaso/pia quebrado: o jato sai da PONTA do toco de cano (V8 2.4d: pipeOf = a mesma definição da malha do cano e da inundação)
     for (const e of geysers) {
-      const p = propPoint(e, 0, 0.32, 0);
+      const pp = pipeOf(e), p = pp.tip;
       if (!near(p[0], p[1], p[2], 40)) continue;
-      const n = Math.round(step * 220);
+      const n = Math.round(step * (pp.kind === 'floor' ? 220 : 170));
       for (let i = 0; i < n; i++) {
-        const a = Math.random() * 6.283, sp = rnd(0.1, 0.9);
-        emit(p[0] + rnd(-0.05, 0.05), p[1], p[2] + rnd(-0.05, 0.05), Math.cos(a) * sp, rnd(5.5, 7.8), Math.sin(a) * sp, e.position[1] + 0.02, COL.water, rnd(1, 1.8), 2.2);
+        if (pp.kind === 'floor') {
+          const a = Math.random() * 6.283, sp = rnd(0.1, 0.9);
+          emit(p[0] + rnd(-0.02, 0.02), p[1], p[2] + rnd(-0.02, 0.02), Math.cos(a) * sp, rnd(5.5, 7.8), Math.sin(a) * sp, e.position[1] + 0.02, COL.water, rnd(1, 1.8), 2.2);
+        } else {
+          // cano de parede: o jato sai para fora e cai em arco
+          const v = rnd(2.6, 4.2);
+          emit(p[0] + rnd(-0.01, 0.01), p[1] + rnd(-0.01, 0.01), p[2] + rnd(-0.01, 0.01), pp.dir[0] * v + rnd(-0.35, 0.35), pp.dir[1] * v + rnd(0.6, 1.6), pp.dir[2] * v + rnd(-0.35, 0.35), e.position[1] + 0.02, COL.water, rnd(0.9, 1.5), 1.9);
+        }
       }
     }
     // vaso transbordando

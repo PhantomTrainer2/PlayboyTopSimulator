@@ -3,7 +3,7 @@
 //   - ficha: o componente "items" (tabela de inventário) ganha a linha "🎒 mesmo inventário da mochila · 💰 total";
 //   - janela da mochila (I): aviso de que é o mesmo inventário da ficha + dinheiro total;
 //   - menu do token: 💰 Dar / 💸 Tirar dinheiro (mestre) e 💸 Dar dinheiro a alguém perto (jogador).
-import { h, prompt } from '../ui/dom.js';
+import { h, prompt, modal } from '../ui/dom.js';
 import { getComponent, registerComponent } from '../ui/sheetComponents.js';
 import { parseValue, formatValue, moneyTotal, currencyFor, CURRENCIES } from '../items/values.js';
 
@@ -94,4 +94,24 @@ export function install(app) {
   menu.menuGroup = 'Itens';
   app.contextMenuProviders.push(menu);
   app.invLink = { give, pay, linked };
+
+  // ---------------------------------------------------------------- V8 (1.3d): dar item a outro jogador = oferta com aceite
+  // O servidor transforma o "mover item para a mochila de OUTRO jogador" numa oferta; o dono do token recebe este diálogo.
+  const origMove = inv.move;
+  if (origMove) inv.move = (...a) => origMove(...a).then(r => { if (r?.pending) app.toast('🎁 Oferta enviada — o item só muda de mãos se o outro jogador aceitar.', 'info', 4500); return r; });
+  const offerBoxes = new Map(); // id da oferta → fecha o diálogo
+  app.socket.on('inv.offer', m => {
+    const o = m.offer;
+    if (!o || offerBoxes.has(o.id)) return;
+    let closed = false;
+    const answer = ok => app.socket.request('inv.accept', { offerId: o.id, accept: !!ok }).then(r => { if (ok && r?.accepted) { app.toast(`🎁 Você recebeu ${o.name}.`, 'ok'); app.audio?.playOneShot('pickup', { volume: 0.5 }); } }).catch(toastErr);
+    offerBoxes.set(o.id, () => { closed = true; });
+    modal({ title: '🎁 Oferta de item', content: h('p', `${o.fromName} quer dar ${o.qty > 1 ? o.qty + '× ' : ''}${o.icon || ''} ${o.name} para ${o.toName}. Aceitar?`), buttons: [{ label: 'Recusar', value: false }, { label: 'Aceitar', value: true, primary: true }] })
+      .then(ok => { offerBoxes.delete(o.id); if (!closed) return answer(ok); }).catch(() => { });
+  });
+  app.socket.on('inv.offerClosed', m => offerBoxes.get(m.id)?.()); // outro dono já respondeu: este diálogo não envia mais nada
+  app.socket.on('inv.offerResult', m => {
+    if (m.accepted) app.toast(`🎁 ${m.toName} aceitou ${m.name}.`, 'ok');
+    else app.toast(`🎁 ${m.note || `${m.toName} recusou ${m.name}.`}`, 'info', 5000);
+  });
 }

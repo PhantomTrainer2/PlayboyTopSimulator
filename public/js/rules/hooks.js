@@ -150,7 +150,8 @@ export function installHooks(app) {
     actor: (app, ctx) => actingToken(app, { near: entityPos(app, ctx.entity) }),
     onFail: (app, ctx, actor) => `🙉 ${actor.name || 'Você'} fez barulho demais e não conseguiu se esconder a tempo.` });
   // B — agarrar outro token: disputa contra Atletismo/Acrobacia do alvo
-  intercept({ match: /^Agarrar/i, action: 'grab', key: 'grapple', tag: true, label: 'Agarrar',
+  // V8 (2.2b): carregar/arrastar CADÁVER nunca pede teste (o `when` deixa o item de menu passar direto)
+  intercept({ match: /^Agarrar/i, action: 'grab', key: 'grapple', tag: true, label: 'Agarrar', when: (app, ctx) => !app.scenes.isDead?.(ctx?.entity),
     actor: (app, ctx) => actingToken(app, { exclude: ctx.entity?.id, near: entityPos(app, ctx.entity) }),
     dc: (app, ctx) => Math.max(opposed(ctx.entity?.id, 'athletics') ?? 0, opposed(ctx.entity?.id, 'acrobatics') ?? 0) || undefined,
     onFail: (app, ctx) => `🤼 ${ctx.entity?.name || 'O alvo'} escapou do agarrão.` });
@@ -176,7 +177,7 @@ export function installHooks(app) {
     const A = app.actions;
     if (!A) return;
     wrapApi(app, A, 'hide', (id) => ({ tokenId: id, action: 'hide', key: 'stealth', failText: '🙉 Não conseguiu se esconder a tempo.' }));
-    wrapApi(app, A, 'grab', (a, t) => ({ tokenId: a, action: 'grab', key: 'grapple', dc: Math.max(opposed(t, 'athletics') ?? 0, opposed(t, 'acrobatics') ?? 0) || undefined, failText: '🤼 O alvo escapou do agarrão.' }));
+    wrapApi(app, A, 'grab', (a, t) => app.scenes.isDead?.(app.store.entity(t)) ? null : ({ tokenId: a, action: 'grab', key: 'grapple', dc: Math.max(opposed(t, 'athletics') ?? 0, opposed(t, 'acrobatics') ?? 0) || undefined, failText: '🤼 O alvo escapou do agarrão.' }));
     wrapApi(app, A, 'breakFree', id => { const c = carrierOf(app, id); return { tokenId: id, action: 'breakfree', key: 'athletics', dc: c ? opposed(c.id, 'grapple') ?? undefined : undefined, failText: '😣 Não conseguiu se soltar.' }; });
     wrapApi(app, A, 'throwHeld', (id, point) => ({ tokenId: id, action: 'throw', key: 'throw',
       replace: (r, orig, args) => { app.toast('🎯 Errou a mira!', 'info'); return orig.call(A, id, point ? deviate(point) : null); } }));

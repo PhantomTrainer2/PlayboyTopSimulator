@@ -381,11 +381,41 @@ def('puzzle-plaque', {
 });
 function plane(w, h) { return geo(`pplane${w},${h}`, () => new THREE.PlaneGeometry(w, h)); }
 
+// ======================== V8 (D1, 5.1b) ALÇAPÃO do construtor de puzzles: duas folhas de madeira com argola de ferro; abre pelo
+// estado gravado pelo servidor (interact.state 'open'); sob as folhas fica um poço escuro. Quem pisa aberto cai (servidor).
+def('puzzle-trapdoor', {
+  label: 'Alçapão', category: 'Enigmas', icon: '🕳️', collider: 'none', surface: 'wood',
+  defaults: { w: 1.6, d: 1.6 },
+  build: (p, ctx) => {
+    const w = Number(p.w) || 1.6, d = Number(p.d) || 1.6, g = grp();
+    SM(g, `ptd-frame${w},${d}`, (add, k) => { for (const [bw, bd, x, z] of [[w + 0.3, 0.16, 0, -d / 2 - 0.07], [w + 0.3, 0.16, 0, d / 2 + 0.07], [0.16, d, -w / 2 - 0.07, 0], [0.16, d, w / 2 + 0.07, 0]]) k.box(bw, 0.06, bd, STONE[3], x, 0.015, z); });
+    M(g, geo(`ptd-pit${w},${d}`, () => new THREE.PlaneGeometry(w, d).rotateX(-PI / 2)), mat('ptd-pitm', () => new THREE.MeshBasicMaterial({ color: '#020304' })), 0, 0.015, 0);
+    const leaves = [-1, 1].map(s => {
+      const pv = part(grp());
+      pv.position.set(s * w / 2, 0.05, 0);
+      SM(pv, `ptd-leaf${w},${d}`, (add, k) => { k.box(w / 2 - 0.02, 0.06, d - 0.04, '#6b4a2e', -s * w / 4, 0, 0); for (let i = 0; i < 4; i++) k.box(0.05, 0.065, d - 0.02, '#4a3320', -s * (w / 4 + (i - 1.5) * w / 8), 0.003, 0); }, 'wood');
+      CMv(pv, `ptd-ring`, (add, k) => { k.box(0.05, 0.03, 0.05, '#2c2e31', -s * 0.18, 0.05, 0); k.box(0.12, 0.02, 0.02, '#2c2e31', -s * 0.18, 0.07, 0); }, 0.5, 0.7);
+      g.add(pv);
+      return { pv, s };
+    });
+    g.userData.animated = true;
+    let a = null;
+    const tick = dt => {
+      const e = liveEntity(ctx);
+      const t = e?.interact?.state === 'open' ? 1.75 : 0;
+      a = a === null ? t : ease(a, t, dt, 7);
+      for (const { pv, s } of leaves) pv.rotation.z = -s * a;
+    };
+    return { object: g, tick };
+  },
+});
+
 for (const [id, d] of Object.entries(DEFS)) registerPrimitive('pack:' + id, d);
 registerFootprints({
   'puzzle-lever': [0.7, 0.5, 0, 'Alavanca de enigma'], 'pressure-plate': [1.3, 1.3, 0, 'Placa de pressão', 'none'], 'puzzle-statue': [1.4, 1.4, 1, 'Estátua giratória'],
   'rune-stone': [0.6, 0.6, 0, 'Pedra de runa'], 'puzzle-scale': [2.0, 0.8, 0, 'Balança de pratos'], 'puzzle-weight': [0.3, 0.3, 0, 'Peso de ferro', 'none'],
   'weight-plinth': [0.46, 0.46, 0, 'Pedestal de peso'], 'light-mirror': [0.8, 0.8, 0, 'Espelho giratório'], 'beam-source': [0.7, 0.7, 0, 'Fonte do feixe de luz'],
   'beam-receiver': [0.7, 0.7, 0, 'Cristal receptor'], 'trap-panel': [0.7, 0.6, 0, 'Painel da armadilha'], 'puzzle-plaque': [0.9, 0.5, 0, 'Placa com inscrição'],
+  'puzzle-trapdoor': [1.9, 1.9, 0, 'Alçapão', 'none'],
 });
 export const PUZZLE_ASSET_IDS = Object.keys(DEFS);

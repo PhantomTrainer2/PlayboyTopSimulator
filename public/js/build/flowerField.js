@@ -1,14 +1,18 @@
 // V7 W3: campo de flores criado pelo MESTRE (menu de contexto do chão). Primitiva 'flowerfield' (prop).
 // params: { shape: 'rect' | 'round' | 'oval', w, d, density (flores por m²), palette, seed }.
 //  - rect: retângulo w × d; round: círculo de diâmetro w (d ignorado); oval: elipse w × d.
-//  - Uma malha só (cor por vértice) com vcol(0.9, 0): o mesmo material das manchas de flor do terreno
-//    (0 programas de shader novos, 1 desenho por campo). Sem colisor e sem sombra (definido na entidade).
+//  - V8 (V1): as flores são as dos 5 arquétipos (cálice, espiga, buquê, japonesas, miúdas) por zonas cromáticas (faixas/tapetes
+//    por espécie que se fundem; a paleta escolhe as espécies) — nunca cor aleatória por flor. Com TERRENO na cena o campo é
+//    registrado no anel de flora (FIELD_REG: sem malha própria, entra nos ~13 desenhos da flora, com vento e fade por distância);
+//    sem terreno vira UMA malha (cor por vértice, vcol(0.9, 0)) como antes, com teto de FF_BAKE flores.
 //  - Teto fixo de FF_MAX flores por campo, independente da área (acima do teto a densidade é reduzida).
 import * as THREE from 'three';
 import { registerPrimitive } from '../engine/primitives.js';
 import { vcol, rng, grp } from './kit3d.js';
+import { FIELD_REG, SPECIES, FIELD_PALETTES, bakeFlower, speciesColor, fbm2 } from './floraArchetypes.js';
 
 export const FF_MAX = 4000;
+const FF_BAKE = 1600; // sem terreno: cada flor tem ~60 vértices (antes 24) → teto menor para a malha assada
 export const FF_SHAPES = [['rect', 'Retângulo'], ['round', 'Redondo (círculo)'], ['oval', 'Oval (elipse)']];
 export const FF_PALETTES = {
   mix: ['#ff5fa2', '#ffffff', '#ffe000', '#8f5cff', '#ff2a1a', '#3f5bff'],
@@ -60,6 +64,9 @@ export function flushPendingFlowerFields() {
   for (const mesh of pendingFields) {
     const ud = mesh.userData.ff;
     if (!ud || Date.now() - ud.t0 > PENDING_MAX_MS) { pendingFields.delete(mesh); continue; }
+    if (FIELD_REG.active() && ud.desc) { // o terreno apareceu: o anel de flora passa a gerar este campo (a malha assada some)
+      FIELD_REG.add(ud.desc.id, ud.desc); mesh.visible = false; ud.registered = ud.desc.id; pendingFields.delete(mesh); redone++; continue;
+    }
     const probe = heightSource(ud.origin[0], ud.origin[2]);
     if (!Number.isFinite(probe)) continue; // o terreno ainda não está no ponto: tenta de novo no próximo passo
     const geo = buildFlowerFieldGeometry(ud.params, ud.origin, ud.yaw);
@@ -72,42 +79,36 @@ export function flushPendingFlowerFields() {
   return redone;
 }
 
-/** Geometria do campo: caule + cabeça (losango cruzado) por flor, cor por vértice, dois sentidos (como terrain.js).
+/** Geometria do campo (sem terreno): flores dos arquétipos em zonas cromáticas, cor por vértice, índices nos dois sentidos.
  *  origin = posição da entidade (mundo): cada flor é amostrada no relevo e a base fica na altura do chão dela. */
 export function buildFlowerFieldGeometry(p, origin, yaw = 0) {
   const shape = p.shape === 'round' || p.shape === 'oval' ? p.shape : 'rect';
   const w = clamp(p.w, 1, 60, 8), d = clamp(p.d, 1, 60, 8);
-  const n = ffCount({ ...p, shape, w, d });
-  const cols = (FF_PALETTES[p.palette] || FF_PALETTES.mix).map(h => new THREE.Color(h));
-  const STEM = new THREE.Color('#3d6b2a');
-  const pos = [], col = [], nor = [];
-  const emit = (x, y, z, c) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); nor.push(0, 1, 0); };
-  const tri = (a, b, c) => { emit(...a); emit(...b); emit(...c); emit(...a); emit(...c); emit(...b); };
-  const quad = (a, b, c, e) => { tri(a, b, c); tri(a, c, e); };
-  const V = (x, y, z, c) => [x, y, z, c];
-  const r = rng((p.seed | 0) || 1);
+  const n = Math.min(FF_BAKE, ffCount({ ...p, shape, w, d }));
+  const pal = FIELD_PALETTES[p.palette] || FIELD_PALETTES.mix;
+  const out = { pos: [], col: [], nor: [], idx: [] };
+  const r = rng((p.seed | 0) || 1), seed = (p.seed | 0) || 1;
   const ox = origin?.[0] ?? origin?.x ?? 0, oy = origin?.[1] ?? origin?.y ?? 0, oz = origin?.[2] ?? origin?.z ?? 0;
   // o grupo gira em Y pela rotação da entidade: o ponto local vai para o mundo por essa rotação antes de amostrar o relevo
   const cy = Math.cos(yaw || 0), sy = Math.sin(yaw || 0);
   let reliefMissing = false;
   for (let k = 0; k < n; k++) {
     const [x, z] = samplePoint(shape, w, d, r);
-    // altura do chão desta flor (local ao grupo): terreno no ponto − origem da entidade; sem terreno, plano (0)
     const wx = cy * x + sy * z, wz = -sy * x + cy * z;
     const gy = heightSource ? heightSource(ox + wx, oz + wz) : null;
     if (!Number.isFinite(gy)) reliefMissing = true;
     const y0 = Number.isFinite(gy) ? gy - oy : 0;
-    const hgt = 0.26 + r() * 0.16, yaw = r() * Math.PI, fc = cols[(r() * cols.length) | 0];
-    const hx = Math.cos(yaw) * 0.012, hz = Math.sin(yaw) * 0.012;
-    quad(V(x - hx, y0, z - hz, STEM), V(x + hx, y0, z + hz, STEM), V(x + hx, y0 + hgt, z + hz, STEM), V(x - hx, y0 + hgt, z - hz, STEM));
-    const hy = y0 + hgt + 0.02, hr = 0.05 + r() * 0.02, ex = Math.cos(yaw + Math.PI / 2) * hr, ez = Math.sin(yaw + Math.PI / 2) * hr;
-    quad(V(x - hr, hy, z, fc), V(x, hy, z - hr, fc), V(x + hr, hy, z, fc), V(x, hy, z + hr, fc));
-    quad(V(x - ex, hy - hr * 0.7, z - ez, fc), V(x + ex, hy - hr * 0.7, z + ez, fc), V(x + ex, hy + hr * 0.7, z + ez, fc), V(x - ex, hy + hr * 0.7, z - ez, fc));
+    // zona cromática: faixas/tapetes por espécie (ruído no mundo local do campo), fusão nas bordas por sorteio curto
+    const zn = Math.max(0, Math.min(0.999, (fbm2(x * 0.22 + seed * 3.1, z * 0.22, 5) - 0.22) / 0.56 + (r() - 0.5) * 0.1));
+    const sp = SPECIES[pal[Math.max(0, Math.min(pal.length - 1, Math.floor(zn * pal.length)))]];
+    const c = speciesColor(sp, (r() * sp.colors.length) | 0), j = 0.94 + r() * 0.12;
+    bakeFlower(out, sp, [c[0] * j, c[1] * j, c[2] * j], x, y0, z, r() * Math.PI * 2, (sp.h[0] + r() * (sp.h[1] - sp.h[0])) * (0.9 + r() * 0.25));
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(out.col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(out.nor, 3));
+  g.setIndex(out.pos.length / 3 < 65535 ? new THREE.BufferAttribute(new Uint16Array(out.idx), 1) : new THREE.BufferAttribute(new Uint32Array(out.idx), 1));
   g.computeBoundingSphere();
   g.userData.reliefMissing = reliefMissing;
   return g;
@@ -118,13 +119,17 @@ registerPrimitive('flowerfield', {
   defaults: { shape: 'rect', w: 8, d: 8, density: 3, palette: 'mix', seed: 1 },
   build: (p, ctx) => {
     const g = grp();
-    const origin = ctx?.entity?.position, yaw = ctx?.entity?.rotation?.[1] || 0;
+    const e = ctx?.entity, origin = e?.position, yaw = e?.rotation?.[1] || 0;
+    const w = clamp(p.w, 1, 60, 8), d = clamp(p.d, 1, 60, 8);
+    const desc = origin && e?.id ? { id: e.id, shape: p.shape === 'round' || p.shape === 'oval' ? p.shape : 'rect', w, d, density: clamp(p.density, 0.5, 20, 3), palette: p.palette || 'mix', seed: (p.seed | 0) || 1, x: origin[0] ?? origin.x ?? 0, z: origin[2] ?? origin.z ?? 0, yaw } : null;
+    // com terreno (anel de flora): o campo é gerado pelo anel — sem malha própria
+    if (desc && FIELD_REG.active()) { FIELD_REG.add(desc.id, desc); return { object: g, dispose: () => FIELD_REG.remove(desc.id) }; }
     const geo = buildFlowerFieldGeometry(p, origin, yaw);
     const mesh = new THREE.Mesh(geo, vcol(0.9, 0)); // material compartilhado (cache de kit3d)
     mesh.name = 'flowerField'; mesh.castShadow = false; mesh.receiveShadow = true; mesh.userData.noAO = true;
-    // sem o relevo (terreno ainda não montado): guarda os dados para refazer a geometria quando ele aparecer
-    if (geo.userData.reliefMissing && origin) { mesh.userData.ff = { params: { ...p }, origin: [origin[0] ?? origin.x ?? 0, origin[1] ?? origin.y ?? 0, origin[2] ?? origin.z ?? 0], yaw, t0: Date.now() }; pendingFields.add(mesh); }
+    // sem o relevo (terreno ainda não montado): guarda os dados para refazer a geometria (ou passar ao anel) quando ele aparecer
+    if (origin) { mesh.userData.ff = { params: { ...p }, origin: [origin[0] ?? origin.x ?? 0, origin[1] ?? origin.y ?? 0, origin[2] ?? origin.z ?? 0], yaw, t0: Date.now(), desc }; if (geo.userData.reliefMissing || desc) pendingFields.add(mesh); }
     g.add(mesh);
-    return g;
+    return { object: g, dispose: () => { pendingFields.delete(mesh); if (mesh.userData.ff?.registered) FIELD_REG.remove(mesh.userData.ff.registered); } };
   },
 });

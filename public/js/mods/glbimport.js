@@ -85,7 +85,7 @@ export function install(app) {
       return [{ icon: '📦', label: 'Trocar por modelo 3D', action: () => openLibrary(app, { tokenId: entity.id }) }];
     }
     if (!point || Array.isArray(app.characters?.creatorExtensions)) return [];
-    if (!st.isGM && (st.state.settings?.allowPlayerTokens === false || !st.myActor?.())) return [];
+    if (!st.isGM) return []; // V8 (1.3a): só o mestre cria personagem novo (o servidor também recusa)
     return [{ icon: '📦', label: 'Novo personagem com modelo 3D aqui', action: () => openLibrary(app, { position: point.toArray() }) }];
   });
 }

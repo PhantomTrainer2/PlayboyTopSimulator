@@ -287,7 +287,7 @@ function genFeudalV6(o, R) {
     // folhas de momiji e ginkgo só no outono; no inverno nada cai (neve no clima).
     const PETALS = [{ k: 'petal', c: ['#f8c3d6', '#f4a6c2', '#ffd6e4'] }, { k: 'petal', c: ['#ffffff', '#fdeef4', '#fbd9e6'] }];
     const fall = o.winter ? null : { rate: 2, items: o.season === 'autumn' ? [...PETALS.slice(0, 1), { k: 'leaf', c: ['#c8432a', '#e0782c'] }, { k: 'leaf', c: ['#e8c23a', '#f2d45a'] }] : PETALS };
-    ents[0].grass = { ...ents[0].grass, flowerPatches: patches, ...(fall ? { fall } : {}) };
+    ents[0].grass = { ...ents[0].grass, flowerPatches: patches, biome: 'japan', ...(fall ? { fall } : {}) }; // V8 (V1): bioma do anel de flora (susuki, higanbana, nanohana, íris, lótus)
   }
   // ---- santuário: honden, pagode, jardim zen, torii com lanternas, monge, miko e fiéis
   const shrine = jpHouse(o, { origin: [0, shrineZ], rotation: 0, seed: `${o.seed}-santuario`, W: 7.5, D: 6, kind: 'shrine' });

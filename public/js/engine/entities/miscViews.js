@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createThreeLight, configureLight, animateLight } from './lightUtil.js';
 import { WaterSurface, waterShape, shoreOf, waterFlow, waterInfo, waterTime, bedLook } from '../water.js';
-import { WaterBasin, WB_STATE, holeOn } from '../../water/basin.js';
+import { WaterBasin, WB_STATE, holeOn, isCarved } from '../../water/basin.js';
 import { WaterBody } from '../../water/body.js';
 
 const iconCache = new Map();
@@ -347,7 +347,7 @@ export class WaterView extends BaseView {
       path: e.path || null, riverWidth: e.width ?? 4,
       island: e.island || null, islandCenter: [e.position[0], e.position[2]], islandRot: e.rotation?.[1] || 0,
       look: bedLook(e), round: !!e.round && shape === 'rect', coast: e.coast ?? 0.45,
-      seeThrough: holeOn(e), // V5 (S): chão recortado — a bacia real aparece pela água
+      seeThrough: holeOn(e) || isCarved(e), // V5 (S): chão recortado — a bacia real aparece pela água (V8 C3: ou o terreno escavado)
     };
   }
   update(e) {

@@ -25,7 +25,7 @@ function flowerFieldDialog(app, point) {
   const info = h('div.hint', { style: { marginTop: '6px', fontSize: '12px', opacity: 0.8 } });
   const refresh = () => {
     const n = ffCount({ shape: shape.value, w: +w.value, d: +d.value, density: +dens.value });
-    info.textContent = `Cerca de ${n} flores (teto 4000 por campo). Redondo usa só a largura como diâmetro.`;
+    info.textContent = `Cerca de ${n} flores (teto 4000 por campo). V8: as espécies da paleta formam faixas de cor que se fundem, com vento e fade por distância. Redondo usa só a largura como diâmetro.`;
   };
   for (const el of [shape, w, d, dens, pal]) el.addEventListener('input', refresh);
   refresh();

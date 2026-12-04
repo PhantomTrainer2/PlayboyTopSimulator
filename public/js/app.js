@@ -17,6 +17,7 @@ import { RTCMesh } from './net/rtc.js';
 import { VoiceRelay } from './net/voiceRelay.js';
 import { ScriptHost } from './scripting/sandbox.js';
 import { rollFormula as evalRoll } from './shared/formula.js';
+import { rangeGate as _rangeGate, rangeOfLine } from './engine/combatRules.js'; // V8 (2.1a)
 import { countCrossings } from './shared/geometry.js';
 import { SegGrid } from './shared/segGrid.js';
 import { createEntity, cellMeters } from './shared/entities.js';
@@ -41,6 +42,7 @@ import { renderDirectorPanel, Director } from './ui/panels/directorPanel.js';
 import { renderSettingsPanel } from './ui/panels/settingsPanel.js';
 import { renderTokensPanel } from './ui/panels/tokensPanel.js';
 import { openLightingPopover } from './ui/panels/lightingPanel.js';
+import { openSkyPopover } from './ui/panels/skyPanel.js'; // V8 (S): painel "Céu" de 1 clique
 import { ownersDialog } from './ui/owners.js';
 import { openChest } from './ui/chest.js';
 import { WALL_MATERIALS } from './engine/entities/structureViews.js';
@@ -50,6 +52,7 @@ import { getPrimitive } from './engine/primitives.js';
 import { pushLinkDialog, onPushed } from './ui/pushLink.js';
 import { TRAP_PRESETS } from './shared/traps.js';
 import { KeyBindings, registerDefaultKeys } from './engine/keys.js';
+import { Emitter } from './core/events.js';
 import { PLAYER_TOOLS, playerCan, panelPermId, toolPermId } from './shared/playerTools.js';
 
 const SETTINGS_KEY = 'vtt:settings';
@@ -80,6 +83,7 @@ export class App {
     this.actorCreatedHooks = [];            // fn(actorId, { fromDialog }) — depois de criar uma ficha pela interface (ex.: escolher classe)
     this.keys = new KeyBindings();          // atalhos configuráveis (app.keys.register/on/isDown)
     registerDefaultKeys(this.keys);
+    this.events = new Emitter();            // V8 (1.4): eventos de jogo entre módulos ('animal.attack', 'move.flip' — a Fase 2 implementa os efeitos)
   }
 
   // ======================================================================= inicialização
@@ -118,15 +122,19 @@ export class App {
 
     // V7: oclusão do som pela grade de segmentos (só os perto da linha; antes, todos os da cena por som)
     const sndGrids = new WeakMap();
-    this.audio.setOcclusionFn((a, b) => {
+    // V8 (1.5c): oclusão fracionária (porta/janela abertas vazam parte do som; portas abertas ficam em scenes.soundPortals)
+    this.audio.setOcclusionFn((a, b, info) => {
       const segs = this.scenes.segments;
       let g = sndGrids.get(segs);
       if (!g) sndGrids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.sound }));
-      return g.countCrossings(a[0], a[2], b[0], b[2], null);
+      return this.audio.occlusionAcross(g, this.scenes.soundPortals, a, b, info);
     });
     this.interaction.moveGate = e => this.combatGate(e.id);
     this.interaction.defaultActionFor = (e, ev) => { for (const fn of this.defaultActions) { try { const a = fn(e, { ev, mode: this.cameras.mode }); if (a) return a; } catch (err) { console.warn('[ação padrão]', err); } } return null; };
     this.cameras.bindings = this.keys;
+    this.cameras.groundProbe = (x, z, fromY, id) => this.scenes.surfaceHeightAt(x, z, fromY, id); // V8 (1.6b)
+    this.interaction.bindKeys(this.keys); // V8 (1.4): ferramentas, alvo, gizmo, desfazer, copiar/colar pelo registro único de teclas
+    this.keys.setReserved(this.settings.pttKey && this.settings.pttKey !== 'Backquote' ? this.settings.pttKey : null, 'Falar no microfone (push-to-talk)');
     // botão direito: só o menu do jogo (o do navegador fica para campos de texto)
     document.addEventListener('contextmenu', ev => { if (!ev.target.closest?.('input, textarea, [contenteditable="true"], .allow-context')) ev.preventDefault(); });
     this.interaction.onSpawnPrimitive = (id, pos) => this.spawnPrimitive(id, pos);
@@ -260,7 +268,7 @@ export class App {
       this.audio.setWeatherSound({ rain: rainAmt, wind: w.type === 'none' && preset !== 'storm' ? windAmt * 0.3 : windAmt });
     });
     st.on('vision.notoken', () => { if (!this.store.myTokens().length) this.toast('🌫️ Você ainda não tem um token nesta cena — a névoa de guerra esconde o mapa até o mestre posicionar seu personagem (ou arraste sua ficha para a cena).', 'info', 9000); });
-    st.on('view.scene', () => { this.vision._warnedNoToken = false; });
+    st.on('view.scene', () => { this.vision._warnedNoToken = false; this._resetSidebarState(); this.resetInputState('scene', { keepLook: true }); }); // V8 (1.2a/1.6a)
     st.on('chat.message', m => this.director.onChat(m));
     st.on('interact', m => {
       if (m.result === 'press') this.scenes.view(m.entityId)?.press?.();
@@ -299,19 +307,27 @@ export class App {
     // plano B da voz: relé pelo servidor quando a conexão P2P não fecha
     this.voiceRelay = new VoiceRelay(this);
 
-    // atalhos de câmera
+    // V8 (1.4): atalhos de câmera pelo registro único (engine/keys.js) — a tecla 1 só troca de câmera; as habilidades são Q E Z X C V
+    for (const [id, mode] of [['camera.orbit', 'orbit'], ['camera.iso', 'iso'], ['camera.follow', 'follow'], ['camera.free', 'free']]) {
+      this.keys.on(id, () => { this.setCameraMode(mode); return true; });
+    }
+    this.keys.on('animal.attack', () => this.animalAttack()); // V8 (1.4a): R — gancho para a Fase 2 (app.events 'animal.attack')
+    // teclas FIXAS da mesa (FIXED em keys.js): F1 esconde a interface, F2 a barra lateral, Esc solta a câmera presa
     window.addEventListener('keydown', e => {
       const a = document.activeElement;
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === '1') this.setCameraMode('orbit');
-      if (e.key === '2') this.setCameraMode('iso');
-      if (e.key === '3') this.setCameraMode('follow');
-      if (e.key === '4') this.setCameraMode('free');
       if (e.key === 'F1') { e.preventDefault(); this.toggleUI(); }
       if (e.key === 'F2') { e.preventDefault(); this.toggleSidebar(); }
       if (e.key === 'Escape' && this.cameras.locked) { this.director.release(); this.cameras.setMode('orbit'); }
     });
+
+    // V8 (1.6a): perdeu o foco / aba oculta / ponteiro cancelado → nada de câmera girando ou arrasto preso até o Alt+Tab
+    window.addEventListener('blur', () => this.resetInputState('blur'));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.resetInputState('hidden'); });
+    // (pointercancel/lostpointercapture também ocorrem em soltar normal de botão: aqui não desligam a câmera pelo mouse)
+    window.addEventListener('pointercancel', () => this.resetInputState('pointercancel', { keepLook: true }), true);
+    this.engine.canvas.addEventListener('lostpointercapture', () => this.resetInputState('lostpointercapture', { keepLook: true }));
 
     // arrastar e soltar na cena
     const c = this.engine.canvas;
@@ -329,17 +345,53 @@ export class App {
 
   setCameraMode(mode) {
     if (mode === 'follow') {
-      const sel = this.interaction.selectedEntities().find(e => e.kind === 'token');
-      const tok = sel || this.store.myTokens()[0];
+      // V8 (1.3c): jogador só prende a câmera num token que ele controla (nunca NPC/token alheio → não vaza a visão)
+      const sel = this.interaction.selectedEntities().find(e => e.kind === 'token' && (this.store.isGM || this.interaction.canControl(e)));
+      const tok = sel || this.store.myTokens().find(e => this.interaction.canControl(e)) || this.store.myTokens()[0];
       const v = tok && this.scenes.view(tok.id);
-      if (!v) return this.toast('Selecione um token para a câmera em 3ª pessoa.', 'error');
+      if (!v) return this.toast('Selecione um token seu para a câmera em 3ª pessoa.', 'error');
       this.cameras.setMode('follow', { view: v });
-      this.toast('3ª pessoa: WASD move o token, botão direito gira, roda aproxima. Tecla 1 volta.', 'info', 5000);
+      this.toast(`3ª pessoa: WASD move o token, botão direito gira, roda aproxima. Tecla ${this.keys?.label('camera.orbit') || '1'} volta.`, 'info', 5000);
     } else this.cameras.setMode(mode);
     this._refreshCamButtons();
   }
 
+  /** V8 (1.4): " (tecla)" da ferramenta, vinda do registro único (engine/keys.js). */
+  _toolKeyLabel(t) {
+    const k = t.key || (this.keys?.actions.has('tool.' + t.id) ? this.keys.label('tool.' + t.id) : '');
+    return k && k !== '—' ? ` (${k})` : '';
+  }
+
   toggleUI() { document.body.classList.toggle('ui-hidden'); }
+
+  /**
+   * V8 (1.4a): ataque de animal (tecla R, dedicada). Emite `app.events 'animal.attack'`; mods/animalAttack.js (V8 2.1g) implementa
+   * coice/garra/mordida/tromba (montarias) e a mordida/patada dos monstros 2D. Vale para o token controlado que é animal OU montado numa montaria. Devolve true se havia animal.
+   */
+  animalAttack(tokenId = null, { mountId = null } = {}) {
+    const st = this.store;
+    const t = (tokenId && st.entity(tokenId)) || (this.cameras.mode === 'follow' && this.cameras.followTarget?.e && this.interaction.canControl(this.cameras.followTarget.e) ? this.cameras.followTarget.e : null)
+      || this.interaction.selectedEntities().find(e => e.kind === 'token' && this.interaction.canControl(e)) || st.myTokens()[0];
+    if (!t || !this.interaction.canControl(t)) return false;
+    const mount = mountId || t.vehicleId || null;
+    const me = mount ? st.entity(mount) : t;
+    const isAnimal = !!(t.animal || t.monster?.id || t.creature?.type === 'beast' || /^mount:/.test(me?.primitive || '') || me?.vehicle?.animal || (mount && /^mount:/.test(st.entity(mount)?.primitive || '')));
+    if (!isAnimal) return false;
+    this.events.emit('animal.attack', { tokenId: t.id, mountId: mount, animalId: me?.id || t.id });
+    return true;
+  }
+
+  /**
+   * V8 (1.6a): reset ÚNICO de entrada — arrasto da câmera/OrbitControls, mira do mouse, arrasto de token, gatilho/mira do
+   * modo ação. Chamado em blur, visibilitychange (oculta), pointercancel, lostpointercapture e ao entrar/sair de veículo.
+   * keepLook: não desliga a câmera pelo mouse nem esquece as teclas (transição de veículo).
+   */
+  resetInputState(reason = '', { keepLook = false } = {}) {
+    try { this.cameras?.resetInput?.({ keepLook }); } catch (e) { logLimited('warn', '[reset de entrada] câmera', e); }
+    try { this.interaction?.resetPointer?.(); } catch (e) { logLimited('warn', '[reset de entrada] ponteiro', e); }
+    try { this.arms?.action?.resetInput?.(); } catch (e) { logLimited('warn', '[reset de entrada] modo ação', e); }
+    this._lastInputReset = { reason, t: performance.now() };
+  }
 
   // ======================================================================= shell da interface
   _buildShell() {
@@ -365,9 +417,13 @@ export class App {
     const fowSel = st.isGM ? h('select.fow-mode', { title: 'Pré-visualizar névoa de guerra', onchange: e => { this.vision.mode = e.target.value; this.vision.dirty = true; this.vision._loadExplored(); } },
       h('option', { value: 'off' }, '👁 Mestre (tudo)'), h('option', { value: 'party' }, '🌫️ Visão do grupo'), h('option', { value: 'selected' }, '🎯 Visão do selecionado')) : null;
     if (fowSel) { fowSel.value = 'off'; this.vision.mode = 'off'; }
+    // V8 (3.2): editor unificado de névoa de guerra (import dinâmico: o painel só carrega ao abrir)
+    this.openFowPanel = () => import('./ui/panels/fowPanel.js').then(m => m.openFowPanel(this)).catch(err => this.toast(err?.message || String(err), 'error'));
+    const fowBtn = st.isGM ? h('button.top-btn.fow-edit-btn', { title: 'Editor de névoa de guerra: estilo, cor, densidade, alcance…', onclick: () => this.openFowPanel() }, '🌫️⚙') : null;
     const clock = h('button.clock.top-btn', { title: 'Iluminação global: hora do dia, céu, filtros e cores', onclick: e => openLightingPopover(this, e.currentTarget) });
     const skySel = st.isGM ? h('select.fow-mode', { title: 'Céu e clima da cena', onchange: e => st.updateScene(st.viewSceneId, skyPresetChanges(e.target.value, st.scene)).catch(err => this.toast(err.message, 'error')) },
       SKY_PRESETS.map(p => h('option', { value: p.id }, p.label))) : null;
+    const skyBtn = st.isGM ? h('button.top-btn.sky-btn-top', { title: 'Céu em 1 clique: hora, nuvens, cor do céu e clima', onclick: e => openSkyPopover(this, e.currentTarget) }, '🌤️') : null;
     const syncSky = () => { if (skySel) skySel.value = st.scene?.environment?.skyPreset || 'auto'; };
     st.on('scene.updated', syncSky); st.on('view.scene', syncSky); st.on('load', syncSky); syncSky();
     this.topbar.append(...[
@@ -375,7 +431,9 @@ export class App {
       sceneName,
       camBtns,
       fowSel,
+      fowBtn,
       skySel,
+      skyBtn,
       clock,
       h('div.grow'),
       this.connEl,
@@ -448,7 +506,7 @@ export class App {
     const list = st.isSpectator ? [] : [...TOOLS, ...it.customTools.values()].filter(t => this.toolAllowed(t.id));
     this.toolbar.style.display = list.some(t => t.id !== 'select' && t.id !== 'ping') ? '' : 'none';
     for (const t of list) {
-      this.toolbar.append(h('button.tool' + (it.tool === t.id ? '.active' : ''), { title: `${t.label}${t.key ? ' (' + t.key + ')' : ''}`, onclick: () => it.setTool(t.id) }, t.icon));
+      this.toolbar.append(h('button.tool' + (it.tool === t.id ? '.active' : ''), { title: `${t.label}${this._toolKeyLabel(t)}`, onclick: () => it.setTool(t.id) }, t.icon));
     }
     this.toolbar.append(this._toolOptions);
     this._renderToolOptions();
@@ -475,7 +533,7 @@ export class App {
       case 'select':
         if (this.store.isGM) box.append(
           h('button.mini.gizmo-toggle' + (it.options.gizmo ? '.active' : ''), { title: 'Mostrar as setas de mover/girar/escalar ao selecionar (desligado: só arrastar)', onclick: () => { it.setGizmoEnabled(!it.options.gizmo); this._renderToolOptions(); } }, it.options.gizmo ? '🧭 Gizmo ligado' : '🧭 Gizmo'),
-          h('div.gizmo-modes', [['translate', '↔', 'Mover (G)'], ['rotate', '⟳', 'Girar (R)'], ['scale', '⤢', 'Escalar (B)']].map(([m, i, l]) => h('button.mini', { title: l, onclick: () => { it.setGizmoEnabled(true); it.setGizmoMode(m); this._renderToolOptions(); } }, i))),
+          h('div.gizmo-modes', [['translate', '↔', 'Mover', 'gizmo.move'], ['rotate', '⟳', 'Girar', 'gizmo.rotate'], ['scale', '⤢', 'Escalar', 'gizmo.scale']].map(([m, i, l, kid]) => h('button.mini', { title: `${l} (${this.keys?.label(kid) || '—'})`, onclick: () => { it.setGizmoEnabled(true); it.setGizmoMode(m); this._renderToolOptions(); } }, i))),
           chk('snap', 'Grade'), chk('surfaceSnap', 'Superfície'), chk('uniformScale', 'Proporcional'),
         );
         else box.append(chk('snap', 'Grade'));
@@ -573,11 +631,33 @@ export class App {
 
   /** Esconde o painel da direita (fica só uma alça para reabrir); lembrado no navegador. */
   toggleSidebar(force) {
-    const on = force ?? !document.body.classList.contains('side-collapsed');
-    document.body.classList.toggle('side-collapsed', on);
+    // V8 (1.2a): cliques/F2 durante a animação são ignorados (trava de transição); o motor redimensiona UMA vez
+    // (o ResizeObserver do renderer já observa o .viewport — o setTimeout(resize) antigo era um 2º resize pesado por clique)
+    const body = document.body;
+    if (this._sideBusy) return;
+    const on = force ?? !body.classList.contains('side-collapsed');
+    if (on === body.classList.contains('side-collapsed')) { this._persistSidebar(on); return; }
+    this._sideBusy = true;
+    const sb = this.sidebar;
+    const done = () => { clearTimeout(this._sideT); sb?.removeEventListener('transitionend', onEnd); this._sideBusy = false; };
+    const onEnd = ev => { if (ev.target === sb && ev.propertyName === 'transform') done(); };
+    sb?.addEventListener('transitionend', onEnd);
+    this._sideT = setTimeout(done, 450); // segurança: se o transitionend nunca vier, destrava
+    body.classList.toggle('side-collapsed', on);
+    this._persistSidebar(on);
+  }
+
+  _persistSidebar(on) {
     this.settings.sideHidden = on;
-    this.saveSettings();
-    setTimeout(() => this.engine.resize?.(), 260);
+    clearTimeout(this._sideSaveT);
+    this._sideSaveT = setTimeout(() => this.saveSettings(), 250); // 20 cliques rápidos = 1 gravação
+  }
+
+  /** V8 (1.2a): estado seguro da barra lateral (troca de cena, recarga): classe = configuração salva, sem trava presa. */
+  _resetSidebarState() {
+    clearTimeout(this._sideT);
+    this._sideBusy = false;
+    document.body.classList.toggle('side-collapsed', !!this.settings.sideHidden);
   }
 
   unreadChat() {
@@ -649,9 +729,14 @@ export class App {
     return {
       actor,
       system: st.system(actor.systemId),
-      editable: st.ownsActor(actor) && !st.isSpectator,
+      // V8 (1.1c): ao vivo (lê o ator atual) — o mestre trava/libera e a ficha aberta do jogador muda na hora; `gm` esconde as condições
+      get editable() { return st.ownsActor(this.actor) && !st.isSpectator && (st.isGM || !this.actor.sheetLocked); }, set editable(v) { }, gm: st.isGM,
       onChange: changes => st.updateActor(actor.id, changes).catch(e => self.toast(e.message, 'error')),
-      roll: (formula, opts = {}) => self.rollFormula(formula, { actorId: actor.id, flavor: opts.flavor, vars: opts.vars, target: opts.target }),
+      // V8 (2.1a): recusa ANTES dos dados se a linha tem alcance conhecido e o alvo marcado está longe
+      roll: async (formula, opts = {}) => {
+        if (self.sheetRangeGate(actor.id, { name: opts.flavor, range: opts.range, description: opts.description })) return null;
+        return self.rollFormula(formula, { actorId: actor.id, flavor: opts.flavor, vars: opts.vars, target: opts.target });
+      },
       useItem: (item, path) => self.useItem(actor.id, item, path),
       pickImage: () => self.pickAsset('image'),
       portraitCanvas: portrait?.canvas || null,
@@ -670,7 +755,7 @@ export class App {
     const box = h('div.sheet-host');
     const toolbar = h('div.sheet-toolbar',
       st.ownsActor(a) && !st.isSpectator ? h('button.mini', { onclick: () => { const tokens = Object.values(st.scene?.entities || {}).filter(e => e.actorId === actorId); if (tokens[0]) { this.cameras.focusOn(tokens[0].position); this.interaction.select([tokens[0].id]); } else this.spawnActorToken(actorId, this.cameras.target.toArray()); } }, '♟️ Token') : null,
-      h('button.mini', { onclick: () => this.conditionsDialog(actorId) }, '✚ Condições'),
+      st.isGM ? h('button.mini', { onclick: () => this.conditionsDialog(actorId) }, '✚ Condições') : null, // V8 (1.1c): condições só do mestre
       st.isGM ? h('button.mini', { onclick: () => import('./ui/panels/actorsPanel.js').then(m => m.permissionsDialog(this, st.actor(actorId))) }, '🔑 Permissões') : null,
       ...this.sheetToolbar.map(fn => { try { return fn(a, { gm: st.isGM, owner: st.ownsActor(a) }) || null; } catch (err) { console.warn('[ficha]', err); return null; } }).filter(Boolean),
     );
@@ -833,10 +918,13 @@ export class App {
     return result;
   }
 
-  async applyRollToTargets(amount, heal = false) {
+  async applyRollToTargets(amount, heal = false, line = null) {
     const ids = this.interaction.myTargets();
-    const list = ids.length ? ids : (this.store.isGM ? this.interaction.selectedEntities().filter(e => e.kind === 'token').map(e => e.id) : []);
+    let list = ids.length ? ids : (this.store.isGM ? this.interaction.selectedEntities().filter(e => e.kind === 'token').map(e => e.id) : []);
     if (!list.length) return this.toast('Marque alvos (tecla T sobre o token) ou selecione tokens.', 'error');
+    // V8 (2.1a): defesa extra — a linha de origem (item/habilidade) com alcance conhecido não atinge quem está longe
+    if (line) list = list.filter(id => !this.sheetRangeGate(line.actorId, line, id));
+    if (!list.length) return;
     for (const id of list) {
       try { await this.applyDamage(id, heal ? -amount : amount); }
       catch (e) { this.toast(e.message, 'error'); }
@@ -892,6 +980,7 @@ export class App {
 
   conditionsDialog(ref) {
     const st = this.store;
+    if (!st.isGM) return this.toast('Só o mestre aplica ou remove condições.', 'info'); // V8 (1.1c)
     const { token, actor } = this._resolveTarget(ref);
     const sys = st.system(actor?.systemId) || st.system(st.state.settings.defaultSystem);
     const id = 'cond-' + ref;
@@ -918,6 +1007,8 @@ export class App {
     const a = st.actor(actorId);
     if (!a) return;
     const sys = st.system(a.systemId);
+    // V8 (2.1a): alvo marcado além do alcance da linha → recusa antes de gastar recurso, postar o cartão ou rolar
+    if (this.sheetRangeGate(actorId, item)) return;
     try {
       let costLabel = '';
       if (item.cost && item.costResource) {
@@ -934,7 +1025,7 @@ export class App {
       });
       if (item.formula) {
         const r = await this.rollFormula(item.formula, { actorId, flavor: item.name + (item.damage ? ' — dano' : item.heal ? ' — cura' : ''), tokenId: sp.tokenId });
-        if (item.heal && this.interaction.myTargets().length) await this.applyRollToTargets(r.total, true);
+        if (item.heal && this.interaction.myTargets().length) await this.applyRollToTargets(r.total, true, { ...item, actorId });
       }
       if (item.vfx || item.element) {
         const tgt = this.interaction.myTargets()[0];
@@ -1053,6 +1144,50 @@ export class App {
     return { ok: false, reason: 'Aguarde o seu turno (combate em andamento).' };
   }
 
+  /**
+   * V8 (2.1b): gasta a ação (ou a ação bônus) do combatente da vez. Só vale com combate ativo + "restringir" ligado; o mestre é isento.
+   * Assíncrono (o servidor é quem conta: rota combat.spend) → { ok } ou { ok:false, reason }. Chamado só nas entradas de ataque
+   * (modo ação, "Atacar este alvo", habilidades), depois do portão de distância e antes de qualquer dado.
+   */
+  async combatSpend(tokenId, kind = 'action', { dry = false } = {}) {
+    const st = this.store;
+    const c = st.state?.combat;
+    if (st.isGM || !c?.active || !c.settings?.restrict) return { ok: true };
+    const gate = this.combatGate(tokenId);
+    if (!gate.ok) return gate;
+    const cb = c.combatants?.[c.turn];
+    if (!cb || cb.tokenId !== tokenId) return { ok: true }; // fora da ordem (movimento livre liberado) ou não é combatente: sem contagem
+    const lim = Math.max(1, Number(c.settings.attacksPerAction) || 1);
+    if (kind === 'bonus' ? (cb.bonus || 0) >= 1 : (cb.acted || 0) >= lim) return { ok: false, reason: kind === 'bonus' ? 'Ação bônus já usada neste turno' : 'Ação já usada neste turno' };
+    if (dry) return { ok: true }; // só confere (ataque dirigido: não anda até o alvo se a ação já foi usada)
+    try { await this.socket.request('combat.spend', { tokenId, kind }); return { ok: true }; }
+    catch (err) { return { ok: false, reason: err.message }; }
+  }
+
+  /** V8 (2.1a): "Longe demais para realizar esta ação" se o alvo (id ou ponto) está além do alcance (m); null = pode / alcance desconhecido. */
+  rangeGate(attackerId, target, range, opts) { return _rangeGate(this, attackerId, target, range, opts); }
+
+  /**
+   * V8 (2.1a): portão de distância das rolagens da ficha. Com alvo marcado (T) e token do personagem na cena, deriva o alcance da
+   * linha (item.range, "alcance 9 m", "corpo a corpo" = 1,9 m, "toque", arma pelo nome…) e recusa ANTES dos dados. Devolve a mensagem
+   * (já mostrada em aviso) ou null. Alcance desconhecido não bloqueia.
+   */
+  sheetRangeGate(actorId, line, targetId = null) {
+    const st = this.store;
+    if (!st.state || !line) return null;
+    const tid = targetId || this.interaction?.myTargets?.()[0];
+    const t = tid && st.entity(tid);
+    if (!t || t.kind !== 'token') return null;
+    const sel = this.interaction.selectedEntities?.().find(e => e.kind === 'token' && e.actorId === actorId);
+    const me = sel?.id || this.speakerFor(actorId, null).tokenId;
+    if (!me || me === tid || !this.scenes.view(me)) return null;
+    const range = rangeOfLine(this, line);
+    if (!range) return null;
+    const msg = this.rangeGate(me, tid, range);
+    if (msg) this.toast(msg, 'error');
+    return msg;
+  }
+
   /** Registra tratador de efeito sincronizado (app.playFx({ type, ... }) chega a todos). */
   registerFx(type, fn) { this.fxHandlers.set(type, fn); }
 
@@ -1132,7 +1267,7 @@ export class App {
         items.push({ icon: '♟️', label: 'Criar token aqui', action: () => st.createEntity(createEntity('token', { position: p, name: 'Token', disposition: 'hostile' })) });
         items.push({ icon: '💡', label: 'Criar tocha aqui', action: () => st.createEntity(createEntity('light', { position: [p[0], p[1] + 2.2, p[2]], animation: 'flicker', kelvin: 2000, intensity: 5, distance: 9 })) });
         items.push({ icon: '📜', label: 'Criar nota aqui', action: () => st.createEntity(createEntity('note', { position: p })).then(r => openInspector(this, r.ids[0])) });
-        items.push({ icon: '📋', label: 'Colar aqui (Ctrl+V)', action: () => it.paste(p) });
+        items.push({ icon: '📋', label: `Colar aqui (${this.keys?.label('edit.paste') || 'Ctrl+V'})`, action: () => it.paste(p) });
       }
       this._extraMenuItems(items, { entity: null, point });
       if (!items.some(i => i && i !== '-' && !i.header)) return; // nada liberado para este jogador
@@ -1154,7 +1289,7 @@ export class App {
       if (own) items.push({ icon: '🎥', label: 'Câmera em 3ª pessoa', action: () => { it.select([e.id]); this.setCameraMode('follow'); } });
       items.push({ icon: '🎬', label: 'Câmera cinematográfica nas costas', action: () => this.cinematicOTS(e.id, false) });
       if (gm) items.push({ icon: '👥', label: 'Levar a câmera de TODOS para as costas deste token', action: () => this.cinematicOTS(e.id, true) });
-      if (own || gm) items.push({ icon: '✚', label: 'Condições…', action: () => this.conditionsDialog(e.id) });
+      if (gm) items.push({ icon: '✚', label: 'Condições…', action: () => this.conditionsDialog(e.id) }); // V8 (1.1c): condições só do mestre
       if (own && !this.scenes.isDead(e)) items.push({ icon: '⚔️', label: 'Animação: atacar', action: () => st.updateEntity(e.id, { anim: { name: 'attack', t: Date.now() } }) });
       if (own || gm) items.push({ icon: '🗡️', label: 'Adicionar ao combate', action: () => this.combat.addTokens([e.id]) });
     } else if (e.kind === 'door') {
@@ -1201,8 +1336,8 @@ export class App {
       items.push({ icon: e.locked ? '🔓' : '🔒', label: e.locked ? 'Destravar' : 'Travar posição', action: () => st.updateEntity(e.id, { locked: !e.locked }) });
       if (e.kind === 'token') items.push({ icon: e.customLock ? '🎨' : '🔐', label: e.customLock ? 'Liberar aparência para o dono' : 'Travar aparência (dono não personaliza)', action: () => st.updateEntity(e.id, { customLock: !e.customLock }) });
       items.push({ icon: '📑', label: 'Duplicar', action: () => { it.select([e.id]); it.duplicateSelected(); } });
-      items.push({ icon: '📋', label: 'Copiar (Ctrl+C)', action: () => { if (!it.selected.has(e.id)) it.select([e.id]); it.copySelected(false); } });
-      items.push({ icon: '✂️', label: 'Recortar (Ctrl+X)', action: () => { if (!it.selected.has(e.id)) it.select([e.id]); it.copySelected(true); } });
+      items.push({ icon: '📋', label: `Copiar (${this.keys?.label('edit.copy') || 'Ctrl+C'})`, action: () => { if (!it.selected.has(e.id)) it.select([e.id]); it.copySelected(false); } });
+      items.push({ icon: '✂️', label: `Recortar (${this.keys?.label('edit.cut') || 'Ctrl+X'})`, action: () => { if (!it.selected.has(e.id)) it.select([e.id]); it.copySelected(true); } });
       items.push({ icon: '🗑', label: 'Excluir', danger: true, action: () => st.deleteEntities([e.id]) });
     } else if (e.kind === 'template' && own) {
       items.push({ icon: '🗑', label: 'Excluir', danger: true, action: () => st.deleteEntities([e.id]) });
@@ -1430,6 +1565,7 @@ export class App {
 
   applyPushToTalk() {
     const key = this.settings.pttKey || 'Backquote';
+    this.keys?.setReserved(key !== 'Backquote' ? key : null, 'Falar no microfone (push-to-talk)'); // V8 (1.4b): a tecla do PTT nunca vira atalho de ação
     if (this._pttBound) { window.removeEventListener('keydown', this._pttDown); window.removeEventListener('keyup', this._pttUp); this._pttBound = false; }
     if (!this.settings.pushToTalk) { if (this.rtc?.micEnabled) this.rtc.setTransmitting(true); return; }
     this.rtc?.setTransmitting(false);

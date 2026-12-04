@@ -114,9 +114,10 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
 
   • Mover a câmera: botão direito arrastando (girar), rodinha (zoom).
   • Mover seu token: arraste com o botão esquerdo, ou tecla 3 (3ª pessoa) e
-    W A S D para andar, Shift corre, Espaço pula, Ctrl/C agacha.
+    W A S D para andar, Shift corre, Espaço pula, Ctrl agacha.
   • Tecla Y em 3ª pessoa: olhar/mirar com o mouse.
-  • E: interagir (portas, baús, sentar, pegar). B: guardar na mochila.
+  • F: interagir (portas, baús, sentar, pegar, entrar em veículo). B: guardar na mochila.
+  • Modo ação com arma: 5 liga/desliga, Tab saca/guarda, 6 recarrega.
   • Tela cheia do jogo: botão ⛶ (ou F11). Nela o Ctrl+W não fecha a aba sem
     querer. Para sair da tela cheia, SEGURE a tecla Esc.
   • Todos os atalhos podem ser trocados em ⚙️ Ajustes → Atalhos.

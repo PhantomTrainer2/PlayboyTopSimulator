@@ -39,12 +39,12 @@ export const EYES = [['normais', 'Normais'], ['vazios', 'Órbitas vazias (escorr
 export const MOUTHS = [['normal', 'Normal'], ['rasgada', 'Rasgada (orelha a orelha)'], ['mandibula', 'Mandíbula deslocada'], ['costurada', 'Costurada'], ['presas', 'Presas']];
 export const FACES = [['grito', '😱 Grito'], ['sorriso', '😁 Sorriso arreganhado'], ['raiva', '🤬 Fúria'], ['vazio', '😶 Vazio'], ['dor', '😣 Agonia']];
 export const HAIRS = [['nenhum', 'Careca'], ['ralo', 'Ralo, arrancado'], ['longo', 'Longo e preto (cobre o rosto)'], ['desgrenhado', 'Desgrenhado']];
-export const WEAPONS = [['nenhuma', 'Nenhuma'], ['cutelo', 'Cutelo gigante'], ['lamina', 'Lâmina enorme'], ['marreta', 'Marreta'], ['gancho', 'Gancho de açougue']];
+export const WEAPONS = [['nenhuma', 'Nenhuma'], ['cutelo', 'Cutelo gigante'], ['lamina', 'Lâmina enorme'], ['marreta', 'Marreta'], ['gancho', 'Gancho de açougue'], ['bastao', 'Rifle de bastão energético']]; // V8 P-WAR: + bastão (Legião do Sepulcro)
 export const WINGS = [['nenhuma', 'Nenhuma'], ['rasgadas', 'Asas rasgadas'], ['ossos', 'Asas de osso']];
 export const CLOTHES = [['nenhuma', 'Nenhuma (pele)'], ['trapos', 'Trapos'], ['avental', 'Avental de açougueiro'], ['vestido', 'Vestido branco'], ['manto', 'Manto preto'], ['hospital', 'Roupa de hospital']];
 export const MATERIALS = [
   ['pele', 'Pele'], ['palida', 'Pálida, cadavérica'], ['podre', 'Podre'], ['queimada', 'Queimada (brasas)'], ['costurada', 'Retalhos costurados'],
-  ['mofo', 'Mofo'], ['veias', 'Veias saltadas'], ['quitina', 'Quitina'], ['ossos', 'Ossos à mostra'],
+  ['mofo', 'Mofo'], ['veias', 'Veias saltadas'], ['quitina', 'Quitina lustrosa'], ['ossos', 'Ossos à mostra'], ['metal', 'Metal negro desgastado'], // V8 P-WAR: + metal
 ];
 export const IDLES = [['espasmos', 'Espasmos'], ['balanco', 'Balançando, respirando pesado'], ['cabeca_gira', 'Cabeça girando'], ['rastejar', 'Agachado de quatro'], ['respira', 'Imóvel, respirando']];
 export const WALKS = [['quebrado', 'Andar quebrado'], ['pesado', 'Pesado (pisadas)'], ['rastejar', 'Rastejar'], ['aranha_humana', 'De costas, como aranha'], ['normal', 'Normal']];
@@ -92,12 +92,13 @@ export const DEFAULT_DESIGN = {
   muscle: 0.3, fat: 0.05, limbs: 0.2, neck: 0, hunch: 0.15,
   arms: 2, head: 'humana', eyes: 'vazios', mouth: 'rasgada', face: 'grito', hair: 'ralo',
   ribs: false, stitches: false, spikes: false, bellyMouth: false, claws: true, tentacles: 0, wings: 'nenhuma',
+  plates: false, blades: false, core: '', // V8 P-WAR: placas dorsais/ventrais de quitina, lâminas orgânicas nos braços, núcleo torácico luminoso
   weapon: 'nenhuma', drag: true, chains: 0, clothes: 'trapos',
   skin: '#9a9488', material: 'palida', blood: 0.45, glow: '', ghost: 0,
   idle: 'espasmos', walk: 'quebrado', run: 'frenetico',
   sfx: null, nd: 0, notes: '',
 };
-const BOOLS = ['fem', 'ribs', 'stitches', 'spikes', 'bellyMouth', 'claws', 'drag'];
+const BOOLS = ['fem', 'ribs', 'stitches', 'spikes', 'bellyMouth', 'claws', 'drag', 'plates', 'blades'];
 
 /** Projeto completo (vem do cliente: o servidor também passa por aqui). */
 export function normalizeDesign(input) {
@@ -129,6 +130,7 @@ export function normalizeDesign(input) {
   d.material = pick(o.material, MATERIALS, d.material);
   d.blood = num(o.blood, 0, 1, d.blood);
   d.glow = col(o.glow, '');
+  d.core = col(o.core, ''); // V8 P-WAR
   d.ghost = num(o.ghost, 0, 1, d.body === 'fantasma' ? 0.45 : 0);
   d.idle = pick(o.idle, IDLES, B.idle === 'aranha' || B.idle === 'serpente' || B.idle === 'massa' || B.idle === 'flutuar' ? 'espasmos' : B.idle);
   d.walk = pick(o.walk, WALKS, B.walk === 'aranha' || B.walk === 'serpente' || B.walk === 'massa' || B.walk === 'flutuar' ? 'quebrado' : B.walk);
@@ -155,6 +157,8 @@ export function normalizeHorror(h) {
     weapon: pick(h.weapon, WEAPONS, 'nenhuma'), drag: !!h.drag, chains: Math.round(num(h.chains, 0, 3, 0)),
     clothes: pick(h.clothes, CLOTHES, 'nenhuma'), material: pick(h.material, MATERIALS, 'pele'), blood: num(h.blood, 0, 1, 0),
     ghost: num(h.ghost, 0, 1, 0), idle: pick(h.idle, IDLES, 'espasmos'), walk: pick(h.walk, WALKS, 'quebrado'), run: pick(h.run, RUNS, 'frenetico'),
+    // V8 P-WAR: só entram quando ligados (os monstros de antes mantêm a receita idêntica)
+    ...(h.plates ? { plates: true } : {}), ...(h.blades ? { blades: true } : {}), ...(isColor(h.core) ? { core: h.core.toLowerCase() } : {}),
   };
 }
 
@@ -177,7 +181,7 @@ const CLOTHES_OF = {
   manto: { top: { id: 'robe_cult', color: '#141216' }, bottom: { id: 'none' }, shoes: { id: 'barefoot' } },
   hospital: { top: { id: 'scrubs', color: '#9aaa9a' }, bottom: { id: 'scrub_pants', color: '#8a9a8a' }, shoes: { id: 'barefoot' } },
 };
-const MAT_SKIN = { palida: '#cfc8bc', podre: '#7d8a6a', queimada: '#4a3a34', mofo: '#8a9a80', quitina: '#3a3a34', ossos: '#b8b0a0' };
+const MAT_SKIN = { palida: '#cfc8bc', podre: '#7d8a6a', queimada: '#4a3a34', mofo: '#8a9a80', quitina: '#3a3a34', ossos: '#b8b0a0', metal: '#1c1d22' };
 
 /** Receita do boneco 2,5D (characters/catalog.js normaliza; o pintor lê r.horror). */
 export function designToRecipe(input) {
@@ -190,7 +194,7 @@ export function designToRecipe(input) {
   if (d.mouth === 'presas') feat.tusks = 'fangs';
   if (d.material === 'quitina') feat.pattern = 'chitin';
   if (d.material === 'ossos') feat.pattern = 'bone';
-  if (d.glow || d.eyes === 'brilho') feat.glow = d.glow || '#ff2a1a';
+  if (d.glow || d.eyes === 'brilho' || d.core) feat.glow = d.glow || d.core || '#ff2a1a';
   return {
     name: d.name, seed: d.seed, base: d.fem ? 'fem' : 'masc',
     body: {
@@ -238,7 +242,7 @@ export function horrorStats(input) {
   const die = HIT_DIE[size];
   const conB = mod(at.con);
   const hp = `${dice}d${die}${conB ? ` ${conB > 0 ? '+' : '-'} ${Math.abs(conB * dice)}` : ''}`;
-  const ac = Math.round(Math.min(19, 11 + nd * 0.35 + (d.material === 'quitina' ? 3 : 0) + (d.head.startsWith('elmo') ? 1 : 0)));
+  const ac = Math.round(Math.min(19, 11 + nd * 0.35 + (d.material === 'quitina' ? 3 : d.material === 'metal' ? 2 : 0) + (d.plates ? 1 : 0) + (d.head.startsWith('elmo') ? 1 : 0)));
   const strB = mod(at.for), dexB = mod(at.des);
   const atk = prof + Math.max(strB, dexB);
   const dmgMod = n => (n ? ` ${n > 0 ? '+' : '-'} ${Math.abs(n)}` : '');
@@ -251,6 +255,8 @@ export function horrorStats(input) {
   if (d.claws || d.arms > 2 || d.weapon === 'nenhuma') attacks.push([d.arms > 2 ? `Garras (${d.arms} braços)` : 'Garras', atk, `${Math.max(1, Math.round(nd / 3) + 1)}d${ddie}${dmgMod(Math.max(strB, dexB))}`, 'cortante', d.arms > 2 ? `${d.arms / 2} ataques por turno` : 'corpo a corpo, 1,5 m']);
   const covered = ['caixa', 'elmo_sino', 'elmo_cunha', 'saco', 'sem_cabeca', 'olhos'].includes(d.head);
   if ((!covered && ['rasgada', 'mandibula', 'presas'].includes(d.mouth)) || d.head === 'aberta' || d.bellyMouth) attacks.push(['Mordida', atk, `${Math.max(1, Math.round(nd / 4) + 1)}d${big ? 12 : 8}${dmgMod(strB)}`, 'perfurante', 'corpo a corpo, 1,5 m']);
+  if (d.blades) attacks.push(['Lâminas orgânicas', prof + Math.max(strB, dexB), `${Math.max(1, Math.round(nd / 3) + 1)}d${ddie}${dmgMod(Math.max(strB, dexB))}`, 'cortante', `corpo a corpo, 2 m — ${Math.max(2, d.arms / 2 + 1)} ataques por turno com ${d.arms} braços`]); // V8 P-WAR
+  if (d.weapon === 'bastao') attacks.push(['Rifle de bastão energético', prof + dexB, `${big ? 3 : 2}d8${dmgMod(dexB)}`, 'energia', 'à distância, 12/36 m — o brilho verde revela o atirador']); // V8 P-WAR
   if (d.chains > 0) attacks.push(['Correntes', atk, `${d.chains}d6${dmgMod(dexB)}`, 'concussão', 'corpo a corpo, 4,5 m — agarra (CD ' + (8 + prof + strB) + ')']);
   if (d.tentacles > 0) attacks.push(['Tentáculos', atk, `${Math.max(1, Math.ceil(d.tentacles / 2))}d6${dmgMod(strB)}`, 'concussão', 'corpo a corpo, 3 m — agarra e contém']);
   const dc = 8 + prof + mod(at.car);
@@ -261,6 +267,8 @@ export function horrorStats(input) {
   if (d.body === 'serpente') traits.push(['Bote', 'Se mover 6 m em linha reta antes de atacar, o alvo faz Força CD ' + (8 + prof + strB) + ' ou cai.']);
   if (d.chains > 0 || (d.weapon !== 'nenhuma' && d.drag)) traits.push(['Arrasto Anunciado', 'O som de metal arrastando é ouvido a 30 m: não consegue se esconder enquanto anda.']);
   if (d.head === 'sem_cabeca' || d.head === 'olhos' || d.head === 'sem_rosto') traits.push(['Sentidos Estranhos', 'Percebe sem olhos (sentido sísmico 18 m); imune a cegueira.']);
+  if (d.plates || d.material === 'quitina') traits.push(['Carapaça Lustrosa', 'Placas sobrepostas: resistência a dano cortante e perfurante de armas não mágicas.']); // V8 P-WAR
+  if (d.material === 'metal') traits.push(['Constructo de Metal Negro', 'Imune a veneno, doença e medo; vulnerável a dano elétrico. O núcleo verde pulsa: golpes no peito têm vantagem.']); // V8 P-WAR
   if (d.material === 'queimada') traits.push(['Brasas', 'Quem o toca ou acerta com ataque corpo a corpo sofre 1d6 de fogo.']);
   if (d.material === 'podre' || d.material === 'mofo') traits.push(['Fedor', `Criaturas a 1,5 m no começo do turno: Constituição CD ${8 + prof + mod(at.con)} ou Envenenadas.`]);
   const actions = [['Grito Horrendo (recarga 5–6)', `Todos a 18 m que ouvem: Sabedoria CD ${dc} ou ficam Amedrontados por 1 minuto (repetem no fim de cada turno).`]];

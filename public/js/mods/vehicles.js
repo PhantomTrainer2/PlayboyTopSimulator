@@ -18,6 +18,7 @@ import { installVehiclePanel } from '../vehicles/panel.js';
 import { skillOf } from '../vehicles/handling.js';
 import { HORNS, ENGINES } from '../vehicles/sound.js';
 import { installEngineView } from '../vehicles/engineView.js'; // V7 (X2)
+import { installDoom } from '../vehicles/doom.js'; // V8 (2.3c): veículo prestes a explodir (aviso + contagem)
 
 export function install(app) {
   registerAll();
@@ -31,7 +32,12 @@ export function install(app) {
   app.vehicles = {
     manager: mgr, HORNS, ENGINES,
     fuelRate: saved.fuelRate ?? 1,
-    runOverDamage: saved.runOverDamage ?? true,
+    // V8 (2.3b): atropelar causa dano e o multiplicador de arremesso agora moram nos ajustes da mesa (room.settings.vehicles.*,
+    // só o mestre grava; o servidor confere a velocidade). Compatível: sem valor da mesa, vale o antigo do localStorage.
+    get runOverDamage() { const v = st.state?.settings?.vehicles?.runOver; return v === undefined ? (saved.runOverDamage ?? true) : v !== false; },
+    set runOverDamage(v) { saved.runOverDamage = !!v; if (st.isGM) app.socket?.request('room.settings', { changes: { 'vehicles.runOver': !!v } }).catch(() => { }); },
+    get throwMul() { const v = Number(st.state?.settings?.vehicles?.throwMul); return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : 1; },
+    set throwMul(v) { if (st.isGM) app.socket?.request('room.settings', { changes: { 'vehicles.throwMul': Math.max(0, Math.min(5, Number(v) || 0)) } }).catch(err => app.toast(err.message, 'error')); },
     enter: (tokenId, vehicleId, seat = null) => ui.enter(tokenId, vehicleId, seat),
     exit: tokenId => ui.exit(tokenId),
     list: () => mgr.list(),
@@ -55,6 +61,7 @@ export function install(app) {
     partAction: (id, partId, action) => engineView.partAction(id, partId, action),
   };
   app.vehicles.chase = installChase(app, mgr);
+  app.vehicles.doom = installDoom(app, mgr); // V8 (2.3c)
   const engineView = installEngineView(app, mgr); // V7 (X2)
   app.vehicles.engineView = engineView;
   app.frameHooks.push(() => mgr.keepHulks());
@@ -69,7 +76,16 @@ export function install(app) {
       row('Consumo de combustível (quando eu dirijo)', sel);
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = app.vehicles.runOverDamage;
       cb.onchange = () => { app.vehicles.runOverDamage = cb.checked; save(); };
-      row('Atropelar causa dano (mestre)', cb);
+      if (st.isGM) {
+        row('Atropelar causa dano (vale para a mesa toda)', cb);
+        // V8 (2.3b): multiplicador de arremesso do atropelamento (0 = só passa por cima; 1 = realista; até 5 = cômico)
+        const lab = document.createElement('span'); lab.style.cssText = 'min-width:46px;display:inline-block;text-align:right'; lab.textContent = '×' + app.vehicles.throwMul.toFixed(1).replace('.', ',');
+        const sl = document.createElement('input'); sl.type = 'range'; sl.min = 0; sl.max = 5; sl.step = 0.1; sl.value = app.vehicles.throwMul; sl.style.flex = '1';
+        sl.oninput = () => { lab.textContent = '×' + (+sl.value).toFixed(1).replace('.', ','); };
+        sl.onchange = () => { app.vehicles.throwMul = +sl.value; };
+        const box = document.createElement('span'); box.style.cssText = 'display:flex;gap:6px;align-items:center;flex:1'; box.append(sl, lab);
+        row('Arremesso no atropelamento (0 = só passa por cima)', box);
+      }
     },
   });
 }

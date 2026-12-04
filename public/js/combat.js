@@ -296,13 +296,19 @@ export async function attackTarget(app, attackerId, targetId, opts = {}) {
   const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   let dist = Math.max(0, flat(av.displayPos, aim) - (tv.e.kind === 'token' ? targetRadius(tv) : 0));
   if (opts.noDamage) { await animateOnly(app, av, tv, aim, def, opts); return { animated: true }; }
+  // V8 (2.1b): ação do turno já gasta → recusa ANTES de andar até o alvo (o gasto de verdade vem logo antes dos dados)
+  const pre = await app.combatSpend?.(attackerId, 'action', { dry: true });
+  if (pre && !pre.ok) { app.toast(pre.reason, 'error'); return null; }
   const hit = { kind: hitKindOf(tv.e), id: tv.e.id, point: aim.clone(), material: materialOf(tv.e), distance: dist };
   const common = { formula: opts.formula || undefined, damageType: opts.damageType || undefined, visibleRoll: opts.visibleRoll !== false, forceKill: !!opts.forceKill, forceBreak: !!opts.forceBreak, def: opts.def || undefined };
+  const FAR = 'Longe demais para realizar esta ação';
   let res;
   if (melee) {
     const reach = def?.range || 1.4;
     if (dist > reach + 0.25) {
-      if (opts.approach === false) { app.toast(`Alvo fora de alcance (${dist.toFixed(1)} m).`, 'error'); return null; }
+      // V8 (2.1a): fora de combate continua aproximando; sem poder aproximar (combate com restrição, "avançar" desligado) → bloqueia
+      const cmb = st.state?.combat;
+      if (opts.approach === false || (!st.isGM && cmb?.active && cmb.settings?.restrict)) { app.toast(FAR, 'error'); return null; }
       // investida: avança até ficar ao alcance
       const dir = aim.clone().sub(av.displayPos).setY(0).normalize();
       const stopAt = aim.clone().addScaledVector(dir, -(Math.max(0.55, reach * 0.7) + (tv.e.kind === 'token' ? targetRadius(tv) : 0)));
@@ -311,18 +317,27 @@ export async function attackTarget(app, attackerId, targetId, opts = {}) {
       let to = [stopAt.x, y, stopAt.z];
       try { to = app.physics.constrain(av.e, from, to).pos || to; } catch { /* sem física */ }
       try { await st.moveToken(attackerId, to.map(n => +n.toFixed(3)), f); }
-      catch (err) { app.toast(err.message, 'error'); return null; }
+      catch (err) { app.toast(FAR, 'error'); console.warn('[ataque] não foi possível aproximar:', err.message); return null; }
       await sleep(Math.min(1100, 250 + dist * 110));
       dist = Math.max(0, flat(new THREE.Vector3(...to), aim) - (tv.e.kind === 'token' ? targetRadius(tv) : 0));
-      if (dist > reach + 0.5) { app.toast('Caminho bloqueado — não alcançou o alvo.', 'error'); return null; }
+      if (dist > reach + 0.5) { app.toast(FAR, 'error'); return null; } // V8 (2.1a): caminho bloqueado
       aim = aimPointOf(app, tv, opts.near);
       hit.point = aim.clone();
       f = face();
     }
+    // V8 (2.1a): distância 3D real (a diferença de altura também conta) e só então o gasto da ação e os dados
+    const farMsg = app.rangeGate?.(attackerId, tv.e.id, reach, { slack: 0.6 });
+    if (farMsg) { app.toast(farMsg, 'error'); return null; }
+    const spent = await app.combatSpend?.(attackerId, 'action');
+    if (spent && !spent.ok) { app.toast(spent.reason, 'error'); return null; }
     const dir = aim.clone().sub(av.displayPos).setY(0).normalize();
     res = await meleeStrike(app, attackerId, { ...common, dir, targetHit: hit, style: opts.style || undefined });
   } else {
-    if (dist > (def.range || 40) + 0.5) { app.toast(`Alvo fora do alcance da arma (${dist.toFixed(1)} m > ${def.range} m).`, 'error'); return null; }
+    // V8 (2.1a): alvo além do alcance da arma → "Longe demais…" (nenhum dado)
+    const farMsg = app.rangeGate?.(attackerId, tv.e.id, def.range || 40, { slack: 0.5 });
+    if (farMsg || dist > (def.range || 40) + 0.5) { app.toast(FAR, 'error'); return null; }
+    const spent = await app.combatSpend?.(attackerId, 'action');
+    if (spent && !spent.ok) { app.toast(spent.reason, 'error'); return null; }
     // linha de tiro: parede/porta/objeto no caminho recebe o disparo
     const origin = app.arms.attachments.muzzleWorld(attackerId) || chestOf(av);
     const d = aim.clone().sub(origin);
@@ -411,7 +426,7 @@ function animationMenu(app, tokenId) {
 }
 
 function attackersFor(app, targetId) {
-  return app.interaction.selectedEntities().filter(e => e.kind === 'token' && e.id !== targetId && app.interaction.canControl(e) && !app.scenes.isDead?.(e)); // morto não ataca (V5, 37)
+  return app.interaction.selectedEntities().filter(e => e.kind === 'token' && e.id !== targetId && app.interaction.canControl(e) && !app.scenes.isDead?.(e) && (app.store.isGM || !app.scenes.isDown?.(e))); // morto não ataca (V5, 37); Caído também não (V8, 2.1d)
 }
 
 function menuItems(app, arms, { entity: e, point }) {
@@ -419,7 +434,7 @@ function menuItems(app, arms, { entity: e, point }) {
   if (!e || !st.state || st.isSpectator) return [];
   const items = [];
   // token morto: sem ataques nem armas (V5, 37) — o mestre ainda pode trocar/tirar a arma do corpo
-  if (e.kind === 'token' && app.interaction.canControl(e) && app.scenes.isDead?.(e)) {
+  if (e.kind === 'token' && app.interaction.canControl(e) && (app.scenes.isDead?.(e) || (!st.isGM && app.scenes.isDown?.(e)))) {
     if (st.isGM) items.push({ header: '⚔️ Armas' }, { icon: '🗡️', label: tokenWeapon(app, e) ? 'Trocar / desequipar arma…' : 'Equipar arma…', action: () => openEquipDialog(app, e.id) });
   } else if (e.kind === 'token' && app.interaction.canControl(e)) {
     const def = tokenWeapon(app, e);
@@ -432,7 +447,7 @@ function menuItems(app, arms, { entity: e, point }) {
       items.push({ icon: drawn ? '🫳' : '✋', label: drawn ? 'Guardar arma' : 'Sacar arma', action: () => toggleDrawn(app, e.id) });
       if (def.magazine) items.push({ icon: '🔄', label: `Recarregar (${e.equipped?.ammo ?? 0}/${def.magazine.size})`, action: () => arms.action.reload(e.id) });
       if (def.base === 'c4' || def.blast?.remote) items.push({ icon: '💥', label: 'Detonar as cargas plantadas', danger: true, action: () => detonateCharges(app, e.id) });
-      items.push({ icon: '🎮', label: 'Modo ação (F)', action: () => arms.action.enter(e.id) });
+      items.push({ icon: '🎮', label: `Modo ação (${app.keys?.label('act.mode') || '—'})`, action: () => arms.action.enter(e.id) });
     }
   }
   if (TARGETABLE.has(e.kind)) {

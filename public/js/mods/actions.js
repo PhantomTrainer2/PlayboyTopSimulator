@@ -39,6 +39,11 @@ function selfItems(app, e) {
     else if (ownsStrict(app, e)) items.push({ icon: '☠️', label: 'Morto — só o mestre pode mover ou reviver', disabled: true, action: () => { } });
     return items;
   }
+  // V8 (2.1d): condição Caído (vivo): o jogador não age — só o mestre ou alguém ao lado ("Ajudar a levantar") põe de pé
+  if (!st.isGM && app.scenes.isDown(e)) {
+    if (ownsStrict(app, e)) items.push({ icon: '🛌', label: `${DOWN_MSG} (outro personagem a até 2 m, ou o mestre)`, disabled: true, action: () => { } });
+    return items;
+  }
   // caído de bêbado (V5, 81): não levanta nem anda — comer/beber continua possível (ajuda a passar)
   const down = (e.drunk || 0) >= 0.95 && !st.isGM;
   if (down) items.push({ icon: '🥴', label: 'Caído de bêbado — só o mestre move (comer e beber água ajudam)', disabled: true, action: () => { } });
@@ -81,13 +86,25 @@ function selfItems(app, e) {
   return items;
 }
 
+/** V8 (2.1d): "Ajudar a levantar" — o servidor valida (dono do ajudante, ajudante de pé, alvo vivo e Caído, ≤ 2 m) e tira só a condição. */
+function helpUp(app, helperId, targetId) {
+  app.socket.request('actions.helpUp', { sceneId: app.store.viewSceneId, helperId, targetId })
+    .then(() => app.toast('🤝 Você ajudou a levantar.', 'info'))
+    .catch(err => app.toast(err.message, 'error'));
+}
+
 function otherTokenItems(app, e, actor) {
   const st = app.store;
   const items = [];
   const dead = app.scenes.isDead(e);
-  if (actor && actor.id !== e.id && !app.scenes.isDead(actor) && !B.carriers.has(actor.id) && !inVehicle(actor)) {
+  const actorDown = !!actor && !st.isGM && app.scenes.isDown(actor); // V8 (2.1d): quem está Caído não age sobre os outros
+  if (actor && actor.id !== e.id && !app.scenes.isDead(actor) && !actorDown && !B.carriers.has(actor.id) && !inVehicle(actor)) {
     const near = flatDist(actor.position, e.position) < 25;
     items.push({ header: `🤜 ${actor.name || 'Você'} → ${e.name || 'alvo'}` });
+    // V8 (2.1d): Caído (vivo) → alguém a até 2 m ajuda a levantar (o servidor confere dono, distância e condição)
+    if (!dead && app.scenes.isDown(e) && flatDist(actor.position, e.position) <= 2.4) {
+      items.push({ icon: '🤝', label: `Ajudar ${e.name || 'o alvo'} a levantar`, action: () => helpUp(app, actor.id, e.id) });
+    }
     if (actor.carry?.id === e.id) items.push({ icon: '⬇️', label: `Soltar ${e.name || ''}`, action: () => release(app, actor.id) });
     else if (near && !inVehicle(e)) {
       if (!dead && isUnarmed(app, actor)) {
@@ -117,7 +134,7 @@ function climbItems(app, e, point) {
   const st = app.store, items = [];
   const actor = actingToken(app, { near: point ? point.toArray() : (e.position || [(e.a[0] + e.b[0]) / 2, 0, (e.a[1] + e.b[1]) / 2]) });
   const cv = climbValue(app, e);
-  if (actor && cv > 0 && !app.scenes.isDead(actor) && !inVehicle(actor) && !B.carriers.has(actor.id)) {
+  if (actor && cv > 0 && !app.scenes.isDead(actor) && !(!st.isGM && app.scenes.isDown(actor)) && !inVehicle(actor) && !B.carriers.has(actor.id)) {
     const near = point ? [point.x, actor.position[1], point.z] : actor.position;
     const face = findClimbable(app, near, { id: e.id, reach: 30, minFacing: -2 });
     if (face && flatDist(actor.position, [face.ax + face.ux * face.t, 0, face.az + face.uz * face.t]) < 16) {
@@ -136,7 +153,7 @@ function climbItems(app, e, point) {
 
 function propItems(app, e, point) {
   const actor = actingToken(app, { near: e.position });
-  if (!actor || app.scenes.isDead(actor)) return app.store.isGM ? climbItems(app, e, point) : [];
+  if (!actor || app.scenes.isDead(actor) || (!app.store.isGM && app.scenes.isDown(actor))) return app.store.isGM ? climbItems(app, e, point) : [];
   const items = [...furnitureMenu(app, e, actor, point)];
   if (actor.carry?.id === e.id) items.push({ header: '🏋️ Carregando' }, { icon: '⬇️', label: 'Soltar objeto', action: () => release(app, actor.id) });
   else if (holdable(app, e)) {
@@ -158,7 +175,7 @@ function menu(app, { entity: e, point }) {
   if (!e) {
     if (!point) return [];
     const actor = actingToken(app, { near: point.toArray() });
-    if (!actor) return [];
+    if (!actor || (!st.isGM && app.scenes.isDown(actor))) return []; // V8 (2.1d)
     const items = [];
     if (actor.held) items.push({ header: `✋ ${actor.held.name || 'Objeto'}` }, { icon: '🎯', label: 'Arremessar aqui', action: () => aimAndThrow(app, actor.id, point.toArray()) });
     if (actor.held && flatDist(actor.position, point.toArray()) < 2.5) items.push({ icon: '⬇️', label: 'Largar aqui', action: () => dropHeld(app, actor.id, point.toArray()) });
@@ -197,7 +214,7 @@ function menu(app, { entity: e, point }) {
 function defaultAction(app, e) {
   if (e?.kind !== 'prop') return null;
   const actor = actingToken(app, { near: e.position });
-  if (!actor || app.scenes.isDead(actor) || inVehicle(actor)) return null;
+  if (!actor || app.scenes.isDead(actor) || (!app.store.isGM && app.scenes.isDown(actor)) || inVehicle(actor)) return null;
   const f = furnitureDefault(app, e, actor);
   if (f) return f;
   if (holdable(app, e) && !actor.held) return () => pickUp(app, actor.id, e.id);
@@ -208,7 +225,7 @@ function defaultAction(app, e) {
 function interactLabel(app, e) {
   if (e?.kind !== 'prop') return null;
   const actor = actingToken(app, { near: e.position });
-  if (!actor || app.scenes.isDead(actor) || inVehicle(actor)) return null;
+  if (!actor || app.scenes.isDead(actor) || (!app.store.isGM && app.scenes.isDown(actor)) || inVehicle(actor)) return null;
   const nm = (e.name || '').toLowerCase();
   const spec = furnitureSpec(app, e);
   if (spec?.type === 'seat') return `Sentar${nm ? ' — ' + nm : ''}`;
@@ -218,10 +235,14 @@ function interactLabel(app, e) {
 }
 
 // ---------------------------------------------------------------- instalação
+/** V8 (2.1d): aviso de quem está Caído (vivo, mas sem agir até alguém ajudar a levantar ou o mestre/curas tirarem a condição). */
+const DOWN_MSG = '🛌 Caído — peça ajuda para levantar';
 /** Morto não interage nem ataca (V5, 37/80). Devolve o aviso, ou null se pode. O mestre fica livre, menos nas armas. */
 function deadGate(app, tokenOrId, { weapon = false } = {}) {
   const e = typeof tokenOrId === 'string' ? app.store.entity(tokenOrId) : tokenOrId;
-  if (!e || e.kind !== 'token' || !app.scenes.isDead(e)) return null;
+  if (!e || e.kind !== 'token') return null;
+  // V8 (2.1d): Caído bloqueia como Morto (mas o token está vivo, e o mestre fica livre — ele já levanta pelas condições)
+  if (!app.scenes.isDead(e)) return !app.store.isGM && app.scenes.isDown(e) ? DOWN_MSG : null;
   if (app.store.isGM && !weapon) return null;
   return weapon ? '☠️ Morto não ataca nem usa armas.' : '☠️ Morto não interage com nada até ser revivido.';
 }
@@ -240,6 +261,7 @@ export function install(app) {
   B.app = app;
   installPoseAddon();
   app.deadGate = (t, opts) => deadGate(app, t, opts);
+  app.downMsg = DOWN_MSG;
   app.deadActor = near => deadActor(app, near);
   // portas, janelas, baús, alavancas, veículos (entrar/sair/portas/chave)…: tudo passa por store.interact.
   // Jogador morto não interage (o servidor recusa também); responde { result: 'dead' } sem erro duplicado.
@@ -252,6 +274,8 @@ export function install(app) {
       const t = tid ? st0.entity(tid) : st0.myTokens().find(x => x.vehicleId === entityId) || null;
       const dead = t ? (app.scenes.isDead(t) ? t : null) : deadActor(app, e?.position || (e?.a ? [(e.a[0] + e.b[0]) / 2, 0, (e.a[1] + e.b[1]) / 2] : null));
       if (dead) { app.toast('☠️ Morto não interage com nada até ser revivido.', 'error'); return Promise.resolve({ result: 'dead' }); }
+      // V8 (2.1d): Caído também não interage (sair do veículo fica livre, para não prender o jogador dentro dele)
+      if (t && action !== 'exit' && app.scenes.isDown(t)) { app.toast(DOWN_MSG, 'error'); return Promise.resolve({ result: 'down' }); }
     }
     return origInteract(entityId, action, value, sceneId);
   };

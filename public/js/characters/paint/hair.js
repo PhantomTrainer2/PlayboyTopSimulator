@@ -254,7 +254,7 @@ const boxOf = pts => pts.reduce((a, p) => ({ x0: Math.min(a.x0, p.x), x1: Math.m
 function toonRing(S, HC, H, y, inf, k = 1) {
   const { ctx } = S;
   const side = HC.cos >= -0.05 ? 1 : -1;
-  const lit = -(Math.sign(HC.ax.x) || 1) * side; // lado da cabeça (x local) que fica na esquerda da tela
+  const lit = -(Math.sign(HC.f.fv >= 2 ? HC.axs : HC.ax.x) || 1) * side; // V8 P-FACE (A2a): sinal estável no perfil (fv >= 2) // lado da cabeça (x local) que fica na esquerda da tela
   const N = 9;
   const top = [], bot = [];
   for (let i = 0; i <= N; i++) {

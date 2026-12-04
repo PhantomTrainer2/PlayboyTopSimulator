@@ -23,6 +23,7 @@ export function primitiveEntities(id, pos, { rotY = 0, data = {}, noCompanions =
     collider: def.collider || 'box', position: pos, rotation: [0, rotY, 0],
     ...(def.surface ? { surface: def.surface } : {}),
     ...(def.interact ? { interact: deepClone(def.interact) } : {}),
+    ...(def.inventory ? { inventory: deepClone(def.inventory) } : {}), // V8 (2.4a): ex.: sacola de lixo nasce com 6 espaços
     ...data,
   });
   prop.id = uid('e');

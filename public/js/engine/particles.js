@@ -869,6 +869,10 @@ const NP_KINDS = {
   petal: { cap: 500, tex: 'leaf', size: 0.05, g: 0.35, drag: 2.6, flutter: 2.2, rest: 10, ttl: 20 },
   drop: { cap: 900, tex: 'drop', size: 0.035, g: 9.8, drag: 0.05, flutter: 0, rest: 0, ttl: 3 },
   snow: { cap: 700, tex: 'snow', size: 0.14, g: 7.5, drag: 0.4, flutter: 0, rest: 2.5, ttl: 6 },
+  // V8 (V1): pólen (grão claro que sobe e deriva com o vento) e sementes de dente-de-leão (descem devagar, rodopiando no vento).
+  // Mesmo material translúcido da gota (sem cor por instância): nenhum programa de shader novo. Emissor: mods/floraFx.js.
+  pollen: { cap: 260, tex: 'snow', size: 0.03, g: -0.05, drag: 0.7, flutter: 0.5, rest: 0, ttl: 8, basic: true, bill: true, color: 0xfff1b0, opacity: 0.8 },
+  seed: { cap: 160, tex: 'snow', size: 0.055, g: 0.35, drag: 1.2, flutter: 1.1, rest: 0, ttl: 13, basic: true, bill: true, color: 0xffffff, opacity: 0.9 },
 };
 function npTexture(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -901,8 +905,8 @@ export class NatureParticles {
     const texs = {};
     for (const [k, d] of Object.entries(NP_KINDS)) {
       const tex = texs[d.tex] || (texs[d.tex] = npTexture(d.tex));
-      const mat = k === 'drop'
-        ? new THREE.MeshBasicMaterial({ map: tex, color: 0xbfd4ea, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })
+      const mat = k === 'drop' || d.basic
+        ? new THREE.MeshBasicMaterial({ map: tex, color: d.color ?? 0xbfd4ea, transparent: true, opacity: d.opacity ?? 0.55, depthWrite: false, side: THREE.DoubleSide })
         : new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, emissive: k === 'snow' ? 0x707884 : 0x000000 });
       mat.userData.noWeather = true; mat.userData.noToon = true;
       const mesh = new THREE.InstancedMesh(geo, mat, d.cap);
@@ -989,6 +993,7 @@ export class NatureParticles {
         const s = P[b + 14] * fade;
         if (kind === 'drop') { e.set(0, camYaw, 0); sc.set(s, s * 9, s); }
         else if (kind === 'snow') { e.set(-Math.PI / 2, 0, P[b + 8]); sc.set(s, s, s); if (!resting) e.set(0, camYaw, 0); }
+        else if (d.bill) { const s2 = s * Math.min(1, P[b + 12] * 1.5); e.set(0, camYaw, 0); sc.set(s2, s2, s2); } // V8 (V1): pólen/sementes: entra e sai suave
         else { e.set(P[b + 6], P[b + 7], P[b + 8]); sc.set(s, s, s); }
         q.setFromEuler(e);
         m.compose(p, q, sc);

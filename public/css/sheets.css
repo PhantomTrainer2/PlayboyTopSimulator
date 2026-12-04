@@ -4,17 +4,23 @@
    ========================================================================= */
 
 .sheet, .hud {
-  --sh-bg: var(--bg, #15161a);
-  --sh-panel: var(--panel, #1d1f25);
-  --sh-panel-2: var(--panel-2, #252830);
-  --sh-text: var(--text, #e6e6e6);
-  --sh-dim: var(--text-dim, #9aa0aa);
-  --sh-accent: var(--accent, #6c8cff);
+  /* V8 (1.1a): padrão legível — ardósia grafite, texto claro, rótulos dourados (contraste >= 4.5:1). Independe do tema do app. */
+  --sh-bg: #1e222a;
+  --sh-panel: #272c37;
+  --sh-panel-2: #313746;
+  --sh-text: #f0ede6;
+  --sh-dim: #b9c0cd;
+  --sh-label: #e5c07b;
+  --sh-name: var(--sh-label);
+  --sh-accent: #e5c07b;
   --sh-accent-2: var(--sh-accent);
-  --sh-border: var(--border, #33363f);
-  --sh-danger: var(--danger, #e05252);
-  --sh-ok: var(--ok, #4caf7a);
-  --sh-input-bg: rgba(0, 0, 0, .22);
+  --sh-border: #4a5266;
+  --sh-danger: #ff7b7b;
+  --sh-ok: #5fd38d;
+  --sh-bar-hp: #ef5350;
+  --sh-bar-mana: #4fa3ff;
+  --sh-bar-stam: #5fd38d;
+  --sh-input-bg: #171a21;
   --sh-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --sh-head-font: var(--sh-font);
   --sh-mono: ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Consolas, 'Courier New', monospace;
@@ -29,6 +35,8 @@
   container-type: inline-size;
 }
 .sheet *, .hud * { box-sizing: border-box; }
+/* V8 (1.1a): botões sem classe própria herdam a paleta da ficha (o app.css pinta todo <button> de cinza-escuro) */
+.sheet :where(button), .hud :where(button) { background: var(--sh-panel-2); border-color: var(--sh-border); color: var(--sh-text); }
 
 .sheet {
   display: flex;
@@ -63,9 +71,9 @@
   border-bottom: 1px solid var(--sh-border);
   text-align: left;
 }
-.sh-text-label { font-family: var(--sh-mono); font-size: 11px; letter-spacing: .06em; color: var(--sh-dim); text-transform: uppercase; }
+.sh-text-label { font-family: var(--sh-mono); font-size: 11px; letter-spacing: .06em; color: var(--sh-label); text-transform: uppercase; }
 .sh-text-hint { color: var(--sh-dim); font-style: italic; font-size: 12px; }
-.sh-label { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-dim); margin-bottom: 2px; font-weight: 600; }
+.sh-label { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-label); margin-bottom: 2px; font-weight: 600; }
 
 /* ---------- inputs ---------- */
 .sh-input {
@@ -154,13 +162,13 @@ input.sh-name:hover { border-color: var(--sh-border); }
 .sh-stat-input { font-size: 18px; font-weight: 700; background: transparent; border-color: transparent; padding: 0; }
 .sh-stat-input::-webkit-inner-spin-button, .sh-stat-input::-webkit-outer-spin-button, .sh-res-nums .sh-num::-webkit-inner-spin-button, .sh-attr-score::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .sh-stat-input, .sh-res-nums .sh-num, .sh-attr-score { -moz-appearance: textfield; appearance: textfield; }
-.sh-stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-dim); text-align: center; margin-top: 2px; }
+.sh-stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-label); text-align: center; margin-top: 2px; }
 .sh-stat-roll { position: absolute; top: 1px; right: 1px; font-size: 11px; padding: 2px 3px; }
 
 /* ---------- recursos ---------- */
 .sh-resource { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
 .sh-res-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.sh-res-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-dim); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-res-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-label); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-res-nums { display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
 .sh-res-nums .sh-input { width: 52px; padding: 2px 3px; }
 .sh-res-value { font-weight: 700; }
@@ -229,7 +237,7 @@ input.sh-name:hover { border-color: var(--sh-border); }
 .sh-tabpanel { display: flex; flex-direction: column; gap: 10px; }
 
 .sh-section { display: flex; flex-direction: column; gap: 6px; }
-.sh-section-title { margin: 0; font-family: var(--sh-head-font); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-dim); border-bottom: 1px solid var(--sh-border); padding-bottom: 3px; }
+.sh-section-title { margin: 0; font-family: var(--sh-head-font); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-label); border-bottom: 1px solid var(--sh-border); padding-bottom: 3px; }
 .sh-section-title.collapsible { cursor: pointer; user-select: none; }
 .sh-section-title.collapsible::before { content: '▾ '; }
 .sh-section.collapsed .sh-section-title.collapsible::before { content: '▸ '; }
@@ -268,7 +276,7 @@ input.sh-name:hover { border-color: var(--sh-border); }
 }
 .sh-radar-node:hover { transform: scale(1.08); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sh-bg) 80%, transparent), 0 0 18px color-mix(in srgb, var(--node-color) 70%, transparent); }
 .sh-radar-node:active { transform: scale(.96); }
-.sh-radar-abbr { font: 700 9.5px var(--sh-mono); letter-spacing: .08em; color: var(--sh-dim); }
+.sh-radar-abbr { font: 700 9.5px var(--sh-mono); letter-spacing: .08em; color: var(--sh-label); }
 .sh-radar-num { font: 800 18px var(--sh-head-font); line-height: 1; }
 .sh-radar-adjs { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
 .sh-radar-node-wrap:hover .sh-radar-adjs, .sh-radar-node-wrap:focus-within .sh-radar-adjs { opacity: 1; }
@@ -287,7 +295,7 @@ input.sh-name:hover { border-color: var(--sh-border); }
   border: 1px solid var(--sh-border);
   border-radius: var(--sh-radius);
 }
-.sh-attr-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-dim); font-weight: 700; text-align: center; }
+.sh-attr-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--sh-label); font-weight: 700; text-align: center; }
 .sh-attr-big { font: 800 22px var(--sh-head-font); line-height: 1.1; }
 .sh-attrbox.rollable .sh-attr-big, .sh-attrbox.rollable .sh-attr-label { cursor: pointer; }
 .sh-attrbox.rollable:hover { border-color: var(--sh-accent); }
@@ -361,7 +369,7 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
 .sh-cards.compact .sh-card-title { font-size: 12px; }
 
 .sh-card-editor { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--sh-border); }
-.sh-ed-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sh-dim); flex: 1; min-width: 90px; }
+.sh-ed-row { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sh-label); flex: 1; min-width: 90px; }
 .sh-ed-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 .sh-ed-check { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; cursor: pointer; }
 .sh-ed-error { color: var(--sh-danger); font-size: 11px; min-height: 0; }
@@ -369,7 +377,7 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
 /* ---------- itens / inventário ---------- */
 .sh-items { display: flex; flex-direction: column; gap: 6px; }
 .sh-items-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.sh-items-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-dim); font-weight: 700; padding: 3px 4px; border-bottom: 1px solid var(--sh-border); }
+.sh-items-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--sh-label); font-weight: 700; padding: 3px 4px; border-bottom: 1px solid var(--sh-border); }
 .sh-items-table td { padding: 2px 3px; border-bottom: 1px solid color-mix(in srgb, var(--sh-border) 50%, transparent); vertical-align: middle; }
 .sh-items-table .sh-input { padding: 2px 4px; font-size: 12px; }
 .sh-item-use, .sh-item-del { width: 28px; text-align: center; }
@@ -452,7 +460,8 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
   --sh-panel: #111115;
   --sh-panel-2: #18181e;
   --sh-text: #ebe7e2;
-  --sh-dim: #8b8790;
+  --sh-dim: #a9a4ad;
+  --sh-label: #e0838b;
   --sh-accent: #d01f2b;
   --sh-border: #2b2128;
   --sh-input-bg: rgba(255, 255, 255, .035);
@@ -475,7 +484,7 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
   padding-left: 18px;
 }
 .theme-paranormal .sh-text-title::before { content: '+'; position: absolute; left: 6px; color: var(--sh-accent); }
-.theme-paranormal .sh-text-label { color: #b8424b; }
+.theme-paranormal .sh-text-label { color: var(--sh-label); }
 .theme-paranormal .sh-name { text-transform: uppercase; letter-spacing: .08em; font-size: 20px; }
 .theme-paranormal .sh-stat { background: rgba(255, 255, 255, .02); border-color: #2e1f25; }
 .theme-paranormal .sh-stat-value { color: #fff; text-shadow: 0 0 10px rgba(208, 31, 43, .45); }
@@ -510,33 +519,22 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
 @keyframes op-spin { to { transform: rotate(360deg); } }
 
 /* =========================================================================
-   TEMA: D&D 5e — pergaminho
+   TEMA: D&D 5e — fontes serifadas e molduras (as CORES vêm do padrão legível ou da paleta do jogador; o
+   pergaminho antigo agora é o preset "Pergaminho Clássico" em ui/sheetTheme.js)
    ========================================================================= */
 .theme-dnd {
-  --sh-bg: #f2e8d0;
-  --sh-panel: #faf4e4;
-  --sh-panel-2: #efe3c6;
-  --sh-text: #2a1c12;
-  --sh-dim: #7a6450;
-  --sh-accent: #8e1b1b;
-  --sh-border: #cdb68c;
-  --sh-danger: #b3261e;
-  --sh-input-bg: rgba(255, 255, 255, .55);
   --sh-head-font: 'Georgia', 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
   --sh-radius: 6px;
 }
-.sheet.theme-dnd { background: radial-gradient(ellipse at 50% 0%, #f8f0dc, #eadcb8 90%); }
-.theme-dnd .sh-name { color: #6b1414; font-variant: small-caps; }
-.theme-dnd .sh-section-title, .theme-dnd .sh-stat-label, .theme-dnd .sh-attr-label { color: #8e1b1b; }
-.theme-dnd .sh-attrbox { border-width: 2px; border-radius: 10px 10px 18px 18px; box-shadow: inset 0 0 0 2px #faf4e4, inset 0 0 0 3px #cdb68c; }
-.theme-dnd .sh-attr-big { color: #2a1c12; }
-.theme-dnd .sh-stat { border-width: 2px; box-shadow: inset 0 0 0 2px #faf4e4, inset 0 0 0 3px #cdb68c; }
-.theme-dnd .sh-card { background: linear-gradient(100deg, color-mix(in srgb, var(--el-color) 10%, #fffaf0), #fbf5e6 60%); }
-.theme-dnd .sh-card-action { color: #2a1c12; }
-.theme-dnd .sh-res-track { background: #e4d4b0; }
-.theme-dnd .sh-tab.active { color: #8e1b1b; }
-.theme-dnd .sh-radar-node { background: #faf4e4; }
-.hud.theme-dnd { background: color-mix(in srgb, #f2e8d0 92%, transparent); }
+.theme-dnd .sh-name { font-variant: small-caps; }
+.theme-dnd .sh-attrbox { border-width: 2px; border-radius: 10px 10px 18px 18px; box-shadow: inset 0 0 0 2px var(--sh-panel), inset 0 0 0 3px var(--sh-border); }
+.theme-dnd .sh-attr-big { color: var(--sh-text); }
+.theme-dnd .sh-stat { border-width: 2px; box-shadow: inset 0 0 0 2px var(--sh-panel), inset 0 0 0 3px var(--sh-border); }
+.theme-dnd .sh-card { background: linear-gradient(100deg, color-mix(in srgb, var(--el-color) 14%, var(--sh-panel)), var(--sh-panel) 60%); }
+.theme-dnd .sh-card-action { color: var(--sh-text); }
+.theme-dnd .sh-tab.active { color: var(--sh-label); }
+.theme-dnd .sh-radar-node { background: var(--sh-panel); }
+.hud.theme-dnd { background: color-mix(in srgb, var(--sh-bg) 92%, transparent); }
 
 /* =========================================================================
    TEMA: Tormenta20 — azul noturno, vermelho tempestade e dourado
@@ -546,7 +544,8 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
   --sh-panel: #171b2b;
   --sh-panel-2: #1f2438;
   --sh-text: #ecebf3;
-  --sh-dim: #9095b0;
+  --sh-dim: #aab0cc;
+  --sh-label: #d4af37;
   --sh-accent: #d62839;
   --sh-gold: #d4af37;
   --sh-border: #2c3150;
@@ -560,38 +559,62 @@ span.sh-skill-col { min-width: 40px; text-align: center; color: var(--sh-dim); }
 .theme-t20 .sh-tab.active { border-bottom-color: var(--sh-gold); color: var(--sh-gold); }
 
 /* =========================================================================
-   TEMA: Chamado de Cthulhu — dossiê dos anos 1920
+   TEMA: Chamado de Cthulhu — dossiê dos anos 1920 (fontes e molduras; cores = padrão legível ou paleta do jogador)
    ========================================================================= */
 .theme-coc {
-  --sh-bg: #e7e0c8;
-  --sh-panel: #f1ebd6;
-  --sh-panel-2: #e2d9bb;
-  --sh-text: #1e271f;
-  --sh-dim: #6c6a55;
-  --sh-accent: #2f5d3a;
-  --sh-border: #a99f7f;
-  --sh-danger: #8b1e1e;
-  --sh-input-bg: rgba(255, 255, 255, .45);
   --sh-head-font: 'Courier New', 'Courier', ui-monospace, monospace;
   --sh-radius: 3px;
 }
-.sheet.theme-coc {
-  background:
-    radial-gradient(ellipse at 20% 10%, rgba(255, 255, 255, .5), transparent 60%),
-    radial-gradient(ellipse at 90% 90%, rgba(120, 100, 50, .18), transparent 55%),
-    #e7e0c8;
-}
-.theme-coc .sh-text-title { font-family: var(--sh-head-font); border-style: double; border-width: 3px 0; color: #2f5d3a; text-align: center; }
-.theme-coc .sh-name { font-family: var(--sh-head-font); color: #1e271f; }
-.theme-coc .sh-attrbox { border-style: solid; background: #f4efdc; }
+.theme-coc .sh-text-title { font-family: var(--sh-head-font); border-style: double; border-width: 3px 0; color: var(--sh-label); text-align: center; }
+.theme-coc .sh-name { font-family: var(--sh-head-font); }
+.theme-coc .sh-attrbox { border-style: solid; background: var(--sh-panel); }
 .theme-coc .sh-attr-big, .theme-coc .sh-attr-score.as-big { font-family: var(--sh-head-font); }
 .theme-coc .sh-skill-row { border-bottom-style: dotted; }
-.theme-coc .sh-card { background: #f4efdc; }
-.theme-coc .sh-card-action { color: #1e271f; }
-.theme-coc .sh-res-track { background: #d9cfae; }
-.hud.theme-coc { background: color-mix(in srgb, #e7e0c8 92%, transparent); }
+.theme-coc .sh-card { background: var(--sh-panel); }
+.theme-coc .sh-card-action { color: var(--sh-text); }
+.hud.theme-coc { background: color-mix(in srgb, var(--sh-bg) 92%, transparent); }
 
 /* =========================================================================
    TEMA: Genérico — usa as variáveis do app
    ========================================================================= */
 .sheet.theme-generic { background: var(--sh-bg); }
+
+/* =========================================================================
+   V8 — legibilidade em TODAS as fichas (1.1a), paleta do jogador (1.1b) e ficha travada (1.1c)
+   ========================================================================= */
+/* O app.css pinta todo input/select/textarea com fundo escuro (#0f1116, especificidade 0,1,1) e vencia o .sh-input
+   (0,1,0): nos temas claros (pergaminho) o texto escuro caía sobre fundo escuro. Aqui as cores (fundo, texto, borda)
+   voltam para as variáveis da ficha com especificidade maior — só cores, o espaçamento continua o de sempre. */
+.sheet input.sh-input, .sheet select.sh-input, .sheet textarea.sh-input,
+.hud input.sh-input, .hud select.sh-input, .hud textarea.sh-input,
+.sheet input[type=text], .sheet input[type=number], .sheet input[type=search], .sheet select, .sheet textarea,
+.hud input[type=text], .hud input[type=number], .hud input[type=search], .hud select, .hud textarea {
+  background: var(--sh-input-bg); color: var(--sh-text); border-color: var(--sh-border);
+}
+.sheet input.sh-input.sh-name, .sheet input.sh-input.sh-stat-input, .hud input.sh-input.sh-name, .hud input.sh-input.sh-stat-input { background: transparent; border-color: transparent; }
+.sheet input.sh-input.sh-name:hover { border-color: var(--sh-border); }
+.sheet input.sh-input:focus, .sheet select.sh-input:focus, .sheet textarea.sh-input:focus,
+.hud input.sh-input:focus, .hud select.sh-input:focus, .hud textarea.sh-input:focus { border-color: var(--sh-accent); }
+.sheet .sh-input.invalid, .hud .sh-input.invalid { border-color: var(--sh-danger); }
+.sheet input::placeholder, .sheet textarea::placeholder, .hud input::placeholder { color: var(--sh-dim); opacity: .75; }
+.sheet select option, .hud select option { background: var(--sh-panel); color: var(--sh-text); }
+.sheet input.sh-name, .hud input.sh-name, .sheet .sh-name, .hud .sh-name { color: var(--sh-name); }
+.sheet button:hover:not(:disabled), .hud button:hover:not(:disabled) { background: var(--sh-panel-2); color: var(--sh-text); }
+.sheet .sh-tab.active, .hud .sh-tab.active { color: var(--sh-label); }
+
+/* paleta do jogador (ui/sheetTheme.js): os temas por sistema usavam cores fixas em nome, títulos, rótulos e cartões */
+.sh-custom .sh-name, .sh-custom input.sh-name { color: var(--sh-name); text-shadow: none; }
+.sh-custom .sh-text-title, .sh-custom .sh-section-title, .sh-custom .sh-stat-label, .sh-custom .sh-attr-label,
+.sh-custom .sh-text-label, .sh-custom .sh-label, .sh-custom .sh-res-label, .sh-custom .sh-radar-abbr, .sh-custom .sh-items-table th { color: var(--sh-label); }
+.sh-custom .sh-attr-big, .sh-custom .sh-stat-value { color: var(--sh-text); text-shadow: none; }
+.sh-custom .sh-tab.active { color: var(--sh-label); border-bottom-color: var(--sh-accent); text-shadow: none; }
+.sh-custom .sh-skill-row.trained .sh-skill-total { color: var(--sh-label); }
+.sh-custom .sh-attrbox, .sh-custom .sh-stat, .sh-custom .sh-card, .sh-custom .sh-radar-node { background: var(--sh-panel); }
+.sh-custom .sh-res-track { background: color-mix(in srgb, var(--sh-bg) 75%, black); }
+.sh-custom .sh-text-title { border-color: var(--sh-border); }
+
+/* ficha travada pelo mestre (sheetLocked) */
+.sh-lock-banner { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--sh-radius); border: 1px solid var(--sh-border); background: var(--sh-panel); color: var(--sh-text); font-size: 12px; }
+.sh-lock-banner.gm { color: var(--sh-dim); }
+.sheet .hint, .hud .hint { color: var(--sh-dim); }
+.theme-t20:not(.sh-custom) .sh-skill-row.trained .sh-skill-total { color: #ff7a88; }

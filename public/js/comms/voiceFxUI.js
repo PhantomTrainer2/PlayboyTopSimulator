@@ -78,17 +78,56 @@ export function monitorButton(app) {
   return btn;
 }
 
+/** V8 (1.5a): dica do microfone para os Ajustes (o que a página NÃO controla: modo "comunicação" do Windows e Bluetooth). */
+export function micTipHint() {
+  return h('div.hint', { title: 'Sobre áudio picotado/baixo depois de ligar o microfone' },
+    '🎧 Áudio baixo ou chiando depois de ligar o microfone? No Windows: Configurações → Sistema → Som → Mais configurações de som → aba "Comunicações" → "Não fazer nada". ' +
+    'Em fone Bluetooth, o microfone troca o fone para o modo de telefone (qualidade baixa): prefira microfone embutido/USB ou um fone com cabo.');
+}
+
+/** Desliga o retorno da própria voz e solta TODOS os nós (nada fica preso a uma captura morta). */
+function dropMonitor(c) {
+  const m = c?._monitor;
+  if (!m) return;
+  for (const n of m) { try { n.disconnect(); } catch { /* ignora */ } }
+  const t = m.track;
+  if (t) { try { t.removeEventListener('ended', m.onEnd); } catch { /* ignora */ } }
+  c._monitor = null;
+}
+
+/**
+ * "Ouvir minha voz": desligado por padrão, só liga a pedido. V8 (1.5a): a captura e o retorno ficam no MESMO AudioContext;
+ * o retorno desliga sozinho quando a captura acaba (mic desligado/trocado) e mostra o aviso "use fone" (sem fone, o
+ * alto-falante volta para o microfone e vira microfonia).
+ */
 export function toggleMonitor(app, force) {
   const c = app.comms;
   if (!c) return false;
   const on = force ?? !c._monitor;
-  if (c._monitor) { for (const n of c._monitor) { try { n.disconnect(); } catch { /* ignora */ } } c._monitor = null; }
+  dropMonitor(c);
   if (!on) return false;
   const A = app.audio, ctx = A?.ctx, s = app.rtc?.localStream;
-  if (!ctx || !s) { app.toast('Ligue o microfone primeiro.', 'info'); return false; }
+  const tr = s?.getAudioTracks?.()[0];
+  if (!ctx || !s || !tr || tr.readyState === 'ended') { app.toast('Ligue o microfone primeiro.', 'info'); return false; }
   const src = ctx.createMediaStreamSource(s);
-  const g = ctx.createGain(); g.gain.value = 0.9;
+  const g = ctx.createGain(); g.gain.value = 0.7;
   src.connect(g); g.connect(A.buses.voice);
-  c._monitor = [src, g];
+  const m = [src, g];
+  m.track = tr;
+  m.onEnd = () => { if (c._monitor === m) dropMonitor(c); };
+  tr.addEventListener('ended', m.onEnd);
+  c._monitor = m;
+  guardMonitor(app);
+  app.toast('🎧 Use fone de ouvido: sem fone, o som do alto-falante volta para o microfone (microfonia/chiado).', 'info');
+  A.resumeNow?.();
   return true;
+}
+
+/** Garante (1×) que o retorno da voz desliga sozinho quando o microfone para ou troca de dispositivo. */
+export function guardMonitor(app) {
+  if (!app.rtc || app.rtc._monitorGuard) return;
+  app.rtc._monitorGuard = true;
+  const off = () => { if (app.comms?._monitor) toggleMonitor(app, false); };
+  app.rtc.on('mic.stopped', off);
+  app.rtc.on('mic', on => { if (!on) off(); });
 }

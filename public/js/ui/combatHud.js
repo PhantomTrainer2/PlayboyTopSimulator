@@ -9,6 +9,7 @@
 import { h, clear, placeInViewport } from './dom.js';
 import { renderHud, computeDerived, getActorTypeDef } from './sheet.js';
 import { getPath } from '../core/util.js';
+import { applyPalette, onPaletteChange, barVar } from './sheetTheme.js'; // V8 (1.1b): paleta de cores do jogador
 
 const SLIM_PARTS = [['portrait', 'Retrato'], ['bars', 'Barras (PV, PE…)'], ['stats', 'Números rápidos (CA, iniciativa…)'], ['conditions', 'Condições']];
 const FULL_PARTS = [['title', 'Títulos'], ['portrait', 'Retrato'], ['attrs', 'Atributos'], ['skills', 'Perícias'], ['cards', 'Habilidades e itens'], ['conditions', 'Condições']];
@@ -121,6 +122,8 @@ function renderSlim(app, box, ctx, S) {
   const root = h('div.chud');
   box.append(root);
   const offs = [];
+  applyPalette(root, undefined, { glass: true }); // V8 (1.1b)
+  offs.push(onPaletteChange(() => applyPalette(root, undefined, { glass: true })));
 
   const draw = () => {
     clear(root);
@@ -160,7 +163,7 @@ function renderSlim(app, box, ctx, S) {
         const val = h('span.chud-val', r.max ? `${r.value}/${r.max}` : String(r.value));
         const bar = h('div.chud-bar' + (r.max > 0 && pct <= 0.25 ? '.low' : ''), { title: ctx.editable ? `${b.label || b.path}: clique para editar · roda do mouse ±1` : (b.label || b.path) },
           h('div.chud-fill', { style: { width: (pct * 100).toFixed(1) + '%' } }), h('span.chud-lbl', b.label || b.path), val);
-        bar.style.setProperty('--c', b.color || '#c0392b');
+        bar.style.setProperty('--c', barVar(b.path, b.label, b.color || '#c0392b')); // V8 (1.1b)
         if (ctx.editable && r.obj) {
           const setV = v => ctx.onChange({ [`data.${b.path}.value`]: v });
           bar.addEventListener('click', () => {
@@ -183,7 +186,8 @@ function renderSlim(app, box, ctx, S) {
       const fx = (actor.effects || []).filter(f => !(f.expiresAt && f.expiresAt < Date.now()));
       if (fx.length) main.append(h('div.chud-cond', fx.slice(0, 10).map(f => h('span', { title: `${f.label || f.conditionId}${f.rounds != null ? ` (${f.rounds} rod.)` : ''}` }, f.icon || conds.find(x => x.id === f.conditionId)?.icon || '❗', f.rounds != null ? h('sub', f.rounds) : null))));
     }
-    if (ctx.editable) main.append(h('button.chud-cond-btn', { title: 'Condições…', onclick: () => app.conditionsDialog(ctx.tokenId || actor.id) }, '✚'));
+    // V8 (1.1c): condições só do mestre
+    if (ctx.editable && st.isGM) main.append(h('button.chud-cond-btn', { title: 'Condições…', onclick: () => app.conditionsDialog(ctx.tokenId || actor.id) }, '✚'));
     root.append(main);
   };
   draw();

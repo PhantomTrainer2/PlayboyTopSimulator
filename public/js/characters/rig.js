@@ -74,12 +74,15 @@ export function measure(r) {
   // V7 (46): Anime/Toon — cabeça maior (~6,3 cabeças em vez de 7,3), pescoço mais fino, mãos e pés menores, pernas
   // um pouco mais longas: proporção "heroica estilizada" (Zelda/Genshin), que lê melhor no tamanho do token
   const toon = isToon(r);
-  const headH = 0.1326 * 1.04 * Math.pow(1.76 / hm, 0.6) * (toon ? 1.15 : 1);
+  // V8 P-BODY (4.1c): estilo toon padrão com ~5,5 cabeças (antes ~6,3): cabeça x1,146 (1,15 -> 1,318) e as pernas 4,5% mais curtas para o
+  // tronco e os braços manterem a proporção (a altura total não muda). Acima de 1,76 m a cabeça encolhe menos (expoente 0,2) para o
+  // centauro/altos também ficarem perto de 5,5 (1,5 m: ~5,0; 1,76 m: 5,5; 2,1 m: ~5,7 cabeças).
+  const headH = 0.1326 * 1.04 * Math.pow(1.76 / hm, toon && hm > 1.76 ? 0.2 : 0.6) * (toon ? 1.318 * (1 - 0.03 * fem) : 1); // fem: 1,64 m também ~5,4 cabeças
   const fs = FACE_SHAPES[f.shape] || FACE_SHAPES.oval;
   const headW = headH * (fs.w + fa * 0.05 - fem * 0.015) * (toon ? 1.03 : 1);
   const headD = headW * (toon ? 1.18 : 1.26);
   const ankleH = 0.042;
-  const Ls = 0.94 + b.legs * 0.12;
+  const Ls = (0.94 + b.legs * 0.12) * (toon ? 0.955 : 1); // V8 P-BODY (4.1c): 5,5 cabeças
   const shin = 0.236 * Ls, thigh = 0.243 * Ls;
   // V7 (46): a junta do quadril fica 1,8 cm abaixo de hipY (solve) — no toon a perna de pé fica quase esticada
   // (antes os joelhos ficavam sempre dobrados ~30° e o quadril jogado para trás: a "postura de pato" de perfil)
@@ -89,15 +92,19 @@ export function measure(r) {
   const shY = 1 - headH - neckVis;
   const torsoLen = shY - hipY;
   // V7 (46, C3c): toon — ombros e cintura com mais faixa (magro ↔ atlético/robusto) para o tipo de corpo ler na tela
-  const SW = 0.112 * (toon ? 0.74 + 0.4 * b.shoulders : 0.86 + 0.26 * b.shoulders) * (1 + 0.12 * mu + 0.05 * fa) * (1 - 0.03 * fem);
-  const HW = 0.084 * (0.86 + 0.3 * b.hips) * (1 + 0.28 * fa) * (1 + 0.04 * mu);
-  const WW = 0.064 * (toon ? 0.72 + 0.56 * b.waist : 0.84 + 0.32 * b.waist) * (1 + 0.78 * fa) * (1 + 0.06 * mu);
+  // V8 P-BODY (4.1c): alvo do estilo toon — masculino em "V" (ombros largos, cintura estreita) e feminino em ampulheta (quadril cheio, cintura fina);
+  // multiplicadores só no toon, constantes por sexo (os sliders shoulders/waist/hips continuam monotônicos). andro (fem 0,5) = sem ajuste.
+  const vM = toon ? Math.max(0, 1 - 2 * fem) : 0, vF = toon ? Math.max(0, 2 * fem - 1) : 0;
+  const SW = 0.112 * (toon ? 0.74 + 0.4 * b.shoulders : 0.86 + 0.26 * b.shoulders) * (1 + 0.12 * mu + 0.05 * fa) * (1 - 0.03 * fem) * (1 + 0.07 * vM);
+  const HW = 0.084 * (0.86 + 0.3 * b.hips) * (1 + 0.28 * fa) * (1 + 0.04 * mu) * (1 - 0.03 * vM + 0.05 * vF);
+  const WW = 0.064 * (toon ? 0.72 + 0.56 * b.waist : 0.84 + 0.32 * b.waist) * (1 + 0.78 * fa) * (1 + 0.06 * mu) * (1 - 0.1 * vM - 0.08 * vF);
   const breasts = b.breasts;
   // V7 (46, C3c): toon — pescoço acompanha a musculatura (fino no magro, mais grosso no atlético) em vez de fixo
-  const neckW = headW * (0.6 + 0.16 * mu + 0.1 * fa - 0.08 * fem) * (toon ? 0.74 + 0.1 * mu : 1);
+  const neckW = headW * (0.6 + 0.16 * mu + 0.1 * fa - 0.08 * fem) * (toon ? 0.74 + 0.1 * mu : 1) * (f.fv >= 2 ? Math.min(1.07, Math.max(0.93, f.hw || 1)) * (0.94 + 0.12 * (f.jaw ?? 0.5)) : 1); // V8 P-FACE (A1): pescoço acompanha a largura da cabeça e da mandíbula (fv >= 2)
   const D = {
     hm, headH, headW, headD, neckVis, shY, hipY, torsoLen, ankleH, shin, thigh, fem, mu, fa, age, fs,
     SW, HW, WW, breasts, butt: b.butt, neckW,
+    horse: r.feat?.legs === 'horse', horseZ: r.feat?.legs === 'horse' ? 0.26 : 0, // V8 (4.1b): centauro — o quadril humano avança 0,26 para o corpo equino ficar centrado no quadro
     // comprimento do pescoço entre juntas (base no trapézio → atlas); cabeça em pé termina em y = 1
     neckLen: (0.3 * headH + neckVis - 0.024) / Math.cos(0.2),
     upper: toon ? 0.174 : 0.178, fore: toon ? 0.147 : 0.15, hand: toon ? 0.094 : 0.104,
@@ -127,7 +134,7 @@ export function measure(r) {
     { y: shY - 0.116 * tk, hw: lerp(SW * 0.82, WW * 1.08, 0.35) + bz * 0.12, zf: chestZ * 0.9 + bz * 0.78, zb: 0.058, oz: 0.002, t: 'bust' },
     { y: shY - 0.162 * tk, hw: lerp(SW * 0.8, WW, 0.62), zf: 0.05 + 0.042 * fa, zb: 0.052, oz: 0.004, t: 'ribs' },
     { y: hipY + (toon ? 0.09 : 0.104) * tk, hw: WW, zf: 0.046 + 0.072 * fa, zb: 0.043 + 0.01 * fa, oz: 0.006, t: 'waist' },
-    { y: hipY + 0.055 * tk, hw: lerp(WW, HW, 0.64), zf: 0.05 + 0.078 * fa, zb: 0.05 + 0.03 * b.butt * (toon ? 0.7 : 1), oz: 0.003, t: 'belly' },
+    { y: hipY + 0.055 * tk, hw: lerp(WW, HW, 0.76), zf: 0.05 + 0.078 * fa, zb: 0.05 + 0.03 * b.butt * (toon ? 0.7 : 1), oz: 0.003, t: 'belly' },
     { y: hipY + 0.008, hw: HW, zf: 0.052 + 0.04 * fa, zb: 0.064 + 0.052 * b.butt * (toon ? 0.6 : 1) + 0.02 * fa, oz: -0.003, t: 'hips' },
     { y: hipY - 0.045, hw: HW * 0.86, zf: 0.045 + 0.02 * fa, zb: 0.058 + 0.052 * b.butt * (toon ? 0.6 : 1) + 0.015 * fa, oz: -0.004, t: 'crotch' },
   ];
@@ -163,7 +170,7 @@ export function solve(D, P) {
   const stoop = D.age > 0.8 ? clamp((D.age - 0.8) / 0.2, 0, 1) : 0;
   const sp = stoop ? { ...(P.spine || {}), pitch: (P.spine?.pitch || 0) + 0.3 * stoop } : (P.spine || {});
   const hd = stoop ? { ...(P.head || {}), pitch: (P.head?.pitch || 0) + 0.14 * stoop } : (P.head || {});
-  const P0 = [root.x || 0, D.hipY + (root.y || 0), root.z || 0];
+  const P0 = [root.x || 0, D.hipY + (root.y || 0), (root.z || 0) + (D.horseZ || 0)];
   const Rp = rotYPR(root.yaw || 0, root.pitch || 0, -(root.roll || 0));
   const J = { Rp, P0 };
   // tronco: integra a curvatura da coluna nível a nível

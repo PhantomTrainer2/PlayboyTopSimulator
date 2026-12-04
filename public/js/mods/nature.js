@@ -461,7 +461,7 @@ export function install(app) {
     const gu = app.scenes.gridMat?.uniforms;
     // grade some sob a neve e quase some no breu (não entrega o mapa no escuro)
     const lk = app.environment?.lightK ?? 1;
-    if (gu) gu.opacity.value = (sc.grid?.opacity ?? 0.22) * (1 - 0.85 * Math.min(1, snow * 2)) * (0.2 + 0.8 * lk);
+    if (gu) gu.opacity.value = (sc.grid?.opacity ?? 0.22) * (1 - 0.85 * Math.min(1, snow * 2)) * (0.2 + 0.8 * lk) * (app.smartGrid?.base ?? 1); // V8 (3.3b): grade inteligente
     const indoor = sc.environment?.sky === false;
     SURF_U.uVttOutdoor.value = indoor ? 0 : 1;
     const env = app.environment;

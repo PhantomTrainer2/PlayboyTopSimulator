@@ -239,7 +239,7 @@ export function register(api) {
   // ------------------------------------------------------------ depois de uma mudança (quebra, fogo, desabamento)
   const snap = e => ({ state: e.state, wreck: !!e.wreck, burn: !!e.burn });
 
-  function afterChange(room, sid, e, before, action, type = 'impacto') {
+  function afterChange(room, sid, e, before, action, type = 'impacto', value = null) {
     if (!before) return;
     if (e.kind === 'wall') {
       if (e.state === 'destroyed' && before.state !== 'destroyed') {
@@ -260,7 +260,25 @@ export function register(api) {
         addDecals(room, sid, [decal(c[0], (e.bottom || 0) + 0.012, c[2], 0.9, R.DECAL.SPLINTERS)]);
         if (e.burn) apply(room, sid, e, { burn: null });
       }
-    } else if (e.kind === 'prop' && action === 'damage') afterPropDamage(room, sid, e, type);
+    } else if (e.kind === 'prop' && action === 'damage') afterPropDamage(room, sid, e, type, value);
+  }
+
+  // V8 (2.3a): postes, semáforos, placas e cercas que zeram o PV por impacto (veículo, golpe pesado, explosão) TOMBAM:
+  // wreck 'toppled' (colisor 'none', fica deitado e persiste) com a direção da queda; o cliente anima a rotação até o chão.
+  const TOPPLERS = /^((pack|arch):)?(streetlight|traffic-light|road-sign|lantern-post|fence-chainlink|fence-iron|fence)$/;
+  const isToppler = e => TOPPLERS.test(e.primitive || '') && !(/fence$/.test(e.primitive || '') && e.params?.style === 'stone');
+  function toppleDir(e, value) {
+    let dx, dz;
+    const d = value && typeof value === 'object' ? value.dir : null, fr = value && typeof value === 'object' ? value.from : null;
+    if (Array.isArray(d) && d.length >= 2 && Number.isFinite(Number(d[0])) && Number.isFinite(Number(d[1]))) { dx = Number(d[0]); dz = Number(d[1]); }
+    else if (Array.isArray(fr) && fr.length >= 3 && Number.isFinite(Number(fr[0])) && Number.isFinite(Number(fr[2]))) { dx = e.position[0] - Number(fr[0]); dz = e.position[2] - Number(fr[2]); }
+    else { const a = Math.random() * Math.PI * 2; dx = Math.cos(a); dz = Math.sin(a); }
+    let l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    if (/(^|:)fence$/.test(e.primitive || '')) { // cerca tomba para um dos lados (± a normal)
+      const ry = e.rotation?.[1] || 0, nx = Math.sin(ry), nz = Math.cos(ry), s = dx * nx + dz * nz >= 0 ? 1 : -1;
+      dx = nx * s; dz = nz * s;
+    }
+    return [r3(dx), r3(dz)];
   }
 
   /** Parede caiu: as portas e janelas do vão dela caem junto (nada fica flutuando). */
@@ -276,7 +294,7 @@ export function register(api) {
     }
   }
 
-  function afterPropDamage(room, sid, e, type) {
+  function afterPropDamage(room, sid, e, type, value = null) {
     // V5 (35): montaria (animal) não vira entulho nem pega fogo por dano — morre, tomba e sangra (vehicles/manager.js)
     if (/^mount:/.test(e.primitive || '')) return;
     const p = R.propProfile(e);
@@ -284,12 +302,16 @@ export function register(api) {
     const hp = typeof it.hp === 'number' ? it.hp : 1;
     const max = it.maxHp ?? p.hp;
     if (p.explosive) {
-      if (hp <= 0) return detonate(room, sid, e);
+      // V8 (2.3c): veículo com PV 0 entra em "prestes a explodir" (vehicle.doom, gravado por server/mods/vehicles.js): pavio exato do explosivo
+      if (hp <= 0) return e.vehicle?.doom ? armDoom(room, sid, e) : detonate(room, sid, e);
       if (!e.burn && (type === 'fogo' || hp <= max * 0.6)) ignite(room, sid, e);
       return;
     }
     if (type === 'fogo' && p.flam > 0 && !e.burn && !e.wreck) ignite(room, sid, e);
-    if (hp <= 0 && it.type !== 'destructible' && !e.wreck) wreck(room, sid, e, 'broken');
+    if (hp <= 0 && it.type !== 'destructible' && !e.wreck) {
+      if (type !== 'fogo' && isToppler(e)) wreck(room, sid, e, 'toppled', { dir: toppleDir(e, value) });
+      else wreck(room, sid, e, 'broken');
+    }
   }
 
   function wreck(room, sid, e, s, extra = {}) {
@@ -303,14 +325,14 @@ export function register(api) {
   }
 
   // dano genérico (explosões, fogo, ferramenta do mestre) pelo mesmo caminho das armas
-  function damageEntity(room, sid, e, amount, type = 'impacto') {
+  function damageEntity(room, sid, e, amount, type = 'impacto', from = null) {
     if (!e || amount <= 0) return;
     const before = snap(e);
     let n = amount;
     if (e.kind === 'wall') n = amount * R.typeMul(R.materialClass(e.material), type);
     const r = api.actionChanges(e, 'damage', Math.max(1, Math.round(n)), true, { client: SYS, room, sceneId: sid, damageType: type });
     if (r?.changes) apply(room, sid, e, r.changes);
-    afterChange(room, sid, e, before, 'damage', type);
+    afterChange(room, sid, e, before, 'damage', type, from ? { from } : null);
   }
 
   // ------------------------------------------------------------ fogo
@@ -328,7 +350,8 @@ export function register(api) {
     if (!p.flam && !p.explosive && !force) return false;
     const sc = sceneOf(room, sid);
     const burn = { t0: Date.now(), dur: Math.round((p.burn || 40) * 1000 * (0.8 + Math.random() * 0.4) * (rainy(sc) ? 0.6 : 1)) };
-    if (p.explosive) burn.fuse = Math.round((p.explosive.fuse ?? 3) * 1000 * (p.explosive.gm ? 1 : 0.7 + Math.random() * 0.6));
+    // V8 (2.3c): veículo só pega o pavio no PV 0 (armDoom); antes disso queima sem explodir de surpresa
+    if (p.explosive && !(p.explosive.vehicle && !e.vehicle?.doom)) burn.fuse = Math.round((p.explosive.fuse ?? 3) * 1000 * (p.explosive.gm ? 1 : 0.7 + Math.random() * 0.6));
     apply(room, sid, e, { burn });
     burnIndex(room).set(sid + '|' + e.id, { sid, id: e.id });
     return true;
@@ -343,6 +366,8 @@ export function register(api) {
       return;
     }
     const p = R.propProfile(e);
+    // V8 (2.3c): veículo que só queimou (sem PV 0 / sem pavio armado) vira carcaça queimada — nunca explode de surpresa
+    if (p.explosive && p.explosive.vehicle && !e.vehicle?.doom) return wreck(room, sid, e, 'burnt');
     if (p.explosive) return detonate(room, sid, e);
     wreck(room, sid, e, p.flam >= 1 ? 'ash' : 'burnt');
   }
@@ -435,10 +460,40 @@ export function register(api) {
     // veículo explodido vira carcaça queimada (continua visível), marcado para não explodir de novo
     const isVehicle = String(e.primitive || '').startsWith('veh:') || !!e.vehicle;
     const charge = e.primitive === 'destr:c4-charge';
+    if (isVehicle && !charge) {
+      // V8 (2.3c): quem ainda está dentro é ejetado deitado, na posição do veículo (a do token pode estar velha), ANTES do dano:
+      // o raio vale para as posições deste instante. O veículo vira carcaça (vehicle.wreck) e o pavio some.
+      const sc0 = sceneOf(room, sid);
+      let i = 0;
+      for (const t of Object.values(sc0?.entities || {})) {
+        if (t.kind !== 'token' || t.vehicleId !== e.id) continue;
+        const a = (e.rotation?.[1] || 0) + (i % 2 ? -1 : 1) * Math.PI / 2;
+        apply(room, sid, t, { vehicleId: null, seat: null, board: null, pose: /^mount:/.test(e.primitive || '') ? null : 'lie', position: [r3(e.position[0] + Math.sin(a) * (0.9 + i * 0.3)), e.position[1], r3(e.position[2] + Math.cos(a) * (0.9 + i * 0.3))] });
+        i++;
+      }
+      if (e.vehicle) apply(room, sid, e, { 'vehicle.wreck': true, 'vehicle.wreckAt': Date.now(), 'vehicle.doom': null, 'vehicle.driverCid': null, 'vehicle.engine': false, 'vehicle.lights': false, 'vehicle.siren': false });
+    }
     if (!charge) wreck(room, sid, e, isVehicle ? 'burnt' : 'exploded', isVehicle ? { boom: true } : {});
     else apply(room, sid, e, { wreck: { s: 'exploded', t: Date.now() } });
     explode(room, sid, [e.position[0], e.position[1] + (charge ? 0.15 : 0.5), e.position[2]], ex.radius, ex.power, { sourceId: e.id, groundY: e.position[1] });
     if (charge) setTimeout(() => { if (sceneOf(room, sid)?.entities[e.id]) api.handlers['entity.delete'](SYS, room, { sceneId: sid, ids: [e.id] }); }, 200);
+  }
+
+  /** V8 (2.3c): pavio (ms) do explosivo do veículo: o do mestre (e.explosive.fuse) ou o padrão do perfil (7 s). Mínimo 0,2 s. */
+  function fuseOf(e) {
+    const ex = e.explosive && typeof e.explosive === 'object' ? e.explosive : null;
+    const sec = Number(ex?.fuse ?? R.propProfile(e).explosive?.fuse ?? 7);
+    return Math.max(200, Math.round(clamp(Number.isFinite(sec) ? sec : 7, 0, 120) * 1000));
+  }
+  /** V8 (2.3c): acende o pavio do veículo (queimando) e avisa todos (fx 'veh.doom' + chat). */
+  function armDoom(room, sid, e) {
+    const d = e.vehicle?.doom;
+    if (!d || e.wreck?.boom || e.wreck?.s === 'exploded') return;
+    const fuse = Math.max(200, Number(d.fuse) || fuseOf(e));
+    apply(room, sid, e, { burn: { t0: d.t0 || Date.now(), dur: Math.max(60000, fuse + 30000), fuse } });
+    burnIndex(room).set(sid + '|' + e.id, { sid, id: e.id });
+    fx(room, sid, { type: 'veh.doom', id: e.id, fuse, p: e.position.map(r3) });
+    try { api.postSystem?.(room, `🔥 **${e.name || 'O veículo'}** está pegando fogo e vai explodir em ${Math.round(fuse / 100) / 10} s — saiam de perto!`); } catch { /* sem chat */ }
   }
 
   function wallsBetween(sc, p, q, y) {
@@ -483,7 +538,7 @@ export function register(api) {
         const p = R.propProfile(e);
         if (p.explosive && e.wreck?.s !== 'exploded' && !e.wreck?.boom) { chainList.push(e.id); continue; }
         if (e.wreck) continue;
-        damageEntity(room, sid, e, power * 2.2 * k, 'explosao');
+        damageEntity(room, sid, e, power * 2.2 * k, 'explosao', pos);
         if (!e.wreck && !e.burn && p.flam > 0.3 && Math.random() < p.flam * k) ignite(room, sid, e);
       } else if (e.kind === 'wall' || e.kind === 'door' || e.kind === 'window') {
         const b = e.bottom || 0, top = b + (e.height ?? 3) + (e.kind === 'window' ? (e.sill ?? 0.9) : 0);
@@ -702,7 +757,7 @@ export function register(api) {
     const before = e ? snap(e) : null;
     const res = origInteract(client, room, msg);
     if (e && sceneOf(room, msg.sceneId)?.entities[e.id]) {
-      try { afterChange(room, msg.sceneId, e, before, msg.action || 'toggle', msg.value?.type || 'impacto'); } catch (err) { console.warn('[destruição]', err); }
+      try { afterChange(room, msg.sceneId, e, before, msg.action || 'toggle', msg.value?.type || 'impacto', msg.value); } catch (err) { console.warn('[destruição]', err); }
     }
     return res;
   };
@@ -721,7 +776,7 @@ export function register(api) {
   };
 
   // V5 (47): o fogo na vegetação (server/mods/wildfire.js) usa o mesmo fogo dos objetos
-  api.destruction = { ignite, extinguish, hurt, cfgOf, rainy, burnIndex, repairEntity, addDecals, decal };
+  api.destruction = { ignite, extinguish, hurt, cfgOf, rainy, burnIndex, repairEntity, addDecals, decal, explode, detonate, fuseOf, armDoom };
 
   // ------------------------------------------------------------ handlers novos
   const H = api.handlers;
