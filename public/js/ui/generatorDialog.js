@@ -261,6 +261,7 @@ export function install(app) {
   const st = app.store;
   const S = {
     type: 'dungeon', cat: 'mapa', style: 'modern', culture: '', shopKind: '', layout: '', size: 'medium', theme: {}, seed: randSeed(), building: 'house', furnish: true, lights: true, traps: true, sky: true, dest: 'new', water: 'none',
+    towerShape: 'round', towerRoof: false, // V8 (D2): forma da torre (redonda/quadrada) e telhado cônico
     moat: 'off', cave: true, // V8-Y (2): fosso com água, Desligado por padrão ('auto' = só cidade grande em qualidade alta); caverna (cidade medieval)
     decor: { dirt: true, destruction: true, blood: true, monsters: true, darker: true, intensity: 0.7 }, lastDecor: [],
     img: { file: null, an: null, ppm: 20, ppmAuto: true, threshold: 0, doors: true, colors: true, furnish: true, asFloor: false, style: 'modern', dest: 'new', res: null, mode: 'auto', outside: 'auto', asFloorSet: false, furnishSet: false },
@@ -282,6 +283,7 @@ export function install(app) {
     if (meta?.culture && S.culture) o.culture = S.culture;
     if (meta?.shop && S.shopKind) o.shopKind = S.shopKind;
     if (meta?.layouts && S.layout) o.layout = S.layout;
+    if (S.type === 'tower') { o.shape = S.towerShape; if (S.towerRoof) o.roof = 'cone'; }
     if (meta?.counts) { const c = S.counts[S.type]; if (c && Object.keys(c).length) o.counts = { ...c }; }
     if (S.type === 'medieval-city') {
       // V8-Y (2): 'auto' liga o fosso só em cidade grande e com qualidade alta/ultra (o custo do fosso pesa em qualidade média)
@@ -703,6 +705,7 @@ export function install(app) {
         if (meta.culture) themeRow.append(h('span', 'Cozinha'), selectEl([['', 'Aleatória'], ...CULTURES.map(c => [c.id, c.label])], S.culture, v => { S.culture = v; refreshMap(); }));
         if (meta.shop) themeRow.append(h('span', 'Loja'), selectEl(SHOP_KINDS, S.shopKind, v => { S.shopKind = v; refreshMap(); }));
         if (meta.layouts) themeRow.append(h('span', meta.layoutsLabel || 'Formato'), selectEl([['', meta.layoutsAuto || 'Aleatório'], ...meta.layouts], meta.layouts.some(l => l[0] === S.layout) ? S.layout : '', v => { S.layout = v; refreshMap(); }));
+        if (S.type === 'tower') themeRow.append(h('span', 'Forma'), selectEl([['round', 'Redonda'], ['square', 'Quadrada']], S.towerShape, v => { S.towerShape = v; drawTheme(); refreshMap(); }), ...(S.towerShape === 'round' ? [check('Telhado cônico', S.towerRoof, v => { S.towerRoof = v; refreshMap(); })] : []));
         if (meta.counts) themeRow.append(countsBox(meta));
         themeRow.style.display = themeRow.childElementCount ? '' : 'none';
       };

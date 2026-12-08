@@ -21,7 +21,8 @@ export default async ({ page, base, outDir, msgs }) => {
     await st.updateScene(st.viewSceneId, { 'vision.fogOfWar': false, 'environment.timeOfDay': 15, 'environment.timeSpeed': 0, 'environment.fog.enabled': false });
     await f.ready(60000); await f.frames(60);
     const ents = Object.values(st.scene.entities);
-    const prim = p => ents.filter(e => e.primitive === 'pack:' + p).length;
+    // V8 (U-B): a bandeira da escola agora é a primitiva 'flag' (ao vento), não mais pack:sch-flag
+    const prim = p => ents.filter(e => e.primitive === 'pack:' + p || (p === 'sch-flag' && e.primitive === 'flag')).length;
     const need = ['sch-trophy-case', 'sch-mural', 'sch-lab-bench', 'sch-pc', 'sch-easel', 'sch-piano', 'sch-lunch-counter', 'sch-lunch-table', 'sch-stage', 'sch-bleachers', 'sch-hoop', 'sch-court', 'sch-field', 'sch-school-bus', 'sch-flag', 'sch-bike-rack', 'locker', 'school-desk', 'chalkboard', 'cinema-rows', 'bus-stop', 'sch-skeleton', 'sch-microscope', 'sch-goalpost', 'sch-scoreboard', 'shower'];
     // a pequena não tem auditório (palco e poltronas) nem microscópio garantido: esses não entram na lista dela
     const need2 = '' === 'small' ? need.filter(p => !['sch-stage', 'cinema-rows', 'sch-microscope'].includes(p)) : need;

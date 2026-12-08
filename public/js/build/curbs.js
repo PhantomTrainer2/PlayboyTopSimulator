@@ -19,9 +19,10 @@ function subtract(list, a, b) {
 /**
  * @param {{x0:number,z0:number,x1:number,z1:number,y:number}[]} walks retângulos de calçada (y = topo)
  * @param {{x0:number,z0:number,x1:number,z1:number,y:number}[]} roads retângulos de rua (y = topo)
+ * @param {{x0:number,z0:number,x1:number,z1:number}[]} gaps V8 (U-A): faixas de pedestres — o meio-fio abre onde elas encostam na calçada (rampa)
  * @returns {{x0:number,z0:number,x1:number,z1:number,y0:number,y1:number}[]} caixas do meio-fio (não giradas)
  */
-export function curbBoxes(walks, roads) {
+export function curbBoxes(walks, roads, gaps = []) {
   const boxes = [];
   for (const w of walks) {
     // 4 bordas por calçada: n = normal para fora; ax = eixo constante da borda
@@ -46,6 +47,11 @@ export function curbBoxes(walks, roads) {
         if (o === w || !covers(o)) continue;
         const [s, e] = lo(o);
         segs = subtract(segs, s - EPS, e + EPS);
+      }
+      // V8 (U-A): abre o meio-fio na frente de cada faixa de pedestres (a faixa termina ~0,4 m antes da borda)
+      for (const g of gaps) {
+        const along = ed.ax === 'z' ? [g.x0, g.x1] : [g.z0, g.z1], across = ed.ax === 'z' ? [g.z0, g.z1] : [g.x0, g.x1];
+        if (across[0] - 0.6 < ed.at && ed.at < across[1] + 0.6) segs = subtract(segs, along[0] - 0.05, along[1] + 0.05);
       }
       for (const [a, b] of segs) {
         if (b - a < 0.2) continue;

@@ -66,6 +66,8 @@ export function stairEnds(e) {
   const c = Math.cos(ry), s = Math.sin(ry);
   const W = (x, y, z) => [p[0] + x * c + z * s, p[1] + y, p[2] - x * s + z * c];
   const from = e.stairs?.fromLevel ?? levelOf(e);
+  const hx = e.stairs?.helix;   // V8: lance em caracol da torre redonda (mesma fórmula de engine/levels.js)
+  if (hx) { const at = (a, y) => W(hx.rm * Math.sin(a), y, hx.rm * Math.cos(a)); return { bottom: at(hx.a0, hx.y0), top: at(hx.a0 + hx.sweep, hx.y1), from, to: e.stairs?.toLevel ?? from + 1 }; }
   return { bottom: W(0, 0, -0.55), top: W(0, hgt, len + 0.55), from, to: e.stairs?.toLevel ?? from + 1 };
 }
 

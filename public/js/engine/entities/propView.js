@@ -390,6 +390,7 @@ export class PropView {
   }
 
   _segments(e) {
+    if (e.stairs?.helix) return [];   // V8: lance da torre redonda — a malha é o chão; sem as 3 paredes da escada reta
     if (e.primitive === 'stairs' || e.stairs) return stairSegments(e, this.root);
     const box = new THREE.Box3().setFromObject(this.content);
     if (box.isEmpty()) return [];

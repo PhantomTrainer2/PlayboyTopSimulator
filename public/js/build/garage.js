@@ -5,11 +5,26 @@
 // Extras entram pelo gancho plan.decorate (B já no lugar: origem/rotação do lote), então funcionam também na cidade.
 // Só dados (sem THREE): usa assemble/Builder/createEntity, como as outras lojas. garageKind(cyber) é reaproveitado
 // pela garagem cyberpunk (build/cyberGarage.js) e pelo lote da cidade (EXTRA_BUILDINGS.garage).
-import { makeRng, bySize, r3, pickCar, EXTRA_BUILDINGS, Occupancy, itemBox } from '../engine/generators.js';
+import { makeRng, bySize, r3, pickCar, EXTRA_BUILDINGS, Occupancy, itemBox, registerRoomType } from '../engine/generators.js';
 import { assemble, registerEstablishment } from './establishments.js';
 import { createEntity } from '../shared/entities.js';
 import { serviceMedia } from '../characters/serviceOutfits.js';
 import './garageAssets.js'; // W4 (estabelecimentos): elevador de duas colunas, pneus, bancada, compressor, macaco, tambor e manchas de óleo
+import '../places/assetsUC.js'; // V8 (U-C, 17/18): capela do portão, braço de solda, holograma de peças, portas blindadas, vigas, hovercar, moto, piso molhado
+import { KEL } from '../places/assetsUC.js';
+import { decorGarage } from '../places/ucDecor.js'; // V8 (U-C): portões de enrolar abertos, placa e desgaste
+
+// V8 (U-C, 17/18): salões próprios (sem o enchimento aleatório do depósito). Oficina: 4 pontuais 4500 K + painéis de LED; cyberpunk: 4 pontuais ciano/magenta/âmbar/branca fria.
+const garageLights = cyber => ctx => {
+  const { B, L, by, rect: r, circuit } = ctx;
+  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, dx = (r.x1 - r.x0) / 4, dz = (r.z1 - r.z0) / 4;
+  const cols = cyber ? [{ color: '#00e5ff' }, { color: '#ff2fb0' }, { color: '#ffb000' }, { color: '#cfe8ff' }] : [{}, {}, {}, {}];
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], k) => B.light(cx + sx * dx, by + 2.6, cz + sz * dz, { kelvin: 4500, ...cols[k], intensity: cyber ? 4.2 : 5.5, distance: cyber ? 10 : 11, level: L, circuit, name: cyber ? 'Luz neon da garagem' : 'Luz da oficina (4500 K)' }));
+};
+const garageRoom = cyber => ({ label: cyber ? 'Garagem cyberpunk' : 'Oficina', hub: true, noFill: true, floor: { modern: 'concrete', medieval: 'planks' }, lights: garageLights(cyber),
+  furnish(ctx) { const i = ctx.F.inner; ctx.F.deco('uc-ceiling-leds', (i.x0 + i.x1) / 2, (i.z0 + i.z1) / 2, 0, { y: 2.96, params: { w: r3(i.x1 - i.x0 - 1.4), d: r3(i.z1 - i.z0 - 1.6), rows: 4, color: cyber ? '#9fdcff' : KEL.k4500, i: cyber ? 1.8 : 2.6 } }); } });
+registerRoomType('garage-floor', garageRoom(false));
+registerRoomType('cygarage-floor', garageRoom(true));
 
 const TITLES = ['Oficina do Zé', 'Auto Center Dourado', 'Mecânica Ponte Velha', 'Oficina Rápida Sul', 'Oficina Central'];
 // W4 (estabelecimentos): elevador de duas colunas (pack:car-lift); o carro fica erguido com as rodas a LIFT_RAISE do piso
@@ -25,6 +40,7 @@ function cyberMechMedia(seed, name) {
 
 /** Conteúdo da oficina dentro do galpão (B já no lugar: B.V/B.R convertem coordenadas locais). */
 function decorateGarage(B, { W, D, cyber, lite, R2, title }) {
+  if (!lite) decorGarage(title, { cyber })(B, { W, D }); // V8 (U-C): portões de enrolar (ou blindados), capelas/molduras, placa e desgaste das paredes
   const hx = W / 2 - 1.8, hz = -D / 2 + 1.6; // canto do fundo (bancadas e armários)
   // elevador de carro: duas colunas com braços e apoios no centro da oficina (o carro fica erguido sobre ele)
   B.item('car-lift', 0, 0.02, 0, 0, { name: 'Elevador de carro', params: { raise: LIFT_RAISE, color: cyber ? '#00b8d9' : '#d9a21b' } });
@@ -66,13 +82,25 @@ function decorateGarage(B, { W, D, cyber, lite, R2, title }) {
     put('oil-drum', drums, 0, { params: { color: cyber ? '#6a2a8a' : '#2a4f8a' } });
     put('oil-drum', drums, 0, { params: { color: '#a02a2a' } });
     for (const [x, z, sd] of [[0.5, 0.6, 0], [-0.9, -1.7, 1], [1.2, D / 2 - 2.6, 2], [wx - 1.4, 0.4, 3]]) B.item('oil-stain', x, 0.045, z, x * 1.7, { params: { seed: sd } });
+    if (!cyber) for (const [x, z, sd, k] of [[-2.6, 2.4, 2, 1.8], [1.8, -2.9, 0, 1.6], [3.4, D / 2 - 3.6, 3, 1.9], [-W / 2 + 3, -1.0, 1, 1.7], [0, D / 2 - 1.8, 0, 2.2]]) B.item('oil-stain', x, 0.05, z, x * 2.1, { scale: [k, 1, k], params: { seed: sd } }); // V8 (U-C, 17): manchas de óleo grandes e espalhadas
   }
   // diagnóstico holográfico e letreiro de neon (só props que já existem). lite = lote da cidade: sem eles (orçamento de desenhos)
   if (cyber && !lite) {
-    B.item('hologram', 0, 1.8, -2.4, 0, {});
+    // V8 (U-C, 18): vigas de aço, dutos e cabos no forro; piso de concreto molhado (roughness 0,25); poças refletivas; braços de solda, hologramas de peças, hovercar e moto; neons ciano/magenta/âmbar
+    B.prop('pack:uc-cy-beams', 0, 2.95, 0, 0, { name: 'Vigas, dutos e cabos', collider: 'none', params: { w: r3(W - 0.6), d: r3(D - 0.6) } });
+    B.prop('pack:uc-cy-wetfloor', 0, 0.02, 0, 0, { name: 'Piso molhado', collider: 'none', params: { w: r3(W - 0.5), d: r3(D - 0.5) } });
+    for (const [x, z, s] of [[-3.4, 3.8, 2.4], [3.6, -3.4, 2.0], [-1.2, -4.4, 1.6], [4.4, 3.6, 2.2], [0.8, 2.6, 1.4], [-5.2, -1.0, 1.8]]) if (Math.abs(x) < W / 2 - 1 && Math.abs(z) < D / 2 - 1) B.item('puddle', x, 0.03, z, x * 1.3 + z, { collider: 'none', params: { s } });
+    put('uc-cy-arm', [[3.6, -0.4], [3.6, 1.6], [4.6, -2.2]], -Math.PI / 2, { params: { color: '#ffb000' } });
+    put('uc-cy-arm', [[-3.6, -0.4], [-3.6, 1.6], [-4.6, -2.2]], Math.PI / 2, { params: { color: '#00b8d9' } });
+    put('uc-cy-holo', [[-W / 2 + 1.6, D / 2 - 2.6], [-W / 2 + 1.6, D / 2 - 4.0], [W / 2 - 1.6, D / 2 - 2.6]], 0, { params: { y: 1.05 } });
+    put('uc-cy-holo', [[W / 2 - 1.6, D / 2 - 2.6], [W / 2 - 1.6, D / 2 - 4.2], [-W / 2 + 1.6, D / 2 - 4.2]], 0, { params: { y: 1.05 } });
+    put('uc-cy-hovercar', [[-W / 2 + 1.7, -D / 2 + 3.3], [-W / 2 + 1.7, -D / 2 + 3.3 + 4.4]], 0, { params: { color: '#1b2030', glow: '#00e5ff' } });
+    put('uc-cy-bike', [[W / 2 - 1.0, -D / 2 + 1.9], [W / 2 - 1.0, -D / 2 + 3.9], [W / 2 - 2.0, -D / 2 + 1.9]], Math.PI, { params: { color: '#2a1a3a', glow: '#ff2fb0' } });
+    for (const [y, c, l] of [[2.05, '#00e5ff', W - 2.4], [2.4, '#ff2fb0', W - 4], [1.7, '#ffb000', W - 5]]) B.item('uc-cy-neon', 0, y, -D / 2 + 0.17, 0, { collider: 'none', params: { l: r3(l), color: c } });
+    for (const s of [-1, 1]) B.item('uc-cy-neon', s * (W / 2 - 0.17), 2.2, 0, -s * Math.PI / 2, { collider: 'none', params: { l: r3(D - 3), color: s < 0 ? '#ff2fb0' : '#00e5ff' } });
     // W4 (estabelecimentos): o letreiro ficava flutuando (y 2,4 + y do modelo 3 = 5,4 m e de lado para a parede): agora encostado
     // na parede oeste, virado para o salão (braços de fixação tocam a parede), altura 2,5 m
-    B.item('neon-anim', -W / 2 + 0.5, 0, 0, Math.PI / 2, { params: { text: 'OFICINA', color: '#00e5ff', mode: 'flicker', w: 3, y: 2.5 } });
+    B.item('neon-anim', -W / 2 + 0.5, 0, -3.5, Math.PI / 2, { params: { text: 'OFICINA', color: '#00e5ff', mode: 'flicker', w: 3, y: 2.5 } });
   }
   // dois mecânicos NPC: um em cada lado do elevador, de frente para a porta
   const mech = (x, z, name, nm) => {
@@ -99,12 +127,14 @@ export function garageKind({ cyber = false, lite = false } = {}) {
   return (o, R) => {
     const W = bySize(o, [14, 17, 20]), D = bySize(o, [14, 17, 20]);
     const title = cyber ? R.pick(['Garagem Cromo Neon', 'Ponto Zero Motors', 'Chrome & Circuito']) : R.pick(TITLES);
-    const rooms = [{ x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, type: 'stockroom', storefront: true }];
+    // V8 (U-C): salão próprio (garage-floor / cygarage-floor); o lote cyberpunk enxuto (lite) segue com o depósito de antes
+    const rooms = [{ x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, type: lite ? 'stockroom' : cyber ? 'cygarage-floor' : 'garage-floor', storefront: true }];
+    const extraDoors = lite ? [] : [{ axis: 'z', c: D / 2, t0: r3(-W / 2 + 1.2), t1: r3(-W / 2 + 4.2), name: 'Portão de enrolar (esquerdo)' }, { axis: 'z', c: D / 2, t0: r3(W / 2 - 4.2), t1: r3(W / 2 - 1.2), name: 'Portão de enrolar (direito)' }];
     const R2 = makeRng(`garage-${o.seed ?? 1}-${title}`);
     const decorate = (B, ctx) => decorateGarage(B, { W: ctx.W, D: ctx.D, cyber, lite, R2, title });
     const base = assemble({ ...o, style: 'modern' }, R, {
-      W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 3.6 }, title, shopName: title, signColor: cyber ? '#00e5ff' : '#ffd23f', decorate,
-      facade: cyber ? null : 'garage', // V8 (W2 D6): oficina moderna com fachada fundida (a cyber segue com o neon)
+      W, D, floors: [{ rooms, extraDoors }], entrance: { x: W / 2, width: 3.6 }, title, shopName: title, signColor: cyber ? '#00e5ff' : '#ffd23f', decorate,
+      facade: cyber && lite ? null : 'garage', // V8 (U-C): fachada própria (portões + placa em ucDecor.decorGarage); o lote cyber enxuto segue com o neon
     }, { title });
     if (cyber) base.scene = { ...base.scene, environment: { sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 0.55, fog: { enabled: true, color: '#1b2236', density: 0.014, height: 5, falloff: 0.25, noise: 0.5 } } };
     return base;

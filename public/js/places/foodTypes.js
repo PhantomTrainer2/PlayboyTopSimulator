@@ -8,6 +8,9 @@ import { applyFacade } from '../build/facades.js';
 import { bakeryMenu, pizzaMenu, fastfoodMenu } from './products.js';
 import { counterAt, npc, bistroTables, seatDiners, warm, fwd, side, NAMES } from './gen.js';
 import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (W1d): corpo também para quem está na fila
+import '../build/store24.js'; // V8 (U-C, 8): loja 24h (🏠 'store24' e EXTRA_BUILDINGS.store24; U-A liga na cidade)
+import './assetsUC.js'; // V8 (U-C): peças novas e ocupação (uc-*)
+import { decorBakery, decorPizzeria, decorDiner, bakeryChimneyAt, roofAvoid } from './ucDecor.js';
 
 registerFootprints({
   'brick-oven': [1.5, 1.0, 0, 'Forno de tijolo'], 'grill-plate': [1.8, 0.7, 0, 'Chapa de grelhados'],
@@ -20,7 +23,12 @@ const KINDS = {
   fastfood: { front: 'fastfood-floor', names: ['Lanche Rápido Hiper', 'Burguer Feliz Demais', 'Chapa do Bairro'], sign: '#ffd23f' },
 };
 const pick = (R, list) => R.pick(list);
+const r1 = v => Math.round(v * 10) / 10;
 const foodLights = ctx => warm(ctx, 2, { kelvin: 3000, intensity: 3.5, distance: 8 });
+// V8 (U-C): luz própria de cada tipo — padaria dourada 2700 K, pizzaria quente (o forno 1900 K é à parte)
+const bakeryLights = ctx => warm(ctx, 2, { kelvin: 2700, intensity: 4.6, distance: 8, name: 'Luz dourada da padaria' });
+const pizzaLights = ctx => warm(ctx, 2, { kelvin: 2400, intensity: 4.2, distance: 8, name: 'Luz da cantina' });
+const DECOR = { bakery: decorBakery, pizzeria: decorPizzeria, fastfood: decorDiner };
 const diningRect = F => ({ x0: F.inner.x0 + 0.4, x1: F.inner.x1 - 0.4, z0: F.inner.z0 + 0.6, z1: F.inner.z1 - 0.9 });
 
 /** Padaria: balcão com padeiro, vitrine de pães e bolos, forno de pão, cardápio e mesinhas com clientes. */
@@ -36,6 +44,10 @@ function furnishBakery(ctx) {
     F.deco('menu-board', p.wall[0], p.wall[1], p.rot, { params: { title: 'Padaria', text: 'Pão cabeção  R$ 2\nPão de leite  R$ 1\nBolo de fubá  R$ 10\nCafé com leite  R$ 6', color: '#ffe9b8' } });
   }
   F.wallItem('brick-oven', { sides: ['left', 'right', 'front'] });
+  // V8 (U-C, 13): cestos de vime transbordando pães e baguetes (luz dourada), parede de baguetes, sacos de farinha
+  F.wallItem('uc-bread-display', { sides: ['left', 'right'] }); if (ctx.area > 50) F.wallItem('uc-bread-display', { sides: ['left', 'right'] });
+  F.wallItem('uc-baguette-wall', { sides: ['left', 'right', 'front'] });
+  F.wallItem('uc-flour-sacks', { sides: ['left', 'right', 'back'] });
   F.wallItem('product-shelf', { sides: ['left', 'right'], params: { group: 'snacks', color: '#8e5a2b' } });
   const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#8e5a2b', chair: '#f4e7c8', food: ['food-bread', 'food-cake', 'food-croissant', 'food-coffee-latte'] });
   seatDiners(ctx, tabs, { max: ctx.area > 60 ? 8 : 4 }); // W4: ~65% das cadeiras (antes 3)
@@ -52,9 +64,19 @@ function furnishPizza(ctx) {
     npc(ctx, p.nx, p.nz, p.rot, `Atendente ${pick(R, NAMES)}`, 'cashier', shop);
     F.deco('menu-board', p.wall[0], p.wall[1], p.rot, { params: { title: 'Pizzas', text: 'Marguerita  R$ 42\nCalabresa  R$ 46\nQuatro queijos  R$ 49\nVinho da casa  R$ 18', color: '#ffd23f' } });
   }
-  const oven = F.wallItem('brick-oven', { sides: ['back', 'left', 'right'] });
-  if (oven) { const [fx, fz] = fwd(oven.rot); npc(ctx, oven.x + fx * 1.1, oven.z + fz * 1.1, oven.rot + Math.PI, `Pizzaiolo ${pick(R, NAMES)}`, 'cook'); }
-  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#8e1d22', chair: '#f1efe9', food: ['food-pizza', 'food-wine', 'food-pizza', 'food-beer'] });
+  // V8 (U-C, 14): forno a lenha abobadado visível, brilhando a 1900 K (emissivo + 1 luz de brasa), lenha empilhada ao lado
+  const oven = F.wallItem('uc-wood-oven', { sides: ['back', 'left', 'right'] }) || F.wallItem('brick-oven', { sides: ['back', 'left', 'right'] });
+  if (oven) {
+    const [fx, fz] = fwd(oven.rot), [sx, sz] = side(oven.rot);
+    npc(ctx, oven.x + fx * 1.2, oven.z + fz * 1.2, oven.rot + Math.PI, `Pizzaiolo ${pick(R, NAMES)}`, 'cook');
+    if (oven.rec?.id === 'uc-wood-oven') {
+      F.place('uc-firewood', oven.x + sx * 1.5, oven.z + sz * 1.5, oven.rot, { pad: 0.02 }) || F.place('uc-firewood', oven.x - sx * 1.5, oven.z - sz * 1.5, oven.rot, { pad: 0.02 });
+      ctx.B.light(oven.x + fx * 0.6, ctx.by + 1.05, oven.z + fz * 0.6, { kelvin: 1900, intensity: 3.4, distance: 6.5, animation: 'flicker', animStrength: 0.3, animSpeed: 1.6, level: ctx.L, circuit: ctx.circuit, name: 'Brasa do forno a lenha' });
+    }
+  }
+  const i = F.inner;
+  for (const f of [0.35, 0.7]) F.deco('uc-string-lights', (i.x0 + i.x1) / 2, i.z0 + (i.z1 - i.z0) * f, 0, { y: 2.85, params: { l: r1(i.x1 - i.x0 - 0.8), sag: 0.3 } }); // string lights
+  const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, chair: '#f1efe9', table: 'uc-checker-table', tableParams: { c1: '#c01f26' }, tableTop: 0.76, food: ['food-pizza', 'food-wine', 'food-pizza', 'food-beer'] });
   seatDiners(ctx, tabs, { max: ctx.area > 60 ? 10 : 5 }); // W4: ~65% das cadeiras (antes 5)
   F.wallItem('potted-plant');
 }
@@ -67,7 +89,9 @@ function furnishFast(ctx) {
   const p = counterAt(ctx, 'cafe-counter', { extra: { interact: { type: 'shop', state: 'closed', shop } }, name: 'Caixa da lanchonete' });
   if (p) {
     npc(ctx, p.nx, p.nz, p.rot, `Caixa ${pick(R, NAMES)}`, 'cashier', shop);
-    F.deco('menu-board', p.wall[0], p.wall[1], p.rot, { params: { title: 'Combos', text: 'X-Tudo  R$ 29\nCombo Batatudo  R$ 34\nNuggets  R$ 22\nMilkshake  R$ 15', color: '#ffd23f' } });
+    // V8 (U-C, 15): cardápio de caixa de luz (emissivo) e banquetas giratórias cromadas em frente ao balcão
+    F.deco('uc-diner-menu', p.wall[0], p.wall[1], p.rot, { y: 1.5, params: { title: 'COMBOS', lines: 'X-Tudo  R$ 29\nBatatudo  R$ 34\nNuggets  R$ 22\nMilkshake  R$ 15' } });
+    { const [sx, sz] = side(p.rot), [fx, fz] = fwd(p.rot); for (const k of [-1.5, -0.5, 0.5, 1.5]) F.deco('uc-diner-stool', p.c.x + sx * k * 0.6 + fx * 0.78, p.c.z + sz * k * 0.6 + fz * 0.78, 0, {}); }
     // fila: até 3 clientes em pé à frente do balcão (de frente para o caixa); a faixa fica reservada para não cair mesa em cima
     const [fx, fz] = fwd(p.rot);
     const a = { x: p.c.x + fx * 0.9, z: p.c.z + fz * 0.9 }, b = { x: p.c.x + fx * 3.2, z: p.c.z + fz * 3.2 };
@@ -81,16 +105,23 @@ function furnishFast(ctx) {
   }
   const grill = F.wallItem('grill-plate', { sides: ['left', 'right', 'back'] });
   if (grill) { const [gx, gz] = fwd(grill.rot); npc(ctx, grill.x + gx * 1.0, grill.z + gz * 1.0, grill.rot + Math.PI, `Chapeiro ${pick(R, NAMES)}`, 'cook'); }
+  F.wallItem('uc-booth', { sides: ['left', 'right'] }); F.wallItem('uc-booth', { sides: ['left', 'right'] }); // booths vermelhos
+  const nn = F.wallSpot(1.4, 0.06, false, ['left', 'right', 'back']);
+  if (nn) F.deco('neon-sign', nn.x, nn.z, nn.rot, { y: 0.9, params: { text: 'DINER', color: '#ff2f4a' } });
+  const nm = F.wallSpot(1.4, 0.06, false, ['left', 'right', 'back']);
+  if (nm) F.deco('neon-sign', nm.x, nm.z, nm.rot, { y: 0.9, params: { text: 'BURGERS', color: '#2de2ff' } });
   const tabs = bistroTables(ctx, diningRect(F), { max: ctx.area > 60 ? 10 : 6, color: '#c0352d', chair: '#f4f1ea', food: ['food-burger', 'food-steak', 'food-milkshake', 'food-burger'] });
   seatDiners(ctx, tabs, { max: ctx.area > 60 ? 8 : 4 }); // W4: ~65% das cadeiras (antes 4)
 }
 
 const T = (type, def) => registerRoomType(type, def);
-T('bakery-floor', { label: 'Padaria', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishBakery, lights: foodLights });
-T('pizza-floor', { label: 'Pizzaria', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishPizza, lights: foodLights });
+T('bakery-floor', { label: 'Padaria', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishBakery, lights: bakeryLights });
+T('pizza-floor', { label: 'Pizzaria', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishPizza, lights: pizzaLights });
 T('fastfood-floor', { label: 'Lanchonete', hub: true, vitrine: true, floor: { modern: 'tiles', medieval: 'planks' }, furnish: furnishFast, lights: foodLights });
 
 /** Mapa inteiro (pequeno/médio/grande): sala da frente com a identidade do tipo, depósito e banheiro. */
+/** V8 (U-C): campos de plano por tipo — padaria: tijolo aparente por dentro e chaminé sem equipamento do teto em cima. */
+const planExtras = (kind, W, D) => (kind === 'bakery' ? { innerMat: 'brick', rooftop: { avoid: [roofAvoid(...bakeryChimneyAt(W, D), 0.9, 0.9)] } } : {});
 function genFoodKind(kind) {
   return (o, R) => {
     const K = KINDS[kind];
@@ -98,7 +129,7 @@ function genFoodKind(kind) {
     const title = pick(R, K.names);
     const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2, zb = z0 + 3.75;
     const rooms = [{ x0, x1, z0: zb, z1, type: K.front, storefront: true }, { x0, x1: 0, z0, z1: zb, type: 'stockroom' }, { x0: 0, x1, z0, z1: zb, type: 'restroom' }];
-    return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, shopName: title, facade: kind, signColor: K.sign }, { title });
+    return assemble({ ...o, style: 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, shopName: title, facade: kind, signColor: K.sign, decorate: DECOR[kind](title), ...planExtras(kind, W, D) }, { title });
   };
 }
 registerEstablishment({ id: 'bakery', label: 'Padaria', icon: '🥖', desc: 'Vitrine de pães e bolos, forno de tijolo, balcão com padeiro de gorro, mesinhas com cafés', fn: genFoodKind('bakery'), modernOnly: true });
@@ -113,10 +144,11 @@ function buildFoodFront(kind, o = {}) {
   const title = pick(R, K.names);
   const rooms = [{ x0, x1, z0: zb, z1, type: K.front }, { x0, x1: 0, z0, z1: zb, type: 'stockroom' }, { x0: 0, x1, z0, z1: zb, type: 'restroom' }];
   const res = buildFromPlan({ style: 'modern', material: R.pick(['brick', 'plaster', 'concrete']), seed: `${o.seed ?? 1}-${kind}`, furnish: o.furnish !== false, roof: 'flat', origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0, power: true },
-    { W, D, prefix: 'loja-', floors: [{ rooms: rooms.map(r => (r.type === K.front ? { ...r, storefront: true } : r)) }], entrance: { x: W / 2, width: 1.4, name: 'Entrada — ' + title }, title, shopName: title });
+    { W, D, prefix: 'loja-', floors: [{ rooms: rooms.map(r => (r.type === K.front ? { ...r, storefront: true } : r)) }], entrance: { x: W / 2, width: 1.4, name: 'Entrada — ' + title }, title, shopName: title, ...planExtras(kind, W, D) });
   const B = new Builder({ groupId: res.groupId, origin: o.origin || [0, 0], rotation: o.rotation || 0, baseY: o.baseY || 0 });
   B.ents = res.entities;
   applyFacade(B, kind, { W, D, text: title });
+  DECOR[kind](title)(B, { W, D, o: { place: true }, R }); // V8 (U-C): fachada própria de cada tipo
   const [fx, fz] = B.P(0, z1 + 3);
   return { entities: B.ents, size: [W, D], groupId: res.groupId, title, front: [fx, fz], building: res };
 }

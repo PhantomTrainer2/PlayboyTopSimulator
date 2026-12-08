@@ -26,11 +26,13 @@ import { installHorrorCity, horrorCityHooks, horrorAfter, silentScene } from './
 import { hangedToken, corpseToken } from '../horror/acts.js';
 import './church.js';
 import '../places/gen.js';
+import './store24.js'; // V8 (U-A/U-C): registra EXTRA_BUILDINGS.store24 (Loja 24h na cidade moderna)
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import { statueParams } from '../engine/assetStatues.js'; // V7 (W2c, 24): tipo e material sorteados por estátua
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
 import './castleAssets.js'; // V7 W3 (16): tenda de feira (market-tent) e pegada dela no city.js, sem depender do mod medieval
+import { streetNames, urbanize, tilesAround } from './streetFurniture.js'; // V8 (U-A): nomes de rua, faixas, semáforos, placas, mobiliário e pátios
 
 // ------------------------------------------------------------------ nomes
 const M_NAMES = ['Carlos', 'João', 'Pedro', 'Lucas', 'Rafael', 'Bruno', 'Marcos', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Diego', 'Rodrigo', 'Paulo', 'Sérgio', 'Fábio', 'Henrique', 'Otávio', 'Caio', 'Renato'];
@@ -65,6 +67,8 @@ export const CITY_KINDS = {
   bakery: { label: 'Padaria', icon: '🥖', extra: 'bakery', zone: 'center', modern: true },
   pizzeria: { label: 'Pizzaria', icon: '🍕', extra: 'pizzeria', zone: 'center', modern: true },
   fastfood: { label: 'Lanchonete', icon: '🍔', extra: 'fastfood', zone: 'center', modern: true },
+  // V8 (U-A): Loja 24h (o gerador EXTRA_BUILDINGS.store24 vem de build/store24.js; sem ele a cidade simplesmente não a cria)
+  store24: { label: 'Loja 24h', icon: '🕐', extra: 'store24', zone: 'center', modern: true },
   nightclub: { label: 'Boate', icon: '🪩', extra: 'nightclub', zone: 'center', modern: true },
   church: { label: 'Igreja', icon: '⛪', extra: 'church', zone: 'any' },
   'house-small': { label: 'Casas pequenas', icon: '🏠', house: 'small', zone: 'out' },
@@ -76,8 +80,8 @@ export const CITY_KINDS = {
 /** Quantidades automáticas por tamanho [pequena, média, grande]. */
 const AUTO_CITY = {
   hospital: [1, 1, 1], school: [1, 1, 1], library: [1, 1, 1], butcher: [1, 1, 1], market: [1, 1, 2], supermarket: [1, 1, 1], mall: [1, 1, 1],
-  restaurant: [1, 2, 3], shop: [2, 3, 5], pharmacy: [0, 1, 1], cafe: [0, 1, 1], icecream: [0, 0, 1], nightclub: [0, 1, 1], church: [0, 1, 1], garage: [0, 1, 1],
-  'house-small': [4, 7, 10], 'house-large': [2, 3, 6], mansion: [0, 1, 2], apartment: [0, 1, 1], park: [1, 2, 4],
+  restaurant: [1, 2, 3], shop: [2, 3, 5], pharmacy: [0, 1, 1], cafe: [0, 1, 1], icecream: [0, 0, 1], nightclub: [0, 1, 1], church: [0, 1, 1], garage: [0, 1, 1], store24: [0, 1, 1],
+  'house-small': [4, 7, 10], 'house-large': [2, 3, 6], mansion: [0, 1, 2], apartment: [1, 3, 4], park: [1, 2, 4], // V8 (U-A): mais prédios, de 2 a 12 andares (antes [0,1,1] e sempre 6)
 };
 const AUTO_VILLAGE = {
   hospital: [0, 1, 1], school: [0, 1, 1], library: [0, 0, 1], butcher: [1, 1, 1], market: [1, 1, 1], supermarket: [0, 0, 1],
@@ -112,8 +116,12 @@ const EST_DIMS = {
   butcher: [[9, 9], [10.5, 10.5], [13.5, 12]], 'market-small': [[12, 10.5], [13.5, 12], [15, 13.5]], 'market-big': [[24, 19.5], [27, 22.5], [33, 25.5]],
   mall: [[27, 22.5], [30, 27], [33, 30]], restaurant: [[12, 10.5], [13.5, 12], [16.5, 13.5]], shop: [[9, 9], [10.5, 10.5], [12, 12]],
 };
-const EXTRA_DIMS = { church: [[12, 18], [13.5, 21], [16.5, 25.5]], nightclub: [[13.5, 15], [16.5, 18], [19.5, 21]], cafe: [[10.5, 9]], icecream: [[10.5, 9]] };
+const EXTRA_DIMS = { church: [[12, 18], [13.5, 21], [16.5, 25.5]], nightclub: [[13.5, 15], [16.5, 18], [19.5, 21]], cafe: [[10.5, 9]], icecream: [[10.5, 9]], store24: [[10.5, 9]] }; // V8 (U-A): a Loja 24h (build/store24.js) mede 10,5 × 9 m
 const houseDims = (w, d, floors) => { let W = Math.max(4.5, snapTo(w)), D = Math.max(4.5, snapTo(d)); if (floors > 1) { W = Math.max(W, floors >= 3 ? 10.5 : 9); D = Math.max(D, 7.5); } return [W, D]; };
+
+/** V8 (U-A): andares do prédio (2–12; generateHouse limita a 12), mais baixos que altos, determinístico pela semente do prédio. */
+const FLOOR_BAG = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const apartmentFloors = seed => makeRng(`${seed}-andares`).pick(FLOOR_BAG);
 
 /** Sorteia os detalhes de uma construção (tamanho, estilo, casa) → item { kind, W, D, extW, … }. */
 function makeItem(kind, o, R, k) {
@@ -138,7 +146,7 @@ function makeItem(kind, o, R, k) {
     if (h === 'small') { it.floors = 1; it.w = R.pick([7.5, 7.5, 9, 9]); it.d = R.pick([6, 7.5, 7.5]); }
     else if (h === 'large') { it.floors = medieval ? R.int(1, 2) : 2; it.w = R.pick([10.5, 12]); it.d = R.pick([9, 10.5]); }
     else if (h === 'mansion') { it.floors = medieval ? 2 : R.int(2, 3); it.w = R.pick([15, 16.5, 18]); it.d = R.pick([12, 13.5]); }
-    else { it.floors = 6; it.w = 12; it.d = 10.5; }
+    else { it.floors = o.theme || o.horror ? 6 : apartmentFloors(it.seed); it.w = 12; it.d = 10.5; } // V8 (U-A): 2–12 andares na cidade moderna (RNG próprio: não mexe no sorteio da cidade)
     [it.W, it.D] = houseDims(it.w, it.d, it.floors);
     it.yard = h === 'apartment' ? 2 : h === 'mansion' ? 6 : 3;
   }
@@ -653,6 +661,7 @@ function genCityV5(o, R) {
   o.night = night;
   const layout = CITY_LAYOUTS.some(l => l[0] === o.layout) ? o.layout : pickLayout(CITY_LAYOUTS, o.seed);
   const counts = planCounts(o, o.auto || AUTO_CITY); // V6 (25): mapas temáticos trazem os próprios tipos (o.auto)
+  if ('store24' in counts && !EXTRA_BUILDINGS.store24) counts.store24 = 0; // V8 (U-A): sem o gerador da Loja 24h (build/store24.js) ela não entra na lista (não gasta o RNG nem reserva lote)
   if (horror) { counts.mall = Math.min(counts.mall, 1); counts.nightclub = 0; counts.icecream = 0; counts.cafe = 0; counts.church = Math.max(1, counts.church); counts.park = Math.max(1, counts.park); }
   // itens (grandes primeiro)
   const items = [];
@@ -741,6 +750,10 @@ function genCityV5(o, R) {
   const F = new Folk(o, R, ents);
   const occ = []; // caixas ocupadas fora das quadras (carros, postes)
   const roadName = horror ? 'Rua abandonada' : 'Rua';
+  // V8 (U-A): cidade moderna "limpa" (sem terror/tema) ganha nomes de rua, placas, faixas, mobiliário e pátios (build/streetFurniture.js)
+  const urban = !horror && !o.theme && o.urban !== false;
+  const names = urban ? streetNames(o.seed, grid.nx, grid.nz, i => colX[i].w > 12, j => rowZ[j].w > 12 && !rowZ[j].river) : null;
+  const slabBlocks = [], slabbed = new Set();
   // ruas: trechos ao lado de quadras existentes (o rio corta as ruas verticais com pontes)
   const live = new Set(blocks.map(b => b.i + ',' + b.j));
   const has = (i, j) => live.has(i + ',' + j);
@@ -754,7 +767,7 @@ function genCityV5(o, R) {
       if ((!on || i === grid.nx) && start !== null) {
         const iEnd = on ? i : i - 1;
         const xa = colX[start].road - colX[start].w / 2, xb = colX[iEnd + 1].road + colX[iEnd + 1].w / 2;
-        segs.push({ axis: 'x', c: R0.road, w: R0.w, a: xa, b: xb, river: R0.river });
+        segs.push({ axis: 'x', c: R0.road, w: R0.w, a: xa, b: xb, river: R0.river, ...(names ? { name: names.rows[j] } : {}) });
         start = null;
       }
     }
@@ -768,7 +781,7 @@ function genCityV5(o, R) {
       if ((!on || j === grid.nz) && start !== null) {
         const jEnd = on ? j : j - 1;
         const za = rowZ[start].road - rowZ[start].w / 2, zb = rowZ[jEnd + 1].road + rowZ[jEnd + 1].w / 2;
-        segs.push({ axis: 'z', c: C0.road, w: C0.w, a: za, b: zb });
+        segs.push({ axis: 'z', c: C0.road, w: C0.w, a: za, b: zb, ...(names ? { name: names.cols[i] } : {}) });
         start = null;
       }
     }
@@ -778,13 +791,13 @@ function genCityV5(o, R) {
     if (s.river) continue;
     const len = s.b - s.a, mid = (s.a + s.b) / 2;
     if (s.axis === 'x') {
-      floor(ents, roadName, mid, 0.03, s.c, len, s.w, 'asphalt', { t: 0.05 });
+      floor(ents, s.name || roadName, mid, 0.03, s.c, len, s.w, 'asphalt', { t: 0.05 });
       if (s.w > 12) { floor(ents, 'Canteiro central', mid, 0.07, s.c, len - 4, 3, 'concrete', { t: 0.07 }); }
       else floor(ents, 'Faixa', mid, 0.045, s.c, len, 0.15, 'concrete', { t: 0.02, color: '#f2e9a0' });
     } else {
       // rua vertical: pula o trecho do rio (ponte)
       const parts = riverSeg ? [[s.a, Math.min(s.b, riverSeg.c - riverSeg.w / 2)], [Math.max(s.a, riverSeg.c + riverSeg.w / 2), s.b]] : [[s.a, s.b]];
-      for (const [a, b] of parts) if (b - a > 1) { floor(ents, roadName, s.c, 0.035, (a + b) / 2, s.w, b - a, 'asphalt', { t: 0.05 }); floor(ents, 'Faixa', s.c, 0.05, (a + b) / 2, 0.15, b - a, 'concrete', { t: 0.02, color: '#f2e9a0' }); }
+      for (const [a, b] of parts) if (b - a > 1) { floor(ents, s.name || roadName, s.c, 0.035, (a + b) / 2, s.w, b - a, 'asphalt', { t: 0.05 }); floor(ents, 'Faixa', s.c, 0.05, (a + b) / 2, 0.15, b - a, 'concrete', { t: 0.02, color: '#f2e9a0' }); }
     }
   }
   // avenida: canteiro com árvores
@@ -806,7 +819,7 @@ function genCityV5(o, R) {
   for (const b of blocks) {
     const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = b.x1 - b.x0, d = b.z1 - b.z0;
     const mat = horror ? 'concrete' : 'concrete';
-    if (b.type === 'commercial') floor(ents, 'Calçada', cx, 0.06, cz, w, d, mat, { t: 0.06 });
+    if (b.type === 'commercial') { if (urban) slabBlocks.push(b); else floor(ents, 'Calçada', cx, 0.06, cz, w, d, mat, { t: 0.06 }); } // V8 (U-A): o piso comercial é feito depois, com buracos para os canteiros
     else {
       floor(ents, 'Calçada', cx, 0.06, b.z0 + SIDE / 2, w, SIDE, mat); floor(ents, 'Calçada', cx, 0.06, b.z1 - SIDE / 2, w, SIDE, mat);
       floor(ents, 'Calçada', b.x0 + SIDE / 2, 0.06, cz, SIDE, d - 2 * SIDE, mat); floor(ents, 'Calçada', b.x1 - SIDE / 2, 0.06, cz, SIDE, d - 2 * SIDE, mat);
@@ -855,7 +868,11 @@ function genCityV5(o, R) {
     if (!horror && R.chance(0.5)) {
       floor(ents, 'Pátio do estacionamento', (I.x0 + I.x1) / 2, 0.065, (I.z0 + I.z1) / 2, I.x1 - I.x0, I.z1 - I.z0, 'asphalt', { t: 0.06 });
       // vagas pintadas; poucos carros (cada um é um veículo de verdade)
-      for (let x = I.x0 + 1.5; x < I.x1 - 1.5; x += 3) for (const z of [I.z0 + 3.2, I.z1 - 3.2]) floor(ents, 'Faixa', x - 1.5, 0.07, z, 0.12, 5, 'concrete', { t: 0.01, color: '#e8e8e0' });
+      if (urban) { // V8 (U-A): as linhas das vagas viram UMA malha por quadra (antes: ~20 pisos 'Faixa' = ~20 desenhos)
+        const pcx = (I.x0 + I.x1) / 2, pcz = (I.z0 + I.z1) / 2, list = [];
+        for (let x = I.x0 + 1.5; x < I.x1 - 1.5; x += 3) for (const z of [I.z0 + 3.2, I.z1 - 3.2]) list.push([r3(x - 1.5 - pcx), r3(z - pcz), 0, 0.12, 5]);
+        if (list.length) ents.push(createEntity('prop', { name: 'Vagas pintadas', primitive: 'pack:road-paint', params: { list, color: '#e8e8e0' }, position: [r3(pcx), 0.065, r3(pcz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+      } else for (let x = I.x0 + 1.5; x < I.x1 - 1.5; x += 3) for (const z of [I.z0 + 3.2, I.z1 - 3.2]) floor(ents, 'Faixa', x - 1.5, 0.07, z, 0.12, 5, 'concrete', { t: 0.01, color: '#e8e8e0' });
       const slots = [];
       for (let x = I.x0 + 3; x < I.x1 - 1.5; x += 3) for (const z of [I.z0 + 3.2, I.z1 - 3.2]) slots.push([x, z]);
       for (const [x, z] of R.shuffle(slots).slice(0, horror ? 0 : R.int(1, 3))) ents.push(vehicleAt(pickCar(R), x, 0.07, z, z < (I.z0 + I.z1) / 2 ? 0 : Math.PI));
@@ -863,6 +880,18 @@ function genCityV5(o, R) {
   }
   // V7 (U, 1): ganchos o.hooks.fill(b, ctx) preenchem a área livre de TODA quadra (não só as sem tipo; o parque fica de fora)
   if (hk.fill) for (const b of blocks) if (b.type !== 'park' && b.type !== 'cemetery' && b.type !== 'crypt') hk.fill(b, hctx);
+  // V8 (U-A): urbanismo — faixas, semáforos, placas, hidrantes, lixeiras, bancos, pontos de ônibus, estacionamento e canteiros nos pátios
+  // (por último entre os objetos fixos: lê o que já existe e empilha em `occ` o que os carros do meio-fio têm de evitar)
+  const slab = (b, holes) => {
+    slabbed.add(b);
+    for (const t of tilesAround({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 }, holes)) floor(ents, 'Calçada', (t.x0 + t.x1) / 2, 0.06, (t.z0 + t.z1) / 2, t.x1 - t.x0, t.z1 - t.z0, 'concrete', { t: 0.06 });
+  };
+  let urb = null;
+  if (urban) {
+    try { urb = urbanize({ ents, o, blocks, built, colX, rowZ, has, grid, names, si, occ, night, item, floor, light, tree, vehicleAt, pickCar, slabBlocks, slab }); }
+    catch (err) { console.warn('[cidade] urbanismo', err); }
+    for (const b of slabBlocks) if (!slabbed.has(b)) slab(b, []); // pisos comerciais nunca ficam sem piso
+  }
   // carros estacionados no meio-fio (dirigíveis) — poucos (cada um é um veículo de verdade)
   const maxCars = horror ? 6 : [8, 14, 22][si];
   let cars = 0;
@@ -910,7 +939,7 @@ function genCityV5(o, R) {
       bounds: { minX: -half, minZ: -half, size: S },
       ...(horror ? { mood: 'horror', grade: { filter: 'horror' } } : {}),
     },
-    city: { layout, counts, blocks: blocks.length, types: blocks.reduce((a, b) => { a[b.type || 'livre'] = (a[b.type || 'livre'] || 0) + 1; return a; }, {}), placed: placed.length, wanted: items.length, npcs: F.n, buildings: built.map(b => ({ kind: b.it.kind, title: b.res.title || null, groupId: b.res.groupId, x: r3(b.cx), z: r3(b.cz) })), ...(hstat ? { horror: hstat } : {}), ...(hctx.report ? { lots: hctx.report } : {}) },
+    city: { layout, counts, blocks: blocks.length, types: blocks.reduce((a, b) => { a[b.type || 'livre'] = (a[b.type || 'livre'] || 0) + 1; return a; }, {}), placed: placed.length, wanted: items.length, npcs: F.n, buildings: built.map(b => ({ kind: b.it.kind, title: b.res.title || null, groupId: b.res.groupId, x: r3(b.cx), z: r3(b.cz), floors: b.res.building?.floors ?? b.it.floors ?? null, rect: b.rect ? { x0: r3(b.rect.x0), x1: r3(b.rect.x1), z0: r3(b.rect.z0), z1: r3(b.rect.z1) } : null })), ...(urb ? { urban: urb, streets: names } : {}), ...(hstat ? { horror: hstat } : {}), ...(hctx.report ? { lots: hctx.report } : {}) },
   };
   // V7 (item 26): trechos de rua para o grafo do tráfego (o cyberpunk o converte; não vai para a cena)
   out.roadSegs = segs;

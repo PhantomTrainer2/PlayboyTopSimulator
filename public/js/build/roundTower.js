@@ -130,9 +130,12 @@ function fillStone(add, k, D, seed) {
   const nm = Math.max(8, Math.round(TAU * R / 1.5));
   for (let j = 0; j < nm * 2; j++) { const th = (j + 0.5) / (nm * 2) * TAU, r = R + 0.1; k.box(0.34, 0.36, 0.34, STONE2, r * Math.sin(th), yTop - 0.38, r * Math.cos(th), th); }
   k.cyl(R + 0.14, R + 0.2, 0.16, STONE2, 0, yTop - 0.04, 0, 40);   // cordão da laje de cima
-  for (let j = 0; j < nm; j++) { const th = (j + 0.25) / nm * TAU, r = R - 0.24; k.box(0.82, 0.62, 0.48, mixc(STONE, '#d8d0c0', Rn() * 0.2), r * Math.sin(th), yPar, r * Math.cos(th), th); }
-  // escada: degraus de pedra (setores) por lance
-  for (let f = 0; f < n; f++) for (let q = 0; q < M_STEPS; q++) {
+  // (as ameias agora são do coroamento: primitiva 'pack:round-tower-roof', a entidade `roof` da torre)
+}
+/** V8: degraus de pedra (setores) de UM lance — primitiva própria ('pack:round-tower-flight') para o lance ser uma entidade `stairs`. */
+function fillFlight(add, D, f, seed) {
+  const { rIn, rs0 } = D, Rn = rng(seed * 7919 + f * 131 + 5);
+  for (let q = 0; q < M_STEPS; q++) {
     const a = flightStart(f) + q * STEP_ARC, top = f * FLOOR_H + (q + 1) * RISE;
     add(sector(rs0 - 0.02, rIn + 0.12, a, a + STEP_ARC + 0.025, top, 0.34), mixc('#c4baa8', Rn() < 0.5 ? '#8a8272' : '#e6dece', Rn() * 0.25));
   }
@@ -171,7 +174,7 @@ function fillWood(add, k, D) {
 const hex = c => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#7a1420');
 registerPrimitive('pack:round-tower', {
   label: 'Torre redonda (entrável)', category: 'Torres', icon: '🏰', hidden: true, collider: 'none', surface: 'stone',
-  defaults: { R: 4, n: 2, seed: 1, flag: '#7a1420', roof: false },
+  defaults: { R: 4, n: 2, seed: 1, flag: '#7a1420' },
   build(p) {
     const R = Math.max(2.6, Math.min(7, +p.R || 4)), n = Math.max(1, Math.min(4, p.n | 0 || 2)), seed = (p.seed | 0) || 1;
     const D = towerDims(R, n), flag = hex(p.flag);
@@ -179,8 +182,6 @@ registerPrimitive('pack:round-tower', {
     M(g, colored(`rt:${R}:${n}:${seed}`, (add, k) => fillStone(add, k, D, seed)), texV('stone'));
     M(g, colored(`rtp:${R}:${n}`, (add, k) => fillPlanks(add, k, D, seed)), texV('planks'));
     M(g, colored(`rtw:${R}:${n}`, (add, k) => fillWood(add, k, D)), vcol(0.85, 0));
-    // cobertura cônica opcional (telhado de ardósia vermelha) sobre o parapeito
-    if (p.roof) M(g, colored(`rtr:${R}:${n}`, (add, k) => { k.cone(R * 1.18, R * 1.05, '#7a2a24', 0, D.yPar + 1.7, 0, 24); for (const th of [0, 1, 2, 3, 4, 5].map(i => i * PI / 3 + 0.3)) k.box(0.3, 1.7, 0.3, WOODC, (R - 0.5) * Math.sin(th), D.yPar, (R - 0.5) * Math.cos(th)); }), vcol(0.8, 0));
     // bandeira ao vento: mastro fixo + 4 painéis articulados animados por tick (sem alocação por quadro)
     const poleAng = 225 * DEG, px = (R - 0.9) * Math.sin(poleAng), pz = (R - 0.9) * Math.cos(poleAng), py = D.yTop;
     M(g, colored(`rtm:${R}:${n}`, (add, k) => k.rod([px, py, pz], [px, py + 3.6, pz], 0.045, '#3a3a3a', 6)), vcol(0.6, 0.3));
@@ -200,6 +201,33 @@ registerPrimitive('pack:round-tower', {
       for (let j = 0; j < 4; j++) pivots[j].rotation.y = Math.sin(t * 2.4 + j * 0.9) * (0.22 + j * 0.05);
     };
     return { object: g, tick };
+  },
+});
+
+// V8: UM lance da escada em caracol (20 degraus). É uma entidade `stairs` (extra.stairs.helix) para o menu "Subir/Descer", o
+// duplo clique e o andar do token continuarem funcionando; a malha é o chão (o token anda por ela como antes).
+registerPrimitive('pack:round-tower-flight', {
+  label: 'Lance da escada em caracol', category: 'Torres', icon: '🪜', hidden: true, collider: 'none', surface: 'stone',
+  defaults: { R: 4, n: 2, f: 0, seed: 1 },
+  build(p) {
+    const R = Math.max(2.6, Math.min(7, +p.R || 4)), n = Math.max(1, Math.min(4, p.n | 0 || 2)), f = Math.max(0, p.f | 0), seed = (p.seed | 0) || 1;
+    const D = towerDims(R, n), g = grp();
+    M(g, colored(`rts:${R}:${n}:${f}:${seed}`, add => fillFlight(add, D, f, seed)), texV('stone'));
+    return g;
+  },
+});
+// V8: coroamento da torre = entidade `roof` (como o telhado da quadrada: pegada, LOD da cidade, capina da grama, teto/temperatura, some ao entrar):
+// ameias do parapeito + (opcional, cone:true) cobertura cônica de ardósia vermelha sobre o parapeito
+registerPrimitive('pack:round-tower-roof', {
+  label: 'Coroamento / telhado da torre redonda', category: 'Torres', icon: '🏰', hidden: true, collider: 'none', surface: 'tile',
+  defaults: { R: 4, n: 2, seed: 1, cone: false },
+  build(p) {
+    const R = Math.max(2.6, Math.min(7, +p.R || 4)), n = Math.max(1, Math.min(4, p.n | 0 || 2)), seed = (p.seed | 0) || 1, D = towerDims(R, n), g = grp();
+    // coordenadas locais: y = 0 é o nível do terraço (a entidade fica em baseY + n·3); o parapeito sobe 1 m
+    const yp = D.yPar - D.yTop, Rn = rng(seed * 7919 + 99), nm = Math.max(8, Math.round(TAU * R / 1.5));
+    M(g, colored(`rtc:${R}:${n}:${seed}`, (add, k) => { for (let j = 0; j < nm; j++) { const th = (j + 0.25) / nm * TAU, r = R - 0.24; k.box(0.82, 0.62, 0.48, mixc(STONE, '#d8d0c0', Rn() * 0.2), r * Math.sin(th), yp, r * Math.cos(th), th); } }), texV('stone'));
+    if (p.cone) M(g, colored(`rtr:${R}:${n}`, (add, k) => { k.cone(R * 1.18, R * 1.05, '#7a2a24', 0, yp + 1.7, 0, 24); for (const th of [0, 1, 2, 3, 4, 5].map(i => i * PI / 3 + 0.3)) k.box(0.3, 1.7, 0.3, WOODC, (R - 0.5) * Math.sin(th), yp, (R - 0.5) * Math.cos(th)); }), vcol(0.8, 0));
+    return g;
   },
 });
 
@@ -226,10 +254,31 @@ export function buildRoundTower(o, H) {
   const D = towerDims(R, n);
   const groupId = o.groupId || uid('torre-');
   const seedNum = [...String(o.seed ?? 'torre')].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7) >>> 0 || 1;
-  const B = new Builder({ groupId, origin: o.origin || [0, 0], rotation: o.facing ?? 0, baseY: o.baseY || 0, theme: 'medieval' });
+  // V8: a porta da torre quadrada ficava deslocada na face (1,05 a 2,55 m do eixo, para o lado −x), fora do eixo; a redonda gira o conjunto (porta, escada,
+  // mobília) para a porta cair a 1,5 m do eixo (num canto de castelo, no eixo ela abriria contra a muralha de 1,4 m; um ângulo maior jogaria a saída
+  // para fora da plataforma). A pegada continua só com o `facing`.
+  const dOff = Math.asin(Math.max(-0.9, Math.min(0.9, -1.5 / (R - 0.55)))) / DEG, f0 = (o.facing ?? 0) * DEG, org = o.origin || [0, 0];
+  const B = new Builder({ groupId, origin: org, rotation: (o.facing ?? 0) + dOff, baseY: o.baseY || 0, theme: 'medieval' });
   const banner = o.banner || '#7a1420', ctx = { loot: o.loot, chests: o.chests };
   // 1) casco (primitiva) — sem colisão própria: as paredes invisíveis abaixo seguram os tokens
-  B.prop('pack:round-tower', 0, 0, 0, 0, { name: 'Torre redonda', collider: 'none', level: 0, params: { R, n, seed: seedNum % 100000, flag: banner, roof: o.roof === 'cone' }, surface: 'stone', extra: { noCompanions: true } });
+  const shell = B.prop('pack:round-tower', 0, 0, 0, 0, { name: 'Torre redonda', collider: 'none', level: 0, params: { R, n, seed: seedNum % 100000, flag: banner }, surface: 'stone', extra: { noCompanions: true, lodKeep: true } });
+  // (a pegada fica na entidade `roof` mais abaixo, como a do telhado da torre quadrada)
+  // V8: um lance da espiral = uma entidade `stairs` (menu Subir/Descer, duplo clique, andar do token); helix = pontos pela espiral (levels.js)
+  const rm = (D.rs0 + D.rIn) / 2;
+  for (let f = 0; f < n; f++) {
+    const a0 = flightStart(f), a1 = a0 + 270 * DEG, y0 = f === 0 ? 0.08 : f * FLOOR_H, y1 = (f + 1) * FLOOR_H;
+    B.prop('pack:round-tower-flight', 0, 0, 0, 0, {
+      name: 'Escada em caracol', collider: 'none', level: f, surface: 'stone', params: { R, n, f, seed: seedNum % 100000, w: 1.2, length: 4.5, height: r3(y1 - y0) },
+      extra: { noCompanions: true, stairs: { fromLevel: f, toLevel: f + 1, bottom: B.V(rm * Math.sin(a0), y0, rm * Math.cos(a0)), top: B.V(rm * Math.sin(a1), y1, rm * Math.cos(a1)), helix: { rm: r3(rm), a0: r3(a0), sweep: r3(a1 - a0), y0: r3(y0), y1: r3(y1) } } },
+    });
+  }
+  // V8: entidade `roof` SEMPRE (como o telhado da quadrada): leva a pegada IGUAL à da quadrada (quadrado de lado W + 0,5 de folga, em caixa alinhada
+  // aos eixos: o gerador da cidade reserva `footprint` + folga e o relevo faz o platô com ela; mesma pegada = mesmas casas e mesmo RNG fora das
+  // torres). O LOD da cidade, a capina da grama, o teto/temperatura e o "esconder telhado" dependem de `roof` + `footprint`. Fica no terraço (n·3 m):
+  // token acima dele está EM CIMA da torre. Padrão = ameias abertas; roof:'cone' soma a cobertura cônica.
+  { const hw = W / 2 + 0.5, topY = n * FLOOR_H, pts = [[-hw, -hw], [hw, -hw], [hw, hw], [-hw, hw]].map(([x, z]) => [r3((org[0] || 0) + x * Math.cos(f0) + z * Math.sin(f0)), r3((org[1] || 0) - x * Math.sin(f0) + z * Math.cos(f0))]), cone = o.roof === 'cone';
+    const rf = B.prop('pack:round-tower-roof', 0, topY, 0, 0, { name: 'Telhado', collider: 'none', level: n, surface: cone ? 'tile' : 'stone', params: { R, n, seed: seedNum % 100000, cone }, extra: { roof: true, roofHidden: false, noCompanions: true } });
+    rf.footprint = { minX: r3(Math.min(...pts.map(q => q[0]))), maxX: r3(Math.max(...pts.map(q => q[0]))), minZ: r3(Math.min(...pts.map(q => q[1]))), maxZ: r3(Math.max(...pts.map(q => q[1]))), bottom: r3(B.baseY), top: r3(B.baseY + topY + Math.max(1.2, Math.min(3.6, W * 0.38))) }; }
   // 2) colisão: polígono de paredes invisíveis (a aresta 0, no +Z, vira a porta)
   const Rc = D.R - 0.5, N = Math.max(12, Math.floor(PI / Math.asin(Math.min(0.99, 0.6 / Rc))));
   const V = j => { const th = (-PI / N) + j * TAU / N; return [Rc * Math.sin(th), Rc * Math.cos(th)]; };
@@ -239,6 +288,7 @@ export function buildRoundTower(o, H) {
     B.wall(V(j), V((j + 1) % N), { name: 'Muro da torre', bottom: 0, height: hTot, thickness: 0.5, render: false, material: 'stone', color: '#b4ab9c' });
   }
   const door = B.door(V(0), V(1), { name: o.locked ? 'Porta da prisão' : 'Porta da torre', height: 2.2, state: o.locked ? 'locked' : 'closed', color: '#5a3a1a' });
+  door.lodKeep = true;   // a porta fica na fachada (o retângulo da pegada a pegaria como interior e o LOD da cidade a tiraria de longe: vão vazio)
   // 3) luzes (uma real por andar) e mobília por andar
   const ang = (d, r) => [r * Math.sin(d * DEG), r * Math.cos(d * DEG)];
   const faceC = (x, z) => Math.atan2(-x, -z);
@@ -277,13 +327,20 @@ export function buildRoundTower(o, H) {
       centerItem('bed-medieval', 1, 0, 0.1, 0); centerItem('barrel-wine', 1, 1.3, -0.5, 0);   // V8: cama e barril têm colisão real: no centro, longe da escada que sobe rente à parede
       { const [x, z] = ang(free(1, 100), ringR); chestOf(B, x, y0(1), z, faceC(x, z), 1, 'Baú do dormitório', [['Roupa de lã', '🧥', 2, ''], ['Moedas de prata', '🪙', 35, 'Economias do guarda.']], ctx); }
     }
+    // V8: ambientação comum (tochas nas paredes de cada andar, saco no térreo, tapeçaria no andar de cima): a torre quadrada tinha > 20 itens por andar
+    for (let lv = 0; lv < n; lv++) { wallItem('torch-wall', lv === 0 ? 20 : free(lv, 12), lv, { r: ringR + 0.42 }); wallItem('torch-wall', lv === 0 ? 112 : free(lv, 96), lv, { r: ringR + 0.42 }); }
+    wallItem('sack', 66, 0, { r: ringR - 0.1 });
+    wallItem('tapestry', free(1, 40), 1, { r: ringR + 0.45, o: { params: { color: banner } } });
     if (n >= 3) { centerItem('rug', 2, 0, 0, 0); centerItem('bed-medieval', 2, 0, 0.1, 0); wallItem('chest-drawers-old', free(2, 58), 2); }
     // topo: bacia de sinal com luz (e fogo se não for torre de muralha sem saque), guarda se houver quem gere pessoas
     const [bx, bz] = ang(sec(n) + 40, D.rIn - 0.8);
     const br = B.item('brazier', bx, y0(n), bz, 0, { level: n });
-    if (br) { const lt = B.light(bx, y0(n) + 1.3, bz, { kelvin: 1800, intensity: 3.5, distance: 8, animation: 'flicker', level: n, name: 'Bacia de sinal' }); if (o.loot !== false) { const em = B.emitter(bx, y0(n) + 0.95, bz, { size: [0.4, 0.6, 0.4], intensity: 0.55, level: n, name: 'Fogo do sinal' }); linkFire(br, lt, em); } }
+    // (torres pequenas, W < 8: só o braseiro, sem a luz de verdade — a quadrada também não tinha a bacia acesa nas de canto)
+    if (br && W >= 8) { const lt = B.light(bx, y0(n) + 1.3, bz, { kelvin: 1800, intensity: 3.5, distance: 8, animation: 'flicker', level: n, name: 'Bacia de sinal' }); if (o.loot !== false) { const em = B.emitter(bx, y0(n) + 0.95, bz, { size: [0.4, 0.6, 0.4], intensity: 0.55, level: n, name: 'Fogo do sinal' }); linkFire(br, lt, em); } }
     if (o.people) { const [gx, gz] = ang(sec(n) + 95, D.rIn - 1.0); person(gx, gz, y0(n), { role: 'guard', dress: 'guard', name: 'Vigia da torre', facing: PI, force: true, level: n }); }
   }
   const ents = fuseDecor(B.ents, groupId);
+  // V8: o terraço é aberto (a quadrada tinha telhado por cima): o braseiro e a luz dele ficam à vista de fora e não podem sumir com o LOD da cidade (`cityLod` esconde o interior de longe)
+  for (const e of ents) if ((e.level ?? 0) >= n && !e.roof) e.lodKeep = true;
   return { ents, W: R * 2, D: R * 2, H: D.yPar + 1.2, floors: n, door, groupId, kind, shape: 'round', R };
 }

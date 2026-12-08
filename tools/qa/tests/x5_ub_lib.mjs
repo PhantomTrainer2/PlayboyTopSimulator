@@ -62,6 +62,8 @@ export function views(b, up = 0) {
     front: [[cx, 2.2, b.z1 + Math.max(16, W * 0.55)], [cx, H * 0.4, cz]],
     corner: [[b.x1 + W * 0.45 + 6, H + 3, b.z1 + 14], [cx, H * 0.35, cz]],
     roof: [[cx + W * 0.5, H + 18 + up, cz + D * 0.7 + 6], [cx, H, cz]],
+    inside: [[cx, 1.7, b.z1 - 1.3], [cx, 1.3, cz - 3]],
+    inside2: [[b.x0 + 1.6, 1.9, b.z1 - 3], [b.x1 - 2, 1.0, cz]],
     top: [[cx + 0.1, H + 45 + Math.max(W, D) * 0.4, cz + 0.1], [cx, 0, cz]],
   };
 }

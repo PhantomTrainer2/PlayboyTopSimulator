@@ -407,7 +407,7 @@ def('sch-clock-tower', {
       add(new THREE.ConeGeometry(2.35, 2.3, 4).rotateY(PI / 4), '#4f5a66', 0, H + 0.22 + 1.15, 0, 0, 0, 0, 1, 1, 1);
       k.cyl(0.03, 0.03, 0.9, '#2b2f33', 0, H + 2.5, 0, 6); k.box(0.5, 0.05, 0.05, '#2b2f33', 0, H + 3.0, 0); k.sph(0.07, '#d8a93c', 0, H + 3.4, 0, 1, 1, 1, 6, 4);
       for (const [rx, rz, ry] of [[0, 1, 0], [0, -1, PI], [1, 0, PI / 2], [-1, 0, -PI / 2]]) { // ponteiros às 10h10
-        const px = rx * 1.55, pz = rz * 1.55, y = H * 0.62;
+        const px = rx * 1.62, pz = rz * 1.62, y = H * 0.62; // ponteiros e mostrador à frente do aro (o disco escuro cobria o mostrador)
         add(new THREE.BoxGeometry(0.07, 0.62, 0.04), '#14181c', px, y + 0.28, pz, 0, ry, -0.5, 1, 1, 1); add(new THREE.BoxGeometry(0.06, 0.45, 0.04), '#14181c', px, y + 0.18, pz, 0, ry, 0.9, 1, 1, 1);
         add(new THREE.CylinderGeometry(1.0, 1.0, 0.06, 28), '#14181c', rx * 1.52, y, rz * 1.52, rx ? 0 : PI / 2, 0, rx ? PI / 2 : 0, 1, 1, 1); // aro
       }
@@ -420,7 +420,7 @@ def('sch-clock-tower', {
     });
     const y = H * 0.62;
     for (const [rx, rz, ry] of [[0, 1, 0], [0, -1, PI], [1, 0, PI / 2], [-1, 0, -PI / 2]]) {
-      const m = glowPlane(g, 1.8, 1.8, tex, 2.8, rx * 1.53, y, rz * 1.53); m.rotation.y = ry;
+      const m = glowPlane(g, 1.8, 1.8, tex, 2.8, rx * 1.585, y, rz * 1.585); m.rotation.y = ry;
     }
     return g;
   },

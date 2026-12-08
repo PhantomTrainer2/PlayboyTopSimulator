@@ -9,7 +9,7 @@ export const cyberGarageKind = garageKind({ cyber: true });
 
 registerEstablishment({
   id: 'cybergarage', label: 'Garagem cyberpunk', icon: '🤖',
-  desc: 'Oficina cyberpunk: elevador de carro, dois mecânicos, holograma de diagnóstico e letreiro de neon, sob céu noturno',
+  desc: 'Garagem cyberpunk: concreto molhado, vigas e dutos, portas blindadas com pistões, braços de solda animados, hologramas de peças, hovercar, moto, neons e poças refletivas, sob céu noturno',
   fn: cyberGarageKind, modernOnly: true,
   layouts: [['cyber', 'Cyberpunk']],
 });

@@ -56,7 +56,21 @@ export function stairEnds(e) {
   const c = Math.cos(ry), s = Math.sin(ry);
   const W = (x, y, z) => [+(p[0] + x * c + z * s).toFixed(3), +(p[1] + y).toFixed(3), +(p[2] - x * s + z * c).toFixed(3)];
   const from = e.stairs?.fromLevel ?? levelOf(e);
+  const hx = e.stairs?.helix;   // V8: lance em caracol (torre redonda): pontas na espiral (θ a partir de +Z para +X, raio rm), centro = posição da entidade
+  if (hx) { const at = (a, y) => W(hx.rm * Math.sin(a), y, hx.rm * Math.cos(a)); return { bottom: at(hx.a0, hx.y0), top: at(hx.a0 + hx.sweep, hx.y1), from, to: e.stairs?.toLevel ?? from + 1 }; }
   return { bottom: W(0, 0, -0.55), top: W(0, hgt, len + 0.55), from, to: e.stairs?.toLevel ?? from + 1 };
+}
+
+/** V8: pontos de mundo ao longo da espiral (de baixo para cima) para o token SUBIR andando pelos degraus; null = escada reta. */
+export function stairPath(e, steps = 14) {
+  const hx = e.stairs?.helix;
+  if (!hx) return null;
+  const p = e.position || [0, 0, 0], ry = e.rotation?.[1] || 0, c = Math.cos(ry), s = Math.sin(ry), out = [];
+  for (let q = 0; q <= steps; q++) {
+    const k = q / steps, a = hx.a0 + hx.sweep * k, x = hx.rm * Math.sin(a), z = hx.rm * Math.cos(a);
+    out.push([+(p[0] + x * c + z * s).toFixed(3), +(p[1] + hx.y0 + (hx.y1 - hx.y0) * k).toFixed(3), +(p[2] - x * s + z * c).toFixed(3)]);
+  }
+  return out;
 }
 
 export class LevelManager {
@@ -85,7 +99,7 @@ export class LevelManager {
       if (!isStairs(e)) continue;
       const p = e.position || [0, 0, 0], ry = e.rotation?.[1] || 0, sc = e.scale || [1, 1, 1];
       const hgt = (e.params?.height ?? FLOOR_H) * Math.abs(sc[1] ?? 1);
-      out.push({ id: e.id, x: p[0], y: p[1], z: p[2], c: Math.cos(ry), s: Math.sin(ry), w: (e.params?.w ?? 1.2) * Math.abs(sc[0] ?? 1), len: (e.params?.length ?? 4.5) * Math.abs(sc[2] ?? 1), hgt, steps: Math.max(2, Math.round(e.params?.steps ?? Math.ceil(hgt / 0.2))) });
+      out.push({ virtual: !!e.stairs?.helix, id: e.id, x: p[0], y: p[1], z: p[2], c: Math.cos(ry), s: Math.sin(ry), w: (e.params?.w ?? 1.2) * Math.abs(sc[0] ?? 1), len: (e.params?.length ?? 4.5) * Math.abs(sc[2] ?? 1), hgt, steps: Math.max(2, Math.round(e.params?.steps ?? Math.ceil(hgt / 0.2))) });
     }
     return (this._stairs = out);
   }
@@ -95,6 +109,7 @@ export class LevelManager {
     const list = this.stairsList();
     for (let i = 0; i < list.length; i++) {
       const S = list[i];
+      if (S.virtual) continue;   // V8: lance em caracol — o chão é a própria malha
       const dx = x - S.x, dz = z - S.z;
       const lx = dx * S.c - dz * S.s, lz = dx * S.s + dz * S.c;
       if (Math.abs(lx) > S.w / 2 + 0.3 || lz < -0.6 || lz > S.len + 0.6) continue;
@@ -268,7 +283,8 @@ export class LevelManager {
     const v = near.v;
     const following = app.cameras.mode === 'follow' && app.cameras.followTarget === v;
     // sobe andando pelos degraus (passos e animação de andar) em vez de teletransportar
-    await this._walkPath(v, [from, dest]);
+    const hp = stairPath(stairs);   // V8: torre redonda — sobe pela espiral, não em linha reta pelo vão
+    await this._walkPath(v, hp ? (near.up ? hp : hp.slice().reverse()) : [from, dest]);
     try {
       await app.store.moveToken(v.e.id, dest, facing);
     } catch (err) { app.toast(err.message, 'error'); return; }
@@ -347,6 +363,7 @@ export function install(app) {
     const list = lm.stairsList();
     for (let i = 0; i < list.length; i++) {
       const S = list[i];
+      if (S.virtual) continue;
       const top = lm.stepHeightAt(S, x, z);
       if (top != null && top > y + 0.001 && S.y <= y + 0.6) y = top;
     }

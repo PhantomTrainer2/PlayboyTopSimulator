@@ -151,7 +151,7 @@ export function buildTower(o = {}) {
 // não é 'pack:' (grades, escadas, portas). Sem colisão na mobília fundida (cadeiras e bancos não travam a passagem).
 // Móvel que abre (armário, estante, barril) também vira decoração fundida: o estoque de torre é só visual; o que se
 // saqueia são os baús (entidades próprias). Pisos (prop 'floor', sem colisão, com superfície) também se fundem.
-const fusable = e => e.kind === 'prop' && typeof e.primitive === 'string' && e.primitive !== 'pack:round-tower' && (e.primitive === 'floor' || e.primitive.startsWith('pack:')) && (!e.interact || e.interact.type === 'none' || e.interact.type === 'storage') && !e.food && !e.circuit;
+const fusable = e => e.kind === 'prop' && typeof e.primitive === 'string' && !/^pack:round-tower/.test(e.primitive) && !e.stairs && (e.primitive === 'floor' || e.primitive.startsWith('pack:')) && (!e.interact || e.interact.type === 'none' || e.interact.type === 'storage') && !e.food && !e.circuit;
 function fuseDecor(ents, groupId) {
   const byKey = new Map(), keep = [];
   for (const e of ents) {

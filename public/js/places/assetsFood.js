@@ -2,6 +2,7 @@
 // (lanchonete, com hambúrgueres). Cada um é UMA malha fundida com cor por vértice (CM) = 1 desenho, como os de
 // places/assetsShops.js. Registrado em mods/places.js junto com os demais pacotes de places.
 import { grp, CM } from '../build/kit3d.js';
+import { addSteam } from '../build/foodAssets.js'; // V8 (U-C, 15): fumaça leve da chapa
 
 export const FOOD_DEFS = {};
 const def = (id, d) => { FOOD_DEFS[id] = d; };
@@ -37,6 +38,9 @@ def('grill-plate', {
       k.box(0.3, 0.08, 0.04, '#c0352d', 0.66, 0.96, 0.22);      // bandeja de molhos (vermelho)
       k.box(0.3, 0.08, 0.04, '#e8c03a', 0.66, 0.96, 0.02);      // (amarelo)
     }, 0.8);
-    return g;
+    // V8 (U-C, 15): fumaça leve subindo da chapa (poucas partículas: 5; só uniforme de tempo por quadro)
+    const smoke = addSteam(g, 5, 0.3, 1.0); smoke.position.x = -0.2;
+    g.userData.animated = true;
+    return { object: g, tick: (dt, t) => { smoke.material.uniforms.uTime.value = t; } };
   },
 });

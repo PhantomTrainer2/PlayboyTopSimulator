@@ -1,0 +1,25 @@
+# Plano da Fase 7 (V8) — 6 mapas do Japão + Adendo A3b/A5
+
+Texto: `CLAUDE V5 - UPDATE.txt` linhas 37-41 (A3), 86-89 (A5), 318-331 (Fase 7). Triagem completa (2026-12-08) resumida abaixo.
+
+## Estado atual (triagem)
+- Registro vencedor: themeCity.js (japan-modern, cyberpunk) e themeFeudal.js (japan-feudal, -manha, -inverno). themes.js genFeudal/genTokyo/genCyber são código morto para geração (o arquivo continua exportando helpers vivos — não apagar).
+- Pagode: assetsAsia.js:41-57 caixas + cone de 4 lados; castle-jp :648-672 caixas sobre monte lathe; hill-jp :571-582 = meias-esferas (A3b manda remover); fosso = 4 faixas de água retas themeFeudal.js:216-231 (já reflexivo, mas retangular e sem margem); ishigaki não existe.
+- Torre de Tóquio: não existe. Tóquio sem arranha-céus espelhados, sem yokocho 3-5 andares, sem trem elevado.
+- Árvores pack:* antigas ainda usadas: themeCity.js:381 (parque de Tóquio), places/gen.js:681-683 (onsen avulso). Bambu e flower-field estáticos (sem vento).
+- Onsen: só estabelecimento (places/gen.js:642-722, piscina places/assetsClub.js:192-225: pedras = esferas, vapor ralo, bica = 1 vareta). Não há mapa onsen.
+- Neblina: env.fog (#dfe3e0) — trocar para #cfd8e3; sem planos de profundidade; god rays só pelo VolumetricPass (configuração do usuário, só janelas).
+- Inverno: neve só no chão; sem neve em telhados/torii/pinheiros, sem poças congeladas, céu não é #7c8ea6.
+- Cyberpunk: o bloom estourado vem de themeCity.js:657 `env.bloomThreshold: 0.85` (limiar baixo); não há bloomStrength por cena. Janelas cyberTowers.js:47-70: 56% acesas, acentos 22% inclusive lima/laranja/vermelho.
+
+## Pacotes (arquivos disjuntos)
+- **J-A Japão feudal (mapas 1, 3, 4 + A3b + pagode)** — dono ÚNICO de build/themeFeudal.js. Novos build/assetsPagoda.js (pagode 3-5 andares, telhado curvo arrebitado kawara, pilares vermelhos/cedro, mísulas em camadas, sōrin), build/assetsJpTerrain.js (relevo orgânico por ops do terreno no lugar de hill-jp, ishigaki inclinado, castelo sobre ishigaki, pedras musgosas, fosso/lago escavado em 'path' com margem de pedra), build/assetsSnow.js (capas de neve em telhados/torii/pinheiros, poças congeladas roughness 0.1), build/assetsGodRays.js (raios falsos: quads aditivos em gradiente, sem passes novos). Edições: themeFeudal.js (variantes primavera/outono — registrar 'japan-feudal-outono' —, neblina #cfd8e3 + anel de montanhas com vistaRing, inverno céu #7c8ea6 + luz 2200K, shoji âmbar, carpas, cascalho rastelado), assetsAsia.js SÓ a cor VERM → #c93b2b e as defs pagoda/hill-jp/castle-jp (redirecionar para os arquivos novos), themeFootprints.js. Mapas salvos com pack:pagoda/hill-jp/castle-jp continuam abrindo (mesmo id, visual novo é aceitável).
+- **J-B Onsen + vegetação japonesa (mapa 2 + A3 árvores)** — SÓ DEPOIS do U-C (U-C edita places/gen.js e assetsClub.js). Novo places/onsenMap.js (registerMapType 'onsen': pavilhão aberto de hinoki, piscinas em terraços, rochas vulcânicas facetadas molhadas roughness 0.15, bambu trançado, baldes com toalhas, bica shishi-odoshi com água caindo, água azul-leitosa/esmeralda, vapor denso + névoa baixa, lanternas ao entardecer); places/assetsClub.js onsen-pool (pedras facetadas, vapor mais denso, bica); places/gen.js:681-683 árvores orgânicas; themeCity.js:381 (1 linha, pack:sakura → tree sakura); novo build/assetsJpFlora.js (bambu balançando com WIND_GLSL, campos floridos InstancedMesh animados, pétalas caindo das cerejeiras). Alias das árvores pack:sakura/momiji/niwaki/ginkgo/sugi/matsu/bamboo antigas para a árvore orgânica (mapas salvos) — sem editar assetPack*.js; contrato generateEstablishment('onsen',{layout:'feudal'}) estável (themeFeudal usa).
+- **J-C Tóquio + Cyberpunk (mapas 5, 6 + A5)** — SÓ DEPOIS do U-A (U-A edita city.js e generatorDialog.js). build/themeCity.js (blocos Tóquio e genCyberV6, exceto a linha 381 do J-B), build/tokyoAlleys.js, novos build/assetsTokyoTower.js (treliça cônica vermelha/branca, 2 decks, antena acesa — no anel além da borda e/ou visível no fundo) e build/assetsTokyoBuildings.js (arranha-céu espelhado, yokocho de izakayas 3-5 andares com fakeInterior, viaduto com trem elevado em movimento), build/cyberTowers.js (janelas 70% escuras/reflexivas + 30% acesas: branco frio, âmbar, poucos ciano/magenta; sem lima/laranja/vermelho), build/cyberAtmos.js (vapor de bueiros mais presente, barato), engine/environment.js (+ env.bloomStrength por cena), themeCity.js:657 limiar alto (~2.2–3) + força menor, asfalto molhado roughness 0.08 (cy-floors/groundCover, sem build/city.js se possível), megaestruturas brutalistas sobrepostas sobre a favela vertical existente.
+
+## Decisões
+- Bloom: corrigir por cena (cyberpunk), não mexer nos padrões globais.
+- God rays: falsos (quads aditivos), sem ligar VolumetricPass à força.
+- Pagode/castelo/colina mantêm os ids pack:* (mapas salvos ganham o visual novo).
+- Árvores pack:* antigas: alias para a árvore orgânica (mapas salvos), defs antigas continuam registradas como fallback.
+- Regras de performance de sempre (CONTRACTS_V4 §4) e teto de 25% CPU; um teste de navegador por vez.

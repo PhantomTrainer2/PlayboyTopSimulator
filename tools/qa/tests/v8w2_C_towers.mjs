@@ -17,7 +17,7 @@ export default async ({ page, base, msgs }) => {
     const t = window.__t, st = t.app.store, app = t.app;
     const _rq = app.socket.request.bind(app.socket); app.socket.request = (t2, p2 = {}, to = 15000) => _rq(t2, p2, Math.max(to, 240000));
     const { createScene, createEntity } = await import('/js/shared/entities.js');
-    const { FLOOR_H } = await import('/js/engine/levels.js');
+    const { FLOOR_H, stairPath } = await import('/js/engine/levels.js');
     const { generateMap } = await import('/js/engine/generators.js');
     const { createInBatches } = await import('/js/ui/generatorDialog.js');
     const m = generateMap('medieval-city', { size: '${SIZE}', seed: ${SEED} });
@@ -53,7 +53,8 @@ export default async ({ page, base, msgs }) => {
       if (nx * (M[0] - C[0]) + nz * (M[1] - C[1]) < 0) { nx = -nx; nz = -nz; }
       return { g: t.g, S: [M[0] + nx * 2.5, M[1] + nz * 2.5], M, C, inside: [M[0] - nx * 1.2, M[1] - nz * 1.2],
         // o último degrau fica a 1 m da ponta de cima (a ponta está fora do piso de cima, junto da parede)
-        flights: t.stairs.map(s => { const b = s.stairs.bottom, tp = s.stairs.top, L = Math.hypot(tp[0] - b[0], tp[2] - b[2]) || 1; const k = Math.max(0, (L - 1.0) / L); return { posY: s.position[1], rotY: s.rotation?.[1], w: s.params?.w, len: s.params?.length, hgt: s.params?.height, from: s.stairs.fromLevel, bottom: [b[0], b[2]], top: [b[0] + (tp[0] - b[0]) * k, b[2] + (tp[2] - b[2]) * k], topY: tp[1] }; }),
+        flights: t.stairs.map(s => { const b = s.stairs.bottom, tp = s.stairs.top, L = Math.hypot(tp[0] - b[0], tp[2] - b[2]) || 1; const k = Math.max(0, (L - 1.0) / L); const hp = stairPath(s), path = hp ? hp.map(q => [q[0], q[2]]) : null;   // V8 D2: lance em caracol — sobe pela espiral
+          return { path, posY: s.position[1], rotY: s.rotation?.[1], w: s.params?.w, len: s.params?.length, hgt: s.params?.height, from: s.stairs.fromLevel, bottom: [b[0], b[2]], top: path ? path[path.length - 1] : [b[0] + (tp[0] - b[0]) * k, b[2] + (tp[2] - b[2]) * k], topY: tp[1] }; }),
         topY: Math.max(...t.stairs.map(s => s.stairs.top[1]), 0), floors: t.floors };
     });
     window.__cwPlans = plans; window.__cwSid = st.viewSceneId;
@@ -77,7 +78,7 @@ export default async ({ page, base, msgs }) => {
       const blockedAt = [];
       const walk = (pts, fromY) => {
         let x = pts[0][0], z = pts[0][1];
-        let y = app.scenes.surfaceHeightAt(x, z, fromY ?? 0, tokId);
+        let y = app.scenes.surfaceHeightAt(x, z, (fromY ?? 0) + 0.3, tokId);   // V8 D2: +0,3 — o fim do lance em caracol fica na face do degrau
         const s = { blocked: 0, tooHigh: 0, maxY: y, steps: 0 };
         for (let i = 1; i < pts.length; i++) {
           const tx = pts[i][0], tz = pts[i][1];
@@ -102,7 +103,7 @@ export default async ({ page, base, msgs }) => {
       let cur = [p.inside[0], p.inside[1]], y = legs[0][1].end[1];
       for (const f of p.flights) {
         const a = walk([cur, f.bottom], y); legs.push(['hall->escada' + f.from, a]); y = a.end[1];
-        const b = walk([f.bottom, f.top], y); legs.push(['subida' + f.from, b]); y = b.end[1];
+        const b = f.path ? walk(f.path, y) : walk([f.bottom, f.top], y); legs.push(['subida' + f.from, b]); y = b.end[1];
         cur = f.top;
       }
       const top = Math.max(...legs.map(l => l[1].maxY));

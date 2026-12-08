@@ -19,8 +19,10 @@ const SIZE = process.env.SIZE || 'medium';
 const OUT = new URL('../out/w3/', import.meta.url);
 mkdirSync(OUT, { recursive: true });
 
-const res = { size: SIZE, seeds: {}, pass: true };
-for (const seed of SEEDS) {
+// V8 (D2): a torre padrão agora é a REDONDA; a linha de base é a torre quadrada gerada AGORA (globalThis.__towerShape = 'square') pelo mesmo
+// código, e não o arquivo de 23/nov (que embute as mudanças de todos os outros pacotes desde então). USEFILE=1 volta ao arquivo.
+const res = { size: SIZE, seeds: {}, baseSquare: {}, pass: true };
+function summarize(seed) {
   const m = G.generateMap('medieval-city', { size: SIZE, seed });
   const ents = m.entities;
   const towers = new Map();
@@ -29,15 +31,26 @@ for (const seed of SEEDS) {
     if (typeof g !== 'string' || !g.startsWith('torre-')) continue;
     if (!towers.has(g)) towers.set(g, { groupId: g, levels: new Set(), chests: 0, tokens: 0, lights: 0, names: [] });
     const t = towers.get(g);
-    if (e.primitive !== 'roof') t.levels.add(e.level ?? 0); // o telhado fica num nível acima do último andar
+    if (e.primitive !== 'roof' && e.primitive !== 'pack:round-tower-roof') t.levels.add(e.level ?? 0); // o telhado fica num nível acima do último andar
+    if (e.stairs?.helix) t.helixTop = Math.max(t.helixTop ?? 0, e.stairs.toLevel);   // V8: torre redonda: o terraço (braseiro/vigia) é o nível de cima, como o telhado da quadrada
     if (e.interact?.type === 'chest') { t.chests++; t.names.push(e.name); }
     if (e.kind === 'token') t.tokens++;
     if (e.kind === 'light') t.lights++;
   }
+  for (const t of towers.values()) if (t.helixTop != null) t.levels.delete(t.helixTop);
   const list = [...towers.values()].map(t => ({ groupId: t.groupId, floors: t.levels.size, chests: t.chests, tokens: t.tokens, lights: t.lights, chestNames: t.names }));
   const two = list.filter(t => t.floors === 2);
   const lights = ents.filter(e => e.kind === 'light' && !e.fire).length;
+  // assinatura do que NÃO é torre (nem gente das torres): a mesma semente tem de dar a mesma cidade fora das torres (RNG igual)
+  let h = 0, nNon = 0;
+  for (const e of ents) {
+    if (typeof e.groupId === 'string' && e.groupId.startsWith('torre-')) continue;
+    if (e.kind === 'token' && (e.name === 'Vigia da torre' || e.name === 'Prisioneiro')) continue;
+    const k = `${e.kind}|${e.primitive || e.name}`; nNon++;
+    for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0;
+  }
   const sum = {
+    nonTower: `${nNon}:${h}`,
     entities: ents.length,
     towers: list.length,
     towers2F: two.length,
@@ -47,14 +60,26 @@ for (const seed of SEEDS) {
     lightsReal: lights,
     perTower: list,
   };
+  return sum;
+}
+for (const seed of SEEDS) {
+  globalThis.__towerShape = 'square'; res.baseSquare[seed] = summarize(seed);
+  globalThis.__towerShape = 'round';
+  const sum = summarize(seed), lights = sum.lightsReal;
   res.seeds[seed] = sum;
   console.log(`semente ${seed}: entidades ${sum.entities}, torres ${sum.towers} (2 andares ${sum.towers2F}, com baú ${sum.towers2FWithChest}), baús ${sum.chestsTotal}, pessoas nas torres ${sum.tokensInTowers}, luzes reais ${lights}`);
   if (sum.towers2FWithChest < sum.towers2F) res.pass = false;
 }
 
+res.vsSquare = {};
+for (const s of SEEDS) {
+  const b = res.baseSquare[s], c = res.seeds[s], dEnt = (c.entities - b.entities) / b.entities * 100;
+  res.vsSquare[s] = { entitiesDeltaPct: +dEnt.toFixed(2), lightsDelta: c.lightsReal - b.lightsReal, chestsDelta: c.chestsTotal - b.chestsTotal, towers2F: [b.towers2F, c.towers2F], nonTowerSame: b.nonTower === c.nonTower };
+  if (dEnt > 4 || c.lightsReal > b.lightsReal || !res.vsSquare[s].nonTowerSame) res.pass = false;
+}
 const basePath = new URL('torres_bau_base.json', OUT);
 if (process.env.BASE === '1') writeFileSync(basePath, JSON.stringify(res, null, 2));
-if (existsSync(basePath)) {
+if (process.env.USEFILE === '1' && existsSync(basePath)) {
   const base = JSON.parse(readFileSync(basePath, 'utf8'));
   res.vsBase = {};
   for (const s of SEEDS) {
@@ -66,5 +91,5 @@ if (existsSync(basePath)) {
   }
 }
 writeFileSync(new URL('torres_bau.json', OUT), JSON.stringify(res, null, 2));
-console.log(JSON.stringify(res.vsBase || {}, null, 2));
+console.log(JSON.stringify(res.vsBase || res.vsSquare || {}, null, 2));
 console.log('pass:', res.pass);

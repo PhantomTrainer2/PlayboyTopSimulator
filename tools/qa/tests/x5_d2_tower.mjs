@@ -25,16 +25,16 @@ export default async ({ page, outDir, base, msgs }) => {
       const s = await __d2.settle(2500);
       const kinds = __t2.count(m.entities), lights = m.entities.filter(e => e.kind === 'light').length;
       const shell = m.entities.find(e => e.primitive === 'pack:round-tower');
-      return { createMs: Math.round(performance.now() - t0), n: m.entities.length, kinds, lights, pending: s.pending, shell: shell ? { R: shell.params.R, n: shell.params.n, pos: shell.position } : null, chests: m.entities.filter(e => e.interact?.type === 'chest').length };`, 300000);
+      return { createMs: Math.round(performance.now() - t0), n: m.entities.length, kinds, lights, pending: s.pending, shell: shell ? { R: shell.params.R, n: shell.params.n, pos: shell.position, th: shell.rotation[1] } : null, chests: m.entities.filter(e => e.interact?.type === 'chest').length };`, 300000);
     const prog1 = await ev(page, `return __d2.info().programs;`);
     const run = { layout, ...mk, programs: { before: prog0, after: prog1 } };
     if (!mk.shell) { run.error = 'sem casco redondo'; out.runs.push(run); continue; }
     // caminhada real
     const w = await ev(page, `
-      const app = window.vtt, st = app.store, sid = st.viewSceneId, { R, n, pos } = ${JSON.stringify(mk.shell)};
+      const app = window.vtt, st = app.store, sid = st.viewSceneId, { R, n, pos, th: TH } = ${JSON.stringify(mk.shell)};   // V8: TH = ângulo do mundo da porta (a porta fica deslocada do eixo, como na quadrada)
       const { createEntity } = await import('/js/shared/entities.js');
       const DEG = Math.PI / 180, FL = 3, rIn = R - 0.85, rs0 = rIn - 1.25, rm = (rs0 + rIn) / 2;
-      const P = (r, th) => [pos[0] + r * Math.sin(th), pos[2] + r * Math.cos(th)];
+      const P = (r, th) => [pos[0] + r * Math.sin(th + TH), pos[2] + r * Math.cos(th + TH)];
       const S = P(R + 2.5, 0);
       const surf = (x, z) => app.scenes.surfaceHeightAt(x, z, 20, null);
       await st.createEntities([createEntity('token', { name: 'Andarilha', position: [S[0], surf(S[0], S[1]), S[1]], facing: 0 })], sid);
@@ -77,9 +77,33 @@ export default async ({ page, outDir, base, msgs }) => {
       const maxY = Math.max(...legs.map(l => l[1].maxY)), blocked = legs.reduce((a, l) => a + l[1].blocked, 0), tooHigh = legs.reduce((a, l) => a + l[1].tooHigh, 0);
       return { maxY: +maxY.toFixed(2), topY: n * FL, reachedTop: maxY >= n * FL - 0.35, endY: legs[legs.length - 1][1].end[1], blocked, tooHigh, blockedAt, legs: legs.map(([nm, s]) => [nm, s.blocked, +s.maxY.toFixed(2), s.end]) };`, 600000);
     run.walk = w;
+    // V8: menu "Subir/Descer" (levels.climb) em cada lance em caracol: o token vai da ponta de baixo à de cima pela espiral e volta
+    run.menu = await ev(page, `
+      const app = window.vtt, st = app.store, lm = app.levels, tk = Object.values(st.state.scenes[st.viewSceneId].entities).find(e => e.name === 'Andarilha');
+      const flights = Object.values(st.scene.entities).filter(e => e.stairs?.helix).sort((a, b) => a.stairs.fromLevel - b.stairs.fromLevel);
+      const { stairEnds } = await import('/js/engine/levels.js');
+      const res = { flights: flights.length, up: [], down: [], menu: 0 };
+      const view = () => app.scenes.view(tk.id);
+      for (const f of flights) {
+        const en = stairEnds(f);
+        await st.moveToken(tk.id, en.bottom, 0); await new Promise(r => setTimeout(r, 400));
+        const items = app.contextMenuProviders.flatMap(p => p({ entity: f }) || []).filter(i => /escada/i.test(i.label || ''));
+        res.menu += items.length;
+        await lm.climb(f);
+        const p = view().displayPos;
+        res.up.push({ from: f.stairs.fromLevel, endY: +p.y.toFixed(2), wantY: en.top[1], dist: +Math.hypot(p.x - en.top[0], p.z - en.top[2]).toFixed(2) });
+      }
+      for (const f of flights.slice().reverse()) {
+        const en = stairEnds(f);
+        await st.moveToken(tk.id, en.top, 0); await new Promise(r => setTimeout(r, 400));
+        await lm.climb(f);
+        const p = view().displayPos;
+        res.down.push({ from: f.stairs.fromLevel, endY: +p.y.toFixed(2), wantY: en.bottom[1], dist: +Math.hypot(p.x - en.bottom[0], p.z - en.bottom[2]).toFixed(2) });
+      }
+      return res;`, 120000);
     // fotos: só na primeira variante (e perto/dentro em todas)
     const cx = mk.shell.pos[0], cz = mk.shell.pos[2], R = mk.shell.R, topY = mk.shell.n * 3;
-    const shots = [['far', cx + 15, 21, cz + 19, cx, 3.0, cz], ['near', cx + 7, 2.6, cz + 9.5, cx, 3.8, cz], ['door', cx + 2.2, 1.6, cz + R + 4.3, cx, 1.4, cz + R], ['inside', cx + 0.3, 1.5, cz - 0.3, cx - 1.5, 4.0, cz + 2.0], ['top', cx + R * 0.1, topY + 2.8, cz + R * 0.1 + 0.6, cx, topY + 0.3, cz - R * 0.5]];
+    const shots = [['far', cx + 15, 21, cz + 19, cx, 3.0, cz], ['near', cx + 7, 2.6, cz + 9.5, cx, 3.8, cz], ['door', cx + (R + 4.3) * Math.sin(mk.shell.th) + 2.2 * Math.cos(mk.shell.th), 1.6, cz + (R + 4.3) * Math.cos(mk.shell.th) - 2.2 * Math.sin(mk.shell.th), cx + R * Math.sin(mk.shell.th), 1.4, cz + R * Math.cos(mk.shell.th)], ['inside', cx + 0.3, 1.5, cz - 0.3, cx - 1.5, 4.0, cz + 2.0], ['top', cx + R * 0.1, topY + 2.8, cz + R * 0.1 + 0.6, cx, topY + 0.3, cz - R * 0.5]];
     for (const [name, px, py, pz, tx, ty, tz] of shots) {
       if (!first && !['near', 'inside'].includes(name)) continue;
       await ev(page, `__t2.cam(${px}, ${py}, ${pz}, ${tx}, ${ty}, ${tz}); await __t2.frames(40); return 1;`);
@@ -91,6 +115,7 @@ export default async ({ page, outDir, base, msgs }) => {
   out.errors = msgs.filter(m => /pageerror|\[error\]/i.test(m)).slice(0, 12);
   out.checks.allReachedTop = out.runs.every(r => r.walk?.reachedTop);
   out.checks.noBlock = out.runs.every(r => r.walk?.blocked === 0);
+  out.checks.menuClimb = out.runs.every(r => r.menu && r.menu.flights >= 2 && r.menu.menu >= r.menu.flights && r.menu.up.every(u => Math.abs(u.endY - u.wantY) < 0.35 && u.dist < 0.6) && r.menu.down.every(u => Math.abs(u.endY - u.wantY) < 0.35 && u.dist < 0.6));
   out.checks.lightsOk = out.runs.every(r => r.lights <= 8);
   out.checks.noErrors = !out.errors.length;
   out.pass = Object.values(out.checks).every(Boolean);

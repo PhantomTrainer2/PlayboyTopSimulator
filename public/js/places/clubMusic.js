@@ -17,6 +17,10 @@ const ROOTS = [55, 43.65, 65.41, 49];
 // raio). Antes ia direto para o barramento de música e tocava no mapa inteiro.
 const SRC_RE = /^pack:(club-speaker|speaker-stack|dj-booth|dj-stage-big|dance-floor)$/;
 const AUDIBLE_RADIUS = 24, FULL_RADIUS = 5;
+// V8 (U-C, 16): com a boate delimitada pelas paredes do mesmo grupo, o volume cheio cobre o salão inteiro (inner = distância
+// da caixa ao canto mais longe, no máx. 22 m) e a queda para zero começa SÓ depois da parede (radius = inner + FADE_OUT). Dentro: cheio;
+// na porta: abafado pela parede (−8 dB, corte ~750 Hz); a ~10 m da porta: ainda mais baixo pela distância.
+const FADE_OUT = 12, INNER_MIN = 5, INNER_MAX = 22;
 
 function load() {
   try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return { on: v?.on !== false, lvl: Math.min(3, Math.max(0, Number(v?.lvl ?? 2) | 0)) }; }
@@ -28,14 +32,21 @@ function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {
 export function installClubMusic(app) {
   const st = load();
   let live = null; // { ac, master, src, noise, timer, nextT, step }
-  let srcList = [], srcAt = -1e9;
+  let areaInner = FULL_RADIUS, areaRadius = AUDIBLE_RADIUS;
+  let srcList = [], srcAt = -1e9, bounds = new Map(); // bounds: groupId → { x0, x1, z0, z1 } das paredes do prédio
   /** Caixas/pista da cena (lista recalculada a cada 2 s) → posição da mais próxima do "ouvido" (ou null). */
   function nearestSource() {
     const now = performance.now();
     if (now - srcAt > 2000) {
-      srcAt = now; srcList = [];
+      srcAt = now; srcList = []; bounds = new Map();
       for (const e of Object.values(app.store.scene?.entities || {})) {
-        if (e?.kind === 'prop' && SRC_RE.test(e.primitive || '') && e.position) srcList.push({ speaker: e.primitive !== 'pack:dance-floor', p: e.position });
+        if (e?.kind === 'prop' && SRC_RE.test(e.primitive || '') && e.position) srcList.push({ speaker: e.primitive !== 'pack:dance-floor', p: e.position, g: e.groupId || null });
+        else if (e?.kind === 'wall' && e.groupId && e.a && e.b && !(e.level > 0)) {
+          let b = bounds.get(e.groupId);
+          if (!b) bounds.set(e.groupId, b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity });
+          b.x0 = Math.min(b.x0, e.a[0], e.b[0]); b.x1 = Math.max(b.x1, e.a[0], e.b[0]);
+          b.z0 = Math.min(b.z0, e.a[1], e.b[1]); b.z1 = Math.max(b.z1, e.a[1], e.b[1]);
+        }
       }
     }
     if (!srcList.length) return null;
@@ -43,9 +54,17 @@ export function installClubMusic(app) {
     let best = null, bd = Infinity;
     for (const c of srcList) {
       const d = Math.hypot(c.p[0] - ear[0], c.p[2] - ear[2]) - (c.speaker ? 3 : 0); // caixas pesam mais que a pista
-      if (d < bd) { bd = d; best = c.p; }
+      if (d < bd) { bd = d; best = c; }
     }
-    return best ? [best[0], best[1] + 1, best[2]] : null;
+    if (!best) return null;
+    // raio da fonte pela caixa do prédio (sem paredes conhecidas: valores de antes)
+    const bb = best.g ? bounds.get(best.g) : null;
+    if (bb && bb.x1 > bb.x0) {
+      const p = best.p;
+      const far = Math.max(Math.hypot(p[0] - bb.x0, p[2] - bb.z0), Math.hypot(p[0] - bb.x1, p[2] - bb.z0), Math.hypot(p[0] - bb.x0, p[2] - bb.z1), Math.hypot(p[0] - bb.x1, p[2] - bb.z1));
+      areaInner = Math.min(INNER_MAX, Math.max(INNER_MIN, far)); areaRadius = areaInner + FADE_OUT;
+    } else { areaInner = FULL_RADIUS; areaRadius = AUDIBLE_RADIUS; }
+    return [best.p[0], best.p[1] + 1, best.p[2]];
   }
 
   function noiseBuf(ac) {
@@ -109,7 +128,7 @@ export function installClubMusic(app) {
     master.gain.value = 0;
     // fonte espacial (sem direção; volume pela distância do ouvido, 0 fora do raio; paredes/portas abafam)
     const pos = nearestSource();
-    const src = pos ? app.audio.spatialSource('music', { area: true, radius: AUDIBLE_RADIUS, inner: FULL_RADIUS }) : null;
+    const src = pos ? app.audio.spatialSource('music', { area: true, radius: areaRadius, inner: areaInner }) : null;
     if (src) { master.connect(src.input); src.setPosition(pos, true); } else master.connect(app.audio.buses.music);
     live = { ac, master, src, noise: null, timer: null, nextT: ac.currentTime + 0.12, step: 0 };
     master.gain.setTargetAtTime(BASE_GAIN * LEVELS[st.lvl], ac.currentTime, 0.4);
@@ -131,7 +150,10 @@ export function installClubMusic(app) {
     else if (!want && live) stop();
     else if (live) {
       live.master.gain.setTargetAtTime(BASE_GAIN * LEVELS[st.lvl], live.ac.currentTime, 0.2);
-      if (live.src) { const p = nearestSource(); if (p) live.src.setPosition(p, true); }
+      if (live.src) {
+        const p = nearestSource();
+        if (p) { live.src.chain.inner = areaInner; live.src.chain.radius = areaRadius; live.src.setPosition(p, true); }
+      }
     }
   }, 250);
 
@@ -143,6 +165,11 @@ export function installClubMusic(app) {
       ];
     },
     /** Só para teste: estado atual (ligada, volume, tocando). */
-    state: () => ({ on: st.on, level: LEVELS[st.lvl], playing: !!live, spatial: !!live?.src }),
+    state: () => {
+      const c = live?.src?.chain;
+      return { on: st.on, level: LEVELS[st.lvl], playing: !!live, spatial: !!live?.src,
+        // V8 (U-C): estado da cadeia espacial (corte do passa-baixas, ganho de oclusão, presença 0..1, raios) para o teste de áudio
+        cutoff: c ? c.filter.frequency.value : null, occGain: c ? c.occ.gain.value : null, presence: c ? c.presence : null, inner: c ? c.inner : null, radius: c ? c.radius : null };
+    },
   };
 }

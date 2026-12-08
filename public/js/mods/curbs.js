@@ -28,8 +28,15 @@ export function install(app) {
 
   function build() {
     timer = 0;
-    const walks = [], roads = [];
+    const walks = [], roads = [], gaps = [];
     for (const e of Object.values(st.scene?.entities || {})) {
+      if (e.kind === 'prop' && e.primitive === 'pack:crosswalk' && e.position && Array.isArray(e.params?.list)) { // V8 (U-A): faixas de pedestres abrem o meio-fio
+        for (const [x, z, ry, w, d] of e.params.list) {
+          const q = Math.abs(Math.sin((+ry || 0) + (e.rotation?.[1] || 0))) > 0.7, hw = (q ? +d : +w) / 2, hd = (q ? +w : +d) / 2, cx = e.position[0] + (+x || 0), cz = e.position[2] + (+z || 0);
+          if (hw > 0 && hd > 0) gaps.push({ x0: cx - hw, x1: cx + hw, z0: cz - hd, z1: cz + hd });
+        }
+        continue;
+      }
       if (e.kind !== 'prop' || e.primitive !== 'floor') continue;
       const nm = String(e.name || '');
       const isW = WALK.test(nm), isR = ROAD.test(nm);
@@ -40,7 +47,7 @@ export function install(app) {
     destroy();
     if (!walks.length || !roads.length) return;
     const t0 = performance.now();
-    const boxes = curbBoxes(walks, roads);
+    const boxes = curbBoxes(walks, roads, gaps);
     if (!boxes.length) return;
     const { pos, nor } = curbBuffers(boxes);
     const g = new THREE.BufferGeometry();
@@ -65,7 +72,7 @@ export function install(app) {
     timer = setTimeout(() => { try { build(); } catch (err) { logLimited('warn', '[meio-fio]', err); } }, now ? 30 : 800);
   }
 
-  const touches = e => e && e.kind === 'prop' && e.primitive === 'floor' && (WALK.test(e.name || '') || ROAD.test(e.name || ''));
+  const touches = e => e && e.kind === 'prop' && ((e.primitive === 'floor' && (WALK.test(e.name || '') || ROAD.test(e.name || ''))) || e.primitive === 'pack:crosswalk');
   app.scenes.on?.('loaded', () => schedule());
   app.scenes.on?.('entity.added', e => { if (touches(e)) schedule(); });
   app.scenes.on?.('entity.changed', (e, ch) => { if (touches(e) && (!ch || 'position' in ch || 'params' in ch || 'scale' in ch || 'rotation' in ch)) schedule(); });

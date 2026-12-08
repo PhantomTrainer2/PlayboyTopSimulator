@@ -93,11 +93,37 @@ Triagem: 3 agentes de leitura (2.1 / 2.2–2.3 / 2.4).
 | 4.1c | ✅ | P-BODY: toon 5,50 cabeças (fem 5,44); ombro/cintura 1,62, cintura/quadril fem 0,64; polegar legível, pés em perspectiva (footProj); sliders hw/fh 0,93–1,07; gear.js usa HC.axs. Ressalva: todos os sprites toon mudam de proporção (cache em memória se renova). |
 | 4.1b | ✅ (enquadramento → P-PIPE) | P-BODY: paint/centaur.js — barril de 7 seções, 4 patas IK (joelho/curvilhão, boleto, quartela, casco), cauda com balanço, ordem de profundidade em 8 direções, humano cortado na cintura; passo lateral de 4 tempos andando, galope de 4 batidas correndo. Crina (opcional) não feita. Correr/atacar tocam a borda do quadro → auto-enquadramento do P-PIPE. x5_pb_cent 2272 quadros 0 erros. |
 | 4.2 | ✅ (ressalvas) |
-<!-- fase 4: P-PIPE (4.1a, 4.1d) em andamento -->
+| 4.1a | ✅ (deitado/morto iguais ao antigo — x5_pp_lying; clique/menu de contexto certos, vazio do quadro não seleciona nem rouba clique — x5_pp_pick) | P-PIPE: characters/framing.js — quadro por receita/animação medido nas 8 direções (humano comum: quadro fixo, custo 0); quadros cortados na borda 1814–2012 por receita → 0 (humano, centauro, Vanguarda, Sucata, Renegados); humano +0,2–2,3% de altura aparente (≤3%). Memória +41% num conjunto misto (humano +7%, centauro +53%, Vanguarda +65%), LRU mantido. Bestiário doll compensa escala/base. Criaturas de terror mantêm quadro antigo. Interruptor PP / __ppOff. |
+| 4.1d | ✅ | P-PIPE: contorno #181412 ~3 px em H=768 (1 px em 128), linha interna 40% mais escura, 3 tons (base, sombra fria, rim), sombra de contato elíptica nas folhas/prévias (desligada no token em cena: virava mancha com alphaTest). Custo total ×1,10 (limite 1,25). Corrigidos: retângulo claro na costeleta (hair/hairV3), faixa pálida no cotovelo dobrado (body.js paintTube), ombreiras largas da Vanguarda e escudo-torre na cor da Ordem. |
+
+## Fase 6 (iniciada 2026-12-07) — plano em tools/qa/v8/plan_f6.md
+| ID | Situação | Notas |
+|---|---|---|
+| 6.1 tetos/fachadas + 3 camadas | ✅ | U-B: build/rooftops.js + rooftopKit.js (platibanda, HVAC com duto, caixa d'água, mastro/antena, claraboia, casa de máquinas, exaustor), vidro roughness 0,1 com recuo (todas as janelas), marquises (facades.js); sujeira 0,4 m (engine/buildingDirt.js, malha global, vale p/ mapas antigos); interiores falsos (engine/fakeInterior.js, 1 material, atlas em cache, parte acesa à noite; só prédios regenerados); emissivos (build/glowKit.js). Cidade média: desenhos +4–8%, GPU igual, 0 programas novos em jogo. Cyber/horror/medieval sem teto/interior falso. |
+| 6.2 hospital, escola, igreja, mercadinho, supermercado, açougue, restaurante | ✅ | U-B: conforme o texto (lista em agents.md). Escola: stripSchoolWeapons — 0 armas em 17 083 entidades (3 estilos×3 tamanhos×3 sementes; antes havia revólver/faca/pistola nas receitas dos NPCs). Placas de seção do supermercado ≤ 2,85 m (forro 3,0). Estacionamento/doca do supermercado, fonte da biblioteca e jardim da igreja só na versão avulsa (lote da cidade → U-A). |
+| 6.2 biblioteca, shopping | ✅ parcial | U-B: biblioteca neoclássica completa, mas escadaria rasa (porta no nível do piso); shopping com pele de vidro curva, ACM, letreiro 3D, domo, telões, palmeiras — falta luz própria no chafariz (asset em assetPack2.js). |
 
 ## Fase 5 (iniciada 2026-12-04) — plano em tools/qa/v8/plan_f5.md
 | ID | Situação | Notas |
 |---|---|---|
 | 5.1a | ✅ | D1: teto real (abóbadas "Abóbada (teto)" sólidas p/ climb.js) + paredes climb:false + perímetro fechado nas 4 masmorras ('dungeon' antiga via build/dungeonShell.js re-registrada, catacumbas, enigmas, modular). x5_d1_escape 100%. Enigmas: gate E/OU, requires, timerSec, iscas, fragmentos de pista, dificuldade fácil/médio/difícil; validação no servidor. x5_d1_chain 20/20. Ressalva: masmorra antiga com teto 340→471 desenhos (GPU igual). |
+| 5.2a | ✅ (desvio) | D2: build/tavern.js + tavernAssets.js + mods/tavern.js — 14×18 m, soco de pedra 3,2 m, enxaimel com balanço 0,4 m, porta dupla, balcão 5 m, lareira 2,5 m, 5 mesas comunais + 2 redondas, 3 lustres de roda, mezanino com escada e 4 quartos (quarto 2 com baú), loja/estalajadeiro; 6 PointLight (antes 12). Token vai da rua ao quarto 2. Desvio: telhado de duas águas a 45,5° com cumeeira 9,6 m (uma água a 45–50° em 14 m daria 12,6 m). Decoração fundida sem colisão. |
+| 5.2b | ✅ | D2: build/roundTower.js (castelo/portões/muralha/mapa torre): relevo 3D, talude, seteiras, escada em caracol caminhável (cada lance = entidade stairs helicoidal → menu Subir/Descer, duplo clique), ameias como entidade roof, telhado cônico opcional, porta a 1,5 m do eixo. levels.js ganhou stairPath/hélice; cityLod lodKeep. Seletor Forma/Telhado cônico no diálogo (tipo torre). Determinismo: 0 diferenças fora das torres (18 casos). Testes: x5_d2_tower, v7y3_tower, w4_torres_subida 34/34, v8w2_C_towers 30/30, w3_torres_bau, smoke ✅. Limitação: espiral não dispara animação onStairs; v5t_stall large estourou 900 s (cidade moderna, sem torres — rever na regressão). |
+| 5.2c | ✅ | D2: build/stallGoods3d.js — 17 mercadorias 3D (geometria compartilhada, 3 malhas por barraca como antes), toldo desbotado com franjas em barracas medievais/fantasia; japonesas/modernas iguais. Nenhum balcão vazio. v7w2c_stalls, v8w2_C_market, w3_feira pass. |
 | 5.1b | ✅ | D1: mods/puzzleBuilder.js + server/mods/puzzleBuilder.js — paleta (sala, porta, chave, placa, alavanca, alçapão com dano, gatilho, tocha, baú, parede secreta, inscrição, condição), setas causa→efeito, testar/resetar, modelos. Rotas pb.* só do mestre. x5_d1_builder 20/20. |
 | 5.1c | ✅ | D1: 'dungeon-modular' — 4 zonas (guarda+escada, celas, interrogatório/alquimia, cripta/poço), abóbadas com arcos, pilares, canaletas com grade, 20 props novos, luz azul fria + tochas (≤3 luzes por sala, ≤1 com sombra), ratos, gotejar. 173 desenhos (0,51× a antiga). Ressalva: escada do posto é cenário. Testes v5t2_puzzle/puzzle2 ajustados (câmeras ficavam fora das paredes de 4,5 m). | P-WAR: 5 facções (Vanguarda do Bastion 2,4 m com 5 Ordens e 5 armas; Horda da Sucata; Renegados do Abismo; Enxame Quitinoso e Legião do Sepulcro como criaturas), 6 estátuas 3D (0 programas novos), mapas de guerra com "Facções em conflito", seletores no criador de personagem e de monstros; 'dusk'→'afternoon'. Ressalvas: ombreiras menos largas de frente, escudo-torre sem cor da Ordem, Enxame 2D bípede, 1ª geração "todas" 6,4 s (compilação?). x5_pw_*. |
+
+## Fase 7 (Japão) — plano em plan_f7.md (2026-12-08)
+Fila (máx. ~3 agentes): D3b (cidade medieval monumental) → J-A (feudal: pagode, terreno A3b, neblina, inverno, outono) → J-B (onsen + vegetação, depois do U-C) → J-C (Tóquio + cyberpunk A5, depois do U-A) → Fase 8.
+| item | estado | nota |
+|---|---|---|
+| A3b terreno / ishigaki / fosso | ⏳ | J-A |
+| 7 pagodes 3-5 andares | ⏳ | J-A |
+| 7 Torre de Tóquio | ⏳ | J-C |
+| 7 vegetação japonesa + alias pack:* | ⏳ | J-B |
+| 7.1 feudal primavera/outono | ⏳ | J-A |
+| 7.2 onsen | ⏳ | J-B |
+| 7.3 manhã com neblina | ⏳ | J-A |
+| 7.4 inverno | ⏳ | J-A |
+| 7.5 Tóquio | ⏳ | J-C |
+| 7.6 cyberpunk + A5 bloom/janelas | ⏳ | J-C |

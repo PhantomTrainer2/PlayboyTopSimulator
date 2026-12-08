@@ -58,10 +58,10 @@ export function install(app) {
     for (const e of ents) {
       const g = e.groupId ? S.groups.get(e.groupId) : null;
       if (g) {
-        if (e.roof) continue;
+        if (e.roof || (e.lodKeep && e.kind !== 'door')) continue;   // V8 (D2): `lodKeep` = casco da torre redonda (a fachada fica sempre desenhada, como as paredes externas); a porta dela segue a regra das portas de fachada
         if (e.kind === 'prop' || e.kind === 'light' || e.kind === 'emitter' || e.kind === 'note') { if (e.position && inside(g, e.position[0], e.position[2], 0.05)) g.ids.push(e.id); continue; }
         if (e.kind === 'wall') { if (e.name !== 'Parede externa') g.ids.push(e.id); continue; }
-        if (e.kind === 'door') { const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2; if (inside(g, mx, mz, 0.4)) g.ids.push(e.id); else S.doors.push({ id: e.id, x: mx, z: mz, hidden: false }); continue; }
+        if (e.kind === 'door') { const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2; if (!e.lodKeep && inside(g, mx, mz, 0.4)) g.ids.push(e.id); else S.doors.push({ id: e.id, x: mx, z: mz, hidden: false }); continue; }
         if (e.kind === 'token' && e.npc && inside(g, e.position[0], e.position[2], 0.05)) { g.toks.push(e.id); continue; }
         continue;
       }

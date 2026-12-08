@@ -35,7 +35,7 @@ const tintWalls = (B, color) => { for (const e of B.ents) if (e.kind === 'wall' 
 export function decorLibrary() {
   return (B, { W, D, o }) => {
     const placed = !!o.place, dx = mainDoorX(B, D), pw = clamp(W - 3, 6, 9.4);
-    B.item('lib-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(pw), h: 3.6, d: placed ? 2.0 : 2.8, cols: pw > 8 ? 6 : 5 } });
+    B.item('lib-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(pw), h: 3.6, d: placed ? 2.0 : 2.8, cols: 4 } }); // 4 colunas: o vão central deixa o letreiro e a porta à vista
     B.item('lib-stairs', dx, 0.006, D / 2 + 0.3, 0, { collider: 'none', params: { w: r2(pw - 1.2), n: 5 } });
     if (!placed) B.item('lib-fountain', r2(W / 2 + 2.6), 0.006, D / 2 + 2.6, 0, { params: { r: 1.3 } });
   };
@@ -64,9 +64,9 @@ export function decorCornerStore() {
 export function decorSupermarket(floors = 1, title = '') {
   return (B, { W, D, o }) => {
     const placed = !!o.place, dx = mainDoorX(B, D), topY = floors * FLOOR_H + 0.25;
-    B.item('super-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(clamp(W * 0.22, 5, 8)), d: placed ? 2.0 : 3.2, h: 3.8 } });
+    B.item('super-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(clamp(W * 0.22, 5, 8)), d: placed ? 2.0 : 3.2, h: 3.4 } });
     // letreiro grande em cima da platibanda (some junto com o telhado; sem footprint)
-    B.prop('pack:bld-bigsign', 0, topY, D / 2 - 0.4, 0, { name: 'Letreiro do supermercado', collider: 'none', level: floors, params: { text: String(title || 'SUPERMERCADO').toUpperCase().slice(0, 22), w: r2(clamp(W * 0.3, 6, 12)), h: 1.7, bg: '#0b3d91', color: '#ffd23f' }, extra: roofExtra });
+    B.prop('pack:bld-bigsign', 0, topY + 0.5, D / 2 - 0.4, 0, { name: 'Letreiro do supermercado', collider: 'none', level: floors, params: { text: String(title || 'SUPERMERCADO').toUpperCase().slice(0, 22), w: r2(clamp(W * 0.3, 6, 12)), h: 1.7, bg: '#0b3d91', color: '#ffd23f' }, extra: roofExtra });
     B.item('cart-nest', r2(-W / 2 + 4.5), 0.006, D / 2 + 1.0, 0, { collider: 'none' });
     if (!placed) {
       B.item('super-dock', r2(-W / 2), 0.006, r2(-D / 4), -Math.PI / 2, { collider: 'none', params: { w: 8 } });
