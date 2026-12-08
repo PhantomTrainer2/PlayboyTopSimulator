@@ -80,12 +80,17 @@ def('battlement', {
   label: 'Ameias', category: 'Castelo e muralhas', icon: '🧱', collider: 'none', surface: 'stone',
   defaults: { length: 8, thick: 1.6 },
   build: p => {
-    const L = Math.max(1, Math.min(40, Math.round((+p.length || 8) * 2) / 2)), T = Math.max(0.3, Math.min(3, +p.thick || 1.6));
+    const L = Math.max(1, Math.min(40, Math.round((+p.length || 8) * 2) / 2)), T = Math.max(0.3, Math.min(3, +p.thick || 1.6)), mach = p.mach ? 1 : 0;
     const g = grp();
-    SM(g, `batt:${L}:${T}`, (add, k) => {
+    SM(g, `batt:${L}:${T}${mach ? ':m' : ''}`, (add, k) => {
       k.box(L, 0.18, T + 0.1, STONE2, 0, 0, 0);
       const n = Math.max(1, Math.floor(L / 1.1));
       for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) k.box(0.62, 0.95, 0.4, STONE, x, 0.18, s * (T / 2 - 0.15)); }
+      // V8 (D3b): mata-cães (machicolations): laje projetada dos dois lados da muralha com mísulas por baixo (só com `mach`)
+      if (mach) {
+        k.box(L, 0.3, T + 1.1, STONE2, 0, -0.3, 0);
+        for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) k.box(0.32, 0.7, 0.45, STONE, x, -1.0, s * (T / 2 + 0.2)); }
+      }
     }, 'stone');
     return g;
   },

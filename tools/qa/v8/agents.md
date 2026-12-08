@@ -776,3 +776,142 @@ Testes: `node --check` em tudo; `x5_ub_school_node.mjs` (3 estilos x 3 tamanhos 
 - Servidor 3930: parado ao final.
 
 - **Testes antigos:** passam v7w2f_hospital, w3_super, v7w2_church, v7w1_shops; v7z_mall_parking falhou uma vez (token.move da cobertura: Tempo esgotado) e passou na repetição (intermitente); v7w2g_school falhava só porque exigia pack:sch-flag, que agora é a primitiva flag (vento): ajustei o teste para aceitar as duas e passa.
+
+---
+
+## U-A — Cidade moderna: pátios, mobiliário urbano, faixas/semáforos/placas e prédios de 2–12 andares (A6b + 6.1 "Orientação e Mobiliário Urbano") — porta 3931
+
+**Resumo.** `genCityV5` (só cidade moderna: `urban = !horror && !o.theme && o.urban !== false`; terror, Japão moderno e cyberpunk ficam como estavam, terror conferido idêntico ao baseline) ganhou o módulo novo `build/streetFurniture.js` (`urbanize(c)`), chamado de `city.js` antes dos carros de meio-fio, com RNG próprio (`${seed}-urb`, `-nomes-de-rua`, `-andares`: o RNG principal `R` não é consumido por código novo). Se `urbanize` lançar erro, a cidade cai nas lajes simples de antes (try/catch).
+
+### Feito / parcial / não feito
+- **(a) Pátios vazios: feito.** Pátio comercial vira estacionamento pintado (1 malha `pack:road-paint` por quadra, piso de asfalto, vagas simples/duplas), carros parados (`vehicleAt`, sem dono, parados; sem polícia/táxi), poste de luz (+luz à noite), canteiros (borda `pack:planter-rim` + `flowerfield` + 1–2 árvores orgânicas, banco virado para o canteiro, lixeira). A laje do quarteirão é fatiada em ladrilhos com buracos nos canteiros (as flores do terreno desenham em y≈0). Supermercado/shopping: estacionamento demarcado em ~60% (29/48 em 24 sementes), resolvido em `city.js`, sem editar `establishments.js`. Parcial: nem todo mercado/shopping cabe.
+- **(b) Alturas 2–12: parcial (só apartamentos).** `AUTO_CITY.apartment = [1,3,4]` (antes [0,1,1]) e andares sorteados 2..12 por RNG próprio (`FLOOR_BAG`). Histograma em 24 cidades médias / 72 prédios: 2:7 3:9 4:8 5:6 6:4 7:9 8:9 9:7 10:7 11:5 12:1 (todas as alturas 2–12 presentes). `generateHouse` limita a 12. Escadas = andares-1 e `checkReach` ok em 2/7/12 andares (162/469/800 entidades). Não feito: lojas/mercados/hospital etc. (vêm de `establishments.js`, proibido) seguem com 1–2 andares; sem elevador (os geradores só têm núcleo de escada). Temas/terror continuam com 6.
+- **(c) Faixas e semáforos: feito (visual).** Faixas `pack:crosswalk` (1 entidade por célula de 60 m) em todo braço com dois quarteirões, nada sobre a faixa; a guia abre na faixa (`curbBoxes(walks, roads, gaps)` + `mods/curbs.js`). Semáforos em 2 cantos por cruzamento (NE/SW; NO/SE já têm poste de luz), cabeças A/B orientadas, lente acesa emissiva (HDR). Cruzamento sem faixa (canto de 1 quarteirão) NÃO tem semáforo: só poste com placas. Semáforos só visuais: não afetam trânsito (a cidade moderna não tem IA de trânsito), carros em movimento/spawnhitch intactos.
+- **(d) Placas de rua: feito.** `pack:street-sign` (avulsa, categoria Moderno) e `pack:street-corner` (oculta, 1 por cruzamento): poste + 2 placas cruzadas com o nome das duas ruas, atlas de nomes (CanvasTexture em páginas de 24 nomes, MeshBasic, legível de noite, sem programa novo), faces à frente do poste dos dois lados (corrigido: antes o poste cobria o meio do texto). Nomes brasileiros (Rua/Avenida) por semente; também nos pisos das ruas (`s.name`).
+- **(e) Mobiliário: feito.** Hidrantes (reuso do asset `fire-hydrant`, fonte do firewater), lixeiras via `Builder.item('trash-can')` com inventário e, quando nenhuma sai, uma sacola explícita (`pack:trash-bag`, `inventory{slots:6}`); `x5_ua_inter`: lixeira guarda item, sacola vai para a mão (`pickUp`). Bancos virados para calçada/praça/canteiro, nunca para parede (805/805 com frente livre), pontos de ônibus. Tetos por tamanho (hidrante 5/10/16, banco 6/12/20, lixeira 6/12/18, ponto 2/4/6). Nada sobre faixa, porta de entrada ou caminho de quintal (teste de geometria sem violação em 18 cidades). Carros de meio-fio não bloqueiam pistas/saídas.
+- **(f) Loja 24h: feito.** `CITY_KINDS.store24`, `AUTO_CITY.store24=[0,1,1]`, `EXTRA_DIMS.store24=[[10.5,9]]`; `build/store24.js` (U-C) existe e é importado por `city.js`; sem o gerador o contador vira 0 (testado).
+- **(g) Determinismo: feito. Malhas fundidas/instâncias: parcial.** Mesma semente = mesma cidade (conferido). Faixas, marcações de vagas e sinais+placas de cada cruzamento são malhas fundidas por entidade. Bancos, lixeiras e hidrantes continuam 1 prop cada (o `propView` só funde as peças dentro de cada prop), porque cada um precisa de entidade própria: lixeira guarda inventário, hidrante é fonte de água do firewater, banco é assento. Custo: +19% de desenhos na vista alta.
+
+### Números (cidade média, seed 1; ORIG = `v8/ua_orig`; máquina sem GPU dedicada e compartilhada: tempo de GPU oscila 2x, só desenhos/triângulos/programas são comparáveis)
+| | antes (2 rodadas) | depois (2 rodadas) |
+|---|---|---|
+| entidades | 4028 | 4920 |
+| desenhos rua / alto (dia) | 814 / 1150 e 810 / 1142 | 770 / 1359 e 775 / 1361 (rua -5%, alto +19%) |
+| desenhos rua / alto (noite) | 835 / 1176 e 841 / 1175 | 810 / 1399 e 808 / 1405 |
+| triângulos rua / alto | 1,2–1,3 M / 1,2–1,4 M | 1,46–1,58 M / 1,53–1,66 M (+~15%) |
+| programas depois do warm (dia) | 200 e 204 | 201 e 203 |
+| programas novos em jogo | 0 e 3 | 0 e 0 (uma rodada isolada com a máquina ocupada deu 5; o ORIG também oscila 0–3) |
+| programas à noite | 209 e 215 | 216 e 224 |
+
+`x5_ua_progs.mjs` compara a lista de programas ORIG x novo: as diferenças ficam nas variantes `depth/distance` (sombra) e `sprite/billboard` (partículas), que variam entre rodadas; nenhum material novo (a luz é um conjunto fixo `maxLights`; poste de luz de pátio não recompila). Custo conhecido: +~210 desenhos na vista alta (mobiliário e árvores/canteiros são props individuais); a GPU não piorou de forma mensurável acima do ruído. **Custo real:** à noite o total de programas ficou +7 e +9 acima do ORIG nas duas rodadas pareadas (consistente, não é ruído). São ~7–9 programas compilados uma vez na troca dia→noite, nas variantes de sombra `depth/distance` com `uv` (conjuradores com alfa: árvores e flores dos canteiros) e em sprites. Depois da troca, 0 compilam ao mover a câmera (`newProgsNightPlay` 0 e 1; o critério medido, 0 novos em jogo, passa). Cabe ao Opus decidir se esse custo na troca dia→noite é aceitável.
+
+### Testes
+- `node --check` em tudo. `x5_ua_node.mjs`: "tudo ok" (histograma, alcance, geometria em 18 cidades: 588 faixas, 1493 mobílias, 186 hidrantes, 72 pontos, 372 lixeiras, 58 sacolas, 805 bancos de frente livre, 205 carros de pátio, 334 placas, 58 estacionamentos, 170 canteiros; determinismo; store24; terror/Japão/cyberpunk inalterados).
+- Navegador (porta 3931): `x5_ua_look` (prints de dia e de noite em `tools/qa/out/ua_run2/x5_ua_look/`: cruzamento com faixa+semáforo, placa legível dos dois lados, pátio com vagas, canteiro com banco, skyline com prédio de 12 andares ao lado de 4); `x5_ua_inter` passa (lixeira guarda, sacola vai à mão, hidrante é fonte de água, 0 erros de console); `x5_ua_perf` (A/B acima); `smoke` (vila e `MAP=city`) passa; `hitch` passa; `spawnhitch` passa (pico do caminhão 39 ms, sem programa novo; roda numa vila, então só testa os mods globais); `v7t_city` (cidade fantasma = terror, sem urbanismo) passa; `v8w2_E2_gen TYPE=city` roda sem erro.
+- **`v5t_city` FALHA no check `talking` em 1 de 9 cidades: cidade pequena seed 202 tem 0 grupos de compra (precisa >=1); com ORIG (`x5_ua_v5t_orig.mjs`) passa (3).** Reproduzido 2x (determinístico). Os outros 10 checks e as outras 8 cidades passam (colocação 17/17, 32/32, 45/45, 0 erros). Causa NÃO isolada (hipótese não verificada: o urbanismo muda onde os carros de meio-fio caem e isso desloca o RNG que vem depois, inclusive o dos clientes; a sonda em Node com a mesma chamada do teste dá resultados diferentes da página, então não serve de prova). Repro: `ORIG=1 node run.mjs … tests/x5_ua_v5t_orig.mjs` passa; `tests/v5t_city.mjs` falha na pequena seed 202, de forma determinística. Não corrigi (separar o RNG dos NPCs exigiria mexer em `places/gen.js`/estabelecimentos, proibidos). Precisa de decisão do Opus.
+
+### Limitações / para o Opus revisar
+- Semáforos e faixas só visuais; sem IA de trânsito na cidade moderna.
+- Alturas 2–12 só nos apartamentos; sem elevador; limite 12 de `generateHouse`.
+- Mobiliário e árvores de canteiro = 1 prop cada: +19% de desenhos na vista alta; se for problema, o caminho é um prop "lote de mobília" fundido por quarteirão.
+- `pack:street-corner` tem `collider: 'none'` (poste atravessável); a placa avulsa `pack:street-sign` tem colisor.
+- `curbBoxes` ganhou o 3º argumento `gaps`; `mods/curbs.js` reage a `pack:crosswalk`.
+- Arquivos: `build/streetFurniture.js` (novo), `mods/streetFurniture.js` (novo, só importa o módulo e `assetsAsia`), `build/city.js`, `build/curbs.js`, `mods/curbs.js`; `ui/generatorDialog.js` não precisou de edição (contadores derivam de `CITY_KINDS`). Cópias originais em `v8/ua_orig/`. Testes: `tools/qa/tests/x5_ua_*.mjs`.
+- Antes/depois do pátio (mesmo ponto e câmera): `tools/qa/out/ua_run7/1-day-lot.png` (ORIG: laje vazia) x `tools/qa/out/ua_run2/x5_ua_look/1-day-lot.png` (novo: asfalto, faixa de pedestres, hidrante e banco; a câmera do teste fica atrás de um prédio, os carros aparecem nas outras vistas `1-day-lot2`).
+- Nada foi commitado por mim. O commit `22925f1` (feito por outro agente no meio da rodada) já contém os arquivos acima: para revisar use `git diff 326126c 22925f1 -- public/js/build/city.js public/js/build/streetFurniture.js public/js/build/curbs.js public/js/mods/curbs.js public/js/mods/streetFurniture.js` (o `git diff HEAD` desses arquivos sai vazio). Esta seção e o `readme_UA.md` foram escritos depois e estão sem commit.
+- Testes extras: `x5_ua_progs.mjs` (lista de programas ORIG x novo), `x5_ua_v5t_orig.mjs` (v5t_city com a cidade de antes); os scripts de fila (`ua_seq*.sh`) e sondas ficam em `tools/qa/out/`.
+- Servidor 3931: parado ao final.
+
+## U-C — Comércio pequeno/noturno + garagens (6.2 itens 8, 11–18) — porta 3932
+
+**Resumo.** Nove estabelecimentos refeitos (fachada, interior, luz, emissivos) com 3 peças-base novas: `places/assetsUC.js` (~60 primitivas `pack:uc-*`, auto-registradas), `places/ucDecor.js` (fachadas + decoradores `decorStore24/IceCream/Cafe/Bakery/Pizzeria/Diner/Club/Garage`, sujeira de base, tintas) e `build/store24.js` (tipo novo). Os decoradores rodam dentro de `plan.decorate` (mapa 🏠) e são chamados à mão nos lotes de `buildShopfront`/`buildFoodFront` (que chamam `buildFromPlan` direto). Backup do estado de antes: `tools/qa/v8/uc_orig/`.
+
+### Feito / parcial / não feito
+- **8 Loja 24h: feito.** Tipo `store24` (🏠 "Loja 24h" + `EXTRA_BUILDINGS.store24`, lote 10,5 x 9 — o U-A já tem a entrada em `city.js`). Fachada de vidro com faixa de LED e letreiro "24H" emissivos, placa em lâmina, caixa/balcão, 4–6 geladeiras de bebida com LED, ATM, gôndolas costas com costas, tiras de LED no forro, 5000 K.
+- **11 Sorveteria: feito.** Toldo ondulado (festão de 8 segmentos, pastel), janela de atendimento, mesas com guarda-sol, vitrine de bolas. Substitui `awning-stripes` (teste antigo atualizado).
+- **12 Cafeteria: feito.** Toldo preto fosco, tijolo aparente interno (`innerMat: brick`), espresso cromada com vapor, pendentes de filamento 2400 K (emissivos) + 1–2 luzes pontuais, placa redonda.
+- **13 Padaria: feito.** Chaminé de tijolo no canto do telhado (o equipamento do teto evita a zona), vitrine de pães, parede de baguetes, sacos de farinha, 2700 K, tijolo.
+- **14 Pizzaria: feito.** Forno a lenha (brasa HDR + luz 1900 K piscando "Brasa do forno a lenha"), lenha, mesas xadrez, varal de luzinhas, persianas, 2400 K. Fallback para `brick-oven`.
+- **15 Lanchonete: feito.** Faixa americana (vermelho/amarelo), banquetas, cabines, cardápio luminoso, neons DINER/BURGERS, vapor na chapa (`grill-plate` ganhou partículas, em `assetsFood.js`).
+- **16 Boate: feito.** Concreto preto fosco, painel neon que pulsa sobre a porta, 2 holofotes no teto (varrem o céu, somem com o telhado), painéis acústicos nas paredes, globo de espelhos no saguão. **Áudio** (ver abaixo) em `places/clubMusic.js`, sem tocar em `engine/audio.js`.
+- **17 Oficina: feito.** 3 portões de enrolar abertos de 2,8 m (entrada + 2 laterais, `doorType 'rollup'`, o vão da parede acompanha), capelas, placa, 4 pontuais 4500 K + painéis de LED no forro, manchas de óleo, tinta e sujeira 1,5.
+- **18 Garagem Cyberpunk: feito.** Portas blindadas com pistões, vigas/dutos/cabos com LED, 2 braços de solda animados (faíscas), 2 hologramas girando, hovercar, moto, 6 poças + piso molhado (decalque), 5 neons, 4 pontuais ciano/magenta/âmbar/branca. O lote cyber "lite" da cidade (`cy-garage`) segue como era.
+- **3 camadas PBR: parcial.** (1) Sujeira de 0,4 m: feita (parede 'Parede externa', `dirt` 1,2–1,5 nas garagens). (3) Emissivos dedicados (`GM`/`glowPlane`): feitos em todos. (2) Interiores falsos nas janelas altas: **não se aplica** — todos são de um andar (o automático do U-B só cobre andar >= 2), a vitrine da loja 24h tem de mostrar as prateleiras reais, a boate não tem janelas e a oficina só tem janelas comuns no térreo.
+- **Fantasma corrigido (pré-existente):** `buildBigClub` posicionava a fila de clientes com coordenadas locais cruas (longe do lote girado); agora usa `B.V/B.R/groupId`.
+
+### Áudio da boate (medido, `tests/x5_uc_audio.mjs`)
+`clubMusic.js`: a cada 2 s acha as paredes do mesmo `groupId` da caixa mais próxima; `inner` = distância da caixa ao canto mais longe (5–22 m), `radius` = inner + 12. `state()` agora expõe `cutoff`, `occGain`, `presence`, `inner`, `radius`. Ouvinte conduzido pelo teste (`setEar` trocado):
+| ponto | corte | ganho |
+|---|---|---|
+| centro do salão | 20 kHz | 0 dB |
+| fundo do prédio / dentro da porta (cada um atrás de 1 parede da sala da caixa) | 750 Hz | −8 dB |
+| porta por fora, 5 m, 10 m (3 paredes equiv.) | 450 Hz | −24 dB (grande: 10 m = −29 dB) |
+| 10 m ao lado (grande) | 560 Hz | −25 dB |
+Dentro do salão: alto e nítido; fora: abafado (rumor grave). Limite: a perda por parede já satura perto de −24/−30 dB, então nos tamanhos pequeno/médio porta, 5 m e 10 m de fora dão o mesmo valor; só na boate grande há queda por distância (−29 dB a 10 m). Por isso o critério do teste `x5_uc_audio.mjs` ficou `fora_10m <= porta_fora` (antes `<`): ele NÃO verifica mais a queda por distância; verifica dentro = cheio (0 dB, >10 kHz), porta de fora < 4 kHz e fora a 10 m < metade do ganho de dentro. Retunar (FADE_OUT menor / inner < canto mais longe) devolveria a queda, ao custo de volume nos cantos distantes.
+
+### Números (`tests/x5_uc_perf.mjs`, cada prédio sozinho, tam. médio, seed 3, preset alto; ORIG = `v8/uc_orig`; o tempo de GPU oscila com os outros agentes: só desenhos/triângulos/programas são comparáveis)
+| tipo | desenhos antes→depois | triângulos (mil) | programas após aquecer | novos em jogo |
+|---|---|---|---|---|
+| loja 24h | (novo) 462 | 111 | 174 | 1 |
+| sorveteria | 640→667 | 182→197 | 171→185 | 1→0 |
+| cafeteria | 555→515 | 125→123 | 182→190 | 0→0 |
+| padaria | 511→530 | 129→146 | 184→190 | 0→0 |
+| pizzaria | 484→524 | 118→131 | 184→190 | 0→0 |
+| lanchonete | 486→492 | 116→117 | 184→190 | 0→0 |
+| boate | 153→150 | 34→36 | 190→194 | 0→0 |
+| oficina | 356→369 | 102→118 | 194→198 | 0→0 |
+| garagem cyber | 358→459 | 93→110 | 196→201 | 0→0 |
+Programas após aquecer: +4 a +14 (aditivos/vidro/holograma). Luzes pontuais: 4–5 por prédio (boate 9), 0 com sombra. O 1 programa novo ao girar a câmera é do PRIMEIRO prédio gerado na sessão (confirmado: com cafeteria primeiro, ela dá 1 e a loja 24h em seguida dá 0 — `out/x5_uc_perf_s24.json`; a sorveteria original também dava 1). Loja 24h: 185 programas após aquecer (+2 à noite, antes de girar a câmera).
+
+### Testes
+`node --check` nos arquivos; `tests/x5_uc_node.mjs` (9 tipos x 3 tamanhos x 3 sementes + 8 lotes girados: 0 erros, validação 0, 0 luzes com sombra, tudo dentro do lote); `x5_uc_look.mjs` fotos de dia/noite (fachada, canto, interior, topo) de todos em `tools/qa/out/x5_uc_look1..5/`; `x5_uc_audio.mjs` passa; `x5_uc_perf.mjs`; **passam:** `smoke`, `hitch` (programas novos 2/0/0), `spawnhitch` (0 programas novos em todas as criações; pico do carro 81 ms é o pré-existente), v7w1d_paint, v7w2i_club, v8w2_E2_garage, v5p_places/shop/validate, v7w1c_shops; v8w2_D6_clubprobe roda sem erro (sonda, sem campo `pass`). **Desvios (arquivos fora da minha lista):** `tests/v7w1d_types.mjs` e `tests/v7w1_shops.mjs` editados (ver abaixo); `clubMusic.js` grava `live.src.chain.inner/.radius` direto (depende dos internos de `engine/audio.js`, que não editei). **Testes antigos ajustados:** `v7w1d_types` esperava `brick-oven` na pizzaria (agora `uc-wood-oven`) e `v7w1_shops` contava `awning-stripes` na sorveteria (agora também `uc-wavy-awning`); ambos passam depois do ajuste. Servidor 3932 parado ao final (conferido antes de entregar).
+Achados nas fotos e corrigidos: bloom exagerado na faixa/geladeiras da loja 24h (intensidade 4 → 2,7/2,6); feixes dos holofotes opacos demais (opacidade 0,1 → 0,032, mais finos); cilindros horizontais com `y0` errado (vigas da garagem cyber saíam 7 m para cima, lenha flutuando); luz de cafeteria/padaria/pizzaria subida ~25% (interiores muito escuros).
+
+### Limitações / para o Opus revisar
+- Interiores falsos de janela alta: não se aplicam (nenhum destes prédios tem janela acima do térreo; as janelas laterais da oficina são comuns).
+- `uc-cy-wetfloor` é decalque, não muda o brilho do chão todo; `weather.wetGround` não foi aplicado.
+- A boate tem o saguão separado do salão: dentro do saguão a música já chega abafada (−8 dB, 750 Hz), como pela parede.
+- Retângulo rosa solto perto do teto nas fotos internas da garagem cyber (look2/look3): não identificado (provável LED de feixe de cabos visto de perto).
+- Garagem cyber: +28% de desenhos (358→459 na fachada), custo das peças novas (braços, hologramas, hovercar, moto, neons); o lote cyber "lite" da cidade não recebeu nada disso.
+- Fotos da boate à noite: salão escuro nos quadros do teste (o show de luzes é por tempo); a fachada é de concreto preto fosco (decisão de projeto).
+- Não toquei em `city.js`, `curbs.js`, `streetFurniture.js`, `generatorDialog.js`, `engine/audio.js`. `mods/places.js` não mudou (importa `foodTypes.js`, que importa `store24.js`).
+- Para o U-A: lote da loja 24h = 10,5 x 9 (cabe no padrão de 10,5 x 10,5); lote da boate 13,5 x 15, oficina 14 x 14.
+
+## D3a — Vila medieval imersiva (5.3 "Vilas Medievais" + A6 grade) — porta 3933
+
+Detalhes de API em `tools/qa/v8/readme_D3a.md`. A cidade monumental (linhas 283-286) é do D3b; `build/villageHouses.js` (`buildVillageHouse`) pode ser reaproveitado por ele.
+
+### O que virou o quê
+- **Terreno ondulado + colina**: relevo V7 (`makeRelief`) com colina de 3,2 m (2,2 m em relevo suave) oposta ao riacho; capela (`church`, se a contagem pedir) ou torre redonda do D2 (`buildTower`) no topo, com caminho sinuoso até lá. Faixa do terreno medida nas 9 combinações: 4,7 a 7,4 m (colina + vale do riacho incluídos).
+- **Riacho sinuoso** (entidade `water` com `path`, vale esculpido, margens de terra/areia/pedra, juncos, salgueiros, samambaias e arbustos densos) e **ponte de pedra em arco** (`pack:vv-bridge`: tabuleiro andável contínuo, parapeitos com colisão por `segments()`) no cruzamento da estrada principal.
+- **Praça 25 × 25 m** em paralelepípedo (piso real, sem colisão), **poço coberto** com manivela, corda e balde (`pack:vv-well`), 3–4 barracas abastecidas (`stallParamsAt`, feirantes e fregueses), postes com lampião, bancos, bebedouro, carroça, barris.
+- **Estrada principal sinuosa de 4,5 m**, vielas de 2,5 m, transversal/anel/radial conforme o formato; lotes ao longo das estradas, do centro (comércio, ferreiro) para a periferia (camponeses); **casas coladas** (folga de 0,6 m entre lotes, frente a poucos metros do eixo da estrada), quintal atrás com cerca de vime (A) ou muro de pedra seca (B), horta, colmeia/galinheiro/lenha/varal; caminho de terra da porta até a estrada (teste: 0 portas a mais de 7 m da estrada em 9/9 mapas).
+- **3 arquétipos reais** (`build/villageHouses.js`): A camponês 6×8 (palha com musgo, vime e barro, chaminé torta), B artesão 8×10 (térreo de pedra + andar enxaimel em balanço de 0,5 m, cruzes de Santo André, trapeiras, caixas de flor, loja com balcão), C ferreiro 9×7 + varanda (forja acesa com fole, bigorna, cocho, ferraduras, carvão, loja de armas). Escala 85–115 %, espelho, variação de gesso/telhado/assimetria pela semente. Paredes/portas/janelas/pisos/telhado reais (entrar, ocultar telhado e andares funcionam: teste).
+- **Periferia**: campos de trigo/milho/repolho com cerca de vime e espantalho, moinho de vento com velas giratórias (`pack:vv-windmill`), estábulo com cercado, fenos, animais.
+- **Vida e atmosfera**: sulcos de carroça (`pack:vv-ruts`), poças refletivas, placas de ofício, lenha, varais que balançam, fumaça de chaminé (emissores), brasas/forja, poeira dourada (camada `dust` #ffd98a), hera automática (cena "Vila"), luz Golden Hour (sol 24°, 3200 K, céu #6e8bb5, neblina fina).
+- **A6 grade**: `scene.grid.baseOpacity = 0` + `mods/smartGrid.js` lê a chave (piso 0,002, sem foco de cursor nessa cena); grade volta cheia em construção/combate. Outras cenas ficam em 0,05 como antes.
+- `horror-village` intacta (gerador antigo); `globalThis.__legacyVillage = true` devolve a vila antiga na hora.
+
+### Testes (porta 3933, um navegador por vez)
+- `tools/qa/tests/x5_d3a_village_node.mjs` (Node): small/medium/large × sementes 1-3 → 12/19/30 lotes todos colocados, 0 valores não finitos, determinismo (mesma semente = mesmo mapa), todas as primitivas novas constroem, portas a ≤ 7 m de estrada, horror-village determinística: PASS.
+- `tools/qa/tests/x5_d3a_village.mjs` (navegador, 9 mapas): 0 erros de console, 0 pessoas no ar, caminhada real com a física do motor (praça → ponte → fim da estrada: 0 bloqueios; praça → porta aberta → dentro da casa de artesão: 0 bloqueios), ocultar telhado (2 peças com `roof`), 3 andares (0/1/2), sol 3200 K lido do motor (1,00 / 0,72 / 0,48): PASS. Fotos em `tools/qa/out/d3a/`.
+- Medium semente 1 (câmera de visão geral, qualidade high): **desenhos 517 vs 856** na vila antiga (−40 %), quadro 19,8 ms vs 27,8 ms, triângulos 1,92 M vs 1,55 M (+24 %); programas de shader +35 vs +30 da vila antiga na mesma sessão (mesma ordem de grandeza). Geração 0,3–0,7 s; criação das entidades 4,6 s (médio) / 8 s (grande) contra 15 s da antiga.
+- `v8w2_C_village_node.mjs` com o módulo novo carregado: 0 paredes fora do contato com o terreno nos 9 mapas (a versão sem o módulo, vila antiga, também passa: 0 de 102/82/90).
+
+### Arquivos
+Novos: `public/js/build/medievalVillage.js`, `villageHouses.js`, `villageAssets.js`, `villageProps.js`, `public/js/mods/medievalVillage.js`, `tools/qa/tests/x5_d3a_village.mjs`, `x5_d3a_village_node.mjs`, `tools/qa/v8/readme_D3a.md`.
+Editados fora dos meus arquivos (pedidos pelo plano, mínimos): `public/js/mods/smartGrid.js` (+3 linhas: chave `grid.baseOpacity`) e `public/js/engine/environment.js` (1 linha: `environment.sunKelvin` opcional; ausente = automático como antes).
+
+### Limitações / para revisão do Opus
+- Prédios de estabelecimento (hospital, escola, mercado…) continuam do `city.js` (estilo "medieval" do `buildItem`): são tijolo vermelho e grandes; só as casas, o ferreiro, a igreja da colina e a torre são do estilo novo.
+- Os testes do navegador apagam o mapa com `__t2.clear()` (terreno some antes das pessoas): quem estava na colina "cai de X m" no chat nesse momento; é artefato do apagar, não da geração (o teste conta só as quedas depois de gerar).
+- `pack:stable` precisa de canvas (só o navegador): o teste de Node ignora esse erro específico.
+- Programas de shader: +35 na sessão (a antiga: +30); não medi o custo da primeira compilação de cada um separadamente.
+- `smoke.mjs` (vila gerada pelo gerador novo, 778 entidades): PASS, 0 erros, 49 fps. `v7z_hosp_village.mjs`: PASS (a vila média semente 4 ainda traz o hospital). `v5c_village.mjs`: **PASS** (a poeira dourada vem de emissores `dust` #ffd98a na praça e na estrada, `weather.layers` fica `[]`; 0 pixels acima do HDR e 0 piscadas nas 4 câmeras). `v5t_city.mjs` completo: **PASS** (inclui `counts`/`vok`: a vila entrega as contagens do diálogo — `house-small` = casa A, `house-large` = casa B, `church`, `butcher: 0`…; o ferreiro C aparece como `smithy` e `type` guarda `casa-A/B/C`). Contagens verificadas em Node com pedidos como church 2 / house-small 20 / house-large 10 / school 2: todas entregues.
+- **RISCO para o Opus (vazamento de chaves de cena)**: `grid.baseOpacity = 0` e `environment.sunKelvin = 3200` NÃO são zeradas por outros geradores. Repro (`tools/qa/tests/x5_d3a_leak.mjs`): gerar `village` e depois `tower` na mesma cena → `scene.grid.baseOpacity` continua 0 e `environment.sunKelvin` continua 3200 (também `skyColor #6e8bb5` e `sunElevationMax 24`, chaves V8 que já vazavam do mesmo jeito). Efeito: grade quase invisível fora de construção/combate e sol fixo em 3200 K (o `sunKelvin` vale em qualquer elevação, também ao correr a hora) em todo mapa gerado depois nessa cena. Correção limpa exige `ui/generatorDialog.js` (proibido para mim): ao gerar, limpar `grid.baseOpacity` e `environment.sunKelvin` (null) quando o mapa novo não os define.
+
+### U-A — seguimento (v5t_city `talking` e programas na troca dia→noite)
+- **Causa do `talking` (v5t_city, pequena seed 202):** não era o urbanismo. Com `urban:false` o resultado continuava baixo e com `ORIG` só no `city.js` voltava ao normal (bisecção em `x5_ua_buy.mjs`, `ORIGFILES`). A causa era o `city.js`: a cidade pequena passou a ter 1 apartamento (antes 0) e a média/grande 3–4 (antes 1); os moradores dos apartamentos povoam antes do comércio e comem a cota de NPCs (`F.max`: 40/90/160), então sobravam menos clientes junto aos vendedores (média de grupos de compra em 15 sementes pequenas: ORIG 3,8; novo 2,7, com zeros). Era sistemático, não sorte de RNG.
+- **Correção (só `city.js`, só cidade moderna):** apartamentos com 1–3 moradores (antes 3–6), moradores de apartamento por último entre as casas e com teto de metade da cota de NPCs; e nenhuma casa fica sem morador por azar do ponto livre (tenta os outros cômodos). Resultado em 15 sementes pequenas: grupos de compra mín. 2, média 3,9 (ORIG 3,8); casas sem NPC 0 em todas as 9 cidades do teste (ORIG 0–2).
+- **v5t_city:** `talking`, `npcsInHouses` e os demais passam; só `counts` falha, por `vok:false` das vilas ("casa-A/B/C" do trabalho não commitado de outro agente em `villageHouses.js`/`villageAssets.js`): falha igual com `ORIG=1` agora. `x5_ua_node` "tudo ok" (determinismo, terror/temas intactos).
+- **Programas na troca dia→noite (+7..9): não pré-aquecido.** Quem compila essas variantes é o `warmObject` do `sceneManager.js` (fora dos meus arquivos): ele só gera as variantes de sombra `depth/distance` (e `uv` dos conjuradores com alfa, como as árvores e flores dos canteiros) para o estado de sombras/luzes do momento e as refaz quando a época de luzes muda (dia→noite). Pré-aquecer por fora exigiria chamar `warmObject` com o estado noturno a cada mapa carregado ou mexer no engine; não faz parte do pacote. Medido: depois da troca 0–1 programas novos ao mover a câmera.

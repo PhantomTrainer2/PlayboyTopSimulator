@@ -28,3 +28,8 @@ registerFootprints({
   'platform-jp': [16, 2.5, 0, 'Plataforma de estação', 'none'], 'track-jp': [16, 2.0, 0, 'Trilho', 'none'], 'guard-jp': [16, 0.1, 0, 'Guarda-corpo da plataforma'],
   'turnstile-jp': [0.5, 0.6, 0, 'Catraca de metrô'],
 });
+// V8 (J-A): Japão feudal — base de pedra, margem de pedra do fosso/lago, pedra musgosa, neve/gelo, raios de luz, carpas e brilho de shoji (sem colisão)
+registerFootprints({
+  ishigaki: [8, 8, 0, 'Base de pedra inclinada (ishigaki)', 'none'], 'moat-bank': [1, 1, 0, 'Margem de pedra', 'none'], 'moss-rock': [1, 1, 0, 'Pedra musgosa', 'none'],
+  'snow-set': [1, 1, 0, 'Neve e gelo', 'none'], 'god-rays': [1, 1, 0, 'Raios de luz', 'none'], koi: [1, 1, 0, 'Carpas', 'none'], 'shoji-glow': [1, 1, 0, 'Brilho das janelas', 'none'],
+});

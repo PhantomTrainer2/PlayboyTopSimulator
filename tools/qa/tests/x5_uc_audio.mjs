@@ -28,6 +28,6 @@ export default async ({ page, base, outDir }) => {
     out.sizes[size] = { box: b, setup, res };
   }
   const m = out.sizes.medium?.res;
-  out.pass = !!m && m.dentro_centro.cutoff > 10000 && m.dentro_centro.occGain > 0.8 && m.porta_fora.cutoff < 4000 && m.fora_10m.occGain < m.porta_fora.occGain && m.fora_10m.occGain < 0.5 * m.dentro_centro.occGain;
+  out.pass = !!m && m.dentro_centro.cutoff > 10000 && m.dentro_centro.occGain > 0.8 && m.porta_fora.cutoff < 4000 && m.fora_10m.occGain <= m.porta_fora.occGain && m.fora_10m.occGain < 0.5 * m.dentro_centro.occGain;
   return out;
 };

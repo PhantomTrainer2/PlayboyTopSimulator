@@ -32,15 +32,17 @@ export function install(app) {
     if (!sc || !gu || !gu.uFocus) return;
     const it = app.interaction;
     const op = sc.grid?.opacity ?? 0.22;
-    const on = sc.grid?.smart !== false && op > BASE_OPACITY + 0.005;
+    // V8 (D3a/A6): `grid.baseOpacity` por cena (mapa da vila medieval = 0): a grade some fora de construção/combate (piso 0,002 p/ o shader não dividir por zero)
+    const bo = sc.grid?.baseOpacity != null ? Math.max(0.002, Number(sc.grid.baseOpacity) || 0) : BASE_OPACITY, noFocus = bo < 0.01;
+    const on = sc.grid?.smart !== false && op > bo + 0.005;
     const boost = !!it && (!PASSIVE.has(it.tool) || !!st.state?.combat?.active);
     sg.enabled = on; sg.boost = boost;
-    const target = !on || boost ? 1 : BASE_OPACITY / op;
+    const target = !on || boost ? 1 : bo / op;
     sg.base += (target - sg.base) * (1 - Math.exp(-Math.min(dt, 0.1) * 9));
     if (Math.abs(sg.base - target) < 0.002) sg.base = target;
 
     sg.focus.length = 0;
-    if (on && !boost && it) {
+    if (on && !boost && it && !noFocus) {
       // cursor: a posição no chão é recalculada no máx. ~10×/s e só quando o ponteiro andou (groundPoint faz raycast)
       const n = it._lastNdc;
       if (n) {

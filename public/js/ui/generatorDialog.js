@@ -438,7 +438,10 @@ export function install(app) {
           ents = ents.filter(e => e.kind !== 'terrain');
           if (tNew && app.terrain?.mergeGenerated) { status.textContent = 'Ampliando o terreno…'; await app.terrain.mergeGenerated(tNew).catch(err => console.warn('[gerador] terreno', err)); }
         }
-        if (S.sky) await st.updateScene(sceneId, flattenScene(res.scene));
+        // V8 (D3a): chaves especiais de um mapa anterior (vila: sol 3200 K, céu, grade invisível) não vazam para o mapa novo
+        const env = res.scene?.environment || {}, reset = { 'grid.baseOpacity': res.scene?.grid?.baseOpacity ?? null };
+        for (const k of ['sunKelvin', 'sunElevationMax', 'skyColor']) reset[`environment.${k}`] = env[k] ?? null;
+        if (S.sky) await st.updateScene(sceneId, { ...reset, ...flattenScene(res.scene) });
       }
       // V6 (26): NPCs easter egg (raros, 1 de cada por mapa) — ponto central: npc/easterEggs.js
       try { const { eggsForGenerated } = await import('../npc/easterEggs.js'); await eggsForGenerated(app, ents, { sceneId: S.dest === 'new' ? null : sceneId }); } catch (err) { console.warn('[gerador] easter eggs', err); }

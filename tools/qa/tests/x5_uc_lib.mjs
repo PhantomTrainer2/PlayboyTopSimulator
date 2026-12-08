@@ -10,6 +10,7 @@ const ORIG_DIR = path.resolve(here, '..', 'v8', 'uc_orig');
 const FILES = ['places/gen.js', 'places/foodTypes.js', 'places/assetsFood.js', 'places/assetsClub.js', 'places/assetsNightclub.js', 'places/clubMusic.js',
   'build/garage.js', 'build/garageAssets.js', 'build/cyberGarage.js'];
 const NEW_EMPTY = ['places/assetsUC.js', 'places/ucDecor.js', 'build/store24.js'];
+const urlRe = rel => new RegExp('/js/' + rel.replaceAll('.', '[.]') + '([?].*)?$');
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const TYPES = ['store24', 'icecream', 'cafe', 'bakery', 'pizzeria', 'fastfood', 'nightclub', 'garage', 'cybergarage'];
 
@@ -19,9 +20,9 @@ export async function routeOrigUC(page) {
     const f = path.join(ORIG_DIR, rel);
     if (!fs.existsSync(f)) continue;
     const body = fs.readFileSync(f, 'utf8');
-    await page.route(new RegExp('/js/' + rel.replace(/[.]/g, '\.') + '(\?.*)?$'), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body }));
+    await page.route(urlRe(rel), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body }));
   }
-  for (const rel of NEW_EMPTY) await page.route(new RegExp('/js/' + rel.replace(/[.]/g, '\.') + '(\?.*)?$'), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: 'export {};' }));
+  for (const rel of NEW_EMPTY) await page.route(urlRe(rel), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: 'export {};' }));
   return true;
 }
 

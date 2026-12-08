@@ -21,6 +21,7 @@ import { seatsOf, SEAT_H } from './onsenData.js';
 import { DEFAULT_CLUB } from './showCfg.js';
 import './assetsUC.js'; // V8 (U-C): peças novas (ids uc-*) e suas áreas de ocupação
 import { KEL } from './assetsUC.js';
+import './assetsOnsen.js'; // V8 (J-B): rochas facetadas, bica, pavilhão, terraços... (medidas de ocupação)
 import { decorIceCream, decorCafe, decorClub } from './ucDecor.js'; // V8 (U-C): fachadas da sorveteria, cafeteria e boate
 
 // ------------------------------------------------------------------ tamanhos (gerador + validação)
@@ -639,6 +640,12 @@ T('onsen-changing', { label: 'Vestiário', leaf: true, floor: { modern: 'tiles',
   F.wallItem('bench-wood'); F.wallItem('locker');
 }, lights: ctx => warm(ctx, 1, { kelvin: 2600, intensity: 3, name: 'Luz do vestiário' }) });
 
+/** V8 (J-B): árvores do onsen = a árvore orgânica de engine/nature.js (primitiva 'tree'), com a paleta japonesa. */
+const ONSEN_TREES = {
+  sakura: { season: 'spring', h: [4.4, 6.6], name: 'Cerejeira (sakura)' },
+  momiji: { season: 'autumn', h: [4.2, 6], name: 'Bordo (momiji)' },
+  matsu: { season: 'summer', h: [5, 7], name: 'Pinheiro japonês (matsu)' },
+};
 function genOnsen(o, R) {
   const feudal = (o.layout || 'feudal') !== 'modern';
   const size = bySize(o, [40, 46, 54]), half = size / 2;
@@ -664,13 +671,13 @@ function genOnsen(o, R) {
   const pools = [];
   for (const s of [-1, 1]) {
     const px = s * yw / 4, pz = (yz0 + yz1) / 2 - 0.4, pw = r3(Math.min(yw / 2 - 1.6, 5)), pd = r3(Math.min(yz1 - yz0 - 3, 4));
-    const pool = B.item('onsen-pool', px, 0.02, pz, 0, { name: s < 0 ? 'Fonte termal (masculina)' : 'Fonte termal (feminina)', params: { w: pw, d: pd } });
+    const pool = B.item('onsen-pool', px, 0.02, pz, 0, { name: s < 0 ? 'Fonte termal (masculina)' : 'Fonte termal (feminina)', params: { w: pw, d: pd, variant: s < 0 ? 'milky' : 'emerald' } });
     pool.id ||= uid('e');
     pool.heat = { power: 14, radius: r3(Math.max(pw, pd) / 2 + 0.6), melt: 1.5 }; // água quente: fonte de calor do pacote O
     pools.push({ pool, px, pz, pw, pd });
     B.item('noren', s * 3.1, 0, bz + z0 - 0.08, Math.PI, { collider: 'none', name: s < 0 ? 'Noren 男湯' : 'Noren 女湯' });
     for (const [lx, lz] of [[px - s * (pw / 2 + 0.9), pz + pd / 2 + 0.6], [px + s * (pw / 2 + 0.5), pz - pd / 2 - 0.6]]) B.item('stone-lantern', lx, 0.02, lz, 0, {});
-    B.item('rock-cluster', px + s * (pw / 2 + 0.2), 0.02, pz - pd / 2 - 0.4, R.range(0, 6.28), { collider: 'none' });
+    B.item('volcanic-rock', px + s * (pw / 2 + 0.2), 0.02, pz - pd / 2 - 0.4, R.range(0, 6.28), { collider: 'none', params: { seed: R.int(1, 99), n: 6, r: 0.6 } }); // V8 (J-B): rochas vulcânicas facetadas (antes rock-cluster)
     B.item('bench-wood', px, 0.02, yz1 - 0.6, Math.PI, {});
     if (o.lights !== false) B.light(px - s * (pw / 2 + 0.9), 1.3, pz + pd / 2 + 0.6, { kelvin: 2000, intensity: 2.6, distance: 8, animation: 'flicker', animStrength: 0.25, name: 'Lanterna de pedra' });
   }
@@ -678,9 +685,12 @@ function genOnsen(o, R) {
   const occ = new Occupancy();
   occ.add({ x0: -W / 2 - 1, x1: W / 2 + 1, z0: bz - D / 2 - 1, z1: bz + D / 2 + 1 }); occ.add({ x0: -yw / 2 - 1, x1: yw / 2 + 1, z0: yz0 - 1, z1: yz1 + 1 }); occ.add({ x0: -2, x1: 2, z0: bz + D / 2, z1: half });
   for (let k = 0, t = 0; k < bySize(o, [8, 12, 16]) && t < 300; t++) {
-    const x = R.range(-half + 3, half - 3), z = R.range(-half + 3, half - 3), id = R.chance(0.6) ? 'sakura' : 'bamboo';
-    if (!occ.take(id, x, z, 0, id === 'sakura' ? 1.4 : 0.6)) continue;
-    B.item(id, x, 0, z, R.range(0, 6.28), { collider: id === 'sakura' ? 'markers' : 'none', params: { seed: R.int(1, 99) } });
+    const x = R.range(-half + 3, half - 3), z = R.range(-half + 3, half - 3), tree = R.chance(0.6);
+    if (!occ.take(tree ? 'sakura' : 'bamboo', x, z, 0, tree ? 1.4 : 0.6)) continue;
+    if (tree) { // V8 (J-B): árvore orgânica (o mesmo gerador da vila medieval), não mais a pack:sakura estática
+      const sp = R.pick(['sakura', 'sakura', 'sakura', 'momiji', 'matsu']), jt = ONSEN_TREES[sp];
+      B.prop('tree', x, 0, z, R.range(0, 6.28), { name: jt.name, collider: 'markers', surface: 'grass', params: { species: sp, season: jt.season, height: r3(R.range(jt.h[0], jt.h[1])), seed: R.int(1, 99999), wind: 0.6 } });
+    } else B.item('bamboo-grove', x, 0, z, R.range(0, 6.28), { name: 'Bambuzal', collider: 'none', params: { w: 2.4, d: 2.4, h: r3(R.range(5.4, 7)), seed: R.int(1, 99) } }); // V8 (J-B): bambuzal que balança
     k++;
   }
   // banhistas relaxando (NPCs sentados na água)

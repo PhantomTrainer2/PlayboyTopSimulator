@@ -38,11 +38,17 @@ import './castleAssets.js';
 import { makeRelief, RELIEF_AMP } from './relief.js';
 import { fitMedievalRelief } from './medievalRelief.js';
 import { drawbridgeEntity } from './medievalBridge.js'; // V8 W2-C (1): ponte levadiça no lugar da ponte fixa do fosso
+// V8 (D3b, 5.3): cidade medieval monumental (tipo 'medieval-city' em 3 níveis); `globalThis.__legacyMedCity = true` volta ao gerador antigo (A/B)
+import { monOn, monRadius, plazaDims, makeMacro, MON_AMP, envPreset, padFor, monPlaza, monRows, monSigns, monPort, monBridgeEntity, monUpper, monGateworks, monCitadel, monSlope, monDetails, PORT, portLen, slopeOf } from './medievalCity.js';
+import './cityAssets.js';
+import './cityBuildings.js';
+import './cityPort.js';
 import '../shared/gmAreas.js'; // V7-Y (3): tipo 'gmarea' (ATP da entrada da caverna) registrado antes de createEntity
 
 const PI = Math.PI;
 const SI = { small: 0, medium: 1, large: 2 };
 const bySz = (o, a) => a[SI[o.size] ?? 1];
+const sstepM = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; // V8 (D3b)
 
 // ------------------------------------------------------------------ nomes
 const MED_M = ['Aldo', 'Bertoldo', 'Godofredo', 'Hugo', 'Leonel', 'Osvaldo', 'Rolando', 'Ulrico', 'Tancredo', 'Vasco', 'Duarte', 'Fernão', 'Gaspar', 'Martim', 'Rodrigo', 'Afonso'];
@@ -386,6 +392,8 @@ function buildCastle(o, R, ents, ops, P, color) {
       const pl = Math.hypot(q[0] - p[0], q[1] - p[1]);
       B.wall(p, q, { height: WH, thickness: WT, material: 'stone', name: 'Muralha do castelo', extra: { indestructible: true } });
       item(ents, 'battlement', (p[0] + q[0]) / 2, WH, (p[1] + q[1]) / 2, Math.atan2(-(q[1] - p[1]), q[0] - p[0]), { params: { length: r3(pl), thick: WT }, collider: 'none' });
+      // V8 (D3b): talude de pedra na base da muralha da cidadela (a colina de 20–28 m já a deixa alta; só dá peso à base)
+      if (monOn()) item(ents, 'city-talus', (p[0] + q[0]) / 2, 0, (p[1] + q[1]) / 2, Math.atan2(-(q[1] - p[1]), q[0] - p[0]), { params: { length: r3(Math.min(pl, 40)), thick: WT, h: 2.2 }, collider: 'none' });
     }
   }
   const gate = B.door([-2.2, ch], [2.2, ch], { height: 4.2, doorType: 'gate', name: 'Portão do castelo', state: 'open', extra: { indestructible: true } });
@@ -542,13 +550,15 @@ function populateKeep(keep, P, ents, R, color) {
 
 // ------------------------------------------------------------------ cidade
 const STREET_HALF = { main: 2.8, ring: 2.4, lane: 1.8 };
+const STREET_HALF_MON = { main: 3.6, ring: 2.2, lane: 1.1 }; // V8 (D3b): avenidas de granito de 7,2 m, ruas de 4,4 m (sarjeta no meio), vielas de 2,2 m
 const LAYOUTS = [['round', 'Muralha redonda'], ['octagon', 'Muralha octogonal'], ['square', 'Muralha quadrada']];
 
 function genMedievalCity(o, R) {
   const si = SI[o.size] ?? 1;
   const layout = LAYOUTS.some(l => l[0] === o.layout) ? o.layout : R.pick(['round', 'round', 'octagon', 'square']);
   const N = layout === 'square' ? 4 : layout === 'octagon' ? 8 : 16;
-  const ri = [64, 82, 100][si];                       // raio inscrito (meio dos lanços = portões)
+  const MON = monOn();                                // V8 (D3b): cidade monumental (3 níveis); false = gerador antigo
+  const ri = MON ? monRadius(o.size) : [64, 82, 100][si];   // raio inscrito (meio dos lanços = portões)
   const Rw = ri / Math.cos(PI / N);                   // raio da muralha nos cantos (circunscrito)
   const outer = [62, 72, 84][si];
   const half = Math.ceil(Math.max(ri + outer, Rw + 14));
@@ -562,8 +572,9 @@ function genMedievalCity(o, R) {
   const P = new People(R, ents, [95, 150, 210][si]);
   const lights = o.lights !== false;
   // V7-Y (1): relevo (padrão: colinas e morros; "plano" = como era). Estradas e rio entram antes de fitMedievalRelief.
-  const amp = RELIEF_AMP[o.relief] ?? RELIEF_AMP.hills;
-  const rel = amp > 0 ? makeRelief({ seed: `${o.seed}-cidade-relevo`, amp, flatR: 6, rampR: 22 }) : null;
+  const mac = MON ? makeMacro(o.size, ri, [18, 22, 26][si]) : null; // V8 (D3b): relevo de grande escala (cidadela, cidade alta, cidade baixa, porto)
+  const amp = MON ? (MON_AMP[o.relief] ?? MON_AMP.hills) : (RELIEF_AMP[o.relief] ?? RELIEF_AMP.hills);
+  const rel = MON ? makeRelief({ seed: `${o.seed}-cidade-relevo`, amp, flatR: 6, rampR: 22, macro: mac.macro }) : amp > 0 ? makeRelief({ seed: `${o.seed}-cidade-relevo`, amp, flatR: 6, rampR: 22 }) : null;
 
   // ---------------- castelo no centro
   const castle = buildCastle(o, R, ents, ops, P, color);
@@ -574,7 +585,7 @@ function genMedievalCity(o, R) {
   const V = k => { const a = (k + 0.5) * 2 * PI / N; return [Math.cos(a) * Rw, Math.sin(a) * Rw]; };
   const WB = new Builder({ groupId: uid('muralha-') });
   WB.ents = ents;
-  const WH = 7, WT = 1.8;
+  const WH = MON ? 11 : 7, WT = MON ? 2.4 : 1.8; // V8 (D3b): muralha de 11 m com adarve de 2,4 m
   const gates = [];
   // V7 (Y3, item 17): torres da muralha são ENTRÁVEIS (build/towers.js). A parede para na face da torre (TH = meia
   // largura); cada torre fica alinhada ao lanço e a porta olha para dentro da cidade. Nos anéis com mais de 8 lados só
@@ -588,6 +599,13 @@ function genMedievalCity(o, R) {
   const hasCorner = v => { if (N > 8 && (gateSide(v) || gateSide(v + 1))) return false; return N <= 8 || ((v % N) + N) % N % 3 === 0; };
   const sideOfWall = k => { const a = V(k - 1), b = V(k), L = Math.hypot(b[0] - a[0], b[1] - a[1]); const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; let nx = -uz, nz = ux; if (((a[0] + b[0]) / 2) * nx + ((a[1] + b[1]) / 2) * nz > 0) { nx = -nx; nz = -nz; } return { a, b, L, ux, uz, nx, nz }; };
   const wallTower = (x, z, nx, nz, name, big, furn = true) => { // V8-W2 C2: toda torre da muralha tem mobília (fundida por andar)
+    // V8 (D3b): torres de 16 m. As torres do portão continuam entráveis (2 andares, build/towers.js) e ganham um coroamento empilhado até 16 m;
+    // as demais (cantos e guaritas) são maciças (pack:city-tower: redonda nos cantos, quadrada nas guaritas), sem interior
+    if (MON && name !== 'Torre do portão') {
+      const corner = name === 'Torre de canto';
+      item(ents, 'city-tower', x, 0, z, Math.atan2(nx, nz), { name, params: { r: big ? 4 : 3.4, h: 16, shape: corner ? 'round' : 'square', roof: corner ? 'cone' : 'merlon', color, seed: 1 + (wallTk++ % 5) }, collider: 'none', extra: { blocksVision: true } });
+      return { ents: [] };
+    }
     const kind = KINDS_W[wallTk++ % KINDS_W.length];
     // V8-W2 C2 (custo): só os portões da cidade e os do castelo têm 4 andares; as outras torres da muralha têm 2 andares fundidos
     // (sem pessoas nas torres pequenas: cada token é uma entidade a mais no desenho; só o portão da cidade tem gente)
@@ -595,6 +613,7 @@ function genMedievalCity(o, R) {
     const gate = name === 'Torre do portão';
     const t = buildTower({ kind, size: big ? 8 : 7, floors: big && name !== 'Torre de canto' ? 4 : 2, furnish: furn, loot: gate, chests: true, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: gate ? (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) : null });
     ents.push(...t.ents);
+    if (MON && gate) item(ents, 'city-tower', x, 6, z, Math.atan2(nx, nz), { name: 'Coroamento da torre do portão', params: { r: 4, h: 16, y0: 6, shape: 'round', roof: 'cone', color, seed: 3, stage: true }, collider: 'none', extra: { blocksVision: true } });
     return t;
   };
   // 1) geometria: pedaços de cada lanço (quebras a cada 32 m; portão no meio do lanço) e torres (quebras + cantos)
@@ -651,7 +670,9 @@ function genMedievalCity(o, R) {
     if (sg.len >= 0.3) {
       const A = [a[0] + ux * (t0 + sg.s0), a[1] + uz * (t0 + sg.s0)], Bp = [a[0] + ux * (t1 - sg.s1), a[1] + uz * (t1 - sg.s1)];
       WB.wall(A, Bp, { height: WH, thickness: WT, material: 'stone', name: 'Muralha da cidade', extra: { indestructible: true } });
-      item(ents, 'battlement', (A[0] + Bp[0]) / 2, WH, (A[1] + Bp[1]) / 2, Math.atan2(-(Bp[1] - A[1]), Bp[0] - A[0]), { params: { length: r3(Math.hypot(Bp[0] - A[0], Bp[1] - A[1])), thick: WT }, collider: 'none' });
+      item(ents, 'battlement', (A[0] + Bp[0]) / 2, WH, (A[1] + Bp[1]) / 2, Math.atan2(-(Bp[1] - A[1]), Bp[0] - A[0]), { params: { length: r3(Math.hypot(Bp[0] - A[0], Bp[1] - A[1])), thick: WT, ...(MON ? { mach: 1 } : {}) }, collider: 'none' });
+      // V8 (D3b): talude de pedra na base da muralha (a base de cada lanço = o menor nível do chão, ver medievalRelief.js)
+      if (MON && !gateSeg) item(ents, 'city-talus', (A[0] + Bp[0]) / 2, 0, (A[1] + Bp[1]) / 2, Math.atan2(-(Bp[1] - A[1]), Bp[0] - A[0]), { params: { length: r3(Math.min(40, Math.hypot(Bp[0] - A[0], Bp[1] - A[1]))), thick: WT, h: 2.6 }, collider: 'none' });
       if (gateSeg) {
         const gx = (A[0] + Bp[0]) / 2, gz = (A[1] + Bp[1]) / 2;
         const door = WB.door([gx - ux * 2.3, gz - uz * 2.3], [gx + ux * 2.3, gz + uz * 2.3], { height: 4.6, doorType: 'double', name: 'Portão da cidade', state: 'open', extra: { indestructible: true } });
@@ -668,25 +689,43 @@ function genMedievalCity(o, R) {
   // ---------------- ruas
   const roads = []; // { pts, half, layer, kind }
   const road = (pts, kind, layer = kind === 'lane' ? 'dirt' : 'stone') => {
-    const r = { pts: pts.map(p => p.map(r3)), half: STREET_HALF[kind] || 2, layer, kind };
+    const r = { pts: pts.map(p => p.map(r3)), half: (MON ? STREET_HALF_MON : STREET_HALF)[kind] || 2, layer, kind };
     roads.push(r);
     ops.push({ op: 'stroke', layer, mode: 'paint', points: r.pts, radius: r3(r.half + 0.4), strength: 1 });
     if (layer === 'stone') ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: r.pts, radius: r3(r.half), strength: 1 }); // sem grama no calçamento
+    if (MON && kind === 'ring') ops.push({ op: 'stroke', layer: 'dirt', mode: 'paint', points: r.pts, radius: 0.35, strength: 1 }); // V8 (D3b): sarjeta de terra batida no meio da rua
     return r;
   };
   for (const g of gates) road([[g.out[0] * (ri - 1), g.out[1] * (ri - 1)], [g.out[0] * rc, g.out[1] * rc]], 'main');
   road([[-rc, -rc], [rc, -rc], [rc, rc], [-rc, rc], [-rc, -rc]], 'ring');
-  const rm = (rc + ri) / 2 + 2;
+  const rm = MON ? ri - 8 - plazaDims(o.size)[1] / 2 : (rc + ri) / 2 + 2; // V8 (D3b): o anel do meio passa pela praça de 40 × 50 m, encostada na cidade baixa
   const M = N === 4 ? 4 : 28;
   const ring2 = Array.from({ length: M + 1 }, (_, k) => { const a = (k + 0.5) * 2 * PI / M + (N === 4 ? 0 : 0); const rr = N === 4 ? rm * Math.SQRT2 : rm; return [Math.cos(a) * rr, Math.sin(a) * rr]; });
-  road(ring2, 'ring');
+  if (MON) {
+    // V8 (D3b): os anéis do meio e da muralha ficam abertos no setor noroeste (225° ± 42°): ali é o terraço da cidade alta (catedral e mansões)
+    const inNW = p => { let d = Math.atan2(p[1], p[0]) - 5 * PI / 4; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.abs(d) < 0.73; };
+    const openRing = (pts, subdiv) => { // subdivide as arestas (quadrado) para cortar o setor; depois emite os trechos fora do noroeste
+      const sub = [];
+      for (let k = 0; k + 1 < pts.length; k++) for (let j = 0; j < subdiv; j++) { const t = j / subdiv; sub.push([pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t]); }
+      sub.push(pts[pts.length - 1]);
+      let run = [];
+      for (const p of sub) { if (inNW(p)) { if (run.length > 1) road(run, 'ring'); run = []; } else run.push(p); }
+      if (run.length > 1) road(run, 'ring');
+    };
+    openRing(ring2, N === 4 ? 12 : 1);
+    // rua da muralha: polígono da muralha recuado 14 m (casas encostadas na muralha de um lado e na rua do outro)
+    const rw = (ri - 14) / Math.cos(PI / N), ring3 = Array.from({ length: N + 1 }, (_, k) => { const a = (k + 0.5) * 2 * PI / N; return [Math.cos(a) * rw, Math.sin(a) * rw]; });
+    openRing(ring3, Math.max(1, Math.round(28 / N)) * (N === 4 ? 6 : 1));
+  } else road(ring2, 'ring');
   // vielas na diagonal (do anel do castelo até perto da muralha)
-  for (let k = 0; k < 4; k++) { const a = PI / 4 + k * PI / 2; road([[Math.cos(a) * rc * Math.SQRT2, Math.sin(a) * rc * Math.SQRT2], [Math.cos(a) * (ri - 9), Math.sin(a) * (ri - 9)]], 'lane'); }
+  for (let k = 0; k < 4; k++) { if (MON && k === 2) continue; /* V8 (D3b): o terraço da cidade alta (noroeste) fica livre para a catedral */ const a = PI / 4 + k * PI / 2; road([[Math.cos(a) * rc * Math.SQRT2, Math.sin(a) * rc * Math.SQRT2], [Math.cos(a) * (ri - 9), Math.sin(a) * (ri - 9)]], 'lane'); }
+  // V8 (D3b): vielas radiais entre o anel do meio e a rua da muralha (fora do setor noroeste)
+  if (MON) for (let k = 0; k < 8; k++) { const a = PI / 8 + k * PI / 4, dd = Math.atan2(Math.sin(a - 5 * PI / 4), Math.cos(a - 5 * PI / 4)); if (Math.abs(dd) < 0.9) continue; road([[Math.cos(a) * (rm + 3), Math.sin(a) * (rm + 3)], [Math.cos(a) * (ri - 14), Math.sin(a) * (ri - 14)]], 'lane'); }
   // estradas de terra do portão até a borda do mapa (levemente tortas)
   const outRoads = [];
   for (const g of gates) {
-    const pts = [];
-    for (let k = 0; k <= 6; k++) { const d = ri + 1 + (half - 2 - ri - 1) * k / 6; const j = k === 0 ? 0 : R.range(-2.5, 2.5); pts.push([g.out[0] * d - g.out[1] * j, g.out[1] * d + g.out[0] * j]); }
+    const pts = []; // V8 (D3b): a estrada do leste é reta no modo monumental (leva ao porto e à ponte)
+    for (let k = 0; k <= 6; k++) { const d = ri + 1 + (half - 2 - ri - 1) * k / 6; const j = k === 0 || (MON && g.out[0] > 0.9) ? 0 : R.range(-2.5, 2.5); pts.push([g.out[0] * d - g.out[1] * j, g.out[1] * d + g.out[0] * j]); }
     outRoads.push(road(pts, 'main', 'dirt'));
   }
 
@@ -723,17 +762,17 @@ function genMedievalCity(o, R) {
       const cx = px + nx * off, cz = pz + nz * off;
       const th = Math.atan2(-nx, -nz);
       const o2 = obb(cx, cz, W, D, th);
-      if (!insideWall(o2, 6) || hitsRoad(o2, 0.3) || !isFree(o2, gap)) continue;
+      if (!insideWall(o2, 6) || hitsRoad(o2, 0.3) || !isFree(o2, gap) || (MON && slopeOf(rel, o2, 0.8) > 2.6)) continue;
       return { cx, cz, rotDeg: th * 180 / PI, th, o: o2 };
     }
     return null;
   };
 
   // ---------------- praça do mercado (rua do sul × anel do meio) e parque (noroeste)
-  const plaza = { x: 0, z: rm, w: 30, d: 24 };
+  const plaza = { x: 0, z: rm, w: MON ? plazaDims(o.size)[0] : 30, d: MON ? plazaDims(o.size)[1] : 24 };
   used.push(obb(plaza.x, plaza.z, plaza.w, plaza.d));
   // V7-Y (1): a praça do mercado fica num platô (barracas, chafariz e poço no mesmo nível)
-  if (rel) { const pb = { x0: plaza.x - plaza.w / 2, x1: plaza.x + plaza.w / 2, z0: plaza.z - plaza.d / 2, z1: plaza.z + plaza.d / 2 }; rel.addPad(pb, r3(rel.probe(pb).mean), 5, false); }
+  if (rel) { const pb = { x0: plaza.x - plaza.w / 2, x1: plaza.x + plaza.w / 2, z0: plaza.z - plaza.d / 2 - (MON ? 4 : 0), z1: plaza.z + plaza.d / 2 }; rel.addPad(pb, r3(rel.probe(pb).mean), 5, false); }
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[r3(-plaza.w / 2 + 3), r3(plaza.z - plaza.d / 2 + 4)], [r3(plaza.w / 2 - 3), r3(plaza.z - plaza.d / 2 + 4)], [r3(plaza.w / 2 - 3), r3(plaza.z + plaza.d / 2 - 4)], [r3(-plaza.w / 2 + 3), r3(plaza.z + plaza.d / 2 - 4)], [r3(-plaza.w / 2 + 3), r3(plaza.z - plaza.d / 2 + 4)]], radius: 4.5, strength: 1 });
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[-6, plaza.z], [6, plaza.z]], radius: 6, strength: 1 });
   ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[r3(-plaza.w / 2 + 6), r3(plaza.z)], [r3(plaza.w / 2 - 6), r3(plaza.z)]], radius: r3(plaza.d / 2 - 1), strength: 1 });
@@ -790,6 +829,13 @@ function genMedievalCity(o, R) {
     const pair = [-0.5, 0.5].map(d => PF.add(plaza.x + cx + d, 0, plaza.z + cz + FR.range(-0.3, 0.3), { role: 'citizen', name: `${PF.first(FR.chance(0.5))} (na feira)` }));
     PF.talk(pair, 'pleasant');
   }
+  // V8 (D3b): contexto dos distritos monumentais (cidade alta, praça, porto, cidadela, detalhes de vida); funções em build/medievalCity.js
+  const X = {
+    o, R, si, ents, ops, P, rel, mac, ri, ch, rc, rm, N, half, size, color, plaza, gates, roads, used, lights, obb, insideWall, hitsRoad, isFree, Builder, uid, createEntity, drawbridgeEntity, tree,
+    rowList: [], moatOn: false, outside: null, road,
+    it: (id, x, y, z, rot, opt) => item(ents, id, x, y, z, rot, opt), light: (x, y, z, opt) => light(ents, x, y, z, opt), mkWater: d => createEntity('water', d),
+  };
+  if (MON) { X.upper = monUpper(X); X.plazaInfo = monPlaza(X); X.signs = monSigns(X); } // cidade alta primeiro: o terraço noroeste é a única parte plana grande
   // parque com sebes, canteiros, lago e árvores floridas
   // entre o anel do castelo e o do meio (ou entre o do meio e a muralha), longe das ruas e vielas
   const park = { x: 0, z: 0, w: 24, d: 20 };
@@ -797,7 +843,7 @@ function genMedievalCity(o, R) {
   for (const [w, d] of [[24, 20], [18, 15], [14, 12]]) {
     for (const a of [PI + 0.4, PI + 1.2, -0.4, -1.2, PI - 0.4, 0.4]) for (const rr of [(rc + rm) / 2, (rm + ri) / 2 - 2]) {
       const q = obb(Math.cos(a) * rr, Math.sin(a) * rr, w, d, 0);
-      if (insideWall(q, 5) && !hitsRoad(q, 0.5) && isFree(q, 0.5)) { parkO = q; Object.assign(park, { x: q.cx, z: q.cz, w, d }); break; }
+      if (insideWall(q, 5) && !hitsRoad(q, 0.5) && isFree(q, 0.5) && (!MON || slopeOf(rel, q, 0.5) <= 1.6)) { parkO = q; Object.assign(park, { x: q.cx, z: q.cz, w, d }); break; }
     }
     if (parkO) break;
   }
@@ -836,7 +882,7 @@ function genMedievalCity(o, R) {
     return null;
   };
   // igreja no anel do meio (leste)
-  if (EXTRA_BUILDINGS.church && o.church !== false) {
+  if (EXTRA_BUILDINGS.church && o.church !== false && !MON) { // V8 (D3b): na cidade monumental a igreja é a catedral da cidade alta (monUpper)
     const cs = si === 2 ? 'medium' : 'small', [cw, cd] = cs === 'medium' ? [13.5, 21] : [12, 18];
     const s = placeBuilding('church', cw, cd, [...R.shuffle(ringRoads), ...R.shuffle(mainRoads)], { extW: 8, tries: 160 });
     if (s) {
@@ -861,8 +907,10 @@ function genMedievalCity(o, R) {
     built.push({ kind: type, res, s });
     clearUnder(ops, s.o);
   }
+  // V8 (D3b): fileiras de casas geminadas de 3–4 andares (peças) ao longo das ruas; as casas com interior viram minoria
+  if (MON) X.rows = monRows(X, [22, 36, 52][si]);
   // casas (pequenas, grandes e casarões) ao longo de todas as ruas
-  const nHouses = [16, 26, 38][si];
+  const nHouses = MON ? [6, 10, 14][si] : [16, 26, 38][si];
   const allRoads = [...mainRoads, ...ringRoads, ...lanes];
   let houses = 0;
   for (let k = 0; k < nHouses * 6 && houses < nHouses; k++) {
@@ -941,18 +989,22 @@ function genMedievalCity(o, R) {
     }
   }
 
+  // V8 (D3b): barbacã + fosso curto + ponte levadiça no portão sul (o do mercado)
+  if (MON) { X.moatOn = moatOn; X.gate = monGateworks(X); }
+
   // ---------------- fora da muralha: rio, fazendas, prados, floresta, inimigos e acampamentos
   const outside = { discs: [], rects: [] };
+  X.outside = outside;
   /** Fora da muralha com folga m (por algum lanço do polígono). */
   const outsideWall = (x, z, m) => { for (let k = 0; k < N; k++) { const a = k * 2 * PI / N; if (x * Math.cos(a) + z * Math.sin(a) > ri + m) return true; } return false; };
   const discFree = (x, z, r) => !outside.discs.some(d => Math.hypot(d.x - x, d.z - z) < d.r + r) && outsideWall(x, z, 8 + r) && Math.abs(x) < half - r - 2 && Math.abs(z) < half - r - 2 && !outRoads.some(rd => distToPoly(x, z, rd.pts) < rd.half + r + 1) && moatDist(x, z) > r + 2.5;
   // rio a leste (de norte a sul), com ponte na estrada do leste e um troll embaixo dela
-  const rx = ri + Math.min(26, outer * 0.42);
+  const rx = MON ? ri + PORT.off : ri + Math.min(26, outer * 0.42); // V8 (D3b): rio largo (20 m) a 40 m da muralha leste; o porto fica na margem oeste
   const river = [];
-  for (let k = 0; k <= 12; k++) { const z = -half - 6 + (size + 12) * k / 12; river.push([r3(rx + Math.sin(k * 0.9 + R.range(0, 1)) * 5), r3(z)]); }
-  ents.push(createEntity('water', { name: 'Rio', position: [0, 0.15, 0], size: [0, 0], path: river, width: 9, depth: 2.4, flowSpeed: 0.8, waterKind: 'river', fish: 2, shallowColor: '#4a9a8e', deepColor: '#0f3536', floorColor: '#6f6448', waveHeight: 0.03, waveSpeed: 1, foam: true, opacity: 0.9 }));
-  ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: river, radius: 6.5, strength: 1 });
-  ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: river, radius: 5.5, strength: 1 });
+  for (let k = 0; k <= 12; k++) { const z = -half - 6 + (size + 12) * k / 12; river.push([r3(rx + Math.sin(k * 0.9 + R.range(0, 1)) * (MON ? 3.2 * sstepM(portLen(o.size) / 2 + 8, portLen(o.size) / 2 + 30, Math.abs(z)) : 5)), r3(z)]); }
+  ents.push(createEntity('water', { name: 'Rio', position: [0, 0.15, 0], size: [0, 0], path: river, width: MON ? PORT.width : 9, depth: 2.4, flowSpeed: MON ? 1.1 : 0.8, waterKind: 'river', fish: 2, shallowColor: MON ? '#2d4a40' : '#4a9a8e', deepColor: MON ? '#1d2e28' : '#0f3536', floorColor: MON ? '#2a2a22' : '#6f6448', waveHeight: MON ? 0.05 : 0.03, waveSpeed: 1, foam: true, opacity: 0.9 }));
+  ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: river, radius: MON ? PORT.width / 2 + 2.5 : 6.5, strength: 1 });
+  ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: river, radius: MON ? PORT.width / 2 + 1.5 : 5.5, strength: 1 });
   const riverDist = (x, z) => distToPoly(x, z, river);
   const eastRoad = outRoads.find(rd => rd.pts[1][0] > 0 && Math.abs(rd.pts[1][1]) < Math.abs(rd.pts[1][0]));
   let bridge = null;
@@ -973,16 +1025,17 @@ function genMedievalCity(o, R) {
       ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]);
       sinX = Math.max(0.4, Math.abs(Math.sin(ang - Math.atan2(p4[1] - p3[1], p4[0] - p3[0]))));
     }
-    bridge = createEntity('prop', { name: 'Ponte de pedra', primitive: 'water:bridge', position: [r3(bx), 0, r3(ez)], rotation: [0, r3(-ang), 0], params: { length: r3(Math.max(16, 9 / sinX + 5)), width: 4.2, pier: false, rails: true }, collider: 'none', surface: 'wood', locked: true, noCompanions: true });
+    bridge = MON ? monBridgeEntity(bx, ez, ang) : createEntity('prop', { name: 'Ponte de pedra', primitive: 'water:bridge', position: [r3(bx), 0, r3(ez)], rotation: [0, r3(-ang), 0], params: { length: r3(Math.max(16, 9 / sinX + 5)), width: 4.2, pier: false, rails: true }, collider: 'none', surface: 'wood', locked: true, noCompanions: true });
     ents.push(bridge);
     // na margem (fora d'água: token dentro d'água liga o pré-passe completo de profundidade da água todo quadro)
-    const troll = monsterToken('troll', [bx + 7.2, 0.02, ez + 4.6], PI, { name: 'Troll da ponte', disposition: 'hostile', show: true });
+    const troll = monsterToken('troll', [bx + (MON ? 11.5 : 7.2), 0.02, ez + 4.6], PI, { name: 'Troll da ponte', disposition: 'hostile', show: true });
     if (troll) ents.push(troll);
     // pescador na margem
-    P.add(bx - 6.5, 0, ez + 9, { role: 'fisherman', dress: 'farmer', name: `${P.first(false)} (pescador)`, show: true, facing: 0, fem: false, force: true });
+    P.add(bx - (MON ? 12.6 : 6.5), 0, ez + 9, { role: 'fisherman', dress: 'farmer', name: `${P.first(false)} (pescador)`, show: true, facing: 0, fem: false, force: true });
     outside.discs.push({ x: bx, z: ez, r: 10 });
   }
-  outside.discs.push(...river.map(([x, z]) => ({ x, z, r: 9 })));
+  outside.discs.push(...river.map(([x, z]) => ({ x, z, r: MON ? 14 : 9 })));
+  if (MON) { X.port = monPort(X, { xr: rx }); X.portFront = X.port.front; }
   // V7-Y (3, item 40): ENTRADA DE CAVERNA num morro fora da muralha. Escolhe o ponto mais alto em relação ao entorno (rel);
   // boca de pedra escura de frente para a cidade e uma ATP "Entrada da caverna" em frente. A caverna é uma cena gerada
   // pelo genCave e ligada por um par de ATPs quando o mestre cria a cidade (build/caveLink.js).
@@ -1207,6 +1260,9 @@ function genMedievalCity(o, R) {
     made++;
   }
 
+  // V8 (D3b): estandartes da cidadela e detalhes de vida (varais, obra, aves, poeira, fumaça, braseiros)
+  if (MON) { X.citadel = monCitadel(X); X.slope = monSlope(X); X.details = monDetails(X); }
+
   // ---------------- NPCs: todos medievais (os vendedores dos estabelecimentos não trazem a época)
   for (const e of ents) if (e.kind === 'token' && e.npc && !e.npc.era) e.npc.era = 'medieval';
   const B2 = size + 10;
@@ -1215,14 +1271,15 @@ function genMedievalCity(o, R) {
   if (rel) {
     for (const rd of [...roads, ...outRoads]) rel.addPath(rd.pts, rd.half, 1.2);
     if (moatPts.length) rel.addPath(moatPts, 1.8, 3, 0); // V7-Y (2): fosso num vale plano (a água não sobe)
-    if (river.length) rel.addPath(river, 5, 5, 0); // rio num vale plano, com margens em talude
-    fitMedievalRelief({ ents, rel, terr, castleHalf: ch });
+    if (river.length) rel.addPath(river, MON ? PORT.width / 2 - 0.5 : 5, MON ? 3.5 : 5, MON ? PORT.bed : 0); // rio num vale plano, com margens em talude (V8 D3b: leito a −1 m no porto)
+    if (X.moatPath) rel.addPath(X.moatPath, 1.8, 3, 0);
+    fitMedievalRelief({ ents, rel, terr, castleHalf: ch, ...(MON ? { castleY: mac.HC, castleFall: 6 } : {}) });
   }
   return {
     entities: ents,
     scene: {
       name: cityName,
-      environment: { sky: true, skyPreset: 'day', timeOfDay: 10.5, ambient: 1, fog: { enabled: false } },
+      environment: MON ? envPreset(o.preset === 'night' ? 'night' : 'day') : { sky: true, skyPreset: 'day', timeOfDay: 10.5, ambient: 1, fog: { enabled: false } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.5 },
       background: { color: '#4a6b34' },
@@ -1234,6 +1291,7 @@ function genMedievalCity(o, R) {
       npcs: P.n, tokens: tokens.length, houses, shops: built.filter(b => !/house|manor|church|farmhouse/.test(b.kind)).length, camps, fauna, enemies, trees, river: !!river.length, bridge: !!bridge, moat: moatPts.length ? { r: MR, width: MW, bridges: moatBridges } : null, cave,
       castle: { half: ch, floors: castle.keep.floors, rooms: castle.keep.res.rooms.map(r => `${r.L}:${r.type}`), knights: castle.knights.length, horses: castle.horses.length },
       buildings: built.map(b => ({ kind: b.kind, title: b.res.title || null, groupId: b.res.groupId })),
+      mon: MON ? { levels: { citadel: mac.HC, upper: mac.YU, lower: mac.HL, port: PORT.PL }, wallH: WH, upper: X.upper, slope: X.slope, rows: X.rows, port: X.port, gate: X.gate, citadel: X.citadel, details: X.details, plaza: { w: plaza.w, d: plaza.d, x: r3(plaza.x), z: r3(plaza.z) } } : null,
     },
   };
 }

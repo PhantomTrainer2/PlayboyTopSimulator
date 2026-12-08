@@ -316,7 +316,7 @@ function populate(it, res, F, baseY) {
   if (K.house) {
     const surname = F.surname();
     const big = K.house === 'mansion' || K.house === 'apartment';
-    const n = K.house === 'small' ? R.int(1, 3) : K.house === 'large' ? R.int(2, 4) : K.house === 'mansion' ? R.int(3, 5) : R.int(3, 6);
+    const n = K.house === 'small' ? R.int(1, 3) : K.house === 'large' ? R.int(2, 4) : K.house === 'mansion' ? R.int(3, 5) : F.o.urban === false || F.o.theme || F.o.horror ? R.int(3, 6) : R.int(1, 3); // V8 (U-A): mais apartamentos na cidade moderna, cada um com menos moradores (a cota de NPCs é a mesma)
     const ground = rooms.filter(r => r.L === 0 && /living|kitchen|hall|lobby|apartment/.test(r.type));
     const upstairs = rooms.filter(r => r.L > 0 && /bedroom|apartment|living/.test(r.type));
     const liv = ground.find(r => r.type === 'living' || r.type === 'hall' || r.type === 'lobby') || ground[0] || rooms[0];
@@ -332,6 +332,11 @@ function populate(it, res, F, baseY) {
       if (R.chance(kid ? 0.25 : 0.45)) { const s = R.pick(seatsIn(room)); if (s) t = F.sit(s, { ...o, level: room.L, groupId: gid }); }
       if (t) people.push(t); else t = stand(room, o);
       if (t) fam.push({ t, room });
+    }
+    // V8 (U-A): nenhuma casa fica sem morador por azar do sorteio de ponto livre (tenta os outros cômodos); só na cidade moderna
+    if (!fam.length && !F.full && !F.o.horror && !F.o.theme && F.o.urban !== false) {
+      const fem = R.chance(0.5);
+      for (const room of ground.concat(rooms)) { const t = stand(room, { name: `${F.first(fem)} ${surname}`, role: 'resident', base: fem ? 'fem' : 'masc' }); if (t) { fam.push({ t, room }); break; } }
     }
     // conversa entre quem está no mesmo cômodo
     const byRoom = new Map();
@@ -921,7 +926,12 @@ function genCityV5(o, R) {
   }
   // moradores e clientes (por último: os móveis já estão no lugar) — casas primeiro, depois comércio
   F.phaseMax = null;
-  for (const p of R.shuffle(built).sort((a, b) => (CITY_KINDS[b.it.kind].house ? 1 : 0) - (CITY_KINDS[a.it.kind].house ? 1 : 0))) populate(p.it, p.res, F, p.baseY);
+  const hrank = q => (CITY_KINDS[q.it.kind].house ? (urban && q.it.kind === 'apartment' ? 1 : 2) : 0); // V8 (U-A): apartamentos por último entre as casas
+  const byHouse = R.shuffle(built).sort((a, b) => hrank(b) - hrank(a));
+  // V8 (U-A): os moradores dos apartamentos (agora mais numerosos) não podem comer a vaga dos clientes/funcionários do comércio, que povoam depois
+  const houseCap = urban ? Math.round(F.max * 0.5) : null; // só os apartamentos respeitam o teto
+  for (const p of byHouse) { F.phaseMax = houseCap != null && p.it.kind === 'apartment' ? houseCap : null; populate(p.it, p.res, F, p.baseY); }
+  F.phaseMax = null;
   // V7 (T): interiores deteriorados, gente perturbada, cenas em loop, monstros, corpos e enforcados
   const hstat = horror ? horrorAfter({ ...hctx, special: blocks.filter(b => b.type === 'park' || b.type === 'cemetery' || b.type === 'lot').map(b => ({ type: b.type, rect: b.inner })) }, 'city') : null;
   const half = S / 2;

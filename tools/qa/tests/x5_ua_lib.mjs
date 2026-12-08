@@ -12,7 +12,7 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function routeOrigUA(page) {
   if (!process.env.ORIG) return false;
-  for (const rel of FILES) {
+  for (const rel of (process.env.ORIGFILES ? process.env.ORIGFILES.split(',') : FILES)) { // ORIGFILES: bisecção (só alguns arquivos de antes)
     const body = fs.readFileSync(path.join(ORIG_DIR, rel), 'utf8');
     await page.route(new RegExp('/js/' + rel.replace(/[.]/g, '\\.') + '(\\?.*)?$'), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body }));
   }

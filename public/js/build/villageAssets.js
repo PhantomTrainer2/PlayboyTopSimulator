@@ -86,7 +86,7 @@ function shutters(k, pose, o, T, y0, pal, R) {
     const phi = 0.9 + (R() - 0.5) * 0.5;                      // abertura de cada folha (assimetria feita à mão)
     const hx = pose.x + pose.tx * s * (o.wd / 2 + 0.02) + pose.nx * (T / 2 + 0.03), hz = pose.z + pose.tz * s * (o.wd / 2 + 0.02) + pose.nz * (T / 2 + 0.03);
     const dx = pose.tx * s * Math.cos(phi) + pose.nx * Math.sin(phi), dz = pose.tz * s * Math.cos(phi) + pose.nz * Math.sin(phi);
-    const col = pal[(s < 0 ? 0 : 1) % pal.length] === pal[0] ? pal[0] : pal[0];
+    const col = pal[0];
     k.box(lw, o.h, 0.04, col, hx + dx * lw / 2, y0, hz + dz * lw / 2, Math.atan2(-dz, dx));
     k.box(lw * 0.9, 0.05, 0.05, mixc(col, '#000000', 0.3), hx + dx * lw / 2, y0 + o.h * 0.25, hz + dz * lw / 2 + 0.0, Math.atan2(-dz, dx));
     k.box(lw * 0.9, 0.05, 0.05, mixc(col, '#000000', 0.3), hx + dx * lw / 2, y0 + o.h * 0.72, hz + dz * lw / 2 + 0.0, Math.atan2(-dz, dx));
@@ -149,10 +149,11 @@ registerPrimitive('pack:vv-shell', {
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.2, H + 0.1, 0.2, oak, sx * (hw + 0.02), 0, sz * (hd + 0.02), 0, (R() - 0.5) * 0.03, (R() - 0.5) * 0.03);
         k.box(w + 0.4, 0.16, 0.22, oak, 0, H - 0.08, hd + 0.01, (R() - 0.5) * 0.01); k.box(w + 0.4, 0.16, 0.22, oak, 0, H - 0.08, -hd - 0.01);
         k.box(0.22, 0.16, d + 0.4, oak, -hw - 0.01, H - 0.08, 0); k.box(0.22, 0.16, d + 0.4, oak, hw + 0.01, H - 0.08, 0);
-        for (const [fx, fz, fa] of [[-0.62 * hw, hd + 0.22, 0], [0.5 * hw, -hd - 0.22, PI], [-hw - 0.22, 0.3 * hd, -PI / 2], [hw + 0.22, -0.4 * hd, PI / 2]]) {
-          const px = fx * 1, pz = fz;
-          k.box(0.95, 0.75, 0.03, '#5a4630', mir ? -px : px, 0.5, pz, fa);
-          for (let i = 0; i < 6; i++) k.rod([(mir ? -px : px) - Math.cos(fa) * 0.45 - 0.0, 0.58 + i * 0.1, pz - Math.sin(-fa) * 0.0 + Math.sin(fa) * -0.0], [(mir ? -px : px) + Math.cos(fa) * 0.45, 0.58 + i * 0.1 + (R() - 0.5) * 0.03, pz + Math.sin(fa) * 0.0], 0.012, '#8a6a3a', 4);
+        // remendos de trama de vime à mostra onde o reboco caiu: painel escuro + varas horizontais (eixo da parede em ry)
+        for (const [fx, fz, fa] of [[-0.62 * hw, hd + 0.22, 0], [0.5 * hw, -hd - 0.22, PI], [-hw - 0.22, 0.3 * hd, PI / 2], [hw + 0.22, -0.4 * hd, PI / 2]]) {
+          const px = mir ? -fx : fx, c = Math.cos(fa), s = Math.sin(fa);
+          k.box(0.95, 0.75, 0.03, '#5a4630', px, 0.5, fz, fa);
+          for (let i = 0; i < 6; i++) { const y = 0.58 + i * 0.1 + (R() - 0.5) * 0.02; k.rod([px - c * 0.45, y, fz + s * 0.45 + 0.02], [px + c * 0.45, y, fz - s * 0.45 + 0.02], 0.012, '#8a6a3a', 4); }
         }
         // moldura da porta e degrau de pedra
         const ddx = dx, jx = L.door.wd / 2 + 0.07;
@@ -229,7 +230,7 @@ registerPrimitive('pack:vv-shell', {
         for (const o of wins) { const pose = openingPose(L, o, mir); frame(k, pose, o, T, o.sill, '#cfc6b4'); }
         for (const s of [-1, 1]) k.box(0.18, L.door.h + 0.1, 0.34, oak, dx + s * (L.door.wd / 2 + 0.09), 0, hd + 0.02);
         k.box(L.door.wd + 0.5, 0.2, 0.34, oak, dx, L.door.h + 0.02, hd + 0.02);
-        const py = 2.45, nx = [-hw + 0.3, -hw / 3, hw / 3, hw - 0.3].map(x => x), pz = hd + por - 0.25;
+        const py = 2.2, nx = [-hw + 0.3, -hw / 3, hw / 3, hw - 0.3].map(x => x), pz = hd + por - 0.25;
         for (const x0 of nx) { const x = x0; k.cyl(0.14, 0.16, py, oak, x, 0, pz, 7); k.box(0.34, 0.12, 0.34, STONES[1], x, 0, pz); k.rod([x, py - 0.1, pz], [x, py - 0.75, pz - 0.7], 0.05, oak, 4); k.rod([x, py - 0.1, pz], [x + (x < 0 ? 0.7 : -0.7), py - 0.75, pz], 0.05, oak, 4); }
         k.box(w + 0.3, 0.26, 0.26, oak, 0, py - 0.05, pz); k.box(0.22, 0.26, por + 0.1, oak, -hw + 0.3, py - 0.05, hd + por / 2 - 0.1); k.box(0.22, 0.26, por + 0.1, oak, hw - 0.3, py - 0.05, hd + por / 2 - 0.1);
         for (let i = 0; i < 9; i++) k.box(0.1, 0.12, por, oak, -hw + 0.4 + i * (w - 0.8) / 8, py + 0.12, hd + por / 2 - 0.15);
@@ -301,7 +302,7 @@ registerPrimitive('pack:vv-roofkit', {
             k.box(bw - 0.4, bh - 0.55, 0.03, '#1d2a35', dxc, y0 + 0.38, zf + 0.02);            // vidro escuro
             k.box(0.05, bh - 0.55, 0.05, OAKS[v], dxc, y0 + 0.38, zf + 0.06); k.box(bw - 0.4, 0.05, 0.05, OAKS[v], dxc, y0 + 0.38 + (bh - 0.55) * 0.5, zf + 0.06);
             const rh = 0.85, rs = Math.atan2(rh, bw / 2 + 0.15), rl = Math.hypot(bw / 2 + 0.15, rh);
-            for (const s of [-1, 1]) add(tmp(new THREE.BoxGeometry(rl + 0.05, 0.08, bd + 0.35)), '#a04a2c', dxc + s * (bw / 4 + 0.07), y0 + bh + 0.08 + rh / 2, zc - 0.0 + 0.1, 0, 0, s * rs);
+            for (const s of [-1, 1]) add(tmp(new THREE.BoxGeometry(rl + 0.05, 0.08, bd + 0.35)), '#a04a2c', dxc + s * (bw / 4 + 0.07), y0 + bh + 0.08 + rh / 2, zc - 0.0 + 0.1, 0, 0, -s * rs);
             add(tmp(new THREE.CylinderGeometry(0.06, 0.06, bd + 0.4, 6)), '#8a3a24', dxc, y0 + bh + 0.08 + rh + 0.03, zc + 0.1, PI / 2, 0, 0);
             const tri = tmp(new THREE.BufferGeometry()); tri.setAttribute('position', new THREE.Float32BufferAttribute([-bw / 2 - 0.05, 0, 0, bw / 2 + 0.05, 0, 0, 0, rh, 0], 3)); tri.computeVertexNormals(); add(tri, '#d8c9a0', dxc, y0 + bh + 0.1, zf + 0.0);
           }

@@ -34,7 +34,7 @@ function b64encode(u8) {
  *  - addPad: platô plano (y) dentro da caixa; cai para o relevo em `fall` metros.
  *  - addPath: estrada (polilinha): perfil suavizado ao longo do caminho; achata a faixa de meia largura `half`.
  */
-export function makeRelief({ seed = 'vila', amp = RELIEF_AMP.hills, flatR = 9, rampR = 28 } = {}) {
+export function makeRelief({ seed = 'vila', amp = RELIEF_AMP.hills, flatR = 9, rampR = 28, macro = null } = {}) {
   const s = strHash(String(seed));
   const pads = [], paths = [];
   const noise = (x, z) => {
@@ -44,7 +44,8 @@ export function makeRelief({ seed = 'vila', amp = RELIEF_AMP.hills, flatR = 9, r
     return y < 0 ? y * 0.5 : y; // vales rasos
   };
   // centro plano (praça, poço, barracas) e relevo cheio a partir de rampR
-  const base = (x, z) => noise(x, z) * sstep(flatR, rampR, Math.hypot(x, z));
+  // V8 (D3b): macro(x, z) opcional soma um relevo de grande escala (colina da cidadela, níveis da cidade monumental); sem ele, nada muda
+  const base = macro ? (x, z) => noise(x, z) * sstep(flatR, rampR, Math.hypot(x, z)) + macro(x, z) : (x, z) => noise(x, z) * sstep(flatR, rampR, Math.hypot(x, z));
 
   // solid: prédio (o que está dentro dele mantém a altura que o gerador deu); plano comum: objetos reassentam
   // V7-Y (2): o platô pode ser uma caixa ORIENTADA (ry = ângulo do prédio): `box` fica no referencial girado,

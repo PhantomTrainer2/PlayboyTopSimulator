@@ -11,11 +11,15 @@ import { PI, geo, mat, std, glow, M, grp, colored, CM, ctex, rng, part, plane, b
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import './themeFootprints.js';
 import { signFont } from '../engine/signFonts.js';
+import { installJpFlora } from './assetsJpFlora.js'; // V8 (J-B): bambu/flores animados e alias das árvores antigas
+import { buildPagoda } from './assetsPagoda.js'; // V8 (J-A)
+import { buildCastle, buildHill, mossRocks } from './assetsJpTerrain.js'; // V8 (J-A)
+import './assetsSnow.js'; import './assetsGodRays.js'; import './assetsJpGarden.js'; // V8 (J-A): neve/gelo, raios de luz, carpas e shoji âmbar (registram sozinhos)
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
 const JP_FONT = '"Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP", "Hiragino Sans", sans-serif';
-const VERM = '#c8321f', DARKW = '#3a2416', STONE = '#9a968c';
+const VERM = '#c93b2b', DARKW = '#3a2416', STONE = '#9a968c';
 /** Colisor invisível (marcador COL_) — para objetos vazados (torii, ponte) com collider 'markers'. */
 const colInv = () => mat('colinv', () => new THREE.MeshBasicMaterial({ visible: false }));
 function col(parent, w, h, d, x, y, z, ry = 0) { const m = new THREE.Mesh(box(w, h, d), colInv()); m.name = 'COL_solido'; m.visible = false; m.position.set(x, y + h / 2, z); m.rotation.y = ry; parent.add(m); return m; }
@@ -38,9 +42,13 @@ def('torii', {
     return g;
   },
 });
+// V8 (J-A): pagode de verdade (assetsPagoda.js: 3 a 5 andares, telhado kawara curvo, mísulas, sōrin). O antigo (caixas e cone de 4 lados)
+// fica só para o A/B (globalThis.__legacyJpFeudal); o id pack:pagoda é o mesmo, então os mapas salvos ganham o visual novo.
 def('pagoda', {
-  label: 'Pagode (5 andares)', category: 'Japão', icon: '🏯', collider: 'box', surface: 'wood',
-  build: () => {
+  label: 'Pagode (3 a 5 andares)', category: 'Japão', icon: '🏯', collider: 'box', surface: 'wood', defaults: { floors: 5 },
+  build: p => (globalThis.__legacyJpFeudal ? legacyPagoda() : buildPagoda(p)),
+});
+const legacyPagoda = () => {
     const g = grp();
     const roofG = geo('pagroof', () => { const c = new THREE.ConeGeometry(1, 0.42, 4, 1, true); c.rotateY(PI / 4); const pos = c.attributes.position; for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); if (y < 0) { const x = pos.getX(i), z = pos.getZ(i); pos.setY(i, y + 0.08 * (Math.abs(x) + Math.abs(z))); } } c.computeVertexNormals(); return c; });
     const roofM = std('#2c2f33', 0.7, 0.2, { side: THREE.DoubleSide });
@@ -54,8 +62,7 @@ def('pagoda', {
     CM(g, 'pagspire', (add, k) => { k.cyl(0.06, 0.08, 2.4, '#b08d3a', 0, 0, 0, 8); for (let i = 0; i < 9; i++) k.torus(0.13, 0.025, '#b08d3a', 0, 0.4 + i * 0.17, 0); k.sph(0.12, '#b08d3a', 0, 2.45, 0); }, 0.35, 0.9).position.y = y;
     CM(g, 'pagbase', (add, k) => { k.box(4.4, 0.45, 4.4, STONE, 0, -0.45, 0); for (const s of [-1, 1]) k.box(1.4, 0.15, 0.6, STONE, 0, -0.15, s * 2.5); }, 0.9).position.y = 0.45;
     return g;
-  },
-});
+};
 def('stone-lantern', {
   label: 'Lanterna de pedra (tōrō)', category: 'Japão', icon: '🏮', collider: 'box', surface: 'stone',
   build: () => {
@@ -91,7 +98,9 @@ def('zen-garden', {
     const g = grp(); const w = +p.w || 6, d = +p.d || 4;
     M(g, plane(w, d), mat('zengm', () => new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1 })), 0, 0.03, 0, -PI / 2).receiveShadow = true;
     CM(g, `zenedge${w}|${d}`, (add, k) => { k.box(w + 0.2, 0.08, 0.1, '#5a5650', 0, 0, -d / 2 - 0.05); k.box(w + 0.2, 0.08, 0.1, '#5a5650', 0, 0, d / 2 + 0.05); k.box(0.1, 0.08, d, '#5a5650', -w / 2 - 0.05, 0, 0); k.box(0.1, 0.08, d, '#5a5650', w / 2 + 0.05, 0, 0); }, 0.9);
-    CM(g, `zenrocks${w}|${d}`, (add, k) => { k.sph(0.5, '#6e6a62', -w * 0.2, 0.15, -d * 0.1, 1.3, 0.8, 1); k.sph(0.3, '#7a766e', -w * 0.2 + 0.6, 0.1, -d * 0.1 + 0.3, 1, 0.7, 1.2); k.sph(0.4, '#66625a', w * 0.21, 0.12, d * 0.17, 1.1, 0.9, 0.9); k.sph(0.28, '#3f5a2c', -w * 0.2 - 0.3, 0.32, -d * 0.1 - 0.15, 1.2, 0.3, 1); k.sph(0.22, '#3f5a2c', w * 0.21 + 0.2, 0.36, d * 0.17, 1.2, 0.3, 1); }, 0.9);
+    // V8 (J-A): pedras musgosas facetadas no lugar das esferas (o antigo fica só para o A/B)
+    if (!globalThis.__legacyJpFeudal) g.add(mossRocks([[-w * 0.2, -d * 0.1, 0.6], [-w * 0.2 + 0.65, -d * 0.1 + 0.3, 0.33], [w * 0.21, d * 0.17, 0.5], [w * 0.05, -d * 0.3, 0.24]], 3));
+    else CM(g, `zenrocks${w}|${d}`, (add, k) => { k.sph(0.5, '#6e6a62', -w * 0.2, 0.15, -d * 0.1, 1.3, 0.8, 1); k.sph(0.3, '#7a766e', -w * 0.2 + 0.6, 0.1, -d * 0.1 + 0.3, 1, 0.7, 1.2); k.sph(0.4, '#66625a', w * 0.21, 0.12, d * 0.17, 1.1, 0.9, 0.9); k.sph(0.28, '#3f5a2c', -w * 0.2 - 0.3, 0.32, -d * 0.1 - 0.15, 1.2, 0.3, 1); k.sph(0.22, '#3f5a2c', w * 0.21 + 0.2, 0.36, d * 0.17, 1.2, 0.3, 1); }, 0.9);
     return g;
   },
 });
@@ -566,11 +575,17 @@ def('sugi', {
     return g;
   },
 });
+// V8 (J-B): bambu/flores balançam ao vento e as árvores japonesas antigas viram a árvore orgânica (mesmos ids; defs antigas ficam de reserva)
+installJpFlora(DEFS, FLOWER_KINDS);
 
 // V7 (bloco 2): colina de fundo (relevo) e escadaria de torii que sobe o morro. Sem colisor (decoração).
+// V8 (J-A, A3b): a meia-esfera verde some — o mapa feudal usa relevo real do terreno; pack:hill-jp (mapas salvos) vira um montinho orgânico
+// suave (assetsJpTerrain.js). O antigo fica só para o A/B (globalThis.__legacyJpFeudal).
 def('hill-jp', {
   label: 'Colina (relevo de fundo)', category: 'Japão', icon: '⛰️', collider: 'none', defaults: { r: 8, h: 4, seed: 1 },
-  build: p => {
+  build: p => (globalThis.__legacyJpFeudal ? legacyHill(p) : buildHill(p)),
+});
+const legacyHill = p => {
     const g = grp(); const R0 = Math.min(14, Math.max(5, +p.r || 8)), H = Math.min(9, Math.max(2, +p.h || 4)); const s = (p.seed | 0) % 4;
     CM(g, 'hillj' + s + '|' + R0 + '|' + H, (add, k) => {
       const r = rng(900 + s);
@@ -578,8 +593,7 @@ def('hill-jp', {
       for (let i = 0; i < 9; i++) { const a = r() * PI * 2, d = R0 * (0.35 + r() * 0.4); k.sph(R0 * (0.25 + r() * 0.15), i % 2 ? '#6e8c44' : '#4f6e33', Math.cos(a) * d, H * (0.3 + r() * 0.3), Math.sin(a) * d, 1, 0.5, 1, 8, 5); }
     }, 0.95);
     return g;
-  },
-});
+};
 def('torii-stair', {
   label: 'Escadaria de torii (morro)', category: 'Japão', icon: '⛩️', collider: 'none', defaults: { n: 4 },
   build: p => {
@@ -645,9 +659,13 @@ def('cat-jp', {
 
 // V7 (fechamento): castelo/forte de muralha de pedra com torre de 3 telhados e acampamento de bandidos
 // (tendas e fogueira). Sem colisor (decoração); fosso e água ficam por conta do mapa.
+// V8 (J-A, A3b): castelo sobre base de pedra inclinada (ishigaki) com telhados curvos (assetsJpTerrain.js); o antigo (morro lathe e caixas) fica
+// só para o A/B (globalThis.__legacyJpFeudal). O fosso é posto pelo gerador do mapa (themeFeudal.js).
 def('castle-jp', {
   label: 'Castelo/forte (muralha e torre)', category: 'Japão', icon: '🏯', collider: 'none', defaults: { w: 10 },
-  build: p => {
+  build: p => (globalThis.__legacyJpFeudal ? legacyCastle(p) : buildCastle(p)),
+});
+const legacyCastle = p => {
     const g = grp(); const w = Math.min(16, Math.max(6, +p.w || 10));
     // V7 (V2): o castelo fica no topo de um morro (perfil de revolução, base larga, topo plano H); a muralha e as torres
     // assentam em Y (topo do morro). O fosso (água em anel) é posto pelo gerador do mapa (themeFeudal.js).
@@ -668,8 +686,7 @@ def('castle-jp', {
       k.box(0.5, 0.5, 0.5, '#2c2f33', 0, Y + 2.6 + 2 * 1.2 + 0.22, 0); // remate no topo
     }, 0.9);
     return g;
-  },
-});
+};
 def('bandit-camp', {
   label: 'Acampamento de bandidos (ronins)', category: 'Japão', icon: '🔥', collider: 'none', defaults: { seed: 1 },
   build: p => {

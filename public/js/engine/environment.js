@@ -181,7 +181,7 @@ export class Environment {
     const center = this._stableShadowCenter(dir);
     this.sun.position.copy(center).addScaledVector(dir, 100);
     this.sun.target.position.copy(center);
-    const k = lerp(1900, 5800, smoothstep(0.0, 0.5, elev));
+    const k = Number(env.sunKelvin) > 0 ? Number(env.sunKelvin) : lerp(1900, 5800, smoothstep(0.0, 0.5, elev));   // V8 (D3a): env.sunKelvin opcional (Golden Hour = 3200 K)
     this.sun.color.setRGB(...kelvinToRGB(k));
     this.sun.intensity = (env.sunIntensity ?? 2.2) * day * 0.65 * (p.sun ?? 1);
     this.sun.visible = this.sun.intensity > 0.01;

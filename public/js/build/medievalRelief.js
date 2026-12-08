@@ -9,19 +9,20 @@
 import { reliefTiles } from './relief.js';
 
 const r3 = v => Math.round(v * 1000) / 1000;
+const ABS_PRIMS = new Set(['pack:city-quay', 'pack:city-pier', 'pack:city-boat', 'pack:city-bridge']);
 
 /**
  * Ajusta `ents` ao relevo `rel` (makeRelief). `castleHalf` = meia-largura do castelo (m); `terr` = entidade do terreno.
  * Acrescenta os platôs (castelo e prédios) ao `rel`. → { maxHeight, tiles } para o terreno.
  */
-export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
+export function fitMedievalRelief({ ents, rel, terr, castleHalf, castleY: castleYOpt = null, castleFall = 14 }) {
   // ---- castelo: platô de 2,5 m acima da média do terreno (um morro baixo com a fortaleza em cima)
   // (a média de um anel em volta, a ~12 m além da muralha interna, é o "chão" do entorno; o castelo fica 3 m acima)
   const cb = { x0: -castleHalf - 4, x1: castleHalf + 4, z0: -castleHalf - 4, z1: castleHalf + 4 };
   let ringSum = 0;
   for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, r = castleHalf + 12; ringSum += rel.at(Math.cos(a) * r, Math.sin(a) * r); }
-  const castleY = r3(ringSum / 24 + 3);
-  rel.addPad(cb, castleY, 14, true);
+  const castleY = castleYOpt !== null ? r3(castleYOpt) : r3(ringSum / 24 + 3); // V8 (D3b): colina da cidadela (+18..+30 m) passa a altura
+  rel.addPad(cb, castleY, castleFall, true); // V8 (D3b): `castleFall` menor (6 m) na cidade monumental: a colina de níveis já desce pelo macro
 
   // ---- prédios: grupos com paredes (casas, lojas, taverna, igreja…). Muralha e castelo ficam de fora.
   // V7-Y (2): o platô de cada prédio é uma caixa ORIENTADA pelo ângulo da parede mais longa (casa girada 45°
@@ -124,8 +125,10 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf }) {
     if (e.kind === 'terrain' || e.kind === 'water' || !Array.isArray(e.position) || (e.a && e.b)) continue;
     const [x, y, z] = e.position;
     let base;
-    if (e.primitive === 'pack:battlement') base = baseOfWall(x, z);
+    if (e.primitive === 'pack:battlement' || e.primitive === 'pack:city-talus') base = baseOfWall(x, z); // V8 (D3b): o talude acompanha a base do lanço
     else if (e.primitive === 'pack:castle-tower') { const h = rel.probe({ x0: x - 2.6, x1: x + 2.6, z0: z - 2.6, z1: z + 2.6 }); base = h.lo; }
+    else if (e.primitive === 'pack:city-tower' && !e.params?.stage) { const r = (+e.params?.r || 3.4) + 0.6, h = rel.probe({ x0: x - r, x1: x + r, z0: z - r, z1: z + r }); base = h.lo; } // V8 (D3b): torre de 16 m maciça: base no ponto mais baixo da pegada
+    else if (ABS_PRIMS.has(e.primitive)) base = 0; // V8 (D3b): cais, píer, barco e ponte do porto: altura absoluta (a água fica em 0,15 m; o leito está abaixo)
     else base = null;
     // V8-W2 C2: peças de dentro de um prédio (piso, escada, móveis, telhado) usam o platô do prédio, como as paredes;
     // senão o piso do andar térreo ficava no terreno e a escada (com extra.stairs) saía do degrau real

@@ -8,6 +8,8 @@
 import '../places/gen.js';
 import { registerPlaces } from '../places/assets.js';
 import { CLUB_DEFS } from '../places/assetsClub.js';
+import { ONSEN_DEFS } from '../places/assetsOnsen.js'; // V8 (J-B): peças do mapa de onsen (pavilhão, terraço, rochas, bicas...)
+import '../places/onsenMap.js'; // V8 (J-B): mapa 'onsen' novo (substitui o gerador do tipo; o estabelecimento continua em places/gen.js)
 import { SHOP_DEFS } from '../places/assetsShops.js'; // V7 (W1): açougue, frios, hortifrúti, freezer de sorvete, toldos
 import { DINING_DEFS } from '../places/assetsDining.js'; // V7 (W1b): painel de boiserie, quadro, mesa posta (vela e taças)
 import { MALL_DEFS } from '../places/assetsMall.js'; // V7 (W2a): poltronas de cinema, tela, academia, cardápio
@@ -30,7 +32,7 @@ export const isShowProp = e => e?.kind === 'prop' && SHOW_PRIMS.has(e.primitive)
 export function install(app) {
   const st = app.store;
   // depois do pacote de assets do núcleo: a gôndola e o expositor refrigerado ganham os produtos com rótulo
-  registerPlaces({ ...CLUB_DEFS, ...SHOP_DEFS, ...DINING_DEFS, ...MALL_DEFS, ...FOOD_DEFS, ...SUPER_DEFS, ...NIGHTCLUB_DEFS, ...SCHOOL_DEFS, ...HOSP_DEFS });
+  registerPlaces({ ...CLUB_DEFS, ...ONSEN_DEFS, ...SHOP_DEFS, ...DINING_DEFS, ...MALL_DEFS, ...FOOD_DEFS, ...SUPER_DEFS, ...NIGHTCLUB_DEFS, ...SCHOOL_DEFS, ...HOSP_DEFS });
   extendLoot(LOOT_TABLES);
   registerProductPrices(setPriceRef);
 

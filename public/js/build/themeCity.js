@@ -378,7 +378,7 @@ function tokyoPark(b, ctx) {
   buildPark(I, ents, ops, R, F, { night, lights: o.lights, season: o.season, lake: R.chance(0.6) });
   for (let i = i0; i < ents.length; i++) {
     const e = ents[i];
-    if (e.primitive === 'tree' && R.chance(0.65)) ents[i] = createEntity('prop', { name: 'Cerejeira', primitive: 'pack:sakura', params: { seed: R.int(1, 99) }, position: e.position, rotation: e.rotation, scale: [1, 1, 1], collider: 'markers', noCompanions: true });
+    if (e.primitive === 'tree' && R.chance(0.65)) ents[i] = createEntity('prop', { name: 'Cerejeira', primitive: 'tree', params: (sd => ({ species: 'sakura', season: 'spring', height: 4.4 + (sd % 5) * 0.5, seed: sd * 131, wind: 0.6 }))(R.int(1, 99)), position: e.position, rotation: e.rotation, scale: [1, 1, 1], collider: 'markers', noCompanions: true });
   }
   // santuário: torii na borda sul (no caminho), lanternas, ofertório
   const tz = I.z1 - 1.4;

@@ -8,7 +8,7 @@ export default async ({ page, base, outDir, msgs }) => {
   await mainEval(page, P_HELPERS);
   const types = [
     { type: 'bakery', roles: ['baker'], prim: 'pack:brick-oven' },
-    { type: 'pizzeria', roles: ['cook', 'cashier'], prim: 'pack:brick-oven' },
+    { type: 'pizzeria', roles: ['cook', 'cashier'], prim: 'pack:uc-wood-oven' }, // V8 (U-C, 14): forno a lenha no lugar do forno de tijolos
     { type: 'fastfood', roles: ['cook', 'cashier'], prim: 'pack:grill-plate' },
   ];
   const out = {};

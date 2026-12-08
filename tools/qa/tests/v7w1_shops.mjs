@@ -30,7 +30,7 @@ export default async ({ page, base, msgs }) => {
     const waiterDressed = npcs.filter(e => e.npc.role === 'waiter' && e.media?.recipe && (e.media.recipe.clothes?.outer?.id === 'blazer' || e.media.recipe.clothes?.armor?.id === 'waistcoat')).length;
     const sit = npcs.filter(e => e.pose === 'sit').length;
     const suits = waiterDressed;
-    return { n: ents.length, count: { meat: count('meat-cuts'), rail: count('carcass-rail'), grinder: count('butcher-grinder'), deli: count('deli-case'), awn: count('awning-stripes'), freezers: count('gelato-freezer'), pastry: count('pastry-case'), crates: count('produce-crate'), cone: count('giant-cone-sign') }, shelfGroups, signs, roles, dressed, sit, suits, baristaDressed, waiterDressed, facadeSign: ents.filter(e => prim(e) === 'store-sign').map(e => [e.params?.bg, e.params?.color]).slice(0, 2) };`, 240000)).r;
+    return { n: ents.length, count: { meat: count('meat-cuts'), rail: count('carcass-rail'), grinder: count('butcher-grinder'), deli: count('deli-case'), awn: count('awning-stripes') + count('uc-wavy-awning'), freezers: count('gelato-freezer'), pastry: count('pastry-case'), crates: count('produce-crate'), cone: count('giant-cone-sign') }, shelfGroups, signs, roles, dressed, sit, suits, baristaDressed, waiterDressed, facadeSign: ents.filter(e => prim(e) === 'store-sign').map(e => [e.params?.bg, e.params?.color]).slice(0, 2) };`, 240000)).r;
   const out = {};
   out.market = await gen('market-big', 'medium');
   out.corner = await gen('market-small', 'medium');

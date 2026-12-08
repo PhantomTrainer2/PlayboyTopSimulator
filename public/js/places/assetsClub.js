@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { PI, geo, mat, std, glow, vcol, glass, box, cyl, sph, plane, M, grp, CM, colored, ctex, rng, part, liveEntity } from '../build/kit3d.js';
 import { signFont } from '../engine/signFonts.js';
 import { SHOW, mats, ledUV } from './show.js';
-import { ONSEN_WATER_Y } from './onsenData.js';
+import { buildOnsenPool } from './assetsOnsen.js'; // V8 (J-B): piscina de onsen renovada (rochas facetadas, vapor denso, bica)
 
 export const CLUB_DEFS = {};
 const def = (id, d) => { CLUB_DEFS[id] = d; };
@@ -148,77 +148,12 @@ def('velvet-rope', {
 });
 
 // ------------------------------------------------------------------ fonte termal (onsen)
-const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
-/** Vapor da água quente: sprites grandes e ralos subindo devagar (GPU; 1 desenho por piscina). */
-const onsenSteamMat = () => mat('pp-onsensteam', () => new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 } },
-  vertexShader: `attribute vec2 corner; attribute float seed; uniform float uTime; varying vec2 vUv; varying float vA;
-    void main(){
-      float life = fract(uTime * 0.09 + seed);
-      vec3 c = position;
-      c.y += life * 1.7;
-      c.x += sin(uTime * 0.4 + seed * 12.0) * 0.25 * life;
-      c.z += cos(uTime * 0.33 + seed * 7.0) * 0.25 * life;
-      float size = 0.22 + life * 0.75;
-      vec4 mv = modelViewMatrix * vec4(c, 1.0);
-      mv.xy += corner * size;
-      vA = smoothstep(0.0, 0.25, life) * (1.0 - life) * 0.16;
-      vUv = corner;
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `varying vec2 vUv; varying float vA;
-    void main(){ float d = length(vUv); float a = smoothstep(1.0, 0.0, d) * vA; if (a < 0.003) discard; gl_FragColor = vec4(0.96, 0.96, 0.95, a); }`,
-  transparent: true, depthWrite: false,
-}));
-function onsenSteamGeo(n, ax, az) {
-  return geo(`pp-onsensteamg${n}|${ax.toFixed(2)}|${az.toFixed(2)}`, () => {
-    const R = rng(n * 13 + 7);
-    const pos = [], corner = [], seed = [], idx = [];
-    for (let i = 0; i < n; i++) {
-      const a = R() * PI * 2, d = Math.sqrt(R());
-      for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(Math.cos(a) * d * ax, 0, Math.sin(a) * d * az); corner.push(cx, cy); seed.push(i / n + R() * 0.05); }
-      const b = i * 4; idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('corner', new THREE.Float32BufferAttribute(corner, 2));
-    g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-    g.setIndex(idx);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), Math.max(ax, az) + 1.5);
-    return g;
-  });
-}
-/** Piscina de pedras com água quente e vapor. params: w, d (m). Assentos: ver places/onsen.js (seatsOf). */
+// V8 (J-B): a piscina (rochas vulcânicas facetadas e molhadas, água com ondinhas, vapor denso, bica de bambu com água caindo) é
+// montada em places/assetsOnsen.js; aqui só o registro (mesmo id, mesmas medidas e assentos). params: w, d (m), variant: 'jade' (padrão) | 'milky' | 'emerald'.
+/** Piscina de pedras com água quente e vapor. Assentos: ver places/onsen.js (seatsOf). */
 def('onsen-pool', {
-  label: 'Fonte termal (onsen)', category: 'Japão', icon: '♨️', collider: 'box', surface: 'stone', defaults: { w: 4.4, d: 3.4 },
-  build: (p, ctx) => {
-    const g = grp(); const w = Math.max(2, +p.w || 4.4), d = Math.max(2, +p.d || 3.4);
-    const rx = w / 2, rz = d / 2;
-    CM(g, `pp-onsenrocks${w}x${d}`, (a, k) => {
-      const r = rng(11 + Math.round(w * 10 + d));
-      const n = Math.round((PI * (rx + rz)) / 0.42);
-      for (let i = 0; i < n; i++) {
-        const t = (i / n) * PI * 2, s = 0.24 + r() * 0.16, ex = Math.cos(t) * (rx - 0.18), ez = Math.sin(t) * (rz - 0.18);
-        const col = ['#6d6862', '#7d776e', '#5a5650', '#8a8378', '#646058'][Math.floor(r() * 5)];
-        k.sph(s, col, ex, 0.28 + r() * 0.12, ez, 1.3, 0.95 + r() * 0.3, 1.1, 10, 7);
-        if (r() < 0.45) k.sph(s * 0.6, col, ex * 1.05, 0.62 + r() * 0.08, ez * 1.05, 1.2, 0.7, 1, 8, 6);
-      }
-      // fundo e banco submerso (onde se senta)
-      a(new THREE.CylinderGeometry(1, 1, 0.06, 28), '#3f4a48', 0, 0.03, 0, 0, 0, 0, rx - 0.2, 1, rz - 0.2);
-      a(new THREE.CylinderGeometry(1, 1, 0.14, 28, 1, true), '#4a5552', 0, 0.12, 0, 0, 0, 0, rx - 0.45, 1, rz - 0.45);
-      // bica de bambu despejando água
-      k.rod([rx - 0.1, 0.95, 0], [rx - 0.55, 0.85, 0], 0.035, '#a9b56a');
-    }, 0.85, 0);
-    const rip = ctex('pp-onsenrip2', 256, 256, (c, W, H) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H); const r = rng(5); c.strokeStyle = 'rgba(120,170,165,.28)'; for (let i = 0; i < 26; i++) { c.lineWidth = 1 + r() * 2; c.beginPath(); c.ellipse(r() * W, r() * H, 10 + r() * 40, 4 + r() * 14, r() * PI, 0, PI * 2); c.stroke(); } }, { repeat: [2, 2] });
-    const wm = mat('pp-onsenwater', () => new THREE.MeshStandardMaterial({ color: '#86cfc4', map: rip, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.74, depthWrite: false, emissive: new THREE.Color('#0d3a36'), emissiveIntensity: 0.6 }));
-    const water = M(g, geo('pp-onsensurf', () => new THREE.CircleGeometry(1, 36).rotateX(-PI / 2)), wm, 0, ONSEN_WATER_Y, 0, 0, 0, 0, rx - 0.22, 1, rz - 0.22);
-    water.castShadow = false; water.renderOrder = 2;
-    const st = new THREE.Mesh(onsenSteamGeo(Math.round(clampN(w * d * 2.2, 12, 60)), rx - 0.4, rz - 0.4), onsenSteamMat());
-    st.position.y = ONSEN_WATER_Y; st.frustumCulled = false; st.castShadow = false; st.receiveShadow = false; st.renderOrder = 3;
-    st.userData.noAO = true; st.userData.noDepth = true; st.userData.part = true; g.add(st);
-    g.userData.animated = true;
-    return { object: g, tick: (dt, t) => { st.material.uniforms.uTime.value = t; rip.offset.x = (t * 0.01) % 1; rip.offset.y = (t * 0.007) % 1; } };
-  },
+  label: 'Fonte termal (onsen)', category: 'Japão', icon: '♨️', collider: 'box', surface: 'stone', defaults: { w: 4.4, d: 3.4, variant: 'jade' },
+  build: p => buildOnsenPool(p),
 });
 def('bamboo-fence', {
   label: 'Cerca de bambu', category: 'Japão', icon: '🎋', collider: 'box', defaults: { l: 4, h: 2 },

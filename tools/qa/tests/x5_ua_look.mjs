@@ -19,6 +19,7 @@ export default async ({ page, base, outDir }) => {
     const planter = first(e => e.primitive === 'pack:planter-rim');
     const hyd = first(e => e.primitive === 'pack:fire-hydrant'), bus = first(e => e.primitive === 'pack:bus-stop'), bin = first(e => e.primitive === 'pack:trash-can' && e.position[1] < 0.5 && e.interact);
     return { corner: corner && { p: corner.position, sign: corner.params.sign, sig: corner.params.sig }, lot: lot && { p: lot.position, w: lot.params.w, d: lot.params.d, cars: lotCars.length }, planter: planter && planter.position, hyd: hyd?.position, bus: bus?.position, bin: bin?.position };`);
+  if (E.LOT) poi.lot = { p: E.LOT.split(',').map(Number), w: 14, d: 11.5, cars: 0 }; // ORIG=1 não tem 'Estacionamento': LOT=x,y,z reaproveita o ponto do pátio da rodada nova
   out.poi = poi;
   const b = r.box, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
   const V = {};

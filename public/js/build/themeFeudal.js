@@ -35,11 +35,14 @@ const JP_TREE = {
   ginkgo: { species: 'birch', life: 'green', leafColor: '#e9b92a', h: [6, 8.5], name: 'Ginkgo' },
   sugi: { species: 'pine', leafColor: '#2f5a36', h: [9, 13], name: 'Cedro japonês (sugi)' },
 };
-function jpTree(ents, R, x, z, id) {
+// V8 (J-A): a estação do mapa (primavera padrão, outono, inverno) manda na folhagem; sem estação (A/B legado) vale a de cada espécie.
+// Não muda nenhuma chamada de R: a mesma semente dá o mesmo mapa nas 4 variantes (só a estação e as espécies trocadas mudam o visual).
+function jpTree(ents, R, x, z, id, season = null) {
   const d = JP_TREE[id];
+  const ss = !season ? (d.season || 'summer') : season === 'winter' ? 'winter' : season === 'autumn' ? (d.species === 'sakura' || d.species === 'momiji' ? 'autumn' : d.season || 'summer') : (d.species === 'momiji' ? 'spring' : d.season || 'summer');
   ents.push(createEntity('prop', {
     name: d.name, primitive: 'tree',
-    params: { species: d.species, season: d.season || 'summer', ...(d.life ? { life: d.life } : {}), ...(d.leafColor ? { leafColor: d.leafColor } : {}), height: r3(R.range(d.h[0], d.h[1])), seed: R.int(1, 99999), wind: 0.6 },
+    params: { species: d.species, season: ss, ...(d.life ? { life: d.life } : {}), ...(d.leafColor ? { leafColor: d.leafColor } : {}), height: r3(R.range(d.h[0], d.h[1])), seed: R.int(1, 99999), wind: 0.6 },
     position: [r3(x), 0, r3(z)], rotation: [0, r3(R.range(0, 6.28)), 0], collider: 'markers', surface: 'grass', noCompanions: true,
   }));
 }
@@ -168,15 +171,55 @@ function freeSpot(R, room, list) {
   return null;
 }
 
+// ------------------------------------------------------------------ V8 (J-A): morros orgânicos e ambientes das variantes
+/**
+ * Morro de relevo REAL (ops de elevar do terreno, engine/terrain.js): um lobo grande de sino (cosseno) + dois menores deslocados + suavização,
+ * no lugar da meia-esfera verde (pack:hill-jp). Pico = min(h/2, 0,3·r) → declive máximo ~25°. Cada amostra de 'raise' soma 0,012 da faixa de
+ * altura (1,25 × maxHeight = 6,25 m → 7,5 cm no centro); pontos repetidos = mais amostras. Só dados (sem THREE).
+ */
+function raiseHill(ops, x, z, rr, hh, RJ) {
+  const H = Math.min(hh * 0.5, rr * 0.3), lumps = [{ dx: 0, dz: 0, r: rr * 0.95, h: H * 0.7 }];
+  for (let k = 0; k < 2; k++) { const a = RJ.range(0, 6.28), d = rr * RJ.range(0.25, 0.4); lumps.push({ dx: Math.cos(a) * d, dz: Math.sin(a) * d, r: rr * RJ.range(0.55, 0.7), h: H * RJ.range(0.3, 0.45) }); }
+  for (const l of lumps) {
+    const n = Math.max(2, Math.ceil(l.h / 0.075 / 2) + 1), p = [r3(x + l.dx), r3(z + l.dz)];
+    ops.push({ op: 'stroke', layer: 'grass', mode: 'raise', points: Array.from({ length: n }, () => p), radius: r3(l.r), strength: 1 });
+  }
+  ops.push({ op: 'stroke', layer: 'grass', mode: 'smooth', points: [[r3(x), r3(z)], [r3(x), r3(z)], [r3(x), r3(z)]], radius: r3(rr), strength: 0.5 });
+  return H;
+}
+/** Ambiente da cena por variante (V8 J-A). Primavera/outono = fim de tarde dourado; manhã = neblina fria #cfd8e3; inverno = céu #7c8ea6. */
+function feudalEnv(o, legacy) {
+  if (legacy) {
+    return o.morning
+      ? { sky: true, skyPreset: 'afternoon', timeOfDay: 7.2, ambient: 0.8, fog: { enabled: true, color: '#dfe3e0', density: 0.022, height: 4, falloff: 0.35, noise: 0.7 } }
+      : o.winter
+        ? { sky: true, skyPreset: 'afternoon', timeOfDay: 15.5, ambient: 0.9, fog: { enabled: true, color: '#d9e2ea', density: 0.01, height: 4, falloff: 0.35, noise: 0.5 } }
+        : { sky: true, skyPreset: 'afternoon', timeOfDay: 17.4, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.006, height: 3, falloff: 0.4, noise: 0.5 } };
+  }
+  // manhã com neblina: sol baixo e difuso (nuvens, 4300 K), neblina branco-azulada, anel de montanhas em silhueta (planos nítido → esmaecido → montanha)
+  if (o.morning) return { vista: 'mountains', sky: true, skyPreset: 'afternoon', timeOfDay: 7.3, sunElevationMax: 30, sunKelvin: 4300, sunIntensity: 1.5, skyColor: '#cfd8e3', cloudCover: 0.6, ambient: 0.85, fog: { enabled: true, color: '#cfd8e3', density: 0.03, height: 5, falloff: 0.3, noise: 0.6 } };
+  // inverno: céu frio #7c8ea6, fim de tarde azulado (as luzes âmbar 2200 K das janelas e lanternas ganham contraste)
+  if (o.winter) return { vista: 'mountains', sky: true, skyPreset: 'afternoon', timeOfDay: 16.7, sunElevationMax: 30, sunKelvin: 6200, sunIntensity: 1.5, skyColor: '#7c8ea6', cloudCover: 0.85, ambient: 0.9, fog: { enabled: true, color: '#a9b7c8', density: 0.012, height: 4, falloff: 0.35, noise: 0.5 } };
+  // primavera e outono: luz dourada de fim de tarde (sol baixo e quente, 3100 K)
+  return { vista: 'mountains', sky: true, skyPreset: 'afternoon', timeOfDay: 16.4, sunElevationMax: 40, sunKelvin: 3100, sunIntensity: 2.6, ambient: 0.95, fog: { enabled: true, color: o.season === 'autumn' ? '#f0cfa6' : '#f0d6c0', density: 0.005, height: 3, falloff: 0.4, noise: 0.5 } };
+}
+
 // ------------------------------------------------------------------ VILA FEUDAL
 function genFeudalV6(o, R) {
   const si = { small: 0, medium: 1, large: 2 }[o.size] ?? 1;
+  // V8 (J-A): globalThis.__legacyJpFeudal liga o visual antigo (meias-esferas, fosso em 4 faixas, sem neve/raios) só para o A/B de desempenho.
+  // Tudo que é novo usa o stream próprio RJ (como RF abaixo) e todas as chamadas de R continuam: mesma semente, mesmo layout nas duas versões.
+  const legacy = !!globalThis.__legacyJpFeudal;
+  const season = legacy ? o.season : (o.winter ? 'winter' : (o.season || 'spring'));
+  const RJ = makeRng(`${o.seed}-ja`);
   const size = bySize(o, [88, 112, 140]), half = size / 2;
   const ops = [{ op: 'fill', layer: 'grass' }];
   const ents = [terrainEntity(size + 16, ops, { density: 5, height: 0.32 })];
+  if (!legacy) ents[0].maxHeight = 5; // V8 (J-A): faixa de altura do terreno para os morros orgânicos (padrão 3 m → ±4 cm por amostra; 5 m dá morros de até ~4 m)
   const B = new Builder({ groupId: null, theme: 'feudal' });
   B.ents = ents;
   const F = new Folk({ ...o, theme: 'feudal', names: FEUDAL_NAMES, maxNpcs: o.maxNpcs ?? [45, 90, 150][si] }, R, ents);
+  let castle = null; // V8 (J-A): posição do castelo (neve, etc.)
   const used = []; // caixas ocupadas (construções, áreas especiais)
   const free = b => !used.some(u => overlap(b, u));
   const take = b => { if (!free(b)) return false; used.push(b); return true; };
@@ -218,7 +261,7 @@ function genFeudalV6(o, R) {
   {
     const CR = 12.4; // raio de fora do fosso (morro 10,2 + fosso 2)
     const sp = pickSpot((x, z) => ({ x0: x - CR, x1: x + CR, z0: z - CR, z1: z + CR }), 9, [0.6, 1.15], 8);
-    if (sp) {
+    if (sp && legacy) {
       const { x, z } = sp, rot = R.range(0, 6.28), c = 11.4;
       item(ents, 'castle-jp', x, 0, z, rot, { collider: 'none', params: { w: 10 } });
       // fosso: quatro faixas de água (y 0,05, como o lago de carpas) e o gramado cortado por baixo delas
@@ -228,6 +271,21 @@ function genFeudalV6(o, R) {
         ents.push(createEntity('water', { name: 'Fosso do castelo', position: [r3(mx), 0.05, r3(mz)], size: [sx, sz], shallowColor: '#3f8f7a', deepColor: '#0d2f2a', waveHeight: 0.02, waveSpeed: 0.35 }));
         ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: pts, radius: 1.3, strength: 1 });
       }
+    } else if (sp) {
+      // V8 (J-A, A3b): castelo sobre base de pedra inclinada (ishigaki) com escadaria até o portão; fosso ESCAVADO e orgânico (água 'path' com
+      // leito de verdade, em anel irregular aberto na frente do portão = passagem de terra) com margem de pedra, e pátio de cascalho em volta
+      const { x, z } = sp, rot = R.range(0, 6.28), w = 9, hw = 1.5;
+      castle = { x, z, rot };
+      item(ents, 'castle-jp', x, 0, z, rot, { collider: 'none', params: { w, seed: RJ.int(1, 9), ...(o.winter ? { snow: true } : {}) } });
+      const a0 = Math.PI / 2 - rot, gap = 0.3, N = 30, ph1 = RJ.range(0, 6.28), ph2 = RJ.range(0, 6.28); // a frente (+z local) aponta para (sin rot, cos rot)
+      const pts = [];
+      for (let k = 0; k <= N; k++) { const a = a0 + gap + (k / N) * (2 * Math.PI - 2 * gap), rr = 10.1 + 0.45 * Math.sin(3 * a + ph1) + 0.3 * Math.sin(5 * a + ph2); pts.push([r3(x + Math.cos(a) * rr), r3(z + Math.sin(a) * rr)]); }
+      ents.push(createEntity('water', { name: 'Fosso do castelo', position: [0, 0.05, 0], size: [0, 0], path: pts, width: hw * 2, depth: 1.5, flowSpeed: 0, waterKind: 'lake', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
+      ents.push(createEntity('prop', { name: 'Margem de pedra do fosso', primitive: 'pack:moat-bank', params: { kind: 'path', pts, hw, wy: 0.05, h: 0.42, seed: RJ.int(1, 99), ...(o.winter ? { snow: true } : {}) }, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+      ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: pts, radius: hw + 1.0, strength: 1 });
+      ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: pts, radius: hw + 1.5, strength: 0.7 });
+      ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: circlePts(x, z, 6.2, 14), radius: 2.6, strength: 1 }); // pátio de cascalho em volta da base
+      ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: circlePts(x, z, 6.2, 14), radius: 2.8, strength: 1 });
     }
   }
 
@@ -278,7 +336,11 @@ function genFeudalV6(o, R) {
   for (let k = 0; k < 2; k++) {
     const rr = R.range(6, 9);
     const sp = pickSpot((x, z) => ({ x0: x - rr, x1: x + rr, z0: z - rr, z1: z + rr }), rr + 1, [0.8, 1.15], rr + 2);
-    if (sp) item(ents, 'hill-jp', sp.x, 0, sp.z, 0, { collider: 'none', params: { r: rr, h: R.range(3, 6), seed: R.int(1, 99) } });
+    if (sp) {
+      const hh = R.range(3, 6), hs = R.int(1, 99);
+      if (legacy) item(ents, 'hill-jp', sp.x, 0, sp.z, 0, { collider: 'none', params: { r: rr, h: hh, seed: hs } });
+      else raiseHill(ops, sp.x, sp.z, rr, hh, RJ); // V8 (J-A, A3b): relevo real do terreno no lugar da meia-esfera verde
+    }
   }
   // V7 (item 19): campos de flores japonesas em clareiras (fora de estradas, construções e do lago)
   const nFields = Math.max(4, Math.round(size * size / 1200)); // V7 (V2): menos campos (a vila precisa do espaço para as casas)
@@ -309,6 +371,7 @@ function genFeudalV6(o, R) {
     const PETALS = [{ k: 'petal', c: ['#f8c3d6', '#f4a6c2', '#ffd6e4'] }, { k: 'petal', c: ['#ffffff', '#fdeef4', '#fbd9e6'] }];
     const fall = o.winter ? null : { rate: 2, items: o.season === 'autumn' ? [...PETALS.slice(0, 1), { k: 'leaf', c: ['#c8432a', '#e0782c'] }, { k: 'leaf', c: ['#e8c23a', '#f2d45a'] }] : PETALS };
     ents[0].grass = { ...ents[0].grass, flowerPatches: patches, biome: 'japan', ...(fall ? { fall } : {}) }; // V8 (V1): bioma do anel de flora (susuki, higanbana, nanohana, íris, lótus)
+    if (!legacy && season === 'autumn') ents[0].grass.color = '#8e8636'; // V8 (J-A): chão de outono (grama amarelada)
   }
   // ---- santuário: honden, pagode, jardim zen, torii com lanternas, monge, miko e fiéis
   const shrine = jpHouse(o, { origin: [0, shrineZ], rotation: 0, seed: `${o.seed}-santuario`, W: 7.5, D: 6, kind: 'shrine' });
@@ -349,9 +412,16 @@ function genFeudalV6(o, R) {
 
   // ---- lago de carpas com ponte arqueada na estrada transversal (leste) e pescador
   const pond = [r3(half * 0.46), crossZ];
-  ents.push(createEntity('water', { name: 'Lago de carpas', position: [pond[0], 0.05, pond[1]], size: [4.8, 9], shallowColor: '#3f8f7a', deepColor: '#0d2f2a', waveHeight: 0.02, waveSpeed: 0.35 }));
+  if (legacy) ents.push(createEntity('water', { name: 'Lago de carpas', position: [pond[0], 0.05, pond[1]], size: [4.8, 9], shallowColor: '#3f8f7a', deepColor: '#0d2f2a', waveHeight: 0.02, waveSpeed: 0.35 }));
+  else {
+    // V8 (J-A): lago de margem orgânica com leito de verdade (a água reflete o ambiente), margem de pedra com a passagem da ponte e carpas nadando
+    const psize = [6.6, 10.5];
+    ents.push(createEntity('water', { name: 'Lago de carpas', position: [pond[0], 0.05, pond[1]], size: psize, round: true, coast: 0.5, depth: 1.3, waterKind: 'lake', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
+    ents.push(createEntity('prop', { name: 'Margem de pedra do lago', primitive: 'pack:moat-bank', params: { kind: 'pond', size: psize, coast: 0.5, round: true, cx: pond[0], cz: pond[1], wy: 0.05, h: 0.4, seed: RJ.int(1, 99), nz: pond[1], nw: 1.1, ...(o.winter ? { snow: true } : {}) }, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+    ents.push(createEntity('prop', { name: 'Carpas (koi)', primitive: 'pack:koi', params: { rx: 1.9, rz: 3.6, n: 5 + si * 2, seed: RJ.int(1, 99) }, position: [r3(pond[0]), 0.05, r3(pond[1])], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
+  }
   used.push({ x0: pond[0] - 3.6, x1: pond[0] + 3.6, z0: pond[1] - 5, z1: pond[1] + 5 });
-  ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[pond[0], pond[1] - 3], [pond[0], pond[1] + 3]], radius: 3, strength: 1 });
+  ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: legacy ? [[pond[0], pond[1] - 3], [pond[0], pond[1] + 3]] : [[pond[0], pond[1] - 3.4], [pond[0], pond[1] + 3.4]], radius: legacy ? 3 : 3.8, strength: 1 });
   item(ents, 'arched-bridge', pond[0], 0, pond[1], 0, { collider: 'markers', params: { l: 6.4 } });
   for (const dz of [-3.6, 3.8]) item(ents, 'stone-lantern', pond[0] - 3.6, 0, pond[1] + dz, 0, {});
   sitFloor(F, pond[0] + 2.9, 0, pond[1] + 3.4, pond[0], pond[1] + 3.4, { role: 'fisher', name: `${F.first(false)} (pescador)`, extra: dressed('farmer', false, 1) });
@@ -474,17 +544,21 @@ function genFeudalV6(o, R) {
     const x = R.range(-half + 2, half - 2), z = R.range(-half + 2, half - 2);
     if (roadDist(x, z) < 3.4) continue;
     // V7 (bloco 1): mais espécies japonesas (momiji, niwaki, touceira, ginkgo, sugi) além de sakura, bambu e pinheiro
-    const r = R.next(), id = r < 0.26 ? 'sakura' : r < 0.36 ? 'momiji' : r < 0.44 ? 'niwaki' : r < 0.52 ? 'bamboo-clump' : r < 0.58 ? 'ginkgo' : r < 0.66 ? 'bamboo' : r < 0.8 ? 'sugi' : r < 0.9 ? 'matsu' : 'pine';
+    const r = R.next();
+    let id = r < 0.26 ? 'sakura' : r < 0.36 ? 'momiji' : r < 0.44 ? 'niwaki' : r < 0.52 ? 'bamboo-clump' : r < 0.58 ? 'ginkgo' : r < 0.66 ? 'bamboo' : r < 0.8 ? 'sugi' : r < 0.9 ? 'matsu' : 'pine';
+    if (!legacy && season === 'autumn' && id === 'sakura') id = 'momiji'; // outono: bordos vermelhos no lugar das cerejeiras (mesmas chamadas de R)
     const box = { x0: x - 1.3, x1: x + 1.3, z0: z - 1.3, z1: z + 1.3 };
     if (!free(box)) continue;
     used.push(box);
-    if (id === 'pine') tree(ents, R, x, z, 'pine', o.season, { h: R.range(5, 9) });
-    else if (JP_TREE[id]) jpTree(ents, R, x, z, id);
+    if (id === 'pine') tree(ents, R, x, z, 'pine', season, { h: R.range(5, 9) });
+    else if (JP_TREE[id]) jpTree(ents, R, x, z, id, legacy ? null : season);
     else item(ents, id, x, 0, z, R.range(0, 6.28), { collider: 'none', params: { seed: R.int(1, 99) } });
     k++;
   }
   // V7 (bloco 1): pétalas caindo sobre a vila (emissor de partículas já existente, efeito 'petals')
-  B.emitter(0, 3, 0, { effect: 'petals', size: [half * 1.1, 6, half * 1.1], intensity: 0.45, name: 'Pétalas de cerejeira' }); // W4 (Japão): B.emitter já empurra a entidade em B.ents (= ents); o ents.push extra duplicava o emissor
+  // V8 (J-A): no outono caem folhas (não pétalas) e no inverno só a neve do clima
+  if (legacy || season === 'spring') B.emitter(0, 3, 0, { effect: 'petals', size: [half * 1.1, 6, half * 1.1], intensity: 0.45, name: 'Pétalas de cerejeira' });
+  else if (season === 'autumn') B.emitter(0, 3, 0, { effect: 'leaves', size: [half * 1.1, 6, half * 1.1], intensity: 0.4, name: 'Folhas de bordo' }); // W4 (Japão): B.emitter já empurra a entidade em B.ents (= ents); o ents.push extra duplicava o emissor
   for (let k = 0, t = 0; k < Math.round(nTrees * 0.6) && t < 400; t++) {
     const x = R.range(-half + 2, half - 2), z = R.range(-half + 2, half - 2), id = R.pick(['bush', 'flowers', 'rock', 'bush']);
     if (roadDist(x, z) < 2.6) continue;
@@ -598,6 +672,40 @@ function genFeudalV6(o, R) {
   }
   // telhados de telha japonesa (kawara) cinza-azulada
   for (const e of ents) if (e.primitive === 'roof' && e.params?.style !== 'flat') e.params = { ...e.params, material: 'roof-kawara' };
+
+  // ---- V8 (J-A): brilho âmbar das janelas (shoji), neve e gelo (inverno) e raios de luz (manhã). Tudo em conjuntos fundidos (1 entidade = 1–2 desenhos),
+  // com o stream RJ (não mexe no sorteio de R) e só no visual novo.
+  if (!legacy) {
+    const asEnt = (name, primitive, params) => createEntity('prop', { name, primitive, params, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, castShadow: false });
+    // shoji: painel âmbar aditivo + treliça escura em cada janela (as famílias dentro continuam visíveis); 2200 K no inverno, âmbar dourado nos demais
+    const wins = ents.filter(e => e.kind === 'window' && e.a && e.b).map(e => [r3(e.a[0]), r3(e.a[1]), r3(e.b[0]), r3(e.b[1]), r3((e.bottom || 0) + (e.sill ?? 0.9)), r3((e.bottom || 0) + (e.sill ?? 0.9) + (e.height || 1))]);
+    if (wins.length) ents.push(asEnt('Janelas de shoji acesas', 'pack:shoji-glow', { w: wins, color: o.winter ? '#ff9329' : o.morning ? '#ffc77a' : '#ffb25a', intensity: o.winter ? 0.8 : o.morning ? 0.4 : 0.55 }));
+    if (o.winter) {
+      // neve espessa em telhados (2 e 4 águas), torii e lanternas de pedra; poças congeladas (roughness 0.1) junto das estradas. Um conjunto por região de 40 m.
+      const cells = new Map(), put = (x, z, it) => { const k = Math.floor((x + half) / 40) + ',' + Math.floor((z + half) / 40); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(it); };
+      for (const e of ents) {
+        if (e.primitive === 'roof' && e.params && e.params.style !== 'flat' && e.params.style !== 'shed') put(e.position[0], e.position[2], ['r', e.position[0], e.position[1], e.position[2], e.rotation?.[1] || 0, e.params.w, e.params.d, e.params.height, e.params.overhang ?? 0.4, e.params.style === 'hip' ? 1 : 0]);
+        else if (e.primitive === 'pack:torii') put(e.position[0], e.position[2], ['t', e.position[0], e.position[1], e.position[2], e.rotation?.[1] || 0, +e.params?.w || 4.2, +e.params?.h || 4.4]);
+        else if (e.primitive === 'pack:stone-lantern') put(e.position[0], e.position[2], ['l', e.position[0], e.position[1], e.position[2]]);
+      }
+      for (let k = 0, t = 0; k < [10, 16, 22][si] && t < 300; t++) {
+        const x = RJ.range(-half + 4, half - 4), z = RJ.range(-half + 4, half - 4), d = roadDist(x, z), rr = RJ.range(0.7, 1.5);
+        if (d < 0.9 || d > 6 || !free({ x0: x - rr * 1.3, x1: x + rr * 1.3, z0: z - rr, z1: z + rr })) continue;
+        put(x, z, ['i', r3(x), r3(z), r3(rr), RJ.int(1, 99)]); k++;
+      }
+      for (const items of cells.values()) ents.push(asEnt('Neve e gelo', 'pack:snow-set', { items: items.map(it => it.map(v => typeof v === 'number' ? r3(v) : v)) }));
+    }
+    if (o.morning) {
+      // god rays: feixes verticais aditivos (3 quadros cruzados) junto dos bambuzais, dos telhados e de algumas árvores altas; inclinados na direção do sol baixo
+      const cand = [];
+      for (const e of ents) if (e.primitive === 'pack:bamboo-clump' || e.primitive === 'pack:bamboo') cand.push([e.position[0], e.position[2], 1]);
+      for (const e of ents) if (e.primitive === 'roof') cand.push([e.position[0], e.position[2], 2]);
+      for (const e of ents) if (e.primitive === 'tree' && e.params?.height > 6) cand.push([e.position[0], e.position[2], 3]);
+      const rays = [], want = [10, 14, 20][si];
+      for (const c of RJ.shuffle(cand)) { if (rays.length >= want) break; rays.push([r3(c[0] + RJ.range(-2, 2)), r3(c[1] + RJ.range(-2, 2)), r3(RJ.range(2.2, 4.2)), r3(RJ.range(7, 11)), r3(RJ.range(0, 3.14)), r3(RJ.next())]); }
+      if (rays.length) ents.push(asEnt('Raios de luz da manhã', 'pack:god-rays', { rays, slant: [0.5, -0.42], color: '#fff0d2', intensity: 0.5 }));
+    }
+  }
   B.note(0, half - 3, { name: 'Entrada', title: 'Vila de ' + R.pick(['Kiyomizu', 'Hanamura', 'Takeshima', 'Kurokawa', 'Shirakawa', 'Tsumago']), text: 'Pétalas de cerejeira caem sobre a estrada de terra. Ao norte, os torii levam ao santuário; no cruzamento, a feira; nos arredores, os arrozais.', icon: '⛩️', hidden: false });
   const S = size + 16;
   return {
@@ -608,11 +716,8 @@ function genFeudalV6(o, R) {
     scene: {
       name: 'Japão feudal',
       // V7 (V4): preset "manhã com neblina" (o.morning): sol baixo, neblina branca e densa perto do chão
-      environment: o.morning
-        ? { sky: true, skyPreset: 'afternoon', timeOfDay: 7.2, ambient: 0.8, fog: { enabled: true, color: '#dfe3e0', density: 0.022, height: 4, falloff: 0.35, noise: 0.7 } }
-        : o.winter
-          ? { sky: true, skyPreset: 'afternoon', timeOfDay: 15.5, ambient: 0.9, fog: { enabled: true, color: '#d9e2ea', density: 0.01, height: 4, falloff: 0.35, noise: 0.5 } }
-          : { sky: true, skyPreset: 'afternoon', timeOfDay: 17.4, ambient: 0.95, fog: { enabled: true, color: '#e9cbb5', density: 0.006, height: 3, falloff: 0.4, noise: 0.5 } },
+      // V8 (J-A): fim de tarde dourado (primavera/outono), manhã com neblina #cfd8e3 e inverno com céu #7c8ea6 — ver feudalEnv
+      environment: feudalEnv({ ...o, season }, legacy),
       vision: { fogOfWar: true, globalLight: true },
       // V7 (Z, 2): preset de inverno (o.winter): neve já acumulada no chão (as pegadas de neve aparecem ao andar)
       weather: o.winter
@@ -626,6 +731,8 @@ function genFeudalV6(o, R) {
 }
 
 registerMapType({ id: 'japan-feudal', label: 'Japão feudal', icon: '⛩️', desc: 'Vila inteira: santuário com caminho de torii e pagode, casas machiya com famílias no tatame, casa de chá, ryokan, ferreiro de katanas, loja de saquê, dojo com alunos, feira, lago de carpas com ponte arqueada, onsen, arrozais com lavradores, bambuzais e cerejeiras', cat: 'tema', era: 'feudal' }, genFeudalV6);
+// V8 (J-A): mesma vila no outono: bordos vermelhos (momiji), folhas caindo, luz dourada e chão avermelhado
+registerMapType({ id: 'japan-feudal-outono', label: 'Japão feudal (outono)', icon: '🍁', desc: 'A mesma vila feudal no outono: bordos vermelhos e laranja, folhas caindo sobre a estrada e luz dourada de fim de tarde', cat: 'tema', era: 'feudal' }, (o, R) => genFeudalV6({ ...o, season: 'autumn' }, R));
 // V7 (V4): mesma vila, com o preset de manhã (neblina e luz baixa) como um tipo de mapa à parte
 registerMapType({ id: 'japan-feudal-manha', label: 'Japão feudal (manhã com neblina)', icon: '🌫️', desc: 'A mesma vila feudal no começo do dia: neblina branca sobre o lago, a estrada e os telhados, luz baixa e fria', cat: 'tema', era: 'feudal' }, (o, R) => genFeudalV6({ ...o, morning: true }, R));
 // V7 (Z, 2): mesma vila no inverno (neve acumulada, luz fria). Sem tipo de deserto: não existe no gerador.
