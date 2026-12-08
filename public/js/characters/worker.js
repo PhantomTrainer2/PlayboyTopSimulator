@@ -29,7 +29,7 @@ self.onmessage = e => {
       const ctx = cv.getContext('2d', { willReadFrequently: true });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, m.W, m.H);
-      paintFrame(ctx, P, { theta: m.theta, anim: m.anim, frame: m.frame, expr: m.expr, W: m.W, H: m.H, armed: m.armed, noWeapons: m.noWeapons, limbs: m.limbs || '', flash: m.flash || '', aim: m.aim || '', held: m.held || '' }); // V7 (1): mira
+      paintFrame(ctx, P, { theta: m.theta, anim: m.anim, frame: m.frame, expr: m.expr, W: m.W, H: m.H, armed: m.armed, noWeapons: m.noWeapons, limbs: m.limbs || '', flash: m.flash || '', aim: m.aim || '', held: m.held || '', auto: true, shadow: !!m.shadow }); // V7 (1): mira · V8 (4.1a): quadro por receita · (4.1d) sombra só se pedida
       solidify(ctx, cv);
       const bmp = cv.transferToImageBitmap();
       self.postMessage({ t: 'frame', id: m.id, bmp, ms: performance.now() - t0 }, [bmp]);

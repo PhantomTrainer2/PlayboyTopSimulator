@@ -92,7 +92,7 @@ export class WindowView {
     this._broken = broken;
     this._destroyed = destroyed;
     const cracked = !broken && typeof e.glassHp === 'number' && e.glassHp < windowMaxHp(e);
-    const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness, !!e.lit]);
+    const key = JSON.stringify([e.a, e.b, e.bottom, e.sill, e.height, e.color, e.curtains, e.state, cracked, !!e.open, this.ctx.hostWallFor?.(e)?.thickness, !!e.lit, e.glass || '']);
     this.e = e;
     // nada que mude o desenho (ex.: só os PV da moldura baixaram): mantém as malhas/instâncias
     if (key === this._key && !this._articulated && this.meshes) { this._syncBar(e); return; }
@@ -123,7 +123,7 @@ export class WindowView {
     const fd = Math.max(0.16, (host?.thickness ?? 0) + 0.04); // moldura cobre a espessura da parede
     const r = n => Math.round(n * 100) / 100;
     const fm = sharedMaterial('wframe|' + (e.color || '#5b4a3a'), () => new THREE.MeshStandardMaterial({ color: new THREE.Color(e.color || '#5b4a3a'), roughness: 0.8 }));
-    const glassMat = e.lit ? sharedMaterial('wglassL', () => windowLitMaterial()) : sharedMaterial('wglass', () => windowGlassMaterial()); // V7 (U): janela acesa (cyberpunk)
+    const glassMat = e.lit ? sharedMaterial('wglassL', () => windowLitMaterial()) : e.glass ? sharedMaterial('wglassT|' + e.glass, () => { const m = windowGlassMaterial(); m.color.set(e.glass); return m; }) : sharedMaterial('wglass', () => windowGlassMaterial()); // V8 (U-B): e.glass = vidro tingido (hospital: azul-esverdeado), mesmo programa de shader // V7 (U): janela acesa (cyberpunk)
     const meshes = [];
     // janelas não projetam sombra (a moldura fina quase não aparece e economiza um draw por janela no passe de sombra)
     const mk = (parent, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = false; m.receiveShadow = true; m.userData.entityId = e.id; parent.add(m); meshes.push(m); return m; };

@@ -268,6 +268,8 @@ function sideLocksV3(S, HC, H, lenY, inf, { w = 1, from = 0.26, light = false, s
     // largura vista de lado) conforme a vista vira para o perfil. Só com slim; os outros estilos não mudam.
     const prof = slim ? ss((Math.abs(HC.sin) - 0.5) / 0.35) * (near > 0 ? 1 : 0) : 0;
     if (Math.abs(HC.sin) > 0.35 && near < 0) continue;
+    // V8 P-PIPE: mecha curta (até a orelha) em ¾ forte/perfil virava uma placa clara retangular sobre o cabelo na altura da orelha; a calota já cobre a têmpora
+    if (!light && lenY > -0.2 && near > 0 && Math.abs(HC.sin) > 0.5) continue;
     if (prof > 0.85) continue; // W4 (cabelo): perfil quase total: a calota já cobre a lateral; a mecha fina virava uma vareta na bochecha
     if (HC.cos < -0.3) continue;
     const rows = [];

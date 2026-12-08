@@ -31,9 +31,11 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await mainEval(pp, `
     window.__p = {
       sleep: ms => new Promise(r => setTimeout(r, ms)), tok: ${JSON.stringify(TOK)},
-      async go(x, z, face) { await window.vtt.store.moveToken(this.tok, [x, 0.02, z], face ?? 0); await this.sleep(350); },
+      async go(x, z, face) { const st = window.vtt.store; for (let i = 0; i < 24; i++) { await st.moveToken(this.tok, [x, 0.02, z], face ?? 0); await this.sleep(i ? 500 : 350); const p = st.entity(this.tok)?.position; if (p && Math.hypot(p[0] - x, p[2] - z) < 0.3) return i + 1; } return -1; }, // V8: o servidor limita a distância por segundo (moveLimit): repete até chegar
       screen(p) { const app = window.vtt; const v = app.engine.camera.position.clone().set(p[0], p[1], p[2]); const s = app.engine.toScreen(v); const r = app.engine.canvas.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; },
       cam(px, py, pz, tx, ty, tz) { const app = window.vtt; app.cameras.setMode('orbit'); app.engine.camera.position.set(px, py, pz); app.cameras.controls.target.set(tx, ty, tz); app.cameras.controls.update(); },
+      /** V8: câmera que enxerga a peça (paredes de 4,5 m tapam a vista de fora): tenta 4 lados até o clique acertar a peça */
+      camAt(p) { const app = window.vtt; for (const [dx, dz] of [[0.6, 3.4], [0.6, -3.4], [3.4, 0], [-3.4, 0]]) { this.cam(p[0] + dx, 4.2, p[2] + dz, p[0], 1.0, p[2]); app.engine.camera.updateMatrixWorld(true); const s = this.screen([p[0], p[1] + 1.1, p[2]]); const rc = app.engine.canvas.getBoundingClientRect(); const h = app.scenes.pick({ x: ((s.x - rc.left) / rc.width) * 2 - 1, y: -((s.y - rc.top) / rc.height) * 2 + 1 }); if (h && h.entity.kind === 'prop' && /mirror|espelho/i.test((h.entity.primitive || '') + h.entity.name)) return true; } return false; },
       follow() { const app = window.vtt; app.cameras.setMode('follow', { view: app.scenes.view(this.tok) }); },
       ent(id) { return window.vtt.store.entity(id); },
       hp() { const st = window.vtt.store; const a = st.actor(st.entity(this.tok)?.actorId); return a?.data?.pv?.value ?? a?.data?.pv ?? null; },
@@ -54,11 +56,15 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   let mclicks = 0;
   for (const m of mirrors) {
     if ((m.dir | 0) === M.P.solutionHint[m.idx]) continue;
-    await mainEval(pp, `await __p.go(${m.pos[0]}, ${m.pos[2] + 1.6}, 0); __p.cam(${m.pos[0] + 0.6}, 4.2, ${m.pos[2] + 3.4}, ${m.pos[0]}, 1.0, ${m.pos[2]}); await __p.sleep(800); return 1;`);
-    const sc = await mainEval(pp, `return __p.screen([${m.pos[0]}, 1.1, ${m.pos[2]}]);`);
-    await pp.mouse.click(sc.r.x, sc.r.y);
-    mclicks++;
-    await pp.waitForTimeout(600);
+    await mainEval(pp, `await __p.go(${m.pos[0]}, ${m.pos[2] + 1.6}, 0); __p.camAt(${JSON.stringify(m.pos)}); await __p.sleep(800); return 1;`);
+    for (let tryN = 0; tryN < 4; tryN++) { // V8: repete o clique se o espelho não girou (carga da máquina / vista tapada)
+      const sc = await mainEval(pp, `return __p.screen([${m.pos[0]}, 1.1, ${m.pos[2]}]);`);
+      await pp.mouse.click(sc.r.x, sc.r.y);
+      mclicks++;
+      await pp.waitForTimeout(700);
+      if (((await mainEval(pp, `return __p.ent(${JSON.stringify(m.id)}).interact.dir | 0;`)).r) === M.P.solutionHint[m.idx]) break;
+      await mainEval(pp, `__p.camAt(${JSON.stringify(m.pos)}); await __p.sleep(500); return 1;`);
+    }
   }
   await pp.waitForTimeout(800);
   const m2 = (await info('mirrors')).r;
@@ -106,7 +112,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     }
     const drop = await mainEval(pp, `const d = Object.values(window.vtt.store.scene.entities).find(e => e.primitive === 'key:drop' && e.inventory?.items?.some(i => i.data?.doorIds?.[0] === ${JSON.stringify(k.doorIds[0])})); return d ? { id: d.id, pos: d.position } : null;`);
     const p = drop.r.pos;
-    await mainEval(pp, `await __p.go(${p[0] + 0.9}, ${p[2]}, Math.PI); __p.follow(); await __p.sleep(800); return 1;`);
+    await mainEval(pp, `await __p.go(${p[0] + 0.9}, ${p[2]}, Math.PI); __p.follow(); await __p.sleep(800); for (let q = 0; q < 24 && !(document.querySelector('.tp-hint')?.style.display !== 'none' && document.querySelector('.tp-hint')?.textContent); q++) await __p.sleep(150); return 1;`);
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.textContent;`);
     await pp.keyboard.press('KeyF');
     await pp.waitForTimeout(900);
@@ -120,10 +126,12 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const me = (await mainEval(pp, `return __p.ent(__p.tok).position;`)).r;
     const s = ax ? Math.sign(me[0] - cx) || -1 : Math.sign(me[2] - cz) || -1;
     const px = ax ? cx + s * 1.0 : cx, pz = ax ? cz : cz + s * 1.0;
-    await mainEval(pp, `await __p.go(${px}, ${pz}, ${Math.atan2(cz - pz, cx - px)}); __p.follow(); await __p.sleep(800); return 1;`);
+    await mainEval(pp, `await __p.go(${px}, ${pz}, ${Math.atan2(cz - pz, cx - px)}); __p.follow(); await __p.sleep(800); for (let q = 0; q < 24 && !(document.querySelector('.tp-hint')?.style.display !== 'none' && document.querySelector('.tp-hint')?.textContent); q++) await __p.sleep(150); return 1;`);
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.textContent;`);
     await pp.keyboard.press('KeyF');
     await pp.waitForTimeout(1000);
+    // V8: se o F não pegou (a 1ª tecla depois de andar às vezes se perde), tenta de novo
+    if ((await mainEval(pp, `return __p.ent(${JSON.stringify(did)}).state;`)).r === 'locked') { await pp.waitForTimeout(500); await pp.keyboard.press('KeyF'); await pp.waitForTimeout(1000); }
     return hint.r;
   };
   // entra na sala das chaves pela entrada

@@ -104,7 +104,7 @@ export function measure(r) {
   const D = {
     hm, headH, headW, headD, neckVis, shY, hipY, torsoLen, ankleH, shin, thigh, fem, mu, fa, age, fs,
     SW, HW, WW, breasts, butt: b.butt, neckW,
-    horse: r.feat?.legs === 'horse', horseZ: r.feat?.legs === 'horse' ? 0.26 : 0, // V8 (4.1b): centauro — o quadril humano avança 0,26 para o corpo equino ficar centrado no quadro
+    horse: r.feat?.legs === 'horse', horseZ: r.feat?.legs === 'horse' ? 0.23 : 0, // V8 (4.1b): centauro — o quadril humano avança 0,23 para o corpo equino ficar centrado no quadro
     // comprimento do pescoço entre juntas (base no trapézio → atlas); cabeça em pé termina em y = 1
     neckLen: (0.3 * headH + neckVis - 0.024) / Math.cos(0.2),
     upper: toon ? 0.174 : 0.178, fore: toon ? 0.147 : 0.15, hand: toon ? 0.094 : 0.104,

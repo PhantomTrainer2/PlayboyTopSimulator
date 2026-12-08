@@ -173,12 +173,14 @@ export function cylShade(ctx, S, a, b, halfW, { k = 1, skin = false, gloss = 0, 
 // um tom frio/quente — sombra colorida, não preta) cobre o lado oposto; brilho especular estreito nos materiais
 // brilhantes; leve luz rebatida na borda da sombra. Referência: anime/"toon shading" (Zelda BotW, Genshin, Ghibli).
 export const TOON = {
-  shade: '#9a90b0', skinShade: '#e0a096', // multiplicadores das sombras (roupa: lilás frio; pele: rosado quente)
+  // V8 P-PIPE (4.1d): sombra fria ~35% mais escura que a base (cor × tom): roupa azul-acinzentada, pele rosada fria (antes lilás/rosa quente, ~28%)
+  shade: '#8085a8', skinShade: '#b38099',
+  oldShade: '#9a90b0', oldSkinShade: '#e0a096', // antes da V8 (A/B com PP.cel = false)
   line: 0.8, // força do contorno interno
 };
 export function toonShade(ctx, S, cx, cy, nx, ny, w, a, b, { k = 1, skin = false, gloss = 0 } = {}) {
   const g = ctx.createLinearGradient(cx + nx * w, cy + ny * w, cx - nx * w, cy - ny * w);
-  const tint = skin ? TOON.skinShade : (S.L.toonShade || TOON.shade);
+  const tint = S.cel === false ? (skin ? TOON.oldSkinShade : TOON.oldShade) : skin ? TOON.skinShade : (S.L.toonShade || TOON.shade);
   const A = clamp((skin ? 0.85 : 0.75) * k, 0, 1);
   const edge = skin ? 0.6 : 0.57;
   g.addColorStop(0, rgba(tint, 0));
@@ -284,6 +286,13 @@ export function rimLight(ctx, S, x0, x1, width, k = 1) {
 export function outline(ctx, S, color, w = 1) {
   if (S.outline <= 0) return;
   // contorno interno discreto: a silhueta externa ganha o contorno forte no acabamento (painter.finish)
+  if (S.cel) { // V8 P-PIPE (4.1d): linha interna de 1 px (menos nos LODs pequenos) na cor da peça 40% mais escura — nunca preto puro
+    ctx.lineWidth = S.px * w * S.ilw;
+    ctx.strokeStyle = rgba(shade(color, -0.4), S.toon ? 0.88 : 0.7);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    return;
+  }
   if (S.toon) { // V7 (46): linha de desenho limpa (cor da peça bem escurecida), como num anime
     ctx.lineWidth = S.px * w * (0.75 + 0.7 * S.outline) * TOON.line;
     ctx.strokeStyle = rgba(deepen(color, 0.85, '#1a0e22'), 0.62);

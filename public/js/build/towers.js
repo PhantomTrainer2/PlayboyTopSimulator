@@ -14,6 +14,7 @@ import { uid } from '../core/util.js';
 import { registerPrimitive, buildPrimitive } from '../engine/primitives.js';
 import * as THREE from 'three';
 import './castleAssets.js';
+import { buildRoundTower } from './roundTower.js';   // V8 (D2, 5.2b): torre redonda real (shape 'round', o padrão)
 import './assetsHorror.js';
 
 const PI = Math.PI;
@@ -112,6 +113,8 @@ export const pickKind = R => R.pick(Object.keys(TOWER_KINDS));
  * → { ents, W, D, H, floors, door, groupId, kind }
  */
 export function buildTower(o = {}) {
+  // V8 (D2, 5.2b): por padrão a torre é REDONDA (casco 3D, escada em caracol, parapeito); shape:'square' mantém a antiga (mapas salvos já têm as entidades)
+  if ((o.shape ?? globalThis.__towerShape ?? 'round') === 'round') return buildRoundTower(o, { TOWER_KINDS, fuseDecor, maxFloors: TOWER_MAX_FLOORS });
   const kind = TOWER_KINDS[o.kind] ? o.kind : 'vigia';
   const seed = String(o.seed ?? 'torre');
   const W = typeof o.size === 'number' ? o.size : (SIDE[o.size] ?? 8), D = W;
@@ -148,7 +151,7 @@ export function buildTower(o = {}) {
 // não é 'pack:' (grades, escadas, portas). Sem colisão na mobília fundida (cadeiras e bancos não travam a passagem).
 // Móvel que abre (armário, estante, barril) também vira decoração fundida: o estoque de torre é só visual; o que se
 // saqueia são os baús (entidades próprias). Pisos (prop 'floor', sem colisão, com superfície) também se fundem.
-const fusable = e => e.kind === 'prop' && typeof e.primitive === 'string' && (e.primitive === 'floor' || e.primitive.startsWith('pack:')) && (!e.interact || e.interact.type === 'none' || e.interact.type === 'storage') && !e.food && !e.circuit;
+const fusable = e => e.kind === 'prop' && typeof e.primitive === 'string' && e.primitive !== 'pack:round-tower' && (e.primitive === 'floor' || e.primitive.startsWith('pack:')) && (!e.interact || e.interact.type === 'none' || e.interact.type === 'storage') && !e.food && !e.circuit;
 function fuseDecor(ents, groupId) {
   const byKey = new Map(), keep = [];
   for (const e of ents) {
@@ -203,7 +206,7 @@ function genTower(o, R) {
   const site = o.site || o.traps === undefined;
   const kind = TOWER_KINDS[o.layout] ? o.layout : pickKind(R);
   const ents = [];
-  const t = buildTower({ kind, size: o.size || 'medium', seed: o.seed, origin: [0, 0], facing: 0, furnish: o.furnish !== false, locked: kind === 'prisao', people: looseNpc(ents, R) });
+  const t = buildTower({ kind, size: o.size || 'medium', seed: o.seed, origin: [0, 0], facing: 0, furnish: o.furnish !== false, locked: kind === 'prisao', people: looseNpc(ents, R), shape: o.shape, roof: o.roof, floors: o.floors });
   ents.push(...t.ents);
   const half = Math.max(t.W, t.D) / 2;
   if (site) return { entities: ents, scene: { name: TOWER_KINDS[kind].label, bounds: { minX: -half - 6, minZ: -half - 6, size: half * 2 + 12 } }, building: { size: [t.W, t.D], floors: t.floors, groupId: t.groupId } };

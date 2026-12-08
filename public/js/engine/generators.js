@@ -20,6 +20,7 @@ import { acForRoom } from '../temperature/generate.js';
 import { statueParams } from './assetStatues.js'; // V7 (W2c, 24)
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 import { waterInfo } from './water.js';
+import { addBuildingExtras } from '../build/rooftops.js'; // V8 (U-B, 6.1): equipamento do teto + interiores falsos das janelas altas (só dados)
 
 /** V8 (1.6g): o letreiro 'store-sign' já tem o painel a 2,45 m da sua origem; em deco() o `y` é DESLOCAMENTO da origem
  *  (room.y + y). Com y = -0.15 o centro do letreiro fica a 2,3 m do piso, abaixo do forro de 3 m (antes y = 2.3 punha a
@@ -1110,6 +1111,9 @@ export function buildFromPlan(o, plan) {
   }
   const footprint = footprintOf(B, x0, z0, x1, z1, (roofStyle === 'flat' ? 0.1 : 0.5), topY + roofH);
   for (const e of B.ents) if (e.kind === 'prop' && e.roof) e.footprint = footprint;
+  // V8 (U-B, 6.1): equipamento do teto (HVAC, dutos, caixas d'água, antenas, claraboias) e interiores falsos atrás das janelas altas;
+  // depois do laço do footprint: o equipamento não vira teto sólido. A platibanda perimetral já vem de buildRoof (architecture.js).
+  addBuildingExtras(B, { o, plan, W, D, floors, wallT, topY, roofStyle, seed: o.seed });
   return { entities: B.ents, groupId, footprint, floors, size: [W, D], circuits, rooms: roomsMeta, doors: doorsMeta, builder: B, breakerAt };
 }
 

@@ -8,11 +8,13 @@ import {
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { shopData, SHOPS } from './catalog.js';
+import { decorLibrary, decorCornerStore, decorSupermarket, decorMall, decorRestaurant } from './ubDecor.js'; // V8 (U-B, 6.2): pórtico, doca, domo, área externa…
 import { facadeOf, applyFacade } from './facades.js'; // V7 (35): identidade de fachada por tipo
 import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (34): uniformes de garçom, barista, açougueiro, caixa
+import '../places/assetsUB.js'; // V8 (U-B): ocupação dos objetos novos dos prédios (registerFootprints)
 import '../places/diningSet.js'; // V8 W2 D5: pack:dining-set (conjunto de salão fundido: almofadas)
 import { furnishSupermarket } from '../places/superFloor.js'; // V7 (W1e, 28): salão do supermercado por seções
-import { schoolPlan } from './school.js'; // V7 (W2g, 25): escola americana (formação completa, área externa)
+import { schoolPlan, stripSchoolWeapons } from './school.js'; // V7 (W2g, 25): escola americana (formação completa, área externa)
 import { hospitalPlan } from './hospital.js'; // V7 (W2f, 30): hospital de vários andares (planta, salas e decoração)
 import { uid } from '../core/util.js';
 import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
@@ -26,7 +28,7 @@ export const CULTURES = [
 
 // ------------------------------------------------------------------ utilidades de mobília
 /** Iluminação de salões grandes: painéis no teto (moderno) ou lustres (medieval) + poucas luzes reais. */
-export function hallLights(ctx, maxLights = 3) {
+export function hallLights(ctx, maxLights = 3, kelvin = 4300) { // V8 (U-B): kelvin por tipo (biblioteca 2700, mercadinho 5000, super 6000, restaurante 2500)
   const { B, F, L, by, modern, circuit, rect: r } = ctx;
   const w = r.x1 - r.x0, d = r.z1 - r.z0;
   const nx = clamp(Math.round(w / 4.5), 1, 4), nz = clamp(Math.round(d / 4.5), 1, 3);
@@ -44,7 +46,7 @@ export function hallLights(ctx, maxLights = 3) {
   }
   for (let k = 0; k < n; k++) {
     const [x, z] = at(k);
-    B.light(x, by + 2.6, z, modern ? { kelvin: 4300, intensity: 4.5, distance: 10, level: L, name: 'Luz do salão', circuit } : { kelvin: 1900, intensity: 5, distance: 10, level: L, name: 'Lustre', animation: 'flicker' });
+    B.light(x, by + 2.6, z, modern ? { kelvin, intensity: 4.5, distance: 10, level: L, name: 'Luz do salão', circuit } : { kelvin: 1900, intensity: 5, distance: 10, level: L, name: 'Lustre', animation: 'flicker' });
   }
 }
 /** NPC (vendedor, cabeleireiro, garçom…) virado para +Z local da sala. */
@@ -195,16 +197,22 @@ T('teachers', { label: 'Sala dos professores', leaf: true, floor: { modern: 'car
 } });
 T('school-hall', { label: 'Pátio / corredor', hub: true, bare: true, floor: { modern: 'tiles', medieval: 'stone' }, lights: hallLights, furnish(ctx) {
   const { F, modern } = ctx;
-  wallMany(F, modern ? ['locker', 'locker', 'locker', 'trash-can', 'potted-plant', 'vending-machine'] : ['bench-wood', 'banner', 'weapon-rack'], 5);
+  wallMany(F, modern ? ['locker', 'locker', 'locker', 'trash-can', 'potted-plant', 'vending-machine'] : ['bench-wood', 'banner', 'bookshelf-old'], 5); // V8 (U-B): escola sem armas (antes: weapon-rack)
 } });
-T('library-hall', { label: 'Biblioteca', hub: true, floor: { modern: 'carpet', medieval: 'planks' }, lights: hallLights, furnish(ctx) {
+T('library-hall', { label: 'Biblioteca', hub: true, floor: { modern: 'carpet', medieval: 'planks' }, lights: c => hallLights(c, 3, 2700), furnish(ctx) {
   const { F, modern } = ctx;
   const i = F.inner;
   const mid = (i.x0 + i.x1) / 2;
   // fileiras de estantes no fundo, mesas de leitura na frente
   const shelfZ1 = i.z0 + (i.z1 - i.z0) * 0.55;
   F.grid('library-shelf', { x0: i.x0 + 0.6, x1: i.x1 - 0.6, z0: i.z0 + 0.6, z1: shelfZ1, rot: 0, gapX: 1.0, gapZ: 1.3, max: 10 });
-  F.grid('reading-table', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: shelfZ1 + 0.8, z1: i.z1 - 1.4, rot: 0, gapX: 1.6, gapZ: 1.5, max: 4 });
+  const tables = F.grid('reading-table', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: shelfZ1 + 0.8, z1: i.z1 - 1.4, rot: 0, gapX: 1.6, gapZ: 1.5, max: 4 });
+  // V8 (U-B, 6.2/3): abajures verdes (emissivos) sobre as mesas de leitura, estantes altas com LED quente nas paredes e carrinho de devolução
+  if (modern) {
+    for (const t of tables) F.deco('lib-lamp', t.x, t.z, 0, { y: 0.76 });
+    for (let k = 0; k < 3; k++) F.wallItem('lib-shelf-tall', { sides: ['left', 'right'], params: { w: 1.6 } });
+    F.place('lib-cart', mid - 2.2, i.z1 - 0.9, 0, {});
+  }
   F.place(modern ? 'card-catalog' : 'chest-drawers-old', mid + 2.5, i.z1 - 0.6, Math.PI, {});
   // V8 (D2): bibliotecária atrás do catálogo, virada para o balcão (rot 0 = +Z local, lado da sala)
   if (ctx.modern) npc(ctx, mid + 2.5, i.z1 - 1.5, 0, 'Bibliotecária ' + ctx.R.pick(['Marta', 'Nádia', 'Selma']), 'librarian');
@@ -224,6 +232,14 @@ T('butcher-shop', { label: 'Açougue', hub: true, floor: { modern: 'tiles', medi
   counterWithClerk(ctx, modern ? 'meat-cuts' : 'butcher-block', 'butcher', { role: 'butcher' });
   // V7 (W1c): açougue moderno — cepo de corte junto ao balcão e ganchos de carne na parede (sem bloquear o salão)
   if (modern) { F.wallItem('butcher-block', { sides: ['left', 'right'] }); F.wallItem('meat-hooks', { sides: ['back', 'left', 'right'] }); }
+  // V8 (U-B, 6.2/9): azulejos brilhantes (roughness 0,15) nas paredes do fundo e laterais, vitrine refrigerada com luz rosada
+  if (modern) {
+    const i = F.inner, wl = Math.min(6, i.x1 - i.x0 - 0.6), wd = Math.min(6, i.z1 - i.z0 - 0.6);
+    F.deco('wall-tiles', (i.x0 + i.x1) / 2, i.z0 + 0.02, 0, { params: { w: wl, h: 1.7 } });
+    F.deco('wall-tiles', i.x0 + 0.02, (i.z0 + i.z1) / 2, Math.PI / 2, { params: { w: wd, h: 1.7 } });
+    F.deco('wall-tiles', i.x1 - 0.02, (i.z0 + i.z1) / 2, -Math.PI / 2, { params: { w: wd, h: 1.7 } });
+    F.wallItem('butcher-case', { sides: ['left', 'right', 'back'] });
+  }
   wallMany(F, modern ? ['butcher-grinder', 'butcher-scale', 'display-fridge', 'freezer-chest', 'potted-plant'] : ['barrel-wine', 'sack', 'crate-wood']);
 } });
 T('cold-room', { label: 'Câmara fria', leaf: true, windows: false, floor: { modern: 'tiles', medieval: 'stone' }, furnish(ctx) {
@@ -260,20 +276,21 @@ T('market-floor', { label: 'Salão de vendas', hub: true, floor: { modern: 'tile
 
 // V7 (32, 28): mercadinho de esquina — loja de bairro: o dono atrás do balcão, prateleiras altas nas paredes,
 // geladeira de bebidas e freezer; nada de corredores (não é um mini-supermercado).
-T('corner-store', { label: 'Mercadinho de esquina', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 3), furnish(ctx) {
+T('corner-store', { label: 'Mercadinho de esquina', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 3, 5000), furnish(ctx) {
   const { F, R } = ctx;
   const i = F.inner;
   counterWithClerk(ctx, 'shop-counter', 'general', { role: 'vendor', customer: true }); // V8 (D6): dono + cliente pagando
   for (let k = 0; k < 3; k++) F.wallItem('grocery-shelf', { sides: ['left', 'right'], params: { group: R.pick(['drinks', 'pantry', 'snacks']) } });
   F.wallItem('display-fridge', { sides: ['left', 'right', 'front'], params: { group: 'drinks' } });
   F.wallItem('freezer-chest', { sides: ['left', 'right'] });
+  F.wallItem('gelato-freezer', { sides: ['left', 'right', 'back'] }); // V8 (U-B, 6.2/5): freezer de sorvete
   F.wallItem('potted-plant', { sides: ['front'] });
   if (i.x1 - i.x0 > 5) F.centerItem('produce-stand', { params: { group: 'pantry' } });
 } });
 
 // V7 (28, 32, 29, W1e): supermercado — salão por seções (places/superFloor.js): corredores numerados com placa,
 // caixas com fila, açougue e frios, padaria, farmácia, pet shop, eletrônicos, brinquedos, cama-mesa-banho.
-T('supermarket-floor', { label: 'Salão do supermercado', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 6), furnish(ctx) {
+T('supermarket-floor', { label: 'Salão do supermercado', hub: true, floor: { modern: 'tiles', medieval: 'cobblestone' }, lights: c => hallLights(c, 6, 6000), furnish(ctx) {
   furnishSupermarket(ctx, { npc, counterWithClerk });
 } });
 T('stockroom', { label: 'Estoque', leaf: true, windows: false, floor: { modern: 'concrete', medieval: 'planks' }, furnish(ctx) {
@@ -367,7 +384,7 @@ const DECOR = {
   medieval: { table: 'table-long', seat: 'bench-wood', wall: ['barrel-wine', 'keg', 'banner'], counter: 'tavern-bar', kitchen: ['cauldron', 'cupboard-old', 'table-long', 'barrel-wine'], floor: 'planks', light: 'chandelier' },
 };
 const DISHES = { italian: ['food-pizza', 'food-pasta', 'food-wine'], japanese: ['food-sushi', 'food-ramen', 'food-tea'], chinese: ['food-dumplings', 'food-soup', 'food-tea'], mexican: ['food-tacos', 'food-beer'], brazilian: ['food-feijoada', 'food-churrasco', 'food-coffee'], arab: ['food-kebab', 'food-tea'], modern: ['food-steak', 'food-burger', 'food-water'], medieval: ['food-roast-chicken', 'food-stew', 'food-beer', 'food-bread', 'food-feast'] };
-T('dining', { label: 'Salão do restaurante', hub: true, lights: hallLights, furnish(ctx) {
+T('dining', { label: 'Salão do restaurante', hub: true, lights: c => hallLights(c, 3, 2500), furnish(ctx) {
   const { F, plan, R, B, L, by } = ctx;
   const cul = plan.culture || 'modern';
   const D = DECOR[cul];
@@ -408,7 +425,7 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: hallLights, fur
     }
     if (r && dishes.length) served++;
     // V7 (34/2, W1b): restaurante caro — mesa posta (vela acesa e taças) em cada mesa do salão moderno
-    if (r && ctx.modern && (cul === 'italian' || cul === 'modern')) F.deco('table-setting', x, z, trot, { y: m.low ? 0.37 : 0.76 });
+    if (r && ctx.modern && D.seat !== 'floor-cushion') F.deco('table-setting', x, z, trot, { y: m.low ? 0.37 : 0.76 });
     // V7 (34 / V8 D2 / D4) + W4: clientes sentados nas cadeiras (ou almofadas) de verdade da mesa, de frente para ela; cada lugar tem ~65%
     // de chance de estar ocupado (cadeira: pose sit com furniture.id e altura do assento; almofada: pose sit_floor). Banco medieval: ninguém.
     // O lugar é a entidade do assento gerado pelo tableSet; npc() recebe coordenadas de plano (inverso de B.P) e o NPC olha para a mesa.
@@ -604,6 +621,11 @@ function genHospital(o, R) {
   return assemble(o, R, { ...plan, title, signColor: '#e63946', facade: 'hospital' }, { title });
 }
 function genSchool(o, R) {
+  const res = genSchoolRaw(o, R);
+  stripSchoolWeapons(res.entities); // V8 (U-B, 6.2/2): REGRA — nenhuma arma na escola (objetos, loot de armários e equipamento de NPCs)
+  return res;
+}
+function genSchoolRaw(o, R) {
   // V7 (25, W2g): escola moderna = formação nova (build/school.js) nos mapas de escola; no lote da cidade (o.place) e no
   // estilo medieval segue o layout antigo abaixo (o lote da cidade tem 24 × 19,5 m; a escola nova tem 36 a 80 m)
   if (STYLE(o) !== 'medieval' && !o.place) { const sp = schoolPlan(o, R); return assemble(o, R, sp.plan, { title: sp.title }); }
@@ -619,7 +641,8 @@ function genLibrary(o, R) {
   const rooms = frontBack(W, D, 4.5, SZ(o, [['archive', 'restroom'], ['archive', 'librarian', 'restroom'], ['archive', 'archive', 'librarian', 'restroom']]), 'library-hall', R);
   const title = STYLE(o) === 'medieval' ? pickTitle(R, ['Grande Biblioteca', 'Arquivo do Reino', 'Biblioteca do Mago']) : pickTitle(R, ['Biblioteca Pública', 'Biblioteca Mário de Andrade', 'Biblioteca Central']);
   // V8 (W2 D6): fachada fundida (toldo + vitrine + placa) no modo moderno
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.6 }, title, signColor: '#c9a227', facade: STYLE(o) === 'modern' ? 'library' : null }, { title });
+  const modern = STYLE(o) === 'modern';
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.6 }, title, signColor: '#c9a227', facade: modern ? 'library' : null, ...(modern ? { decorate: decorLibrary(), rooftop: { sky: { w: 4.5, d: 3.2 } }, window: { width: 1.8, height: 1.9, sill: 0.7, spacing: 3.6 } } : {}) }, { title }); // V8 (U-B, 6.2/3): neoclássica
 }
 function genButcher(o, R) {
   const W = SZ(o, [9, 10.5, 13.5]), D = SZ(o, [9, 10.5, 12]);
@@ -637,7 +660,7 @@ function genMarket(o, R, big) {
   const front = !modern ? 'market-floor' : big ? 'supermarket-floor' : 'corner-store';
   const rooms = frontBack(W, D, big ? 5 : 3.75, big ? ['stockroom', 'butcher-prep', 'stockroom', 'restroom'] : ['stockroom', 'restroom'], front, R);
   const title = STYLE(o) === 'medieval' ? (big ? 'Mercado Coberto' : 'Empório do Vilarejo') : (big ? pickTitle(R, ['Hipermercado Preço Bom', 'Supermercado Economia']) : pickTitle(R, ['Mercadinho da Esquina', 'Minimercado São Jorge']));
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: big ? 2.4 : 1.6 }, title, signColor: '#90be6d', facade: modern ? (big ? 'market-big' : 'corner-store') : null }, { title });
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: big ? 2.4 : 1.6 }, title, signColor: '#90be6d', facade: modern ? (big ? 'market-big' : 'corner-store') : null, ...(modern ? { decorate: big ? decorSupermarket(1, title) : decorCornerStore(), ...(big ? { rooftop: { avoid: [{ x0: -clamp(W * 0.3, 6, 12) / 2 - 0.6, x1: clamp(W * 0.3, 6, 12) / 2 + 0.6, z0: D / 2 - 1.6, z1: D / 2 }] } } : {}) } : {}) }, { title }); // V8 (U-B, 6.2/5-6)
 }
 /** Lojas que o shopping sorteia (V5, pacote P: + sorveteria e cafeteria). o.mustStores entram primeiro. */
 export const MALL_STORES = ['store-clothes', 'store-weapons', 'store-accessories', 'store-barber', 'store-general', 'market-floor'];
@@ -729,7 +752,7 @@ T('mall-walk', { label: 'Corredor do shopping', hub: true, noFill: true, floor: 
 } });
 T('mall-lobby', { label: 'Saguão de entrada', hub: true, floor: { modern: 'marble', medieval: 'cobblestone' }, lights: c => hallLights(c, 3), furnish(ctx) {
   const { F, R } = ctx, li = F.inner;
-  wallMany(F, ['potted-plant', 'bench-park', 'potted-plant', 'bench-park', 'trash-can'], 5);
+  wallMany(F, ctx.modern ? ['palm-planter', 'bench-park', 'palm-planter', 'bench-park', 'trash-can'] : ['potted-plant', 'bench-park', 'potted-plant', 'bench-park', 'trash-can'], 5); // V8 (U-B, 6.2/7): palmeiras em floreira
   // V7 (W2h, 3): dois seguranças nos cantos do saguão (uniforme de segurança já existe em serviceOutfits)
   if (ctx.modern) for (const x of [li.x0 + 1.0, li.x1 - 1.0]) npc(ctx, x, li.z0 + 1.0, Math.PI, 'Segurança ' + R.pick(['Ari', 'Bento', 'Cida', 'Diego']), 'security');
   // V8 (D2): família na entrada — mãe e uma criança lado a lado (age 'child': altura de criança em npc/cityFolk)
@@ -984,7 +1007,8 @@ function genMall(o, R) {
     // V7 (W2l, item 33): cobertura com estacionamento (médio e grande)
     if (NF >= 3) mallRoofPark(B, R, { NF, x0, x1, z0, z1, vx0, vx1, vz0, vz1, lw0, rw1, zh0, zh1, ex, ez, holeSide });
   };
-  const plan ={ W, D, floors, entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 }, facade: 'mall', decorate };
+  const decorUB = decorMall(NF, { vx0, vx1, vz0, vz1 }, title); // V8 (U-B, 6.2/7): pele de vidro, ACM, letreiro 3D, domo e telões
+  const plan = { W, D, floors, entrance: { x: W / 2, width: 2.4, name: 'Entrada do shopping' }, title, signColor: '#ff006e', window: { spacing: 5 }, facade: 'mall', rooftop: false, decorate: (B, c) => { decorate(B, c); decorUB(B, c); } };
   const res = assemble({ ...o, style: 'modern' }, R, plan, { title });
   // V8 W2 D7: os telhados do shopping marcam lodOcclude; com a câmera acima do telhado o interior (coberto por ele) sai
   // do desenho (mods/cityLod.js). Só o shopping: outros prédios não mudam.
@@ -1047,7 +1071,7 @@ function genRestaurantRaw(o, R) {
   const c = medieval ? 'medieval' : cul;
   const title = R.pick(names[c] || names.modern);
   for (const r of rooms) if (r.type === 'dining') r.floor = DECOR[c].floor;
-  return assemble({ ...o, style: medieval ? 'medieval' : 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, culture: c, facade: medieval ? null : 'restaurant', signColor: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347' }[c] || '#ffd166' }, { title, night: R.chance(0.5) });
+  return assemble({ ...o, style: medieval ? 'medieval' : 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, culture: c, facade: medieval ? null : 'restaurant', ...(medieval ? {} : { decorate: decorRestaurant(), window: { width: 1.8, height: 2.3, sill: 0.3, spacing: 3.4 } }), signColor: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347' }[c] || '#ffd166' }, { title, night: R.chance(0.5) });
 }
 function genShop(o, R) {
   const kind = o.shopKind || R.pick(['clothes', 'weapons', 'accessories', 'barber', 'general']);

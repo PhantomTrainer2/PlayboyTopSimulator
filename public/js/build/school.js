@@ -9,7 +9,7 @@
 //    estacionamento, campo com arquibancada e traves, quadra de basquete ao ar livre e a bandeira ao lado da entrada.
 // Usa os tipos existentes 'classroom', 'teachers', 'restroom' e 'library-hall' (establishments.js) e só registra os seus
 // próprios tipos aqui. O estilo medieval continua com genSchool antiga (establishments.js).
-import { registerRoomType, registerFootprints, defaultLights, stairCore, bySize, snapTo, r3, pickCar } from '../engine/generators.js';
+import { registerRoomType, registerFootprints, defaultLights, stairCore, bySize, snapTo, r3, pickCar, FLOOR_H } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { serviceRecipe } from '../characters/serviceOutfits.js';
 import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
@@ -58,6 +58,7 @@ registerFootprints({
   'sch-stage': [8.0, 3.0, 0, 'Palco'], 'sch-scoreboard': [2.2, 0.2, 0, 'Placar', 'none'],
   'sch-water-fountain': [0.5, 0.45, 0, 'Bebedouro'], 'sch-bike-rack': [2.4, 0.6, 0, 'Bicicletário', 'none'],
   'sch-school-bus': [2.5, 9.6, 1, 'Ônibus escolar'],
+  'sch-clock-tower': [3.3, 3.3, 7, 'Torre do relógio', 'none'], 'sch-gate-sign': [5.4, 0.7, 3, 'Portão com placa da escola', 'none'],
 });
 
 // ------------------------------------------------------------------ utilidades
@@ -110,7 +111,7 @@ function hallLightsLong(ctx, spacing = 11) {
   for (let k = 0; k < n; k++) {
     const f = (k + 0.5) / n;
     const x = long ? r.x0 + (r.x1 - r.x0) * f : cx, z = long ? cz : r.z0 + (r.z1 - r.z0) * f;
-    B.light(x, by + 2.65, z, { kelvin: 3800, intensity: 3.2, distance: 8, level: L, name: 'Luz do teto', circuit });
+    B.light(x, by + 2.65, z, { kelvin: 4000, intensity: 3.2, distance: 8, level: L, name: 'Luz do teto', circuit });
     if (detail !== 'none') B.item('ceiling-lamp', x, by + 0.05, z, 0, { level: L, collider: 'none', circuit });
   }
   return ctx.room;
@@ -367,14 +368,26 @@ export function schoolPlan(o, R) {
     W, D, floors, core,
     entrance: { x: r3(-x0), width: 2.4, name: 'Entrada da escola' },
     title, signColor: '#ffd23f', facade: 'school',
-    decorate: (B, ctx) => outdoor(B, { W, D, o, R: ctx.R || R }),
+    decorate: (B, ctx) => outdoor(B, { W, D, o, R: ctx.R || R, title }),
+    rooftop: { avoid: [{ x0: -2.3, x1: 2.3, z0: D / 2 - 4.6, z1: D / 2 - 0.4 }] }, // V8 (U-B): a torre do relógio ocupa o teto da frente
   };
   return { plan, title };
 }
 
 // ------------------------------------------------------------------ área externa (só o estilo moderno)
-function outdoor(B, { W, D, o, R }) {
-  const z0 = -D / 2;
+function outdoor(B, { W, D, o, R, title = 'ESCOLA' }) {
+  const z0 = -D / 2, NFL = 2;
+  // V8 (U-B, 6.2/2): tijolo terracota (tinta sobre o tijolo com normal/altura), torre do relógio no teto da frente, pátio cercado com
+  // portão e placa institucional, mastro com bandeira ao vento (primitiva 'flag')
+  for (const e of B.ents) if (e.kind === 'wall' && e.name === 'Parede externa') e.color = '#ffc2a0';
+  B.item('sch-clock-tower', 0, NFL * FLOOR_H + 0.25, r2(D / 2 - 2.4), 0, { level: NFL, collider: 'none', name: 'Torre do relógio', extra: { roof: true, roofHidden: false } });
+  const fy = r2(D / 2 + 2.3), gate = 2.6;
+  for (const s of [-1, 1]) {
+    const fl = W / 2 + 2 - gate; // cada lado, da quina ao vão do portão
+    B.prop('fence', r2(s * (gate + fl / 2)), 0, fy, 0, { name: 'Cerca da escola', params: { length: r2(fl), height: 1.8, style: 'iron' }, surface: 'metal' });
+    B.prop('fence', r2(s * (W / 2 + 2)), 0, r2(fy - 1.1), Math.PI / 2, { name: 'Cerca da escola', params: { length: 2.2, height: 1.8, style: 'iron' }, surface: 'metal' });
+  }
+  B.item('sch-gate-sign', 0, 0, fy, 0, { collider: 'none', name: 'Portão da escola', params: { text: String(title).toUpperCase().slice(0, 22), w: r2(gate * 2 + 0.4) } });
   // calçada da frente: ponto de ônibus, bicicletário; ônibus escolar parado na rua (fora da faixa dos carros)
   B.item('bus-stop', r2(-W / 2 + 6), 0.006, r2(D / 2 + 4.4), Math.PI, { collider: 'none' });
   B.item('sch-bike-rack', r2(W / 2 - 6), 0.006, r2(D / 2 + 4.2), 0, { collider: 'none' });
@@ -396,4 +409,36 @@ function outdoor(B, { W, D, o, R }) {
   B.item('sch-court', cx, 0.006, fz, 0, { collider: 'none', params: { w: 15, d: cd } });
   B.item('sch-hoop', cx, 0.006, r2(fz - cd / 2 + 0.85), 0, { collider: 'box' });
   B.item('sch-hoop', cx, 0.006, r2(fz + cd / 2 - 0.85), Math.PI, { collider: 'box' });
+}
+
+// ------------------------------------------------------------------ V8 (U-B, 6.2/2): NENHUMA arma na escola
+// Varredura do que o gerador entrega: objetos de arma, itens de arma/munição em qualquer inventário/loja/equipamento
+// (inclui o loot automático de armários e containers, build/loot.js) e o equipamento dos NPCs da escola.
+const NOT_LETTER = '[^a-zA-ZÀ-ÿ]';
+const WEAPON_RX = new RegExp('weapon|ammo|\bgun|rifle|pistol|knife|sword|(^|' + NOT_LETTER + ')(armas?|faca|facas|facão|punhal|adaga|espada|machado|flecha|muni[çc][ãa]o|pistola|rev[óo]lver|rifle|espingarda)(' + NOT_LETTER + '|$)|🔫|🗡|⚔|🔪|🏹', 'i');
+export const isWeaponish = it => !!it && typeof it === 'object' && (['weapon', 'ammo', 'firearm', 'melee'].includes(it.kind) || it.data?.weaponId || it.data?.caliber || WEAPON_RX.test(`${it.name || ''} ${it.icon || ''} ${it.id || ''}`));
+function scrub(v, depth = 0) {
+  if (!v || typeof v !== 'object' || depth > 6) return 0;
+  let n = 0;
+  if (Array.isArray(v)) {
+    for (let i = v.length - 1; i >= 0; i--) { if (isWeaponish(v[i])) { v.splice(i, 1); n++; } else n += scrub(v[i], depth + 1); }
+    return n;
+  }
+  for (const k of Object.keys(v)) {
+    if (/^(weapon|weapons|gear|equipment)$/i.test(k) && depth > 0) { delete v[k]; n++; continue; }
+    n += scrub(v[k], depth + 1);
+  }
+  return n;
+}
+/** Remove armas das entidades geradas para a escola (modifica a lista). Devolve quantas coisas foram retiradas. */
+export function stripSchoolWeapons(ents) {
+  let n = 0;
+  for (let i = ents.length - 1; i >= 0; i--) {
+    const e = ents[i];
+    if (e.kind === 'prop' && WEAPON_RX.test(`${e.primitive || ''} ${e.name || ''}`)) { ents.splice(i, 1); n++; continue; }
+    const rc = e.media?.recipe; // V8: boneco do token (revolver/faca no coldre etc.) — escola não tem arma nem no visual
+    if (rc && Array.isArray(rc.weapons) && rc.weapons.length) { n += rc.weapons.length; rc.weapons = []; }
+    for (const k of ['inventory', 'interact', 'shop', 'gear', 'equipment', 'npc']) if (e[k]) { if (/^(gear|equipment)$/.test(k)) { delete e[k]; n++; } else n += scrub(e[k], 1); }
+  }
+  return n;
 }

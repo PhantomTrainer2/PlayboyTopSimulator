@@ -15,6 +15,7 @@ import { drawHat, drawGlasses, drawMask, drawNeckAcc, drawEarrings, drawWrist, d
 import { outfitById } from './catalog.js';
 import { drawBag } from './paint/accessories.js'; // V7 (C2b): bolsas e pochete
 import { centaurCut } from './paint/centaur.js'; // V8 (4.1b): corte do torso humano na cintura do centauro
+import { frameSpec, frameTransform, PP, OLD_SPEC } from './framing.js'; // V8 (4.1a): quadro por receita/animação · (4.1d) interruptor do cel-shading
 import { skinPattern, hidesHumanNose, hasFeat, drawTail, drawShell, drawHorseBody, drawRaceLeg, raceHeadBack, raceHeadFront, drawSnout, drawTusks, drawGlow } from './paint/race.js';
 import { horrorPose, horrorPrep } from './paint/horror.js';
 import { HX_ZOOM } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
@@ -94,8 +95,13 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
   const P = recipeOrPrep && recipeOrPrep.D ? recipeOrPrep : prepare(recipeOrPrep);
   const { r, D } = P;
   const W = opts.W || ctx.canvas.width, H = opts.H || ctx.canvas.height;
-  const k = opts.transform?.k ?? (H / FRAME.units) * (r.horror ? HX_ZOOM : 1); // V5 (W): monstro a 88% do quadro
-  const ox = opts.transform?.ox ?? W / 2, oy = opts.transform?.oy ?? H - FRAME.ground * k;
+  // V8 (4.1a): com `opts.auto` (FrameService/worker, renderFrame, bestiário) o quadro é o da receita/animação (framing.js): k/ox/oy ajustam o
+  // quadro w×u (pés a `g` da base) ao canvas W×H. Sem `auto` (criador, folhas, miniaturas) vale o quadro de antes, exatamente.
+  const auto = !!opts.auto && !opts.transform;
+  const spec = auto ? (opts.spec || frameSpec(P, opts.anim || 'idle')) : OLD_SPEC; // opts.spec: quadro explícito (arte parada do bestiário: só a pose parada)
+  const kBase = auto ? frameTransform(spec, W, H).k : H / FRAME.units;
+  const k = opts.transform?.k ?? kBase * (r.horror ? HX_ZOOM : 1); // V5 (W): monstro a 88% do quadro
+  const ox = opts.transform?.ox ?? W / 2, oy = opts.transform?.oy ?? H - spec.g * k;
   // W5 (A1b): `armed` com sufixo '+2' (dollMedia) = arma de duas mãos com a mão esquerda livre → pose.twoHand (rig.js: armL.gripTo vale); sem o sufixo e sem `armed`, decide pela receita
   let armedOpt = opts.armed;
   const limbs = parseLimbs(opts.limbs);
@@ -133,6 +139,8 @@ export function paintFrame(ctx, recipeOrPrep, opts = {}) {
     skin: P.skin, browColor: P.browColor, facialColor: P.facialColor,
     breath: pose.breath || 0, hairSwing: pose.hairSwing || 0,
     animName: fd.name, animT: fd.t, // V8 (4.1b): fase do ciclo para a marcha das patas do centauro
+    cel: PP.cel, ilw: clamp(0.55 + 0.45 * H / 448, 0.7, 1), // V8 (4.1d): cel-shading ligado e largura da linha interna (1 px a partir de 448)
+    spec, shadow: !opts.transform && opts.shadow !== false && !fd.def.lying, // V8 (4.1d): sombra de contato elíptica (não em retrato, nem deitado, nem no token em cena: ver FrameService)
     expr: exprParams(fd.face.expr ? null : (opts.expr || r.face.expression || 'neutral'), fd.face),
     gaze: opts.gaze || null,
     rand: () => rs(), randFixed: (s = 0) => rng(seed * 131 + s * 977 + 17),
@@ -602,6 +610,28 @@ function finish(S, W, H, k, ox, oy) {
     }
   }
   ctx.restore();
+  // V8 (4.1d): luz de recorte — fio claro na borda do lado da sombra (3º tom do cel-shading), só dentro da silhueta
+  if (PP.cel && S.L.rimA > 0) {
+    const T = layer(W, H, 'ol');
+    const t = T.ctx;
+    const d = clamp(0.5 + 1.6 * H / 768, 0.8, 2.2);
+    t.setTransform(1, 0, 0, 1, 0, 0);
+    t.globalCompositeOperation = 'source-over';
+    t.clearRect(bb.x, bb.y, bb.w, bb.h);
+    t.drawImage(ctx.canvas, bb.x, bb.y, bb.w, bb.h, bb.x, bb.y, bb.w, bb.h);
+    t.globalCompositeOperation = 'destination-out';
+    t.drawImage(ctx.canvas, bb.x, bb.y, bb.w, bb.h, bb.x - d, bb.y - d * 0.35, bb.w, bb.h); // a figura deslocada para a luz; sobra o crescente do outro lado
+    t.globalCompositeOperation = 'source-in';
+    t.fillStyle = S.L.rim;
+    t.fillRect(bb.x, bb.y, bb.w, bb.h);
+    t.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = clamp(S.L.rimA * 0.55, 0, 0.5);
+    ctx.drawImage(T.c, bb.x, bb.y, bb.w, bb.h, bb.x, bb.y, bb.w, bb.h);
+    ctx.restore();
+  }
   // contorno escuro só na silhueta externa (as peças se fundem por dentro)
   if (S.outline > 0.02) {
     const T = layer(W, H, 'ol');
@@ -611,19 +641,50 @@ function finish(S, W, H, k, ox, oy) {
     t.clearRect(bb.x, bb.y, bb.w, bb.h);
     t.drawImage(ctx.canvas, bb.x, bb.y, bb.w, bb.h, bb.x, bb.y, bb.w, bb.h);
     t.globalCompositeOperation = 'source-in';
-    t.fillStyle = S.toon ? rgba('#1c1222', 0.8 + 0.2 * S.outline) : rgba(deepen(S.L.shadow, 0.3), 0.55 + 0.4 * S.outline); // V7 (46): contorno de desenho
+    // V8 (4.1d): #181412 cheio (2,75 px no LOD de 768; escala pelo LOD, 1 px no mínimo); antes: roxo escuro translúcido
+    t.fillStyle = PP.cel ? OUTLINE_COL : S.toon ? rgba('#1c1222', 0.8 + 0.2 * S.outline) : rgba(deepen(S.L.shadow, 0.3), 0.55 + 0.4 * S.outline); // V7 (46): contorno de desenho
     t.fillRect(bb.x, bb.y, bb.w, bb.h);
     t.globalCompositeOperation = 'source-over';
-    const rad = clamp(k * (S.toon ? 0.0019 : 0.0016) * (0.5 + S.outline), S.toon ? 0.85 : 0.7, 2.6);
+    const rad = PP.cel ? clamp(2.75 * H / 768 * clamp(S.outline / 0.6, 0.45, 1.3), 1, 3) : clamp(k * (S.toon ? 0.0019 : 0.0016) * (0.5 + S.outline), S.toon ? 0.85 : 0.7, 2.6);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
-    // 4 deslocamentos bastam para contornos finos; 8 nos grossos
-    const n = rad < 1.6 ? 4 : 8;
+    // 4 deslocamentos bastam para contornos finos; 8 nos médios e 12 nos grossos
+    const n = rad < 1.6 ? 4 : rad < 2.2 ? 8 : 12;
     for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + (n === 4 ? Math.PI / 4 : 0); ctx.drawImage(T.c, bb.x, bb.y, bb.w, bb.h, bb.x + Math.cos(a) * rad, bb.y + Math.sin(a) * rad, bb.w, bb.h); }
     ctx.restore();
   }
+  // V8 (4.1d): sombra de contato elíptica sob os pés, dentro do quadro (atrás de tudo); some com a altura do pé (pulo)
+  if (PP.cel && S.shadow) contactShadow(S, ctx, k, ox, oy);
   void lerp; void ox;
+}
+
+const OUTLINE_COL = '#181412'; // V8 (4.1d): cor da silhueta externa
+
+/** V8 (4.1d): sombra de contato — elipse suave sob os pés (centauro: sob os 4 cascos), desenhada ATRÁS do que já foi pintado. */
+function contactShadow(S, ctx, k, ox, oy) {
+  const { J, pr } = S;
+  let x0 = Infinity, x1 = -Infinity, hMin = Infinity;
+  const take = p => { const x = pr(p).x; if (x < x0) x0 = x; if (x > x1) x1 = x; };
+  if (S.xbb && S.r.feat?.legs === 'horse') { for (const p of S.xbb) { take(p); if (p[1] < hMin) hMin = p[1]; } hMin = Math.max(0, hMin - (S.pose.lift || 0)); }
+  else { for (const Lg of [J.legL, J.legR]) for (const p of [Lg.heel, Lg.toe]) { take(p); if (p[1] < hMin) hMin = p[1]; } }
+  if (!(x1 >= x0)) return;
+  const air = clamp(1 - hMin * 3.2, 0.12, 1); // pé no ar (pulo/queda): sombra mais fraca
+  const rx = Math.max(0.11, (x1 - x0) / 2 + 0.075) * k, cx = ox + (x0 + x1) / 2 * k;
+  const ry = Math.min(rx * 0.24, Math.max(1.5, S.spec.g * k * 0.8));
+  const gy = oy + 0.0015 * k;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.translate(cx, gy);
+  ctx.scale(1, ry / rx);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  g.addColorStop(0, rgba(OUTLINE_COL, 0.42 * air));
+  g.addColorStop(0.55, rgba(OUTLINE_COL, 0.3 * air));
+  g.addColorStop(1, rgba(OUTLINE_COL, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- retrato

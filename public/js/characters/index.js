@@ -8,6 +8,7 @@ import { measure, solve } from './rig.js';
 import { dollTokenSize, service, prefs, savePrefs, DOLL_POSES } from './dollMedia.js';
 import { DIR_THETA } from './frames.js';
 import { makeCanvas } from './paint/util.js';
+import { frameSpec } from './framing.js'; // V8 (4.1a): quadro por receita/animação
 
 /** Retrato pintado (canvas size×size). opts: { theta, expr, background } */
 export function renderPortrait(recipe, size = 256, opts = {}) {
@@ -19,11 +20,13 @@ export function renderPortrait(recipe, size = 256, opts = {}) {
 /** Um quadro avulso (canvas). opts: { dir (0..7) | theta, anim, frame, expr, height, limbs, flash } */
 export function renderFrame(recipe, opts = {}) {
   const H = Math.max(64, Math.min(1400, opts.height || 512));
-  const W = Math.round(H * FRAME.aspect);
+  const P = prepare(C.normalize(recipe));
+  const auto = opts.auto !== false;
+  const W = Math.round(H * (auto ? frameSpec(P, opts.anim || 'idle').aspect : FRAME.aspect)); // V8 (4.1a): largura do quadro da receita nesta animação
   const c = makeCanvas(W, H);
   const ctx = c.getContext('2d');
   const theta = opts.theta ?? DIR_THETA[((opts.dir || 0) % 8 + 8) % 8];
-  paintFrame(ctx, prepare(C.normalize(recipe)), { theta, anim: opts.anim || 'idle', frame: opts.frame || 0, expr: opts.expr, W, H, limbs: opts.limbs, flash: opts.flash, armed: opts.armed, aim: opts.aim }); // V7: armed/aim (folhas de revisão)
+  paintFrame(ctx, P, { theta, anim: opts.anim || 'idle', frame: opts.frame || 0, expr: opts.expr, W, H, limbs: opts.limbs, flash: opts.flash, armed: opts.armed, aim: opts.aim, auto: opts.auto !== false, shadow: opts.shadow }); // V7: armed/aim (folhas de revisão)
   solidify(ctx, c);
   return c;
 }

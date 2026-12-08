@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { FRAME, armedKind, limbsKey, flashKey, gripTwoHand } from './painter.js';
 import { FrameService, LODS, lodSize, DIR_THETA } from './frames.js';
+import { frameSpec, BASE_SPEC } from './framing.js'; // V8 (4.1a): quadro por receita/animação
 import { ANIMS, resolveAnim, frameData, sitAnimFor, styledGait, floorSitAnim } from './anims.js';
 import { solve } from './rig.js';
 import { handLocalFromJoints } from '../engine/handAnchor.js';
@@ -67,6 +68,7 @@ export class DollController {
     this.phase = (hashStr(view.e.id || 'x') % 1000) / 1000 * 4;
     this.offsets = new Map();
     this.limbs = ''; this.flash = '';
+    this.spec = BASE_SPEC; this._geoKey = ''; // V8 (4.1a): quadro atual (u × w, folga g do pé) e o da geometria da malha
     this.setMedia(media);
     this._makeTexture(LODS[1]);
   }
@@ -127,8 +129,8 @@ export class DollController {
     return this._rw ? this._rw(this.app, id) : null;
   }
 
-  _makeTexture(H) {
-    const { W } = lodSize(H);
+  _makeTexture(H, spec = this.spec, from = null) {
+    const { W } = lodSize(H, spec.aspect);
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(W, H);
     cv.width = W; cv.height = H;
     const tex = new THREE.CanvasTexture(cv);
@@ -140,8 +142,16 @@ export class DollController {
     const oldCanvas = this.canvas;
     this.canvas = cv; this.ctx2d = cv.getContext('2d', { willReadFrequently: true }); this.tex = tex; this.lod = H;
     // mantém a imagem atual (escalada) até o quadro certo chegar
-    if (oldCanvas) { try { this.ctx2d.drawImage(oldCanvas, 0, 0, W, H); tex.needsUpdate = true; } catch { } }
-    this.drawnKey = '';
+    if (oldCanvas) {
+      try {
+        if (from && from.key !== spec.key) { // V8 (4.1a): quadro de outro formato — a imagem velha mantém escala e pés (não estica)
+          const ko = oldCanvas.height / from.u, kn = H / spec.u, r = kn / ko;
+          this.ctx2d.drawImage(oldCanvas, W / 2 - oldCanvas.width * r / 2, (H - spec.g * kn) - (oldCanvas.height - from.g * ko) * r, oldCanvas.width * r, oldCanvas.height * r);
+        } else this.ctx2d.drawImage(oldCanvas, 0, 0, W, H);
+        tex.needsUpdate = true;
+      } catch { }
+    }
+    this.drawnKey = ''; this.fbKey = null;
     const mesh = this.view.mesh;
     if (mesh && old) {
       const mat = mesh.material;
@@ -153,6 +163,23 @@ export class DollController {
       old.dispose();
     }
     return tex;
+  }
+
+  /**
+   * V8 (4.1a): a malha acompanha o quadro da receita/animação (largura w × altura u, em unidades do corpo): a escala no mundo e o
+   * ponto dos pés não mudam — o plano só cresce em volta do desenho. A medida de referência é o tamanho do token (e.size = 0,9 × 1,25).
+   */
+  _applyGeometry(mesh) {
+    const sp = this.spec;
+    if (this._geoKey === sp.key) return;
+    const [w0, h0] = this._nominal || (this._nominal = [this.view.e.size?.[0] || 0.9, this.view.e.size?.[1] || 1.25]);
+    const w = w0 * sp.w / 0.9, h = h0 * sp.u / FRAME.units;
+    const geo = new THREE.PlaneGeometry(w, h);
+    geo.translate(0, h / 2, 0);
+    const old = mesh.geometry;
+    mesh.geometry = geo;
+    old?.dispose?.();
+    this._geoKey = sp.key;
   }
 
   /** Animação local de uma vez (ex.: a partir das animações de combate). */
@@ -364,9 +391,15 @@ export class DollController {
     }
     // expressão: override (auras) > token > bêbado > receita
     const expr = view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
+    // V8 (4.1a): quadro da receita nesta animação (troca só em poses fora do comum; a escala no mundo é a mesma)
+    const spNew = this.prep ? frameSpec(this.prep, this.curAnim) : BASE_SPEC;
+    const specChanged = spNew.key !== this.spec.key;
+    const specOld = this.spec;
+    if (specChanged) this.spec = spNew;
+    if ((view.e.billboard || 'y') === 'y') this._applyGeometry(mesh);
     // nível de detalhe pela altura na tela
     const lod = this._chooseLod(view, camera, dt);
-    if (lod !== this.lod) this._makeTexture(lod);
+    if (lod !== this.lod || specChanged) this._makeTexture(lod, this.spec, specChanged ? specOld : null);
     // quadro
     // quadro atual (V5, 32: a arma fica na mão pintada — handLocal)
     const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false, aim: '' });
@@ -381,7 +414,7 @@ export class DollController {
         // primeiríssimo quadro: pinta já em baixa resolução (o token nunca nasce invisível)
         if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], flags) }; e = this.svc.paintNow(small); }
       }
-      if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey = e.w === lodSize(this.lod).W ? null : e; this.drawnKey = e.w === lodSize(this.lod).W ? fullKey : ''; this.everDrawn = true; }
+      if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey = e.w === lodSize(this.lod, this.spec.aspect).W ? null : e; this.drawnKey = e.w === lodSize(this.lod, this.spec.aspect).W ? fullKey : ''; this.everDrawn = true; }
       else this._fallback(dir, frame, expr, flip, flags);
     }
     // pré-carrega os próximos quadros
@@ -453,7 +486,7 @@ export class DollController {
       if (this._handCache.size > 400) this._handCache.clear();
       this._handCache.set(ck, J);
     }
-    return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, FRAME.ground, this._hl || (this._hl = {}), J.blade);
+    return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, this.spec.g, this._hl || (this._hl = {}), J.blade); // V8 (4.1a): folga do pé do quadro atual
   }
 
   _fallback(dir, frame, expr, flip, flags = this.flags) {
@@ -481,7 +514,7 @@ export class DollController {
   }
 
   _chooseLod(view, camera, dt) {
-    const h = view.e.size?.[1] || 2.2;
+    const h = (view.e.size?.[1] || 2.2) * (this.spec.u / FRAME.units); // V8 (4.1a): altura do quadro inteiro
     const r = this.app.engine?.renderer;
     const vh = r?.domElement?.height || 900;
     let px;
@@ -505,7 +538,7 @@ export class DollController {
   _placeMesh(view, mesh, def, lying, facing, dt) {
     const h = view.e.size?.[1] || 2.2;
     const bodyM = h / FRAME.units;
-    const groundOff = FRAME.ground / FRAME.units * h;
+    const groundOff = this.spec.g / FRAME.units * h; // V8 (4.1a): folga do pé do quadro atual
     const target = lying ? 1 : 0;
     this.lie += (target - this.lie) * Math.min(1, dt * (target ? 3.5 : 5));
     if (Math.abs(target - this.lie) < 0.002) this.lie = target;

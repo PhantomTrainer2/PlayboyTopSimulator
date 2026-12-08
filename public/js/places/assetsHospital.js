@@ -4,6 +4,7 @@
 // cor por vértice (CM) = 1 desenho. Registrado em mods/places.js (registerPlaces) e com a ocupação em build/hospital.js.
 import * as THREE from 'three';
 import { PI, grp, CM, M, mat, box, cyl } from '../build/kit3d.js';
+import { GM } from '../build/glowKit.js'; // V8 (U-B): emissivos HDR (cruz, heliponto)
 
 export const HOSP_DEFS = {};
 const def = (id, d) => { HOSP_DEFS[id] = d; };
@@ -195,6 +196,11 @@ def('hosp-helipad', {
       k.box(0.2, 0.01, 2.2, '#ffffff', 0.9, 0.045, 0);
       k.box(1.6, 0.01, 0.2, '#ffffff', 0, 0.045, 0);
     }, 0.9, 0);
+    // V8 (U-B): heliponto ILUMINADO — anel de 16 balizas âmbar e H verde emissivos (bloom), sem luz real
+    GM(g, 'pp-helilights', (add, k) => {
+      for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; k.box(0.16, 0.07, 0.16, '#ffb84a', Math.cos(a) * 3.3, 0.04, Math.sin(a) * 3.3); }
+    }, 4.5);
+    GM(g, 'pp-heliH', (add, k) => { k.box(0.14, 0.012, 2.0, '#7dffb0', -0.9, 0.05, 0); k.box(0.14, 0.012, 2.0, '#7dffb0', 0.9, 0.05, 0); k.box(1.7, 0.012, 0.14, '#7dffb0', 0, 0.05, 0); }, 3);
     return g;
   },
 });
@@ -358,7 +364,32 @@ def('hosp-supply-cabinet', {
   },
 });
 
+/** V8 (U-B, 6.2/1): cruz hospitalar EMISSIVA (vermelha, em placa branca) para a fachada. Origem: encosto na parede, y = base da placa. */
+def('hosp-cross', {
+  label: 'Cruz do hospital (emissiva)', category: 'Hospital', icon: '➕', collider: 'none', defaults: { s: 1.8 },
+  build: p => {
+    const g = grp(), s = Math.max(0.8, +p.s || 1.8);
+    CM(g, 'pp-hospcross' + s, (a, k) => { k.box(s * 1.2, s * 1.2, 0.12, '#f4f6f7', 0, 0, 0.06); k.box(s * 1.26, 0.06, 0.14, '#9aa3a8', 0, s * 1.2, 0.07); k.box(s * 1.26, 0.06, 0.14, '#9aa3a8', 0, -0.06, 0.07); }, 0.5, 0.2);
+    GM(g, 'pp-hospcrossg' + s, (a, k) => { k.box(s * 0.28, s * 0.9, 0.05, '#ff2a2a', 0, s * 0.15, 0.14); k.box(s * 0.9, s * 0.28, 0.05, '#ff2a2a', 0, s * 0.6 - s * 0.15 + 0.0, 0.14); }, 6);
+    return g;
+  },
+});
+/** V8 (U-B, 6.2/1): rampa de acesso para cadeiras de rodas (rampa baixa com corrimãos amarelos e piso tátil). Origem: pé da parede, projeta +z. */
+def('hosp-ramp', {
+  label: 'Rampa de acesso', category: 'Hospital', icon: '♿', collider: 'none', defaults: { w: 1.6, len: 3.2 },
+  build: p => {
+    const g = grp(), w = Math.max(1, +p.w || 1.6), len = Math.max(2, +p.len || 3.2);
+    CM(g, 'pp-hosprampa' + w + ',' + len, (add, k) => {
+      const n = 8; for (let i = 0; i < n; i++) k.box(w, 0.012 * (n - i), len / n, '#b5b9bd', 0, 0, (i + 0.5) * len / n);
+      for (const sx of [-1, 1]) { k.cyl(0.025, 0.025, len, '#f2c230', sx * (w / 2 - 0.05), 0.85, len / 2, 8, PI / 2); for (const z of [0.1, len / 2, len - 0.1]) k.cyl(0.025, 0.025, 0.85, '#f2c230', sx * (w / 2 - 0.05), 0, z, 8); }
+      k.box(w, 0.006, 0.4, '#f2c230', 0, 0.1, len - 0.2);
+    }, 0.7, 0.4);
+    return g;
+  },
+});
+
 export const HOSP_FOOTPRINTS = {
+  'hosp-cross': [2.2, 0.2, 2.2, 'Cruz do hospital', 'none'], 'hosp-ramp': [1.6, 3.2, 0.1, 'Rampa de acesso', 'none'],
   'hosp-instr-cart': [0.7, 0.5, 0.95, 'Carrinho de instrumentos'], 'hosp-anesthesia': [0.7, 0.55, 1.5, 'Aparelho de anestesia'],
   'hosp-scrub-sink': [1.8, 0.58, 1.5, 'Pia de escovação'], 'hosp-supply-cabinet': [1.2, 0.5, 1.9, 'Armário clínico'],
   'hosp-tv': [1.2, 0.1, 0, 'TV de sala de espera', 'none'], 'hosp-ventilator': [0.5, 0.42, 1.0, 'Respirador (UTI)'],

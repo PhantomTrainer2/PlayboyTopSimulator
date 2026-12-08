@@ -278,6 +278,8 @@ function templeLocks(S, HC, H, inf) {
   if (HC.cos < -0.3) return;
   // V8 G2 (fv 2): a costeleta vira uma faixa escura chapada na ¾ e no perfil (cola na bochecha): só de frente
   if (S.r.face?.fv === 2 && Math.abs(HC.sin) > 0.2) return;
+  // V8 P-PIPE: nas demais faces (fv 1/3) a costeleta virava um retângulo/placa sobre o cabelo na altura da orelha em ¾ forte e perfil
+  if (Math.abs(HC.sin) > 0.5) return;
   for (const s of [-1, 1]) {
     if (Math.abs(HC.sin) > 0.35 && HC.sin * s < 0) continue;
     const rows = [];
@@ -614,6 +616,8 @@ function drawSideLocks(S, HC, H, lenKey, inf) {
     // lado visível: de frente, os dois; de lado, só o de perto (o de longe some atrás da cabeça)
     const near = HC.sin * s;
     if (Math.abs(HC.sin) > 0.35 && near < 0) continue;
+    // V8 P-PIPE: mecha curta (só até a orelha) em ¾ forte/perfil virava uma placa clara retangular sobre o cabelo na altura da orelha; a calota já cobre a têmpora
+    if (S.toon && lenY > -0.2 && near > 0 && Math.abs(HC.sin) > 0.5) continue;
     if (HC.cos < -0.3) continue;
     const rows = [];
     const steps = 6;

@@ -32,7 +32,7 @@ export const D1 = `
     /** Pontos dentro da masmorra encostados numa parede (n por tipo) com a normal para dentro. */
     wallSpots(n = 6, off = 0.62, nameRe = null) {
       const out = [];
-      const walls = this.ents().filter(e => e.kind === 'wall' && e.state !== 'destroyed' && (!nameRe || new RegExp(nameRe, 'i').test(e.name || '')));
+      const walls = this.ents().filter(e => e.kind === 'wall' && e.state !== 'destroyed' && !((e.bottom || 0) > 0) && (!nameRe || new RegExp(nameRe, 'i').test(e.name || '')));
       for (const w of walls) {
         const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], len = Math.hypot(dx, dz);
         if (len < 2.2) continue;

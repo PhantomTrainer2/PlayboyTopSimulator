@@ -39,6 +39,8 @@ export const SURFACES = [
 
 const SIZE = 512;
 const cache = new Map();
+const KEEP_HEIGHTS = new Set(['grass', 'dirt', 'cobblestone', 'sand']); // V8 (V2): só as camadas do terreno guardam o campo de altura (1 MB cada)
+export const SURFACE_SIZE = SIZE;
 // pós-processo por superfície: bevel = raio (px) do desfoque da altura (bordas chanfradas), ao = escurecimento nas frestas
 const POST = {
   brick: { bevel: 3, ao: 0.32 }, stone: { bevel: 4, ao: 0.4 }, tiles: { bevel: 2, ao: 0.12 }, cobblestone: { bevel: 2, ao: 0.35 },
@@ -460,6 +462,8 @@ export function getSurfaceTextures(id) {
     roughnessMap: mk(roughFromHeight(heights, def.roughness, 0.12), false),
     scale: def.scale, roughness: def.roughness, metalness: def.metalness, footstep: def.footstep,
   };
+  // V8 (V2, 3.3c): o terreno reaproveita o campo de altura das 4 camadas (altura real no blend, relevo mais fundo, rugosidade por camada)
+  if (KEEP_HEIGHTS.has(def.id)) out.heights = heights;
   cache.set(def.id, out);
   return out;
 }

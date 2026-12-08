@@ -494,3 +494,222 @@ Estado: A4.1, A4.2, A4.3, A4.4 e a grade no terreno entregues (A4.3 parcial nas 
 - Pétalas de sakura e folhas de momiji: nenhuma duplicação (continuam do driver `grass.fall` de `mods/nature.js`); `floraFx` só acrescenta pólen e sementes.
 - O prop antigo `flower-field` (mapa japonês) e `grass-patch` continuam com o sistema legado (só `flowerfield` do mestre usa o anel).
 - Prints em `tools/qa/out/v1shots`, `v1fl2`, `v1chk`, `v1chk_jp`, `v1ff`.
+
+## P-BODY — glúteos (A2b), emenda do pescoço, proporções (4.1c) e centauro (4.1b) — porta 3926
+
+### O que foi feito (item: feito / parcial / não feito)
+- **A2b glúteos — feito.** Causa do "bico": no nível do quadril o `smoothPath` (Catmull-Rom) terminava com tangente de corda e a `pelvisCurve` saía na vertical (quebra de tangente). `body.js`: `smoothSeg` (Catmull com as tangentes vizinhas reais), `sideToHip`/`sideFromHip` (junção contínua tronco→pelve, exportadas para a calça em `clothes.js`), `pelvisCurve` reescrita (Béziers G1 com alavancas de 0,36 do comprimento do segmento) e o clamp do quadril suavizado (0,3). Os 10 níveis do tronco e seus índices não mudaram. Métrica `x5_pb_glute` (Node puro, maior ângulo de virada entre cordas de ~0,008 un. na faixa do quadril, direções 3/4 e perfil, 2 sexos x 6 corpos): **antes 53,5 graus, depois 25,7 graus (limite 26)**. Nu e com calça/saia.
+- **Emenda pescoço-ombro — feito.** Causa (apontada pelo P-FACE): `drawTorsoSkin` traçava/iluminava/sombreava o caminho FECHADO do tronco, incluindo o arco de cima sobre a base do pescoço, depois de `drawNeck`. Agora usa `torsoOpenPath` (sem a aresta superior) e a sombra interna usa um caminho "levantado". Prova: `out/x5_pb_s2/sheet-neck_none.png` e `sheet-neck_tank.png` (comparar com `out/x5_pf_s3/sheet-neckB.png`): sem linha na base do pescoço, em 8 direções, nu e com regata.
+- **4.1c proporções — feito.** `rig.js`: cabeça toon x1,318 (com x(1-0,03*fem) no feminino), pernas toon x0,955, multiplicadores toon de ombro/quadril/cintura por sexo (V masculino, ampulheta feminina); expoente de altura 0,6 (0,2 acima de 1,76 m no toon). `x5_pb_ratio` (Node puro): masc/fem 1,76 m = **5,50 cabeças** (fem 1,64 m = 5,44; 1,2 m = 4,37; 2,2 m = 5,75); masc padrão ombro/cintura 1,62, ombro/quadril 1,31; fem padrão cintura/quadril 0,64. Mãos: polegar legível (geometria nova em `body.js`); pés/botas/sapatos com inclinação de câmera só no pé (`footProj`: y += 0,3*(d - dTornozelo)) e sola pintada antes do cano/peito do pé (8 direções). `gear.js` l. 391: `Math.sign(HC.ax.x)` -> `HC.axs` (óculos); `charCreator.js`: sliders hw/fh 0,93-1,07. Chapéus/cabelo/terror não foram editados (`gear.js`/`horror.js` só usam `D.headH` relativo; `dollMedia.js` adapta por `D.headH`; `import/*` tem o próprio headH).
+- **4.1b centauro — feito (com limitação de enquadramento).** Novo `paint/centaur.js`: corpo equino completo (peito/cernelha, barril em casco convexo de 7 seções elípticas, garupa), 4 patas articuladas por IK de 2 ossos (cotovelo+joelho / soldra+curvilhão, boleto, quartela, casco) que SUBSTITUEM as pernas humanas (`drawRaceLeg('horse')` não pinta; o humano é só o torso acima da cintura, cortado por `centaurCut`), cauda de 7 mechas (4 em LOD baixo) com balanço defasado e puxada para trás ao correr, ordem de profundidade correta nas 8 direções (corpo atrás ou na frente do humano pela profundidade; patas/barril/cauda ordenados do fundo para a frente). Sem crina (opcional, não feita). Marcha dirigida pela fase da animação (`S.animName/animT`): `walk*`/`sneak`/`crouch_walk`/`drunk` = passo de 4 tempos laterais (HL, FL, HR, FR espaçados de 1/4, 2-3 cascos no chão); `run*` = galope de 4 batidas (HL, HR, FL, FR); demais animações = cavalo parado. Teste `x5_pb_gait` (Node puro) confere sequência/espaçamento/cascos no chão/sem casco abaixo do chão. `rig.js`: `D.horse`/`D.horseZ` (0,23): o quadril humano avança para o cavalo ficar centrado no quadro.
+
+### Arquivos
+- `public/js/characters/rig.js` (proporções toon; `D.horse`, `D.horseZ`, `P0[2] += horseZ`), `paint/body.js` (tronco aberto, pelve G1, polegar, `footProj`/`footHull`), `paint/clothes.js` (calça com `sideToHip/sideFromHip`, sapatos com `footProj`), `paint/gear.js` (l. 391, `HC.axs`), `paint/race.js` (cavalo: `drawRaceLeg` não pinta, `drawTail` cede a cauda, `drawHorseBody` reexportado de `centaur.js`), `paint/centaur.js` (NOVO), `ui/charCreator.js` (sliders hw/fh).
+- **Edições mínimas e registradas em `characters/painter.js`** (só ganchos): import de `centaurCut`; `S.animName/animT` no literal de `S`; `finish()` soma `S.xbb` à caixa; `centaurCut(S)` envolve pescoço-pele do tronco -> roupas do tronco -> cinto (`cut.begin/cut.end`). Edições do P-WAR (marcadas "V8 (4.2)"/"V8 P-WAR (4.2)") em `gear.js`, `catalog.js`, `charCreator.js` preservadas.
+- Testes novos: `tests/x5_pb_sheet.mjs` (folhas de contato ANTES/DEPOIS), `x5_pb_glute.mjs`, `x5_pb_ratio.mjs`, `x5_pb_gait.mjs`, `x5_pb_cent.mjs` (todas as animações x 8 direções sem erro + recorte). Prints: `out/x5_pb_s0..s7` (centauro: `x5_pb_s7/sheet-cent_*.png`; antes: `x5_pb_s1/sheet-cent_walk.png`).
+
+### Testes
+- `x5_pb_cent`: 284 animações x 8 direções (H=128) = 2272 quadros do centauro, **0 erros**.
+- `x5_pf_eyes` passou (170/170, 0 falhas), `x5_pf_ratio` passou (final fora da faixa: 0), `tests/smoke.mjs` passou (fps 59, 0 erros); `x5_pb_glute`, `x5_pb_ratio`, `x5_pb_gait` passaram (Node puro). Saídas em `out/x5_pb_s7_*.log`.
+
+### Limitações / para o Opus revisar
+- **Recorte no quadro (centauro).** O quadro é fixo (1,25 un. x 0,9 un. de largura): em idle, andar e furtivo não corta; em correr (galope), pular, beber, atacar e animações largas as patas dianteiras/mão da frente tocam a borda (medido: 9-42 linhas de 128 px na borda do lado em que olha; correr em perfil corta dos dois lados). O enquadramento automático é do P-PIPE (`S.xbb` já entrega os pontos extras para a caixa do `finish()`).
+- A mudança de proporção (cabeça maior, pernas x0,955) afeta todos os sprites toon, inclusive as facções do P-WAR (ficam um pouco mais altos de cabeça); gerar de novo os sprites em cache.
+- O clamp do quadril passou de um valor maior para 0,3 (silhueta do quadril um pouco menos "caixa" nas vistas de frente com calça justa).
+- Mãos: abaixo de ~30 px por unidade de mão (LOD 256/128) o caminho de detalhe cai no "bloco" simples (sem dedos separados); só o LOD 448+ mostra os dedos.
+- Já existiam antes (não são do P-BODY): gradiente da roupa íntima e tracinhos dos cadarços na vista de costas.
+- Dúvida de cor: o casco/canelas do centauro usam o tom da cauda/pelagem (`feat.tailColor`) escurecido; raças com `tailColor` vazio usam a cor do cabelo misturada.
+
+## D1 — Masmorras com teto real, enigmas em cadeia, construtor de puzzles e masmorra modular (5.1a, 5.1b, 5.1c) — porta 3927
+
+### Status por item
+- **5.1a tetos + anti-fuga: feito.** Teto de verdade nas 4 masmorras (antiga `'dungeon'` 3,5 m — as catacumbas herdam —, enigmas 4,5 m nas salas e 3,5 m nos corredores, modular 4,5–5 m): abóbadas `dng-vault` / `dng-chamber-vault` (nome "Abóbada (teto)", que o `ceilingAt` de `actions/climb.js` já trata como teto sólido), todas as paredes `climb:false`, `climbDefault:0`, perímetro fechado (`sealWalls`; a entrada da 1ª sala da masmorra de enigmas foi fechada). Verga em cima das portas.
+- **5.1a enigmas mais fundos: feito.** Tipo virtual `gate` (condição composta E/OU), `requires` (pré-requisito entre enigmas; peça "inerte" para jogador), `timerSec` (estourou, volta ao começo; tick de 1 Hz no servidor), papel `decoy` (isca conta como erro), `fragments` (pista do último enigma em pedaços escondidos, revelados por cada sala resolvida). Seletor de dificuldade no gerador (`layouts`): fácil / médio / difícil (vazio = clássico, igual ao de antes). Tudo validado em `sanitizeEdit` (`puzzleDefs.js`) e no servidor (`puzzle.edit` valida `requires` existentes, sem ciclos, sem a si mesmo).
+- **5.1b construtor de puzzles: feito.** Paleta (sala, porta, chave, placa, alavanca, alçapão, gatilho, tocha, baú, parede secreta, inscrição, condição), ligação causa→efeito com setas 3D, ▶ testar / ↺ resetar (com desfazer), modelos reutilizáveis (ids remapeados). Rotas `pb.*` só do mestre.
+- **5.1c masmorra modular: feito.** `'dungeon-modular'`, 4 zonas encadeadas (posto de guarda, galeria de celas, interrogatório/alquimia, cripta com poço), 2 portas com chave + 1 grade com alavanca.
+
+### O que mudou (arquivos)
+- `public/js/build/dungeonShell.js` (NOVO): primitiva `dungeon-ceiling`, `sealWalls`, `roofDungeon`, `genDungeonLegacy` (cópia exata do corpo antigo), re-registra `'dungeon'` com teto.
+- `public/js/build/dungeonAssets.js` (NOVO): `dng-vault`, `dng-chamber-vault`, `pack:dng-pillar`, `dng-dressing` (musgo, ralos, teias, poças), `pack:dng-grate-light`.
+- `public/js/build/dungeonProps.js` (NOVO): 20 props de masmorra (potro, jaula, poço, alquimia, estante de frascos, grades, correntes, esqueletos, rato animado, gotejar sonoro etc.).
+- `public/js/build/dungeonModular.js` (NOVO): gerador `genDungeonModular` + `registerMapType('dungeon-modular')`.
+- `public/js/build/dungeonPuzzles.js`: salas e corredores com abóbada e `climb:false`, entrada fechada, dificuldade (iscas, fragmentos, timers, bônus na sala 0 com `requires`, gate E no cofre), `layouts`.
+- `public/js/build/puzzleDefs.js`: `PUZZLE_KINDS.gate`, `GENERATOR_IDS`, `DIFFICULTIES`, `sanitizeEdit` (`requires`, `mode` do gate, `timerSec`, `fragments`).
+- `public/js/build/puzzleAssets.js`: `puzzle-trapdoor` (alçapão animado).
+- `public/js/build/puzzleBuilderDefs.js` (NOVO) + `server/mods/puzzleBuilder.js` (NOVO) + `public/js/mods/puzzleBuilder.js` (NOVO): o construtor.
+- `server/mods/puzzles.js`: `requiresMet/gateOk/checkGates` (cascata ao resetar um operando), timer, `decoy`, `resetCtrl` extraído, `api.puzzles`; `puzzle.edit` com `requires/timerSec/fragments`.
+- `public/js/mods/puzzles.js`: editor com pré-requisitos, tempo limite, fragmentos, tipo "🔀 Condição composta"; aviso "inerte".
+- Testes novos (`tools/qa/tests/`): `x5_d1_lib`, `x5_d1_escape`, `x5_d1_zones`, `x5_d1_chain`, `x5_d1_builder`, `x5_d1_perf`. Ajustes nos antigos `v5t2_puzzle.mjs` e `v5t2_puzzle2.mjs` (ver "Para o Opus").
+
+### Números (porta 3927, máquina sem GPU dedicada, vista interior, preset alto)
+| mapa (média, seed 7) | entidades | luzes (com sombra) | desenhos | triângulos | quadro mediana | GPU ms |
+|---|---|---|---|---|---|---|
+| `dungeon` antiga SEM teto | 202 | 23 (9) | 340 | 44,6 mil | 7,1 | 6,3 |
+| `dungeon` com teto novo | 225 | 23 (9) | 471 | 70,8 mil | 6,95 | 5,7 |
+| `dungeon-modular` | 267 | 13 (3) | **173** | 55,8 mil | 7,65 | 6,45 |
+- Modular contra a antiga: 0,51× os desenhos, 1,08× o quadro, 1,02× o GPU. Geração do modular ~4–10 ms (criação + malhas ~2,9 s).
+- Luzes reais ≤ 3 por sala (limite pedido: 6), no máximo 1 com sombra por sala; paredes todas `climb:false`.
+- Anti-fuga (`x5_d1_escape`, 4 mapas: dungeon, puzzle-dungeon, dungeon-modular e catacumbas via horror-village): 100% — paredes não escaláveis, teto sobre todo ponto junto da parede (3,5 / 4,6 / 4,7 m), escalada forçada (climb liberado de propósito) para abaixo do teto (1,87 / 2,95 / 2,99 m), pulo dentro do mapa, nenhum teto vira colisão horizontal.
+- Cadeia (`x5_d1_chain`, dificuldade difícil, jogador de verdade): 20/20 — bônus inerte antes do 1º enigma, isca conta como erro, fragmentos aparecem a cada sala, gate E só abre com os dois, cascata (resetar o bônus fecha o cofre e o baú some de novo), temporizador estoura e volta ao começo. Dificuldades: fácil ≤ 3 enigmas; médio 4 iscas + 3 fragmentos; difícil 8 iscas, 3 timers (120/150/120 s), 1 gate e 1 bônus.
+- Construtor (`x5_d1_builder`): 20/20 — sala com porta trancada + chave num caixote + 2 placas + alçapão (dano real no token) + baú escondido + alavanca montados só com `pb.*`; pisar nas placas funciona (token.move), chave destranca, alavanca destranca por vínculo, ▶ testar / ↺ resetar, modelo salvo e recolocado com ids novos e vínculos só entre as cópias; o jogador é recusado nas 10 rotas `pb.*` sem criar nada.
+- Capturas das 4 zonas em 3ª pessoa: `tools/qa/out/d1/d1_zone_*.png` (+ `d1_perf_*.png`, `d1_escape_*.png`, `d1_builder_ui.png`).
+- Regressão: `tests/hitch.mjs`, `spawnhitch.mjs`, `smoke.mjs` (fps 39, 0 erros) passaram; `v5t2_puzzle` e `v5t2_puzzle2` passaram 2 de 2 vezes cada na rodada final (com os ajustes de teste descritos abaixo; antes dos ajustes falhavam em parte por causa das câmeras do teste).
+
+### Para o Opus (revisão / limitações)
+- **`v5t2_puzzle.mjs` / `v5t2_puzzle2.mjs` precisaram de ajuste de teste (não de jogo)**: as paredes agora têm 4,5 m e tapam a vista das câmeras de teste posicionadas do lado de fora (cliques nas estátuas/espelhos batiam na parede). Statues: câmera do lado de dentro; espelhos: `camAt` testa 4 lados até o clique acertar a peça e repete o clique se o espelho não girou; `go()` agora anda em laço até chegar (o servidor limita a distância por segundo); espera o rótulo do E aparecer antes de apertar F; repete o F da porta se ela continuou trancada. Sem esses ajustes o teste era intermitente (o 1º F depois de andar às vezes se perde): isso também ocorreu num worktree de `HEAD` (commit `e9b82a2` do dono, na 3940: `CHAVES` falhou 2 de 3 vezes). Atenção: esse `HEAD` já continha a maior parte do D1 (servidor, `dungeonShell`, `dungeonModular` etc.) e só não tinha o retrabalho de `dungeonPuzzles.js`; ele prova que a intermitência do F independe do gerador novo, não que o D1 inteiro seja neutro. Para revisar o D1 inteiro compare com `d403361` (`git diff d403361 -- public/js/build public/js/mods server/mods tools/qa/tests`).
+- A escada do posto de guarda é cenário (o portão do topo é lacrado). O alçapão fere ao entrar (dano no servidor via `destruction.hurt`, sem animação de queda; o dano vai pelo anfitrião de automação).
+- Cascata: resetar um enigma só desfaz os `gate` que dependiam dele (um enigma comum com `requires` continua resolvido se o pré-requisito for resetado).
+- `easy` respeita `counts` explícito do mestre (não corta para 3).
+- `jump` no teste de fuga mediu 0,02 m nas masmorras antiga/catacumbas (o pulo não decolou no teste) e 0,5 m nas outras; o teto impede o resto de qualquer jeito (escalada forçada para abaixo do teto).
+- A placa de inscrição da sala 0 e a rotação da inscrição (−π/2 na parede oeste) seguem como antes; não conferi se ela fica voltada para fora em todas as salas.
+- Servidores usados: 3927 (parado ao final) e 3940 (worktree de `HEAD` para o A/B, parado e removido). `climbDefault: 0` no resultado das catacumbas é resto da cena anterior do teste (o gerador de cidade só usa as entidades da masmorra; as 28 paredes das catacumbas são `climb:false`).
+
+## V2 — Chão com relevo (3.3c), vegetação ultradensa (3.4) e árvores do Japão (A3a) — porta 3928
+
+Estado: 3.3c feito (relevo PBR, sem repetição, transições orgânicas, faixa de terra nas paredes, meio-fio nas cidades modernas); 3.4 feito (brotos na emenda parede/chão, hera em 1 desenho, árvores orgânicas); A3a feito (Japão pelo mesmo gerador). Texto para jogador em `tools/qa/v8/readme_V2.md`.
+
+### O que mudou (arquivos)
+- `public/js/engine/proceduralTextures.js`: `getSurfaceTextures` passa a devolver `heights` só de grama/terra/pedra/areia (`KEEP_HEIGHTS`); `SURFACE_SIZE` exportado. Os geradores `GEN.*` não foram tocados.
+- `public/js/engine/terrain.js` (chave `vtt-terrain-5`): as 2 `DataArrayTexture` existentes (`uLA` cor, `uNA` normal) ganham ALTURA no alfa da cor e RUGOSIDADE no alfa da normal (normal recalculada por camada a partir da altura; areia sem altura ganha ondulação). Shader: 2ª leitura da mesma textura em escala ×0,73 e rotação ~37° misturada por ruído (não repete); leitura do splat deslocada por ruído (< 1 amostra); mistura por altura (`hb = h*0.45 + splat*1.2`, corte 0,3) = borda orgânica; microrelevo procedural (sulcos, pedras salientes, raízes) só até ~46 m e só onde há terra/pedra/areia/parede; rugosidade variável por camada; faixa de terra escura de ~0,4 m no pé das paredes (até 48 paredes a 40 m da câmera, em uniforms `uWallSeg/uWallHW/uWallN`, distância exata no shader, sem textura). `wallSeg(e)` exportado; registro de paredes `_wallsInit/_wallsUpdate/_wallsTick` com eventos entity.*. Nenhum sampler novo (limite de 16 unidades), nenhuma variante em tempo de execução.
+- `public/js/engine/floraRing.js` (arquivo do V1, edição mínima em `_gen`): brotos de tufo/erva ao longo das faces das paredes (junção parede/chão) e camada "chão" ignora onde o chão tem terra/parede (< 0,38).
+- `public/js/engine/nature.js`: espécies `momiji` e `matsu` + primitivas `tree-momiji`/`tree-matsu`; tronco como TUBO CONTÍNUO retorcido (`trunkPath/pathAt/tubeGeo/trunkGeo`, anéis compartilhados por transporte paralelo — a 1ª versão com cilindros soltos abria frestas nas curvas, corrigido), galhos curvos, copa em lobos assimétricos (`clusterCards(..., sc, flat)`), textura de casca com relevo (bump pelo gradiente de luminância em `patchTreeShader`, sem sampler/define novo), folhas de bordo/sakura em camadas, copa do matsu em plataformas. Chave `vtt-tree4-`; cache continua por (espécie, variante, cor, LOD). Frutas, crescimento, fogo, estações e cortes não foram alterados.
+- `public/js/build/themeFeudal.js`: `JP_TREE` + `jpTree()`: sakura (primavera), momiji (outono), matsu/niwaki, ginkgo (bétula dourada), sugi (pinheiro alto) saem como `primitive:'tree'`.
+- `public/js/engine/ivy.js` (NOVO) + `public/js/mods/ivy.js` (NOVO): hera = 1 malha mesclada (folhas+talos num átlas, 1 desenho), determinística por parede, vento por `WAVE_GLSL`, só faces externas (pisos ≤ 250 m² descartam a face interna), nunca sobre portas/janelas (verificado em node: 19 → 0 folhas dentro do vão). `scene.ivy = {mode:'auto'|'on'|'off', density}` (só o mestre grava, `scene.update` é requireGM), `wall.ivy = 'on'|'off'` por parede (menu de contexto "Hera" e seção em Ajustes). Automático: nome da cena (vila/castelo/ruína/Japão…) ou bioma japonês/medieval explícito; cidades modernas/masmorras/escolas ficam sem. Material pré-aquecido no ócio (`warmObject`).
+- `public/js/build/curbs.js` (NOVO, geometria pura) + `public/js/mods/curbs.js` (NOVO): meio-fio (faixa de 22 cm, topo 7 cm acima da calçada) nas bordas de pisos `Calçada*` que encostam em `Rua*/Avenida*`, sem as bordas cobertas por outra calçada; 1 malha, `raycast` vazio. Não toca `build/city.js`.
+- Testes (NOVOS): `tools/qa/tests/x5_v2_lib.mjs` (ORIG=1 serve `tools/qa/v8/v2_orig/*`), `x5_v2_terrain.mjs`, `x5_v2_trees.mjs`, `x5_v2_maps.mjs` (MAP=…; hera on/off/auto, hera por parede, contagem de árvores, desenhos/GPU/programas), `x5_v2_spawn.mjs` e `x5_v2_wrap.mjs` (rodam spawnhitch/outros com ORIG=1).
+
+### Números (preset alta; antes = `ORIG=1`)
+- Vila: desenhos totais 421,8 / 455,4 / 589,1 (baixa/alta/média) → 397,5 / 428,8 / 590,8 (a hera é +1 desenho; a flora ficou igual); GPU ms 12,07/12,01/12,51 → 13,49/11,53/12,0; programas novos em jogo: 0.
+- Terreno de teste (60 m, 4 camadas, 3 paredes): 64–67 desenhos, GPU 10,47 / 7,49 / 7,25 ms em três rodadas (a última já com o microrelevo pulado em grama pura; o efeito dessa guarda isolada não foi medido, a queda é variação entre rodadas); programas 169 → 169 ao pintar as 4 camadas ao vivo e ao criar uma parede (`paint.afterPaint/afterWall` = `p0`).
+- Hera: vila 590–605 folhas em 12–15 paredes, Japão 822–1076 folhas em 16–20 paredes, 1 desenho, 8–20 ms para refazer; ligar/desligar/automático no meio do jogo: 0 programas novos. Teto `IVY_LEAF_CAP` 14000 folhas.
+- Meio-fio: cidade pequena 56 caixas, 1 desenho, 1,6 ms.
+- Japão feudal (A3a): antes 13 sakura + 6 momiji + 6 matsu + 2 niwaki + 7 sugi + 3 ginkgo eram `pack:*` (cones/bolas); depois 0 `pack:*` de árvore e `tree:sakura/matsu/momiji/pine/birch` do gerador orgânico.
+- Floresta (MAP=forest): desenhos 197/225,5/230,5 → 196/225,5/229,5 (iguais); triângulos 966 mil/1,02 mi/1,04 mi → 858 mil/980 mil/1,03 mi; GPU ms (ruidoso) 29/15/15 → 31/35/30. Cidade (MAP=city, 56 caixas de meio-fio): desenhos 671,5/924,3 → 677/917,8; GPU ms 8,4/10,9 (antes) contra 20,5/28,3 (depois) na 1ª dupla e 16/71 numa repetição depois do ajuste, as demais repetições morreram por carga/trava. Custo do chão (RESOLVIDO na rodada final, ver "Qualidade do chão"): as medições ruidosas anteriores (58–240 ms) eram carga da máquina; com a máquina quieta a cidade ficou em 5,4/7,0 ms (novo) contra 5,1/6,2 ms (antes) e a floresta empatou.
+- O tempo de GPU depois da queda do PC ficou instável (58–240 ms em ORIG e em novo, sem relação com o código): só desenhos, triângulos e programas são comparáveis nas repetições feitas depois; veja a nota abaixo.
+- Regressões: `smoke.mjs` passou (0 erros); `hitch.mjs` passou (1ª vez 2 programas novos, igual ao baseline dos outros pacotes); `v5j_trees.mjs` passou (frutas, pétalas, pegar do chão, recusa longe); `spawnhitch.mjs`: ver "Qualidade do chão e baseline do spawnhitch" (2× ORIG e 2× novo: o ORIG também falha uma vez; 0 programas novos sempre); `v5f_terrain.mjs` não passa já antes do pacote: ele lê `v.gch[].mesh`, que não existe desde o anel de flora do V1 (as seções vila/cortar/alta ficam sem resultado).
+
+### Limitações / para o Opus revisar
+- Faixa de terra nas paredes só no `terrain` pintável (não no piso base do motor) e para as 48 paredes mais próximas (40 m da câmera/alvo).
+- Meio-fio só para `Calçada*`/`Rua*`/`Avenida*` retos (sem giro, nível 0); cidades cyberpunk fundem pisos em `pack:cy-floors` e ficam sem meio-fio. `entity.removed` de qualquer prop agenda a reconstrução (com pausa de 0,8 s).
+- Hera: no gerador (ui/generatorDialog.js) a cena NOVA recebe o nome `<rótulo do mapa> #semente` (ex.: "Vila #7"), então o auto liga; gerando para dentro de uma cena existente o nome antigo fica e o auto NÃO liga (usar "Sempre ligada"; correção natural seria no gerador, que não é meu). Modo "auto" liga por nome da cena ou por bioma explícito (o fallback 'medieval' sem pista NÃO liga, para não cobrir mapas modernos sem nome). Face interna decidida por pisos ≤ 250 m². Vista de perto de porta/janela só verificada em geometria (node), porque as portas achadas pelo teste ficavam dentro de casas.
+- `assetsAsia.js` NÃO foi alterado: `pack:sakura/momiji/niwaki/ginkgo/sugi/matsu` continuam usados por `themes.js`, `places/gen.js` e onsen; proposta: apelidar essas primitivas para `primitive:'tree'` num pacote que tenha esses arquivos.
+- Matsu: copa em plataformas planas (estilo bonsai); ginkgo = bétula com folha dourada; sugi = pinheiro alto.
+- Custo do chão: o shader é mais caro por pixel que o antigo, mas agora depende do preset por um uniform (`uTerrQ`, seção "Qualidade do chão" abaixo); com a máquina quieta: cidade +5–14% (0,3–0,9 ms), floresta empatada; medições anteriores à rodada final (58–240 ms) eram carga da máquina.
+- Servidor usado: 3928 (parado ao final). Prints em `tools/qa/out/x5_v2_terrain*`, `x5_v2_trees`, `x5_v2_maps_*`, `x5_v2_village2`.
+
+### V2 — Qualidade do chão (uTerrQ) e baseline do spawnhitch (rodada final)
+- `engine/terrain.js`: uniform compartilhado `uTerrQ` (0 baixa, 1 média, 2 alta, 3 ultra) atualizado em `tick()` a partir de `engine.settings.preset` (sem preset: ssr→3, ssao→2, sombras→1, senão 0). Só ramos dinâmicos, o programa é o mesmo (`vtt-terrain-5`):
+  - baixa: 1 leitura por camada, sem 2ª leitura rotacionada e sem microrelevo;
+  - média: 2ª leitura só até ~32 m (fade 18→32 m), sem microrelevo;
+  - alta: 2ª leitura com fade 32→62 m, microrelevo com fade 16→34 m;
+  - ultra: igual à alta, microrelevo com fade 16→46 m.
+  A 2ª leitura só roda se o peso da camada > 0 e a mistura > 0,01 (o fade a zera longe); o microrelevo só roda em terra/pedra/areia/parede (grama pura pula).
+- Programas ao trocar o preset (baixa → média → alta → ultra → alta, `x5_v2_gpu` com SWEEP=1, floresta): 171 → 171 em todos os passos, `newProgs` 0. Na cidade a contagem ficou em 209 nos 4 presets (o +5 depois vem do aquecimento em segundo plano de outros materiais, não do chão). GPU ms da floresta por preset: 7,85 / 8,28 / 8,5 / 8,49 (efeito pequeno nesta vista).
+- Prova de 0 programas ao pintar as 4 camadas e criar parede: `x5_v2_terrain` (169 → 169), com o código final.
+- GPU lado a lado (`x5_v2_gpu`, ms; vista alta a1 / vista média a1; o código ORIG é o de `tools/qa/v8/v2_orig/`):
+  | mapa | novo 1 | ORIG 1 | novo 2 | ORIG 2 |
+  |---|---|---|---|---|
+  | cidade | 104/122 (máquina saturada) | 5,14/6,18 | 5,43/7,04 | 7,61/10,61 (carga) |
+  | floresta | 7,93/8,46 | 7,81/7,56 | 7,45/8,53 | 7,72/9,16 |
+  Leitura: com a máquina quieta o novo custa ~+5–14% na cidade (0,3–0,9 ms) e fica empatado na floresta; o terreno sem a flora e sem o terreno mostra o chão como ~1–2 ms do quadro de 5–8 ms nessas vistas. A queda do 2,5× visto antes era carga, não código.
+- spawnhitch (2× cada, `x5_v2_spawn`; pre/post máx em ms, slow = quadros > 100 ms): ORIG 1: car1 49/65, car2 30/92, caminhão 27/107 (slow 1), tocha 28/50, FALHA; ORIG 2: 23/75, 24/58, 168/81, 26/60, passa. Novo 1: 70/57, 25/70, 76/58, 26/56, passa; novo 2: 71/69, 51/78, 39/116 (slow 1), 114/44, FALHA. Programas novos: 0 em todos os passos das 4 rodadas. O novo NÃO é pior que o ORIG (o ORIG também falha uma vez, no mesmo passo do caminhão), então não há pico a investigar no código do pacote.
+
+## P-PIPE — enquadramento automático por receita (4.1a) + cel-shading (4.1d) + pendências — porta 3926
+
+### Resumo (feito / parcial)
+- **4.1a Auto-enquadramento: FEITO.** `characters/framing.js` (novo) calcula por receita e por animação o quadro (altura `u`, largura `w`, folga dos pés `g`, em
+  unidades de altura do corpo; quantizado: w 0,1 / u 0,05 / g 0,025) a partir do rig (solve) sobre as 8 direções e até 8 (16 nas fora do conjunto comum) quadros por
+  animação, com tabelas por peça (cabelo/chapéu/mochila/ombreira/pescoço, medidas por `x5_pp_items`), armas na mão/escudo/costas/cintura, cauda, corpo equino
+  (`centaurPoints`, mesma geometria do `horseRig`) e túnica longa. Receita comum ("plain": sem arma longa/escudo/ombreira/mochila grande/chifre/cauda, altura < 2 m) usa o
+  `BASE_SPEC` fixo (1,30 x 1,00, g 0,075) sem análise (custo 0). As demais: base = união das 22 animações comuns; as fora do comum recebem quadro próprio (base + análise + 0,03).
+  - Medido (`x5_pp_clip`, H=128, receita x todas as animações (exceto hx_*) x 8 direções x 3 quadros = 6144 quadros por receita, pixel opaco na borda): **0 quadros cortados**
+    em humano m (hm), humano f (hf), centauro e Vanguarda (5 papéis vg0-vg4); também 0 em Sucata (chefe). Renegados (profeta): ver Limitações.
+    Antes (PP.frame desligado, `OLD=1`): ver a linha "Antes" abaixo.
+  - **Tamanho aparente (cena real, `x5_pp_scene`)**: razão (altura do corpo na geometria do token / altura do token÷1,25) = **1,0000** em padrão, humano m/f, centauro, Vanguarda e Sucata
+    (pedido ±3%): a malha do token é redimensionada por `spec.u/1,25` e `spec.w/0,9`, a escala no mundo não muda. Pés: parte de baixo da malha = `-g/1,25 x altura` (esperado = medido nas 6 receitas); os pés ficam na mesma posição do chão.
+  - **Memória** (`x5_pp_perf`, FrameService novo, LOD 256, 8 dirs x (idle + 8 de andar) x 11 receitas): sem enquadramento 142,3 MB, com 200,9 MB (792 quadros iguais; +41% no conjunto
+    misto). Por receita: humano comum +7% (aspecto 0,72 para 0,77), centauro +53%, Vanguarda +62 a +68%, Sucata/Renegados +70%, aleatória com chapéu alto +34%. O orçamento (256 MB) segue valendo (LRU).
+  - **Custo de `frameSpec`**: receita comum 0 ms; receita "especial" 10-30 ms na 1ª chamada (cerca de 22 anims x 8 quadros), uma vez por receita (cache `_F`).
+    Roda também no worker de pintura (fora do tique) e 1x na thread principal (dollMedia). `hitch.mjs` passou.
+  - Integração: `painter.paintFrame(opts.auto)` usa o quadro; **só quem passa `auto`** (FrameService, worker, `index.renderFrame` padrão, monstros doll do bestiário) usa o quadro novo; criador/prévias com
+    `transform` ou `auto:false` mantêm a fórmula antiga exata. `frames.js` calcula W pelo aspecto da receita; `dollMedia.js` troca geometria/textura quando o quadro muda (LOD ou animação fora do comum);
+    `monsterArt.artAspect` usa o aspecto do quadro para monstros `art.doll`; `bestiary.js` já usava `artAspect`. `worker.js` repassa `auto` e `shadow`.
+  - Interruptor: `PP = {frame, cel, tokenShadow}` exportado de `framing.js`; `globalThis.__ppOff = true` desliga tudo antes do carregamento (A/B).
+- **4.1d Cel-shading: FEITO.** (`painter.js` `finish()`, `paint/util.js`): contorno externo #181412 com raio `clamp(2,75*H/768 x escala, 1, 3)` px (cerca de 3 px em H=768, 1 px em H=128); linha interna do `outline()` 40% mais escura que a cor
+  da peça (espessura x `S.ilw`); 3 tons (base, sombra fria `#8085a8` / `#b38099` na pele, luz de recorte = crescente de rim-light global deslocada para a luz); sombra de contato elíptica sob os pés (cavalo usa o intervalo `S.xbb`) dentro do quadro,
+  com fade no ar. Central: vale para pele, roupa, cabelo, equipamento, raças, centauro e criaturas de guerra (todas passam por `finish()`).
+  - Custo (`x5_pp_perf`, 11 receitas, H 256 e 768, mínimo de 3 rodadas; PC compartilhado, ruído alto): soma A (tudo desligado) 280,0 ms; B (só enquadramento) 299,8; C (enquadramento + cel) 307,1 = **cel x1,024 sobre B**, tudo x1,097 sobre A
+    (limite pedido +25%). Piores casos individuais (ruído de carga): vg1/768 x1,43 e sc/768 x1,49 sobre A; a soma fica em x1,10.
+  - Sombra de contato **no token em cena fica desligada** (`PP.tokenShadow=false`): o material do token usa alphaTest 0,5 + solidify e a sombra macia virava uma mancha oval opaca; ligada nas folhas/prévias/criador.
+- **Pendência (a) retângulo claro sobre o cabelo na altura da orelha: CORRIGIDO** (conferido nas folhas): era a costeleta/mecha lateral curta ("ear") desenhada como placa reta quando a vista vira de lado.
+  `paint/hair.js` (`templeLocks`: sai com |sin|>0,5 em fv 1/3, fv 2 já saía com >0,2; `drawSideLocks`: sai a mecha curta do lado de perto com |sin|>0,5 no toon) e `paint/hairV3.js` (`sideLocksV3` idem). Fotos: `out/x5_pp_e4/ear-d.png` (antes), `out/x5_pp_e5/ear-e.png` e `out/x5_pp_e6/ear-f.png` (depois, fv 1/2/3).
+  `x5_pf_eyes` e `x5_pf_ratio` passaram.
+- **Pendência (b) faixa pálida no braço perto do cotovelo (galope do centauro e corrida humana): CORRIGIDO.** Causa: o sombreado toon (linha dura de sombra) segue UMA corda ombro-punho; com o cotovelo dobrado a linha cortava o antebraço
+  em diagonal e deixava uma faixa clara. `paint/body.js` `paintTube`: membro toon muito dobrado (cos < 0,94) sombreia por metade (cada metade recortada no plano da bissetriz). Fotos: `out/x5_pp_el1` (antes) e `out/x5_pp_el3`, `out/x5_pp_el4` (depois).
+- **Pendência (c) P-WAR:** ombreiras da Vanguarda mais largas de frente (`paint/clothes.js` drawPauldron: cúpula para fora para `g.wide`; `warFactions.js` `vg_pauldrons` size 2,15, wide 1,45) e escudo-torre na cor da Ordem
+  (`paint/gear.js` drawShield3D: corpo na cor da armadura `vg_plate`/`shield_tower`, costas mais escuras, cinta = `shoulders.color2`). Conferido em `out/x5_pp_k3/sheet-vg.png`.
+
+### Arquivos alterados
+`characters/framing.js` (novo), `painter.js`, `frames.js`, `dollMedia.js`, `worker.js`, `index.js`, `paint/util.js`, `paint/centaur.js` (`centaurPoints`), `paint/clothes.js`, `paint/gear.js`, `paint/body.js` (só `paintTube`), `paint/hair.js`, `paint/hairV3.js`,
+`warFactions.js`, `dnd/monsterArt.js`. Testes novos `tools/qa/tests/x5_pp_{lib,probe,cal,items,sheet,clip,perf,scene,ear}.mjs`.
+
+### Testes (porta 3926)
+`x5_pp_clip` 0 cortados (hm, hf, cent, vg0-4, sc); `x5_pp_scene` razão 1,000 (6 receitas, parado) e 0 erros; `x5_pp_perf` (cel x1,02, total x1,10; memória 142 para 201 MB no conjunto); `x5_pf_eyes`, `x5_pf_ratio`, `x5_pb_glute`, `x5_pb_cent` (0 animações com corte, 0 erros), `smoke` (60 fps, pass) e `hitch` (pass).
+`x5_pp_cal` (Node): análise vs. caixa REAL medida por `x5_pp_probe` (canvas grande): faltas residuais até 0,07 un. em Vanguarda (absorvidas pelas folgas +0,06/+0,04); o teste de pixel da borda é o critério final.
+
+### Limitações / para o Opus
+- **Criaturas de terror** (receitas `horror`, ex.: Enxame, Sepulcro) mantêm o quadro antigo (`OLD_SPEC`, com `HX_ZOOM`); não entraram no auto-enquadramento (têm zoom/animações `hx_*` próprias). Monstros do bestiário que NÃO são `art.doll` (pintores próprios) não ganharam o contorno cel-shading (só os doll).
+- **Mais memória e mais pixels**: aspecto/altura maiores para centauro/Vanguarda/armaduras largas (+50 a +70% por quadro) e humano +7%; o `_chooseLod` leva em conta a altura do quadro. A folga `g` pode chegar a 0,8 un. em animações que descem abaixo do chão (apunhalar para baixo, RCP): só nessas animações o token muda de quadro (geometria/textura recriadas).
+- **Muitos quadros distintos por receita** (hm 37, vg 17-22 chaves): animações raras trocam o quadro e recriam a textura 1 vez.
+- **A malha do token fica maior** (Vanguarda: plano 3,3 x 4,6 m): a área clicável (raycast da malha) cresce; transparente nos pixels vazios mas pega clique em volta do corpo. Não medi seleção por clique.
+- Primeira análise de `frameSpec` 10-30 ms por receita especial (1x); não há pré-aquecimento. Renegados (profeta, túnica longa) cortava na barra no agachar/encolher; ajustei a barra e reverifiquei (ver abaixo).
+- `x5_pp_scene` mede a geometria do token; o teste de "deitado" só pegou 1 boneco (padrão); o resto da medida é parado. Não testei `lying` em centauro/Vanguarda no mundo.
+- Comparativo em cena (captura) só parado; sem captura de movimento.
+
+## D2 — Taverna medieval completa, torre redonda real e vendinhas ricas (5.2a, 5.2b, 5.2c) — porta 3929
+
+Texto para jogador em `tools/qa/v8/readme_D2.md`.
+
+### Status por item
+- **5.2a taverna: feito (1 desvio: telhado de cumeeira dupla a 45,5°; ver "Para o Opus").** `registerMapType` sobrescreve `'tavern'` (a antiga vira o `prev`; mapas salvos ficam como estão). Medido pelo `x5_d2_tavern` (gera o mapa de verdade): pedra 14 x 18 m (eixo das paredes; 14,5 x 18,5 externo), soco 3,2 m, andar de cima em enxaimel com balanço 0,4 m, porta DUPLA (`doorType:'double'`), 23 janelas, placa pendurada por correntes (balança), chaminé grande de pedra, barris/lenha/carroça/poço fora. Salão: balcão 5 m (torneiras de latão, barris, prateleira de fundo com garrafas), lareira em arco de 2,5 m (caldeirão, brasas, luz 2300 K, emissor de fogo ligado), 5 mesas comunais + 2 redondas, tudo posto, 12 bancos + 10 banquinhos, 3 lustres de roda de carroça (8 velas emissivas + brilho em sprite, sem luz real), 26 enfeites (archotes, escudos, espadas cruzadas, troféus, tapeçarias, cartazes, vassoura, alaúde, cortina, plaquetas numeradas). Mezanino de verdade (laje a 3,0 m, balaustrada, escada reta com `extra.stairs`), 4 quartos numerados com porta (cama + baú/cômoda + tapete; o quarto 2 tem o baú interativo "Baú do hóspede" e luz própria), cozinha atrás de porta de serviço `saloon` com cortina, estalajadeiro (token com loja).
+- **5.2b torre redonda: feito.** `build/roundTower.js` (NOVO): cilindro de pedra com relevo 3D (fiadas de blocos, talude/base alargada, arco da porta, seteiras, friso), escada em espiral por dentro (malha, caminhável), parapeito com ameias, bandeira ao vento (4 pivôs), telhado cônico opcional (`roof:'cone'`). `towers.js`: `buildTower` devolve a redonda por padrão (`shape:'square'` ou `globalThis.__towerShape='square'` volta à quadrada, para A/B). Entra sozinha nos geradores que já chamam `buildTower` (castelo, portões, muralha, mapa `tower`), sem mexer em `generators.js`/`medieval.js`.
+- **5.2c vendinhas: feito.** `build/stallGoods3d.js` (NOVO): 17 tipos de mercadoria em 3D (balcão inclinado de tábuas, prateleira de fundo, itens pendurados e no chão), geometria em cache por tipo (`CM(...)`; 3 malhas por barraca, a mesma contagem de antes), toldo de listras DESBOTADO (lerp 0,28 para `#cdbf9c`) e barra recortada em franjas. `assetStalls.js` usa para `medieval`/`fantasy`; `japanese`/`modern` seguem com o desenho antigo. `castleAssets.js` (`market-tent`): só o toldo desbotado + franjas (a tenda com `tiers` já tinha mercadoria rica; não mexi no estoque).
+
+### O que mudou (arquivos)
+- NOVOS: `public/js/build/tavern.js`, `tavernAssets.js`, `roundTower.js`, `stallGoods3d.js`; `public/js/mods/tavern.js` (importa o gerador; mod auto-carregado por `/api/mods`).
+- EDITADOS: `public/js/build/towers.js` (importa a redonda, `shape`/`roof`/`floors` no `genTower`, `fusable` ignora `pack:round-tower`, `globalThis.__towerShape`), `public/js/engine/assetStalls.js` (mercadoria 3D + toldo), `public/js/build/castleAssets.js` (toldo da tenda).
+- Não toquei: `generators.js`, `assetPack*`, `terrain.js`, `nature.js`, `proceduralTextures.js`, `themeFeudal.js`, `city.js`, `medieval*.js`, `relief.js`, `characters/**`, `dungeon*/puzzle*`, `ui/generatorDialog.js` (sem seletor de forma no diálogo: `shape` só por API).
+- Testes NOVOS (`tools/qa/tests/`): `x5_d2_lib` (helpers `__d2`), `x5_d2_tavern`, `x5_d2_tower`, `x5_d2_stalls`, `x5_d2_perf` (TAG=antes|depois). Capturas: `tools/qa/out/x5_d2_tavern6/`, `x5_d2_tower6/`, `x5_d2_stalls2/`, `x5_d2_base/` (antes/depois). A/B de torres em node: `globalThis.__towerShape`.
+
+### Números (porta 3929, SEM GPU dedicada, preset alto; o tempo de quadro oscila 2–3x com os outros agentes na máquina, então só desenhos/triângulos/programas são comparáveis)
+| cena | entid. | luzes reais | desenhos | triângulos | programas |
+|---|---|---|---|---|---|
+| taverna ANTES (ext / int) | 139 | 16 | 644 / 424 | 120 mil / 79 mil | 181 |
+| taverna DEPOIS (ext / int) | 144 | **6** | 658 / 473 | 933 mil / 937 mil* | 188 |
+| torre ANTES (quadrada, 2 andares) | 78 | 3 | 261 | 673 mil | 187 |
+| torre DEPOIS (redonda, 2 andares) | 71 | 3 | 238 | 729 mil | 188 |
+| vila c/ barracas (praça / barraca) ANTES | 1585 | 123 | 864 / 577 | 1,94 mi / 2,01 mi | 193 |
+| vila c/ barracas DEPOIS | 1585 | 123 | 863 / 574 | 1,95 mi / 1,94 mi | 199 / 202 |
+- *Os triângulos da taverna nova incluem terreno + grama + árvores que a antiga NÃO tinha (a torre, que já tinha, vai de 673 mil a 729 mil): o salto não é da casa.
+- Geração (`genMs`): taverna 20 → 6 ms, torre 7 → 5 ms, vila 263 → 199 ms. Criação das malhas da taverna 6,6 s → 16–24 s (terreno/flora + 92 props, via `warmObject`; em máquina carregada o pior quadro da 1ª criação a frio chegou a 11,9 s: ver riscos).
+- Luzes reais ≤ 6: a taverna tem 6 `PointLight` visíveis (+ sol + hemisfério), só o sol com sombra; a torre 3.
+- Barraca (`v7w2c_stalls`): 3 malhas por barraca em todos os estilos; triângulos por barraca medieval/fantasia 5–12,4 mil (japonesa/moderna 0,8–2 mil, inalterada); 68 barracas = 276 mil triângulos, 59 geometrias únicas, 0 programas novos ao criar.
+- Programas: criação a frio da taverna 90–100 → 177–186 (aquecidos na criação), torre 96 → 164 (a 1ª), 2ª/3ª variante +6. Na 1ª visita das câmeras depois de gerar a taverna entram +10 programas (4 `distance` + 1 `depth` de sombra, 3 `physical`, 1 `basic`, 1 `normal`): o mapa antigo também acabava em 181 e não consegui separar o que é meu do que é do motor/terreno/flora. `spawnhitch` (carro/caminhão/objeto): 0 programas novos.
+
+### Testes
+- `x5_d2_tavern` PASSOU (tavern6): medidas, 6 luzes, o token anda de verdade rua → porta dupla → salão → escada → mezanino (z 3,02 m) → porta do quarto 2 com **0 bloqueios**, 0 erros. Fotos olhadas em 3ª pessoa: fachada, lateral com chaminé, fundos, balcão, lareira, mesas, mezanino, quarto 2.
+- `x5_d2_tower` PASSOU (tower6): vigia/mago/prisão com 3 andares (teste), o token sobe do térreo ao topo (9,12 m) pela espiral com 0 bloqueios; com 2 andares (o padrão), topo a 6,12 m, 0 bloqueios. Fotos olhadas: longe, perto, porta, por dentro, topo.
+- `x5_d2_stalls`: fotos dos 17 tipos medievais/fantasia + japonesas/modernas + 9 tendas (olhei frutas, açougue/ferreiro, joalheiro, boticário, tecidos na vila e a fila de todas).
+- `smoke.mjs` passou (0 erros); `spawnhitch.mjs` passou (0 programas novos, pior quadro pós 38–60 ms). `v7w2c_stalls` (compra, pagamento, devolução) passou; `v8w2_C_market` passou; `w3_feira` (node) passou. `hitch.mjs` passou na 2ª rodada (1ª liga: 2 programas novos, pós 31 ms; 2ª liga 0; a 1ª rodada falhou só por carga da máquina: pré-máx 225 ms antes de qualquer toggle). `v5f_gen` (que gera 'tavern' e procura `pack:fireplace`/`pack:brazier`) NÃO passa: a lareira nova é `pack:inn-fireplace` (já com luz + emissor ligados por `linkFire`), então a seção `hearth` do teste quebra (`fp` indefinido); as demais seções (escola, cidade, carro, igrejas, sino, fogueira) estão certas. `v5t_stall` (diagnóstico de cidade GRANDE, não de barraca) estourou 900 s de espera na fila do navegador: não rodei de novo.
+
+### Para o Opus (revisão / limitações)
+- **Telhado:** a taverna tem 14 x 18 m; um telhado de 1 água a 45–50° em 14 m de vão subiria ~7 m (cumeeira a ~12,6 m). Usei duas águas paralelas (cumeeira dupla, "M"), 45,5°, vão de 7,85 m cada, cumeeira a 9,6 m (`meas.roofPitchDeg` = 45,5, `ridgeY` = 9,6).
+- **Torre: testes antigos que pressupunham a quadrada deixam de valer (não são regressão do jogo):** `v7y3_tower` (exige `stairs >= floors-1`; a espiral é malha, não há entidade `stairs`; a altura do token já define o andar, então a visão por andares funciona, mas some o menu "Subir/Descer"), `w4_torres_subida` e `v8w2_C_towers` (procuram o telhado `roof`+`footprint` e as entidades `stairs` da torre quadrada: `TypeError`), `w3_torres_bau` (classifica "2 andares" contando níveis das entidades `torre-*`; o braseiro do terraço fica no nível 2, então conta 3; os deltas contra a linha de base de 23/nov vêm de a torre não consumir o `R` da semente, o que muda a cidade inteira: 3903 → 3634 entidades na semente 1 e 4060 → 4196 na 3 — A/B em node com `__towerShape`; luzes da torre 84 → 90, baús 30 → 60, entidades `torre-*` 1015 → 840). A cobertura equivalente da subida está em `x5_d2_tower` (andar de verdade, passo 0,12 m, `surfaceHeightAt` + `physics.constrain`).
+- Torre: teto de 2 andares (mesmo `TOWER_MAX_FLOORS` do código antigo; a espiral foi testada com 3 e o `maxFloors` já é repassado). Sem telhado por padrão (parapeito aberto). 2 baús por torre (antes 1 por torre em média).
+- Mobília da torre: cama e barril têm colisão real (não fundem), por isso ficam no centro dos andares de cima, longe da espiral. Itens fundidos (`pack:tower-decor`) não têm colisão, como antes.
+- Taverna: mobília fundida (decoração e lustres) sem colisão; mesas, balcão, lareira e escada têm colisão de caixa. A lareira fica em z 6,2 (ocupa 4,75–7,65) para não fechar o pé da escada.
+- A taverna agora vem com terreno, árvores e flores (a antiga era só o salão): custo de triângulos de flora, não da casa.
+- O diálogo do gerador não tem seletor de forma da torre (`shape` só por API ou `globalThis.__towerShape`).
+- Tenda de feira: só toldo/franja mudou (já era rica); a mercadoria da tenda é a que o `castleAssets.js` já tinha.
+- Programas da vila subiram 193 → 199/202 entre `antes` e `depois`: a árvore de trabalho tem mudanças dos outros pacotes (terreno/flora/hera) entre as duas medições; não consegui atribuir.
+- Servidor 3929: parado ao final.

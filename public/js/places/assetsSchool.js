@@ -5,6 +5,7 @@
 // (a tela do computador e o vidro são materiais próprios, sem luz real). Registrado em mods/places.js → registerPlaces.
 import * as THREE from 'three';
 import { PI, geo, glass, grp, CM, M, glow, box, ctex, texMat } from '../build/kit3d.js';
+import { GM, glowPlane } from '../build/glowKit.js'; // V8 (U-B): mostradores de relógio e placa institucional emissivos
 
 export const SCHOOL_DEFS = {};
 const def = (id, d) => { SCHOOL_DEFS[id] = d; };
@@ -390,6 +391,51 @@ def('sch-field', {
       k.box(w, 0.005, e, '#ffffff', 0, y, 0);
       for (let z = -d / 2 + 5; z < d / 2 - 4; z += 5) k.box(w, 0.004, 0.05, '#e8f5e8', 0, y, z);
     });
+    return g;
+  },
+});
+
+// V8 (U-B, 6.2/2) — torre do relógio: fuste de tijolo terracota, 4 mostradores EMISSIVOS (bloom à noite), ponteiros, cumeeira
+// piramidal, cata-vento. Origem: centro da base, no teto (y = topo da laje).
+def('sch-clock-tower', {
+  label: 'Torre do relógio', category: 'Escola', icon: '🕰️', collider: 'none', defaults: { h: 4.6 },
+  build: p => {
+    const g = grp(), H = Math.max(3, +p.h || 4.6), c = '#b5573b', trim = '#e4d9c3';
+    CM(g, 'sch-ctower' + H, (add, k) => {
+      k.box(3.0, H, 3.0, c, 0, 0, 0); k.box(3.3, 0.22, 3.3, trim, 0, H, 0); k.box(3.2, 0.14, 3.2, trim, 0, 0.5, 0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.3, H, 0.3, '#a24a31', sx * 1.45, 0, sz * 1.45);
+      add(new THREE.ConeGeometry(2.35, 2.3, 4).rotateY(PI / 4), '#4f5a66', 0, H + 0.22 + 1.15, 0, 0, 0, 0, 1, 1, 1);
+      k.cyl(0.03, 0.03, 0.9, '#2b2f33', 0, H + 2.5, 0, 6); k.box(0.5, 0.05, 0.05, '#2b2f33', 0, H + 3.0, 0); k.sph(0.07, '#d8a93c', 0, H + 3.4, 0, 1, 1, 1, 6, 4);
+      for (const [rx, rz, ry] of [[0, 1, 0], [0, -1, PI], [1, 0, PI / 2], [-1, 0, -PI / 2]]) { // ponteiros às 10h10
+        const px = rx * 1.55, pz = rz * 1.55, y = H * 0.62;
+        add(new THREE.BoxGeometry(0.07, 0.62, 0.04), '#14181c', px, y + 0.28, pz, 0, ry, -0.5, 1, 1, 1); add(new THREE.BoxGeometry(0.06, 0.45, 0.04), '#14181c', px, y + 0.18, pz, 0, ry, 0.9, 1, 1, 1);
+        add(new THREE.CylinderGeometry(1.0, 1.0, 0.06, 28), '#14181c', rx * 1.52, y, rz * 1.52, rx ? 0 : PI / 2, 0, rx ? PI / 2 : 0, 1, 1, 1); // aro
+      }
+    }, 0.8, 0.1);
+    const tex = ctex('sch-clockface', 256, 256, (cx, w, h) => {
+      cx.fillStyle = '#fff6dc'; cx.fillRect(0, 0, w, h);
+      cx.strokeStyle = '#2b2f33'; cx.fillStyle = '#2b2f33'; cx.lineWidth = 8; cx.beginPath(); cx.arc(w / 2, h / 2, w / 2 - 8, 0, PI * 2); cx.stroke();
+      cx.font = 'bold 34px serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+      for (let i = 1; i <= 12; i++) { const a = i / 12 * PI * 2 - PI / 2; cx.fillText(String(i), w / 2 + Math.cos(a) * 92, h / 2 + Math.sin(a) * 92); }
+    });
+    const y = H * 0.62;
+    for (const [rx, rz, ry] of [[0, 1, 0], [0, -1, PI], [1, 0, PI / 2], [-1, 0, -PI / 2]]) {
+      const m = glowPlane(g, 1.8, 1.8, tex, 2.8, rx * 1.53, y, rz * 1.53); m.rotation.y = ry;
+    }
+    return g;
+  },
+});
+// V8 (U-B, 6.2/2) — placa institucional do portão: dois pilares de tijolo com a placa azul-marinho emissiva (nome da escola).
+def('sch-gate-sign', {
+  label: 'Portão com placa da escola', category: 'Escola', icon: '🏫', collider: 'none', defaults: { text: 'ESCOLA', w: 5.4 },
+  build: p => {
+    const g = grp(), w = Math.max(3, +p.w || 5.4), text = String(p.text || 'ESCOLA').slice(0, 22);
+    CM(g, 'sch-gate' + w, (add, k) => {
+      for (const sx of [-1, 1]) { k.box(0.7, 2.6, 0.7, '#a24a31', sx * (w / 2 - 0.35), 0, 0); k.box(0.86, 0.16, 0.86, '#e4d9c3', sx * (w / 2 - 0.35), 2.6, 0); k.sph(0.16, '#e4d9c3', sx * (w / 2 - 0.35), 2.86, 0, 1, 1, 1, 8, 6); }
+      k.box(w - 1.4, 0.14, 0.14, '#1c1d20', 0, 2.3, 0); k.box(w - 1.4, 0.2, 0.1, '#1c1d20', 0, 0.1, 0);
+    }, 0.8);
+    const tex = ctex('sch-gatesign:' + text, 512, 96, (c, tw, th) => { c.fillStyle = '#1d3557'; c.fillRect(0, 0, tw, th); c.strokeStyle = '#ffd23f'; c.lineWidth = 6; c.strokeRect(6, 6, tw - 12, th - 12); c.fillStyle = '#ffd23f'; c.font = 'bold 54px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, tw / 2, th / 2 + 3, tw - 40); });
+    glowPlane(g, w - 1.5, 0.55, tex, 2.6, 0, 2.62, 0.02);
     return g;
   },
 });

@@ -8,7 +8,7 @@
 //  - Panos ao vento: bandeira, estandarte e varal com roupas. Zona de vento ('wind-zone').
 //
 // Parâmetros da árvore (entity.params):
-//   species: 'oak'|'pine'|'birch'|'palm'|'dead'|'sakura'|'willow', season (legado: estação própria quando a
+//   species: 'oak'|'pine'|'birch'|'palm'|'dead'|'sakura'|'willow'|'momiji'|'matsu', season (legado: estação própria quando a
 //   cena não define scene.nature.season), life: 'auto'|'bloom'|'green'|'autumn'|'bare'|'dead',
 //   fruit: ''|'apple'|'orange'|'cherry'|'pear'|'lemon'|'plum'|'peach'|'coconut'|'pinecone'|'mango',
 //   leafColor, blossomColor ('' = automática, id de BLOSSOM_COLORS ou '#hex'), height, seed, wind (multiplicador),
@@ -639,11 +639,17 @@ function buildGrassPatch(p) {
 }
 
 // ================================================================ ÁRVORES
+// V8 (V2, 3.4/A3a): gnarl = quanto o tronco/galhos se retorcem (0 reto … 1 muito torto), lobes = volumes assimétricos de folhagem da copa
+// (sobre os cachos das pontas dos galhos). O MESMO gerador serve todos os biomas, o Japão feudal (sakura/momiji/matsu) incluído.
 const SPECIES = {
-  oak: { label: 'Carvalho', leaf: '#4f7f2e', bark: '#5a4632', trunkR: 0.055, trunkH: 0.4, branches: 6, levels: 2, spread: 0.85, cluster: 0.24, cards: 16, deciduous: true, h0: 6 },
-  birch: { label: 'Bétula', leaf: '#7fa63a', bark: '#e8e4dc', trunkR: 0.028, trunkH: 0.45, branches: 7, levels: 2, spread: 0.45, cluster: 0.16, cards: 12, deciduous: true, birch: true, h0: 7 },
-  sakura: { label: 'Cerejeira (sakura)', leaf: '#5d8a3a', bark: '#4b3229', trunkR: 0.05, trunkH: 0.35, branches: 6, levels: 2, spread: 0.95, cluster: 0.22, cards: 16, deciduous: true, blossom: '#f6b3cf', bloomBoost: 1, h0: 5 },
-  willow: { label: 'Salgueiro', leaf: '#8db54a', bark: '#4f4232', trunkR: 0.05, trunkH: 0.38, branches: 6, levels: 2, spread: 0.7, cluster: 0.2, cards: 6, deciduous: true, willow: true, h0: 6 },
+  oak: { label: 'Carvalho', leaf: '#4f7f2e', bark: '#5a4632', trunkR: 0.055, trunkH: 0.4, branches: 6, levels: 2, spread: 0.85, cluster: 0.24, cards: 16, deciduous: true, gnarl: 0.55, lobes: 5, h0: 6 },
+  birch: { label: 'Bétula', leaf: '#7fa63a', bark: '#e8e4dc', trunkR: 0.028, trunkH: 0.45, branches: 7, levels: 2, spread: 0.45, cluster: 0.16, cards: 12, deciduous: true, birch: true, gnarl: 0.3, lobes: 4, h0: 7 },
+  sakura: { label: 'Cerejeira (sakura)', leaf: '#5d8a3a', bark: '#4b3229', trunkR: 0.05, trunkH: 0.35, branches: 6, levels: 2, spread: 0.95, cluster: 0.22, cards: 16, deciduous: true, blossom: '#f6b3cf', bloomBoost: 1, gnarl: 0.8, lobes: 6, sakura: true, h0: 5 },
+  // V8 (V2, A3a): bordo japonês — folhas palmadas; some o verde e fica vermelho/laranja (a estação/vida da árvore mistura o tom por cacho)
+  momiji: { label: 'Bordo japonês (momiji)', leaf: '#c4361a', bark: '#4a382d', trunkR: 0.045, trunkH: 0.34, branches: 7, levels: 2, spread: 0.92, cluster: 0.2, cards: 16, deciduous: true, maple: true, gnarl: 0.7, lobes: 6, h0: 5 },
+  // V8 (V2, A3a): pinheiro japonês (matsu) — tronco inclinado e retorcido, copa em plataformas/nuvens de agulhas sobre galhos longos
+  matsu: { label: 'Pinheiro japonês (matsu)', leaf: '#2f5d3a', bark: '#6a4333', trunkR: 0.05, trunkH: 0.6, branches: 6, levels: 1, spread: 1.1, cluster: 0.2, cards: 14, evergreen: true, matsu: true, gnarl: 1, h0: 6 },
+  willow: { label: 'Salgueiro', leaf: '#8db54a', bark: '#4f4232', trunkR: 0.05, trunkH: 0.38, branches: 6, levels: 2, spread: 0.7, cluster: 0.2, cards: 6, deciduous: true, willow: true, gnarl: 0.5, h0: 6 },
   pine: { label: 'Pinheiro', leaf: '#2f5a32', bark: '#4a3526', trunkR: 0.035, pine: true, h0: 9 },
   palm: { label: 'Palmeira', leaf: '#4d8a2f', bark: '#7a6447', trunkR: 0.032, palm: true, h0: 7 },
   dead: { label: 'Árvore morta', leaf: '#000000', bark: '#3a3533', trunkR: 0.045, trunkH: 0.4, branches: 7, levels: 3, spread: 0.9, dead: true, h0: 5 },
@@ -674,7 +680,7 @@ export const FRUITS = {
   pinecone: { label: '🌰 Pinha', name: 'Pinha', icon: '🌰', color: '#6b4a2b', r: 0.06, stretch: 1.6 },
 };
 /** Semente que cada espécie dá quando a árvore não tem fruta definida. */
-export const SPECIES_SEED = { oak: 'Bolota (semente de carvalho)', birch: 'Semente de bétula', sakura: 'Semente de cerejeira', willow: 'Muda de salgueiro', pine: 'Pinhão', palm: 'Coco (semente)', dead: 'Semente seca' };
+export const SPECIES_SEED = { oak: 'Bolota (semente de carvalho)', birch: 'Semente de bétula', sakura: 'Semente de cerejeira', momiji: 'Semente de bordo', matsu: 'Pinhão de matsu', willow: 'Muda de salgueiro', pine: 'Pinhão', palm: 'Coco (semente)', dead: 'Semente seca' };
 /** Frutas que ficam o ano todo (não seguem a estação). */
 const EVERGREEN_FRUIT = new Set(['coconut', 'pinecone']);
 
@@ -697,6 +703,7 @@ const SPECIES_BLOSSOMS = {
   oak: ['white', 'pink', 'peach', 'lightpink', 'yellow', 'lilac'],
   birch: ['yellow', 'lilac', 'white', 'pink', 'orange'],
   sakura: ['pink', 'lightpink', 'magenta', 'pink', 'white'],
+  momiji: ['red', 'orange'], matsu: ['yellow'],
   willow: ['yellow', 'pink', 'lilac', 'white'],
   palm: ['white', 'yellow'],
   pine: ['yellow'], dead: ['white'],
@@ -760,12 +767,21 @@ function barkTexture(kind, color) {
   } else if (kind === 'palm') {
     for (let y = 0; y < 256; y += 16) { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, y, 128, 3); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, y + 3, 128, 2); }
   } else {
-    for (let i = 0; i < 70; i++) {
-      const x = r() * 128;
-      g.strokeStyle = `rgba(0,0,0,${0.15 + r() * 0.3})`; g.lineWidth = 1 + r() * 3;
-      g.beginPath(); g.moveTo(x, 0);
-      for (let y = 0; y <= 256; y += 32) g.lineTo(x + (r() - 0.5) * 8, y);
-      g.stroke();
+    // V8 (V2, 3.4): casca em placas com sulcos fundos (a luminância vira relevo no shader: bump por derivadas). Sulcos ondulados e
+    // PERIÓDICOS (somas de senos de frequência inteira: sem emenda), cristas claras ao lado, rachaduras curtas e musgo.
+    const W = 128, Ht = 256, cols = 8, TAU = Math.PI * 2;
+    for (let i = 0; i < cols; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,235,210'},${0.05 + r() * 0.09})`; g.fillRect(i * W / cols, 0, W / cols, Ht); }
+    const wave = (x0, ph1, ph2, a1, a2) => y => x0 + Math.sin(y / Ht * TAU * 2 + ph1) * a1 + Math.sin(y / Ht * TAU * 5 + ph2) * a2;
+    for (let i = 0; i < cols * 2; i++) {
+      const fx = wave((i + 0.5) / 2 * W / cols * 1.0 + (r() - 0.5) * 5, r() * TAU, r() * TAU, 3 + r() * 4, 1 + r() * 2);
+      for (const dx of [-W, 0, W]) {
+        g.strokeStyle = 'rgba(255,230,200,0.16)'; g.lineWidth = 2.2; g.beginPath(); for (let y = 0; y <= Ht; y += 8) g.lineTo(fx(y) + 4 + dx, y); g.stroke();
+        g.strokeStyle = `rgba(0,0,0,${0.5 + r() * 0.3})`; g.lineWidth = 2.5 + r() * 3.5; g.beginPath(); for (let y = 0; y <= Ht; y += 8) g.lineTo(fx(y) + dx, y); g.stroke();
+      }
+    }
+    for (let i = 0; i < 46; i++) {   // placas: rachaduras curtas cruzando os sulcos
+      const x = r() * W, y = r() * Ht, l = 6 + r() * 16;
+      g.strokeStyle = `rgba(0,0,0,${0.25 + r() * 0.3})`; g.lineWidth = 1 + r() * 1.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (r() - 0.5) * 3); g.stroke();
     }
     // musgo/variação
     for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(${60 + r() * 30},${70 + r() * 30},40,${0.08 + r() * 0.1})`; g.beginPath(); g.ellipse(r() * 128, r() * 256, 4 + r() * 12, 8 + r() * 20, 0, 0, 7); g.fill(); }
@@ -790,8 +806,8 @@ function leafTextures(kind, colors) {
   gm.fillStyle = '#000'; gm.fillRect(0, 0, S, S);
   const r = rng(key.length * 131 + 17);
   // máscara da florada: vermelho = pétala, verde = miolo (estames amarelos). A cor vem por árvore (shader).
-  const blossom = (x, y, rad) => {
-    gm.fillStyle = '#f00';
+  const blossom = (x, y, rad, v = 1) => {
+    gm.fillStyle = v < 1 ? `rgb(${Math.round(v * 255)},0,0)` : '#f00';
     const rot = r() * 6.28;
     for (let k = 0; k < 5; k++) { const pa = rot + k / 5 * Math.PI * 2; gm.beginPath(); gm.ellipse(x + Math.cos(pa) * rad, y + Math.sin(pa) * rad, rad * 0.95, rad * 0.7, pa, 0, 7); gm.fill(); }
     gm.fillStyle = '#ff0'; gm.beginPath(); gm.arc(x, y, rad * 0.45, 0, 7); gm.fill();
@@ -832,6 +848,40 @@ function leafTextures(kind, colors) {
     for (const sb of subs) twig(sb[0], sb[1], sb[2], sb[3], 1.4, 13, true);      // sombra das agulhas de baixo
     for (const sb of subs) twig(sb[0], sb[1], sb[2], sb[3], 1.4, 12, false);
     twig(4, S / 2, S - 6, S / 2 + (r() - 0.5) * 6, 3, 17, false);
+  } else if (kind === 'maple') {
+    // V8 (V2, A3a): folhas palmadas de bordo (5 lobos pontudos, nervuras) em tons variados, sobrepostas num cacho denso
+    const LOBES = [[-Math.PI / 2, 1], [-Math.PI / 2 - 0.95, 0.84], [-Math.PI / 2 + 0.95, 0.84], [-Math.PI / 2 - 1.95, 0.5], [-Math.PI / 2 + 1.95, 0.5]].sort((a, b) => a[0] - b[0]);
+    const leaf = (x, y, s, rot, col) => {
+      g.save(); g.translate(x, y); g.rotate(rot);
+      g.fillStyle = col; g.beginPath();
+      for (let k = 0; k < LOBES.length; k++) {
+        const [a, L] = LOBES[k], nxt = LOBES[(k + 1) % LOBES.length];
+        const am = k === LOBES.length - 1 ? (a + nxt[0] + Math.PI * 2) / 2 : (a + nxt[0]) / 2;
+        g.lineTo(Math.cos(a - 0.17) * s * L * 0.55, Math.sin(a - 0.17) * s * L * 0.55);
+        g.lineTo(Math.cos(a) * s * L, Math.sin(a) * s * L);
+        g.lineTo(Math.cos(a + 0.17) * s * L * 0.55, Math.sin(a + 0.17) * s * L * 0.55);
+        g.lineTo(Math.cos(am) * s * 0.28, Math.sin(am) * s * 0.28);
+      }
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(40,10,5,0.35)'; g.lineWidth = 1;
+      for (const [a, L] of LOBES) { g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * s * L * 0.9, Math.sin(a) * s * L * 0.9); g.stroke(); }
+      g.restore();
+    };
+    for (let i = 0; i < 150; i++) {
+      const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (S * 0.4);
+      leaf(S / 2 + Math.cos(a) * rad, S / 2 + Math.sin(a) * rad, 15 + r() * 11, r() * Math.PI * 2, colors[(r() * colors.length) | 0]);
+    }
+  } else if (kind === 'blossom') {
+    // V8 (V2, A3a): cacho de cerejeira — folhinhas verdes (fora da época) e máscara de florada DENSA com flores de 5 pétalas em
+    // intensidades variadas (a cor rosa vem por árvore/cacho no shader: camadas de rosa suave, do branco ao magenta)
+    for (let i = 0; i < 110; i++) {
+      const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (S * 0.44);
+      g.save(); g.translate(S / 2 + Math.cos(a) * rad, S / 2 + Math.sin(a) * rad); g.rotate(r() * Math.PI * 2);
+      g.fillStyle = colors[(r() * colors.length) | 0];
+      g.beginPath(); g.ellipse(0, 0, 4 + r() * 3, 8 + r() * 4, 0, 0, 7); g.fill();
+      g.restore();
+    }
+    for (let i = 0; i < 230; i++) { const a = r() * Math.PI * 2, rad = Math.pow(r(), 0.6) * (S * 0.44); blossom(S / 2 + Math.cos(a) * rad, S / 2 + Math.sin(a) * rad, 4.2 + r() * 3.4, 0.55 + r() * 0.45); }
   } else if (kind === 'frond') {
     g.strokeStyle = colors[0]; g.lineWidth = 5;
     g.beginPath(); g.moveTo(S / 2, S); g.lineTo(S / 2, 0); g.stroke();
@@ -862,7 +912,7 @@ function leafTextures(kind, colors) {
 }
 
 /** Tipo de textura de folhagem da espécie. */
-function leafKindOf(sp) { return sp.pine ? 'needle' : sp.palm ? 'frond' : sp.willow ? 'willow' : sp.birch ? 'birch' : sp.evergreen ? 'small' : 'round'; }
+function leafKindOf(sp) { return sp.pine || sp.matsu ? 'needle' : sp.palm ? 'frond' : sp.willow ? 'willow' : sp.birch ? 'birch' : sp.maple ? 'maple' : sp.sakura ? 'blossom' : sp.evergreen ? 'small' : 'round'; }
 
 function leafColors(sp, leafColor) {
   const base = new THREE.Color(leafColor || sp.leaf);
@@ -901,6 +951,45 @@ function branchGeo(acc, a, b, r0, r1, radial) {
     const t0 = 1 - y / 2, t1 = 1 - (y + 1) / 2;
     for (let x = 0; x < radial; x++) {
       ring(t0, x, V[0]); ring(t1, x, V[1]); ring(t1, x + 1, V[2]); ring(t0, x + 1, V[3]);
+      put(V[0]); put(V[1]); put(V[3]); put(V[1]); put(V[2]); put(V[3]);
+    }
+  }
+}
+/**
+ * V8 (V2): tubo CONTÍNUO ao longo de uma polilinha (anéis compartilhados entre os trechos, quadro por transporte paralelo):
+ * o tronco retorcido não abre frestas nas curvas como uma fila de cilindros soltos. radii[i] = raio no ponto i.
+ */
+const _tq = new THREE.Quaternion(), _td0 = new THREE.Vector3(), _td1 = new THREE.Vector3();
+function tubeGeo(acc, pts, radii, radial) {
+  const n = pts.length;
+  if (n < 2) return;
+  const dirs = [], us = [], ws = [], lens = [0];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    dirs.push(new THREE.Vector3().subVectors(b, a).normalize());
+    if (i) lens.push(lens[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  }
+  _td0.copy(dirs[0]); _tq.setFromUnitVectors(UP, _td0);
+  let u = new THREE.Vector3(1, 0, 0).applyQuaternion(_tq), w = new THREE.Vector3(0, 0, 1).applyQuaternion(_tq);
+  for (let i = 0; i < n; i++) {
+    if (i) { _tq.setFromUnitVectors(dirs[i - 1], dirs[i]); u = u.clone().applyQuaternion(_tq); w = w.clone().applyQuaternion(_tq); }
+    us.push(u); ws.push(w);
+  }
+  const ringAt = (j, i, out) => {
+    const th = i / radial * Math.PI * 2, sn = Math.sin(th), cs = Math.cos(th), d = dirs[j], rad = radii[j];
+    const ox = us[j].x * sn + ws[j].x * cs, oy = us[j].y * sn + ws[j].y * cs, oz = us[j].z * sn + ws[j].z * cs;
+    const jn = Math.min(n - 1, j + 1), jp = Math.max(0, j - 1), dl = Math.max(1e-4, lens[jn] - lens[jp]);
+    const slope = (radii[jp] - radii[jn]) / dl;
+    out.px = pts[j].x + ox * rad; out.py = pts[j].y + oy * rad; out.pz = pts[j].z + oz * rad;
+    const nx = ox + d.x * slope, ny = oy + d.y * slope, nz = oz + d.z * slope, l = Math.hypot(nx, ny, nz) || 1;
+    out.nx = nx / l; out.ny = ny / l; out.nz = nz / l;
+    out.u = i / radial; out.v = lens[j] * 0.8;
+  };
+  const V = [{}, {}, {}, {}];
+  const put = o => { acc.pos.push(o.px, o.py, o.pz); acc.nor.push(o.nx, o.ny, o.nz); acc.uv.push(o.u, o.v); };
+  for (let j = 0; j < n - 1; j++) {
+    for (let x = 0; x < radial; x++) {
+      ringAt(j + 1, x, V[0]); ringAt(j, x, V[1]); ringAt(j, x + 1, V[2]); ringAt(j + 1, x + 1, V[3]);
       put(V[0]); put(V[1]); put(V[3]); put(V[1]); put(V[2]); put(V[3]);
     }
   }
@@ -961,13 +1050,16 @@ const _cm = new THREE.Matrix4(), _cr = new THREE.Matrix4();
 const _QP = [0, 1, 2, 3].map(() => new THREE.Vector3()), _QN = [0, 1, 2, 3].map(() => new THREE.Vector3());
 
 /** nc/nr (opcionais): centro e raio de onde saem as normais (arbusto: a copa inteira sombreia como um domo). */
-function clusterCards(center, radius, count, r, acc, cardSize = 1.25, nc = center, nr = radius) {
+function clusterCards(center, radius, count, r, acc, cardSize = 1.25, nc = center, nr = radius, sc = null, flat = 0) {
+  // V8 (V2): sc = [sx, sy, sz] estica o volume (copa assimétrica / plataforma achatada); flat > 0 deita os cartões (agulhas do matsu)
+  const sx = sc ? sc[0] : 1, sy = sc ? sc[1] : 1, sz = sc ? sc[2] : 1;
   for (let k = 0; k < count; k++) {
     const u = r() * 2 - 1, th = r() * Math.PI * 2, rr = radius * Math.cbrt(r()) * 0.75;
     const s = Math.sqrt(1 - u * u);
-    const px = center.x + Math.cos(th) * s * rr, py = center.y + u * rr * 0.75, pz = center.z + Math.sin(th) * s * rr;
+    const px = center.x + Math.cos(th) * s * rr * sx, py = center.y + u * rr * 0.75 * sy, pz = center.z + Math.sin(th) * s * rr * sz;
     const h = radius * cardSize * (0.75 + r() * 0.5) / 2;
-    _cm.makeRotationX(r() * Math.PI); _cr.makeRotationY(r() * Math.PI * 2); _cm.premultiply(_cr); _cr.makeRotationZ(r() * Math.PI); _cm.premultiply(_cr);
+    if (flat > 0) { _cm.makeRotationX(Math.PI / 2 + (r() - 0.5) * flat * 2); _cr.makeRotationY(r() * Math.PI * 2); _cm.premultiply(_cr); }
+    else { _cm.makeRotationX(r() * Math.PI); _cr.makeRotationY(r() * Math.PI * 2); _cm.premultiply(_cr); _cr.makeRotationZ(r() * Math.PI); _cm.premultiply(_cr); }
     const a = [r(), r(), r(), r()];
     for (let i = 0; i < 4; i++) {
       const v = _QP[i].set(i % 2 ? h : -h, i < 2 ? h : -h, 0).applyMatrix4(_cm);
@@ -978,28 +1070,64 @@ function clusterCards(center, radius, count, r, acc, cardSize = 1.25, nc = cente
   }
 }
 
+/**
+ * V8 (V2, 3.4): caminho do tronco (polilinha de 4–7 pontos) retorcido pelo `gnarl` da espécie: inclina, ondula e gira em espiral.
+ * pts[0] fica na origem; o topo está a H·trunkH de altura.
+ */
+function trunkPath(sp, H, r, lod) {
+  const g = sp.gnarl ?? 0.25, n = lod ? 4 : 7, top = H * (sp.trunkH || 0.4);
+  const ang = r() * Math.PI * 2, lean = (0.3 + r() * 0.7) * g * 0.3 * top, ph = r() * 6.28, tw = (r() < 0.5 ? -1 : 1) * (1.2 + r() * 1.6);
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, a2 = ph + t * tw * Math.PI, wob = g * 0.13 * top * Math.sin(t * Math.PI * 0.95);
+    pts.push(new THREE.Vector3(Math.cos(ang) * lean * t * t + Math.cos(a2) * wob, t * top, Math.sin(ang) * lean * t * t + Math.sin(a2) * wob));
+  }
+  return pts;
+}
+/** Ponto do caminho em t (0..1). */
+function pathAt(pts, t) { const f = Math.max(0, Math.min(1, t)) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)); return pts[i].clone().lerp(pts[i + 1], f - i); }
+/** Tronco ao longo do caminho (afunila), base alargada e raízes aparentes (só no nível de detalhe cheio). */
+function trunkGeo(sp, H, r, geos, path, lod, rad0, taper = 0.28) {
+  const trunkR = sp.trunkR * H, n = path.length - 1;
+  const tp = path.map((p, i) => i === 0 ? new THREE.Vector3(0, -0.05, 0) : p), tr = path.map((p, i) => trunkR * (1 - taper * i / n));
+  tubeGeo(geos, tp, tr, rad0);
+  branchGeo(geos, new THREE.Vector3(0, -0.05, 0), pathAt(path, 0.07 * H / Math.max(0.1, path[n].y)), trunkR * 1.5, trunkR * 1.0, rad0);
+  if (!lod) {
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + r() * 1.2, d = trunkR * (2.4 + r() * 1.3);
+      branchGeo(geos, new THREE.Vector3(Math.cos(a) * trunkR * 0.4, H * 0.05, Math.sin(a) * trunkR * 0.4), new THREE.Vector3(Math.cos(a) * d, -0.04, Math.sin(a) * d), trunkR * 0.55, trunkR * 0.14, 4);
+    }
+  }
+}
+
 function growBranches(sp, H, r, geos, tips, lod) {
-  const trunkTop = new THREE.Vector3((r() - 0.5) * 0.015 * H, H * sp.trunkH, 0);
+  const g = sp.gnarl ?? 0.25, path = trunkPath(sp, H, r, lod);
+  const trunkTop = path[path.length - 1].clone();
   const trunkR = sp.trunkR * H;
   const rad = lod ? [6, 4, 3] : [10, 7, 5];
-  branchGeo(geos, new THREE.Vector3(0, -0.05, 0), trunkTop, trunkR, trunkR * 0.72, rad[0]);
-  branchGeo(geos, new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, H * 0.06, 0), trunkR * 1.45, trunkR, rad[0]);
+  trunkGeo(sp, H, r, geos, path, lod, rad[0]);
+  const gk = 0.05 + g * 0.2;
   const grow = (start, dir, len, rr, level) => {
-    const end = start.clone().addScaledVector(dir, len);
-    if (!lod || level < 2) branchGeo(geos, start, end, rr, rr * 0.62, level === 0 ? rad[1] : rad[2]);
-    if (level >= sp.levels) { tips.push({ p: end, dir }); return; }
+    // galho CURVO: ponto do meio desviado de lado e segunda metade com a direção rodada (retorcido, nunca um bastão reto)
+    const mid = start.clone().addScaledVector(dir, len * 0.5).add(new THREE.Vector3((r() - 0.5), (r() - 0.5) * 0.6, (r() - 0.5)).multiplyScalar(len * gk * 1.3));
+    const dirB = dir.clone().add(new THREE.Vector3((r() - 0.5), (r() - 0.5) * 0.5, (r() - 0.5)).multiplyScalar(gk * 1.6)).normalize();
+    const end = mid.clone().addScaledVector(dirB, len * 0.5);
+    if (!lod || level < 2) {
+      if (lod) branchGeo(geos, start, end, rr, rr * 0.62, level === 0 ? rad[1] : rad[2]);
+      else { branchGeo(geos, start, mid, rr, rr * 0.8, level === 0 ? rad[1] : rad[2]); branchGeo(geos, mid, end, rr * 0.8, rr * 0.62, level === 0 ? rad[1] : rad[2]); }
+    }
+    if (level >= sp.levels) { tips.push({ p: end, dir: dirB }); return; }
     const kids = level === 0 ? 3 : 2 + (r() < 0.5 ? 1 : 0);
     for (let k = 0; k < kids; k++) {
-      const nd = dir.clone().add(new THREE.Vector3((r() - 0.5) * 1.3, (r() - 0.2) * 0.8, (r() - 0.5) * 1.3)).normalize();
+      const nd = dirB.clone().add(new THREE.Vector3((r() - 0.5) * 1.3, (r() - 0.2) * 0.8, (r() - 0.5) * 1.3)).normalize();
       if (sp.dead) nd.y -= 0.15;
       grow(end, nd.normalize(), len * (0.55 + r() * 0.2), rr * 0.62, level + 1);
     }
-    if (level > 0) tips.push({ p: end, dir });
+    if (level > 0) tips.push({ p: end, dir: dirB });
   };
   for (let i = 0; i < sp.branches; i++) {
     const a = (i / sp.branches) * Math.PI * 2 + r() * 0.6;
-    const startY = H * sp.trunkH * (0.62 + r() * 0.38);
-    const start = new THREE.Vector3(trunkTop.x * startY / (H * sp.trunkH), startY, 0);
+    const start = pathAt(path, 0.62 + r() * 0.38);
     const out = sp.spread * (0.75 + r() * 0.5);
     const dir = new THREE.Vector3(Math.cos(a) * out, 0.75 + r() * 0.5, Math.sin(a) * out).normalize();
     grow(start, dir, H * (sp.birch ? 0.26 : 0.3) * (0.8 + r() * 0.4), trunkR * 0.55, 0);
@@ -1143,10 +1271,37 @@ function treeVariant(species, variant, leafColor, lod) {
       leafAcc.append(ng, [r(), r(), r(), r()]); ng.dispose();
     }
     for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28 + r(); fruitPts.push(new THREE.Vector3(top.x + Math.cos(a) * 0.22, top.y - 0.25 - r() * 0.15, top.z + Math.sin(a) * 0.22)); }
+  } else if (sp.matsu) {
+    // V8 (V2, A3a): pinheiro japonês — tronco inclinado e retorcido, galhos longos e curvos, cada um terminando em PLATAFORMAS/nuvens de
+    // agulhas (cartões deitados em volumes achatados), mais uma nuvem no topo. Mesmo gerador de tronco (caminho, raízes, casca) das outras.
+    const path = trunkPath(sp, H, r, lod), trunkR = sp.trunkR * H, rad = lod ? [6, 4, 3] : [10, 7, 5];
+    const top = path[path.length - 1];
+    trunkGeo(sp, H, r, barkGeos, path, lod, rad[0], 0.4);
+    const nb = lod ? 5 : sp.branches, a0 = r() * 6.28;
+    const pads = [];
+    for (let i = 0; i < nb; i++) {
+      const t = 0.28 + 0.72 * (i + r() * 0.5) / nb, st = pathAt(path, t), a = a0 + i * 2.39996 + r() * 0.5;
+      const L = H * (0.34 - 0.2 * t) * (0.85 + r() * 0.3), ca = Math.cos(a), sa = Math.sin(a);
+      const rise = L * (0.18 + r() * 0.25), dr = L * (0.05 + r() * 0.12);
+      const m1 = new THREE.Vector3(st.x + ca * L * 0.5 + (r() - 0.5) * L * 0.2, st.y + rise, st.z + sa * L * 0.5 + (r() - 0.5) * L * 0.2);
+      const en = new THREE.Vector3(st.x + ca * L, st.y + rise - dr + L * 0.08, st.z + sa * L);
+      const br = trunkR * (0.5 - 0.22 * t);
+      branchGeo(barkGeos, st, m1, br, br * 0.7, rad[1]);
+      branchGeo(barkGeos, m1, en, br * 0.7, br * 0.35, rad[2]);
+      pads.push({ c: en, R: H * (0.15 - 0.045 * t) * (0.85 + r() * 0.4) });
+      if (L > H * 0.17 && !lod) pads.push({ c: m1.clone().add(new THREE.Vector3(0, 0.05 * H, 0)), R: H * 0.085 * (0.8 + r() * 0.4) });
+    }
+    pads.push({ c: top.clone().add(new THREE.Vector3((r() - 0.5) * 0.3, H * 0.07, (r() - 0.5) * 0.3)), R: H * 0.16 });
+    for (const p of pads) {
+      const cnt = lod ? 8 : sp.cards + 6;
+      // normais para cima e para fora (a copa lê como nuvem iluminada de cima, com a barriga mais escura)
+      clusterCards(p.c, p.R, cnt, r, leafAcc, lod ? 1.9 : 1.6, p.c.clone().add(new THREE.Vector3(0, -p.R * 1.4, 0)), p.R, [1.55, 0.3, 1.55], 0.32);
+      if (fruitPts.length < 12 && r() < 0.5) fruitPts.push(p.c.clone().add(new THREE.Vector3((r() - 0.5) * p.R, -p.R * 0.35, (r() - 0.5) * p.R)));
+    }
   } else {
     growBranches(sp, H, r, barkGeos, tips, lod);
     if (!sp.dead) {
-      const cardsPer = lod ? Math.max(4, Math.ceil(sp.cards * 0.35)) : sp.cards;
+      const cardsPer = lod ? Math.max(4, Math.ceil(sp.cards * 0.35)) : (sp.lobes ? Math.ceil(sp.cards * 0.62) : sp.cards);
       const cardSize = lod ? 1.75 : 1.25;
       if (sp.willow) {
         for (const tip of tips) {
@@ -1165,6 +1320,21 @@ function treeVariant(species, variant, leafColor, lod) {
         }
       } else {
         for (const tip of tips) clusterCards(tip.p.clone().addScaledVector(tip.dir, H * 0.05), H * sp.cluster * (0.8 + r() * 0.4), cardsPer, r, leafAcc, cardSize);
+        // V8 (V2, 3.4): copa composta por LOBOS de folhagem assimétricos (volumes esticados em eixos diferentes, cada um sombreado como
+        // domo): a silhueta deixa de ser uma bola e ganha vãos, camadas e uma lateral mais carregada que a outra
+        if (sp.lobes) {
+          const outerT = tips.filter(t => t.p.y > H * 0.3), cc = new THREE.Vector3();
+          for (const t of outerT) cc.add(t.p);
+          if (outerT.length) cc.multiplyScalar(1 / outerT.length);
+          const bias = r() * Math.PI * 2;                                  // lado mais pesado da copa
+          for (let k = 0; k < sp.lobes && outerT.length; k++) {
+            const t = outerT[Math.floor(r() * outerT.length)];
+            const dx = t.p.x - cc.x, dz = t.p.z - cc.z, dl = Math.hypot(dx, dz) || 1;
+            const ctr = new THREE.Vector3(t.p.x + dx / dl * H * 0.06 + Math.cos(bias) * H * 0.04, t.p.y + H * (0.03 + r() * 0.07), t.p.z + dz / dl * H * 0.06 + Math.sin(bias) * H * 0.04);
+            const rad = H * sp.cluster * (1.45 + r() * 0.85) * (lod ? 1.15 : 1);
+            clusterCards(ctr, rad, lod ? 8 : (sp.sakura ? 34 : 28), r, leafAcc, cardSize * 0.9, ctr, rad, [0.9 + r() * 0.75, 0.55 + r() * 0.4, 0.9 + r() * 0.75]);
+          }
+        }
       }
       // frutas penduradas sob os cachos
       // nos cachos de FORA da copa, pendendo para fora e para baixo (aparecem de longe, não somem nas folhas)
@@ -1374,6 +1544,17 @@ function patchTreeShader(sh, part, extraU, depth) {
     fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + TREE_EMISSIVE);
     fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\n' + TREE_COLOR);
     if (part === 'leaf') fs = fs.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+    // V8 (V2, 3.4): casca em relevo — bump pelas derivadas da luminância da própria textura (sem sampler novo, sem define); sulcos ~2 cm
+    if (part === 'bark') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    float vttBh = dot(texture2D(map, vMapUv).rgb, vec3(0.3, 0.59, 0.11));
+    vec2 vttDh = vec2(dFdx(vttBh), dFdy(vttBh)) * 0.045;
+    vec3 vttSx = dFdx(-vViewPosition), vttSy = dFdy(-vViewPosition);
+    vec3 vttR1 = cross(vttSy, normal), vttR2 = cross(normal, vttSx);
+    float vttDet = dot(vttSx, vttR1) * faceDirection;
+    vec3 vttG = sign(vttDet) * (vttDh.x * vttR1 + vttDh.y * vttR2);
+    normal = normalize(abs(vttDet) * normal - vttG);
+  }`);
   }
   sh.fragmentShader = fs;
 }
@@ -1395,7 +1576,7 @@ function treeMaterial(part, opts) {
   m.defines.VTT_WET_SHEEN = part === 'leaf' ? '0.08' : '0.5';
   m.defines.VTT_SNOW_UP = part === 'bark' ? '0.5' : '0.15';
   m.onBeforeCompile = sh => { patchTreeShader(sh, part, extraU, false); patchSurfaceShader(sh, m); patchToonShader(sh, m); };
-  m.customProgramCacheKey = () => 'vtt-tree3-' + part + (opts.evergreen ? 'e' : '');
+  m.customProgramCacheKey = () => 'vtt-tree4-' + part + (opts.evergreen ? 'e' : '');
   m.userData.shared = true;
   // sombra: mesmo balanço do vento e mesma queda de folhas
   const depthDefs = { ...m.defines };
@@ -1478,7 +1659,7 @@ class Forest {
       if (geo.leaf) {
         const tx = leafTextures(kind, leafColors(sp, rec.leafColor));
         // pinheiro/palmeira/arbusto perene: mesmo programa "sempre-verde" da palmeira (nenhum shader novo)
-        parts.push(['leaf', geo.leaf, treeMaterial('leaf', { map: tx.map, bloomMap: tx.bloom, evergreen: !!(sp.palm || sp.pine || sp.evergreen) })]);
+        parts.push(['leaf', geo.leaf, treeMaterial('leaf', { map: tx.map, bloomMap: tx.bloom, evergreen: !!(sp.palm || sp.pine || sp.evergreen || sp.matsu) })]);
       }
       if (geo.cone) parts.push(['cone', geo.cone, treeMaterial('cone', { evergreen: true })]);
       b.partDefs = parts;
@@ -1562,7 +1743,7 @@ class Forest {
     if (bt === rec._fbT && bw === rec._fbW && bc === rec._fbC && bd === rec._fbD) return;
     rec._fbT = bt; rec._fbW = bw; rec._fbC = bc; rec._fbD = bd;
     const D = rec.burnD;
-    D[0] = bt ? (bt - FIRE_EPOCH) / 1000 : 0; D[1] = bd / 1000; D[2] = bw ? 2 : bt ? 1 : 0; D[3] = bc + (SPECIES[rec.species].pine ? 10 : 0);
+    D[0] = bt ? (bt - FIRE_EPOCH) / 1000 : 0; D[1] = bd / 1000; D[2] = bw ? 2 : bt ? 1 : 0; D[3] = bc + (SPECIES[rec.species].pine || SPECIES[rec.species].matsu ? 10 : 0);
     this._fruitDirty = true;
     const b = rec.batch;
     if (b && !b.dirty && rec.idx !== undefined) { b.attrD.array.set(D, rec.idx * 4); b.attrD.needsUpdate = true; }
@@ -1967,7 +2148,7 @@ class LeafLitter {
   /** Quantidade (0..1), modo de cor e formato do montinho de uma árvore agora. */
   amountFor(rec, now) {
     const sp = SPECIES[rec.species];
-    if (!sp || sp.pine || sp.palm || sp.shrub || !rec.ready || !rec.visible) return null;
+    if (!sp || sp.pine || sp.matsu || sp.palm || sp.shrub || !rec.ready || !rec.visible) return null;
     if (rec._fbW || rec._fbT > 0 || rec._fbC > 0.3) return null;   // V5 (47): o fogo levou as folhas do chão
     const p = rec.entity?.nature || {};   // estado sincronizado (fora de params: mudar não reconstrói a árvore)
     const f = rec.season >= 0 ? seasonFactors(rec.season) : seasonFactors(NATURE_U.uNatSeason.value);
@@ -2416,6 +2597,8 @@ for (const [id, label, icon, params] of [
   ['tree-pine', 'Pinheiro', '🌲', { species: 'pine', height: 9 }],
   ['tree-birch', 'Bétula', '🌳', { species: 'birch', height: 7 }],
   ['tree-sakura', 'Cerejeira (sakura)', '🌸', { species: 'sakura', season: 'spring', height: 5 }],
+  ['tree-momiji', 'Bordo japonês (momiji)', '🍁', { species: 'momiji', season: 'autumn', height: 5 }],
+  ['tree-matsu', 'Pinheiro japonês (matsu)', '🌲', { species: 'matsu', height: 6 }],
   ['tree-autumn', 'Árvore de outono', '🍂', { species: 'oak', life: 'autumn', height: 6 }],
   ['tree-willow', 'Salgueiro', '🌿', { species: 'willow', height: 6 }],
   ['tree-palm', 'Palmeira', '🌴', { species: 'palm', height: 7, fruit: 'coconut' }],

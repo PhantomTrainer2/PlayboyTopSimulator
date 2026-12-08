@@ -4,10 +4,12 @@
 import { paintFrame, prepare, FRAME, solidify } from './painter.js';
 import { makeCanvas, hashStr } from './paint/util.js';
 import { normalize } from './catalog.js';
+import { frameSpec, PP } from './framing.js'; // V8 (4.1a): quadro por receita/animação
 
 /** Alturas (px) dos níveis de detalhe; largura = altura × FRAME.aspect. */
 export const LODS = [128, 256, 448, 768];
-export const lodSize = H => ({ W: Math.round(H * FRAME.aspect), H });
+/** V8 (4.1a): `aspect` = largura/altura do quadro da receita (framing.js); sem ele, o quadro padrão. */
+export const lodSize = (H, aspect = FRAME.aspect) => ({ W: Math.round(H * aspect), H });
 /** Ângulo θ de cada uma das 8 direções (0 = frente, 2 = lado esquerdo do personagem, 4 = costas). */
 export const DIR_THETA = [0, 45, 90, 135, 180, -135, -90, -45].map(d => d * Math.PI / 180);
 
@@ -59,6 +61,8 @@ export class FrameService {
     return rk;
   }
   prep(rk) { const j = this.recipes.get(rk); return j ? prepare(j) : null; }
+  /** V8 (4.1a): largura/altura do quadro do pedido (depende da receita e da animação). */
+  aspectOf(job) { const P = this.prep(job.rk); return P ? frameSpec(P, job.anim).aspect : FRAME.aspect; }
 
   static key(rk, dir, anim, frame, expr, lod, flags) { return `${rk}|${dir}|${anim}|${frame}|${expr}|${lod}|${flags}`; }
 
@@ -116,10 +120,10 @@ export class FrameService {
     const json = this.recipes.get(job.rk);
     if (!json) { this.pending.delete(job.key); return; }
     if (!W.known.has(job.rk)) { W.w.postMessage({ t: 'recipe', rk: job.rk, recipe: json }); W.known.add(job.rk); }
-    const { W: w, H: h } = lodSize(job.lod);
+    const { W: w, H: h } = lodSize(job.lod, this.aspectOf(job));
     W.busy++;
     job.worker = W;
-    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '' });
+    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '', shadow: PP.tokenShadow });
   }
 
   _onMsg(W, m) {
@@ -142,11 +146,11 @@ export class FrameService {
     this.pending.delete(job.key);
     const P = this.prep(job.rk);
     if (!P) return;
-    const { W, H } = lodSize(job.lod);
+    const { W, H } = lodSize(job.lod, P ? frameSpec(P, job.anim).aspect : FRAME.aspect);
     const cv = makeCanvas(W, H);
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     const t0 = performance.now();
-    paintFrame(ctx, P, { theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W, H, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '' });
+    paintFrame(ctx, P, { theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W, H, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '', auto: true, shadow: PP.tokenShadow }); // V8 (4.1a): quadro por receita
     solidify(ctx, cv);
     this.stats.mainPainted++; this.stats.paintMs += performance.now() - t0;
     this._store(job.key, cv, W, H);

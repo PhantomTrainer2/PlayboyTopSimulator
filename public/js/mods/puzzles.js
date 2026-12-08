@@ -11,6 +11,7 @@ import '../build/dungeonModular.js'; // V8 (D1, 5.1c): masmorra modular (abóbad
 import '../build/dungeonPuzzles.js';
 import { buildPuzzleAt } from '../build/dungeonPuzzles.js';
 import { PUZZLE_KINDS, SYMBOLS, DIRS, DIR_NAMES, WIRES, EFFECT_ACTIONS, symName, dirToward, defaultHint } from '../build/puzzleDefs.js';
+import { createEntity } from '../shared/entities.js';
 import { h, clear, modal, openWindow, isWindowOpen, closeWindow } from '../ui/dom.js';
 
 const isPiece = e => e?.kind === 'prop' && e.interact?.type === 'puzzle';
@@ -71,6 +72,7 @@ export function install(app) {
     if (m.result === 'read') readPlaque(e);
     else if (m.result === 'choose') wireMenu(e);
     else if (m.result === 'solved') app.toast('🧩 Este enigma já foi resolvido — o mecanismo travou.', 'info');
+    else if (m.result === 'inert') app.toast('🧩 O mecanismo está inerte: resolva antes o enigma anterior.', 'info', 4500);
     else if (m.result === 'already') app.toast(e.interact.role === 'plate' ? 'A placa já está afundada.' : 'Já está assim.', 'info');
     else if (m.result === 'scale') app.toast(`⚖️ No prato da esquerda: ${e.interact.load || 0} kg. O contrapeso tem um número gravado: ${e.interact.target ?? '?'}.`, 'info', 5000);
   });
@@ -110,11 +112,18 @@ export function install(app) {
 
   // ---------------------------------------------------------------- enigma avulso (mestre)
   async function createDialog(point) {
-    const kinds = Object.entries(PUZZLE_KINDS).filter(([k]) => k !== 'keys');
-    const sel = h('select', kinds.map(([k, d]) => h('option', { value: k }, `${d.icon} ${d.label}`)));
+    const kinds = Object.entries(PUZZLE_KINDS).filter(([k, d]) => k !== 'keys' && !d.virtual);
+    const sel = h('select', [...kinds.map(([k, d]) => h('option', { value: k }, `${d.icon} ${d.label}`)), h('option', { value: 'gate' }, `${PUZZLE_KINDS.gate.icon} ${PUZZLE_KINDS.gate.label}`)]);
     const ok = await modal({ title: '🧩 Enigma aqui', content: h('div', sel, h('div.hint', { style: { marginTop: '6px' } }, 'Cria as peças, a placa com a pista e o controlador (nota do mestre). Depois abra o menu de uma peça → "Enigma…" e ligue as portas/luzes/baús que ele deve abrir (selecione-os e use "➕ Ligar os selecionados").')), buttons: [{ label: 'Cancelar', value: null }, { label: 'Criar', primary: true, value: true }] });
     if (!ok) return;
+    if (sel.value === 'gate') return createGate(point);
     try { const r = await create(sel.value, point); app.toast(`🧩 ${PUZZLE_KINDS[sel.value].label}: ${r.ids.length} objetos.`, 'ok'); if (r.ctrl) openEditor(r.ctrl.id); } catch (err) { app.toast(err.message, 'error'); }
+  }
+  /** Condição composta: nota do mestre (sem peças) que resolve quando os enigmas ligados estiverem resolvidos (E/OU). */
+  async function createGate(point) {
+    if (!st.isGM) throw new Error('Só o mestre cria enigmas');
+    const e = createEntity('note', { name: '🔀 Condição composta', title: '🔀 Condição composta', icon: '🔀', hidden: true, position: [point[0], (point[1] || 0) + 0.05, point[2]], text: 'Condição composta (E / OU). Abra o menu → "Enigma…" para escolher os enigmas ligados e o que abrir.', puzzle: { kind: 'gate', title: 'Condição composta', hint: '', mode: 'and', requires: [], solved: false, progress: 0, attempts: 0, effects: [], undo: [], onFail: 'reset', locked: true, pieces: [] } });
+    try { const r = await st.createEntities([e]); app.toast('🔀 Condição composta criada.', 'ok'); if (r?.ids?.[0]) openEditor(r.ids[0]); } catch (err) { app.toast(err.message, 'error'); }
   }
   async function create(kind, point, o = {}) {
     if (!st.isGM) throw new Error('Só o mestre cria enigmas');
@@ -136,7 +145,8 @@ export function install(app) {
       clear(body);
       if (!isCtrl(c)) { body.append(h('div.hint', 'Enigma não encontrado nesta cena.')); return; }
       const P = c.puzzle, K = PUZZLE_KINDS[P.kind] || {};
-      const d = editor.draft ||= { title: P.title || '', hint: P.hint || '', solution: [...(P.solution || [])], mode: P.mode || 'sequence', target: P.target, onFail: P.onFail || 'reset', failDamage: P.failDamage || '', locked: P.locked !== false, effects: (P.effects || []).map(f => ({ ...f })), start: P.start ? [...P.start] : null };
+      const d = editor.draft ||= { title: P.title || '', hint: P.hint || '', solution: [...(P.solution || [])], mode: P.mode || 'sequence', target: P.target, onFail: P.onFail || 'reset', failDamage: P.failDamage || '', locked: P.locked !== false, effects: (P.effects || []).map(f => ({ ...f })), start: P.start ? [...P.start] : null, requires: [...(P.requires || [])], timerSec: P.timerSec | 0, fragments: [...(P.fragments || [])] };
+      if (P.kind === 'gate') d.mode = P.mode === 'or' ? 'or' : 'and';
       const row = (lbl, ...el) => h('div', { style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px', alignItems: 'center' } }, h('span', lbl), h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' } }, ...el));
       const select = (opts, v, on) => { const s = h('select', opts.map(([val, l]) => h('option', { value: String(val), selected: String(val) === String(v) }, l))); s.onchange = () => on(s.value); return s; };
       const status = P.solved ? `✅ Resolvido${P.solvedBy ? ` por ${P.solvedBy}` : ''}` : `⏳ Não resolvido${(P.kind === 'levers' && P.mode !== 'pattern') || P.kind === 'plates' ? ` · progresso ${P.progress | 0}/${(P.solution || []).length}` : ''}`;
@@ -184,6 +194,9 @@ export function install(app) {
         body.append(row('Fio certo', select(WIRES.slice(0, n).map((w, k) => [k, w[1]]), d.solution[0] ?? 0, v => { d.solution = [+v]; })));
         const dm = h('input', { type: 'text', value: d.failDamage, style: { width: '80px' } }); dm.oninput = () => { d.failDamage = dm.value; };
         body.append(row('Dano do fio errado', dm, h('span.hint', `cortados: ${(panel?.interact.cut || []).map(i => WIRES[i]?.[1]).join(', ') || 'nenhum'}`)));
+      } else if (P.kind === 'gate') {
+        body.append(row('Condição', select([['and', 'E (todos resolvidos)'], ['or', 'OU (qualquer um)']], d.mode, v => { d.mode = v; draw(); })));
+        body.append(h('div.hint', 'Escolha abaixo os enigmas que contam. Em "Ao resolver", ligue o que a condição abre (portas, luzes, baús).'));
       } else if (P.kind === 'keys') {
         const doors = (P.doors || []).map(i => st.entity(i)).filter(Boolean);
         body.append(h('div.hint', `Portas: ${doors.map(x => `${x.name} (${x.state === 'locked' ? '🔒' : x.state === 'open' ? 'aberta' : 'destrancada'})`).join(' · ')}. Resetar tranca de novo e devolve as chaves aos lugares (tira de quem pegou).`));
@@ -191,6 +204,21 @@ export function install(app) {
       // ---- pista (inscrição)
       const hi = h('textarea', { rows: 3, style: { width: '100%' } }); hi.value = d.hint; hi.oninput = () => { d.hint = hi.value; };
       body.append(row('Pista (inscrição)', hi), row('', h('button.mini', { onclick: () => { d.hint = defaultHint({ ...P, ...d }, piecesOf(c).filter(p => ['lever', 'plate'].includes(p.interact.role))); draw(); } }, '↺ Pista automática da solução')));
+      // ---- V8 (D1): pré-requisitos (cadeia entre salas), temporizador e pistas em fragmentos
+      const others = Object.values(st.scene?.entities || {}).filter(x => isCtrl(x) && x.id !== id);
+      const reqBox = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } });
+      if (!others.length) reqBox.append(h('span.hint', 'Nenhum outro enigma na cena.'));
+      for (const o2 of others) { const cb = h('input', { type: 'checkbox', checked: d.requires.includes(o2.id) }); cb.onchange = () => { d.requires = cb.checked ? [...new Set([...d.requires, o2.id])] : d.requires.filter(x => x !== o2.id); }; reqBox.append(h('label', cb, ` ${PUZZLE_KINDS[o2.puzzle.kind]?.icon || '🧩'} ${o2.puzzle.title || o2.name || o2.id}${o2.puzzle.solved ? ' ✅' : ''}`)); }
+      body.append(row(P.kind === 'gate' ? 'Enigmas ligados' : 'Só funciona depois de', reqBox));
+      if (P.kind !== 'gate') {
+        const tm = h('input', { type: 'number', min: 0, max: 3600, value: d.timerSec, style: { width: '70px' }, title: '0 = sem limite; mínimo 5 s' }); tm.oninput = () => { d.timerSec = +tm.value || 0; };
+        body.append(row('Tempo limite (s)', tm, h('span.hint', P.timerEnd ? '⏱️ correndo agora' : '0 = sem limite; começa no primeiro toque e, ao estourar, o enigma volta ao início (e a armadilha fere, se houver)')));
+      }
+      if (d.fragments.length) {
+        const fr = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } });
+        d.fragments.forEach((t, k) => { const ta = h('input', { type: 'text', value: t, style: { width: '100%' } }); ta.oninput = () => { d.fragments[k] = ta.value; }; fr.append(ta); });
+        body.append(row('Fragmentos da pista', fr));
+      }
       // ---- efeitos
       const eff = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } });
       d.effects.forEach((f, k) => {
@@ -224,7 +252,9 @@ export function install(app) {
       // pista automática acompanha a solução nova (se o mestre não escreveu a dele)
       const roleP = piecesOf(c).filter(p => ['lever', 'plate'].includes(p.interact.role));
       if (d.hint.trim() === defaultHint(P, roleP).trim() || !d.hint.trim()) d.hint = defaultHint({ ...P, solution: d.solution, mode: d.mode, target: d.target ?? P.target }, roleP);
-      const ch = { title: d.title, hint: d.hint, onFail: d.onFail, locked: d.locked, effects: d.effects };
+      const ch = { title: d.title, hint: d.hint, onFail: d.onFail, locked: d.locked, effects: d.effects, requires: d.requires, timerSec: P.kind === 'gate' ? 0 : d.timerSec };
+      if (P.kind === 'gate') ch.mode = d.mode;
+      if (d.fragments.length) ch.fragments = d.fragments;
       if (d.failDamage) ch.failDamage = d.failDamage;
       if (['levers', 'plates', 'statues', 'runes', 'traps'].includes(P.kind)) ch.solution = d.solution;
       if (P.kind === 'levers') ch.mode = d.mode;

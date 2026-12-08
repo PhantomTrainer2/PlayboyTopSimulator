@@ -141,7 +141,7 @@ export default async ({ page, base, outDir, msgs }) => {
     await f.hideRoofs(true);
     await f.sleep(6000);
     const E = Object.values(st.scene.entities);
-    const fp = E.find(e => e.primitive === 'pack:fireplace' || e.primitive === 'pack:brazier');
+    const fp = E.find(e => e.primitive === 'pack:inn-fireplace' || e.primitive === 'pack:fireplace' || e.primitive === 'pack:brazier');   // V8 D2: a taverna nova tem lareira própria
     const comps = E.filter(x => x.companionOf === fp?.id).map(x => x.kind);
     const fx = Math.sin(fp.rotation[1]), fz = Math.cos(fp.rotation[1]);
     f.cam(fp.position[0] + fx * 4.5, 2.6, fp.position[2] + fz * 4.5, fp.position[0], 0.9, fp.position[2]);

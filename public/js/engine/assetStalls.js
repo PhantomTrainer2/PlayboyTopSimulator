@@ -6,6 +6,7 @@
 // Vendedor: é um token com npc.role 'vendor' (city.js/establishments.js), animado por mods/serviceAnims.js.
 import * as THREE from 'three';
 import { CM, grp, rng } from '../build/kit3d.js';
+import { drawGoods, STALL_FRAME } from '../build/stallGoods3d.js';
 import { registerPrimitive } from './primitives.js';
 import { STALL_KINDS, STALL_ORDER, STALL_STYLES, stallParamsAt, stallGood } from '../places/stallGoods.js';
 
@@ -52,13 +53,22 @@ function frame(add, k, s, style) {
 /** Toldo: duas águas listradas (ou telhado escuro no Japão) e franja na frente. */
 function canopy(add, k, s, color, style) {
   const n = 8, cw = 2.5 / n, a = 0.42;
+  // V8 (D2, 5.2c): medieval/fantasia ganham pano desbotado (listras lavadas pelo sol) e barra recortada (dentes) na frente
+  const old = style === 'medieval' || style === 'fantasy', fade = c => old ? fadeCloth(c) : c;
   for (let i = 0; i < n; i++) {
-    const x = -1.25 + (i + 0.5) * cw, c = style === 'japanese' ? s.roof : (i % 2 ? s.cloth[1] : color);
+    const x = -1.25 + (i + 0.5) * cw, c = style === 'japanese' ? s.roof : fade(i % 2 ? s.cloth[1] : color);
     k.box(cw, 0.04, 1.7, c, x, 2.36, 0.42, 0, a, 0);
     k.box(cw, 0.04, 1.7, c, x, 2.36, -0.42, 0, -a, 0);
-    k.box(cw, 0.22, 0.03, i % 2 ? color : s.cloth[1], x, 1.8, 1.2);   // franja
+    if (old) {
+      k.box(cw, 0.1, 0.03, c, x, 1.98, 1.2);
+      k.cone(cw * 0.72, 0.13, fade(i % 2 ? color : s.cloth[1]), x, 1.85, 1.2, 4, PI, 0);   // dentes da barra
+    } else k.box(cw, 0.22, 0.03, i % 2 ? color : s.cloth[1], x, 1.8, 1.2);   // franja
   }
+  if (old) { k.box(2.55, 0.03, 0.03, '#5a3c22', 0, 2.0, 1.2); k.box(0.05, 0.28, 0.05, '#5a3c22', -1.25, 1.75, 1.2); k.box(0.05, 0.28, 0.05, '#5a3c22', 1.25, 1.75, 1.2); }
 }
+/** V8 (D2): cor desbotada (puxa para o bege do pano velho). */
+const _fc = new THREE.Color(), _fb = new THREE.Color('#cdbf9c');
+function fadeCloth(c) { return '#' + _fc.set(c).lerp(_fb, 0.28).getHexString(); }
 
 // ---- mercadoria: cada tipo desenha os itens no balcão (posições em grade, sobre TOP)
 const slot = i => [-0.9 + (i % 5) * 0.45, i < 5 ? 0.15 : 0.5];
@@ -196,7 +206,9 @@ export function buildStall(p = {}) {
   const s = STYLE[style];
   CM(g, 'stallFrame:' + style + ':' + color, (add, k) => frame(add, k, s, style), 0.9);
   CM(g, 'stallCanopy:' + style + ':' + color, (add, k) => canopy(add, k, s, color, style), 0.95);
-  CM(g, 'stallGoods:' + kind + ':' + style, (add, k) => DRESS[kind](add, k, rng(STALL_ORDER.indexOf(kind) * 97 + 11), s), 0.7);
+  // V8 (D2, 5.2c): medieval e fantasia usam a mercadoria 3D rica (bancada inclinada, prateleira, pendurados, volumes no chão)
+  if (style === 'medieval' || style === 'fantasy') CM(g, 'stallGoods3d:' + kind, (add, k) => drawGoods(k, add, kind, STALL_FRAME, STALL_ORDER.indexOf(kind) + 1), 0.7);
+  else CM(g, 'stallGoods:' + kind + ':' + style, (add, k) => DRESS[kind](add, k, rng(STALL_ORDER.indexOf(kind) * 97 + 11), s), 0.7);
   g.userData.stall = { kind, style };
   return g;
 }

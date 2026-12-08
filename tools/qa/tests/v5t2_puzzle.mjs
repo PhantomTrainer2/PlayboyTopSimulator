@@ -71,7 +71,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const pressE = async (lv) => {
     const fx = Math.sin(lv.ry), fz = Math.cos(lv.ry);
     const sx = lv.pos[0] + fx * 1.05, sz = lv.pos[2] + fz * 1.05;
-    const walked = await mainEval(pp, `const n = await __p.walk(${sx}, ${sz}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(700); return n;`, 120000);
+    const walked = await mainEval(pp, `const n = await __p.walk(${sx}, ${sz}, ${Math.atan2(-fz, -fx)}); __p.follow(); await __p.sleep(700); for (let q = 0; q < 24 && !(document.querySelector('.tp-hint')?.style.display !== 'none' && document.querySelector('.tp-hint')?.textContent); q++) await __p.sleep(150); return n;`, 120000); // V8: espera o rótulo do E aparecer
     out.walks = [...(out.walks || []), walked.r];
     const hint = await mainEval(pp, `return document.querySelector('.tp-hint')?.style.display !== 'none' ? document.querySelector('.tp-hint')?.textContent : null;`);
     await pp.keyboard.press('KeyF');
@@ -99,7 +99,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     // fica ao lado da estátua (perto o bastante) e olha de cima
     const cx = statues.reduce((a, q) => a + q.pos[0], 0) / statues.length, cz = statues.reduce((a, q) => a + q.pos[2], 0) / statues.length;
     const dx = cx - s.pos[0], dz = cz - s.pos[2], l = Math.hypot(dx, dz) || 1;
-    await mainEval(pp, `await __p.go(${s.pos[0] + dx / l * 1.5}, ${s.pos[2] + dz / l * 1.5}, 0); __p.cam(${s.pos[0] - dx / l * 3.5}, 5.5, ${s.pos[2] - dz / l * 3.5 + 0.01}, ${s.pos[0]}, 1.0, ${s.pos[2]}); await __p.sleep(900); return 1;`);
+    await mainEval(pp, `await __p.go(${s.pos[0] + dx / l * 1.5}, ${s.pos[2] + dz / l * 1.5}, 0); __p.cam(${s.pos[0] + dx / l * 3.5}, 5.5, ${s.pos[2] + dz / l * 3.5 + 0.01}, ${s.pos[0]}, 1.0, ${s.pos[2]}); await __p.sleep(900); return 1;`);
     for (let k = 0; k < need; k++) {
       const sc = await mainEval(pp, `return __p.screen([${s.pos[0]}, 1.3, ${s.pos[2]}]);`);
       await pp.mouse.click(sc.r.x, sc.r.y);

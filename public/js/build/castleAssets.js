@@ -395,11 +395,17 @@ def('market-tent', {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.08, H, 0.08, WOOD2, sx * W / 2, 0, sz * D / 2);
       // telhado de duas águas listrado
       const n = 8;
+      // V8 (D2, 5.2c): nas tendas novas (tiers) o pano é desbotado (listras lavadas) e a barra da frente é recortada em dentes
+      const fc = tiers ? (() => { const a = new THREE.Color(c).lerp(new THREE.Color('#cdbf9c'), 0.28), b = new THREE.Color('#e8dcc0'); return ['#' + a.getHexString(), '#' + b.getHexString()]; })() : [c, '#f2ead8'];
       for (let i = 0; i < n; i++) {
         const x = -W / 2 + (i + 0.5) * (W / n);
-        for (const s of [-1, 1]) { const pl = new THREE.BoxGeometry(W / n, 0.03, D / 2 + 0.3); pl.rotateX(s * 0.42); pl.userData.temp = true; add(pl, i % 2 ? '#f2ead8' : c, x, H + 0.32, s * (D / 4 + 0.05)); }
+        for (const s of [-1, 1]) { const pl = new THREE.BoxGeometry(W / n, 0.03, D / 2 + 0.3); pl.rotateX(s * 0.42); pl.userData.temp = true; add(pl, i % 2 ? fc[1] : fc[0], x, H + 0.32, s * (D / 4 + 0.05)); }
       }
-      for (let i = 0; i < n; i++) k.box(W / n, 0.25, 0.02, i % 2 ? c : '#f2ead8', -W / 2 + (i + 0.5) * (W / n), H - 0.25, D / 2 + 0.15);   // franja
+      for (let i = 0; i < n; i++) {
+        const x = -W / 2 + (i + 0.5) * (W / n), col = i % 2 ? fc[0] : fc[1];
+        k.box(W / n, tiers ? 0.12 : 0.25, 0.02, i % 2 ? fc[0] : fc[1], x, tiers ? H - 0.12 : H - 0.25, D / 2 + 0.15);   // franja
+        if (tiers) k.cone(W / n * 0.36, 0.14, col, x, H - 0.26, D / 2 + 0.15, 4, PI, 0);
+      }
       // bancada com mercadorias (frente +Z)
       k.box(W - 0.3, 0.08, 0.8, WOOD, 0, 0.8, 0.6); k.box(W - 0.3, 0.8, 0.06, WOOD2, 0, 0, 0.98);
       tentStock(k, goods, c);   // V8-W2 C: mostruário por tipo de loja (açougue, ferraria, boticário, taverna...)

@@ -149,6 +149,24 @@ export function paintTube(S, pts, color, { skin = false, gloss = 0, k = 1, line 
   for (const p of pts) { hw += (p.l + p.r) / 2; x0 = Math.min(x0, p.x - p.l - p.r); x1 = Math.max(x1, p.x + p.r + p.l); y0 = Math.min(y0, p.y - p.l - p.r); y1 = Math.max(y1, p.y + p.r + p.l); }
   hw /= pts.length;
   // sombreamento de forma pela corda do membro (um gradiente só: sem emendas no joelho/cotovelo)
+  // V8 P-PIPE: no toon a linha dura da sombra segue UMA corda; num membro dobrado (cotovelo no galope/corrida) ela cortava o antebraço em diagonal e deixava uma faixa
+  // clara. Membro bem dobrado: um gradiente por metade, cada um recortado no plano da junta (bissetriz).
+  const mid = pts[pts.length >> 1];
+  const d1x = mid.x - a0.x, d1y = mid.y - a0.y, d2x = a1.x - mid.x, d2y = a1.y - mid.y, l1 = Math.hypot(d1x, d1y), l2 = Math.hypot(d2x, d2y);
+  if (S.toon && pts.length >= 4 && l1 > hw * 0.5 && l2 > hw * 0.5 && (d1x * d2x + d1y * d2y) / (l1 * l2) < 0.94) {
+    let bx = d1x / l1 + d2x / l2, by = d1y / l1 + d2y / l2; const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl; // bissetriz (direção ao longo do membro)
+    const nx = -by, ny = bx, BIG = (x1 - x0 + y1 - y0) * 2 + 1;
+    for (const half of [0, 1]) {
+      ctx.save();
+      const sgn = half ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(mid.x + nx * BIG, mid.y + ny * BIG); ctx.lineTo(mid.x - nx * BIG, mid.y - ny * BIG);
+      ctx.lineTo(mid.x - nx * BIG + bx * sgn * BIG, mid.y - ny * BIG + by * sgn * BIG); ctx.lineTo(mid.x + nx * BIG + bx * sgn * BIG, mid.y + ny * BIG + by * sgn * BIG);
+      ctx.closePath(); ctx.clip();
+      if (half) cylShade(ctx, S, mid, a1, hw, { skin, gloss, k: k * 0.8 }); else cylShade(ctx, S, a0, mid, hw, { skin, gloss, k: k * 0.8 });
+      ctx.restore();
+    }
+  } else
   if (Math.hypot(a1.x - a0.x, a1.y - a0.y) > hw * 0.5) cylShade(ctx, S, a0, a1, hw, { skin, gloss, k: k * 0.8 });
   else cylShade(ctx, S, { x: (x0 + x1) / 2, y: y0 }, { x: (x0 + x1) / 2, y: y1 }, (x1 - x0) / 2, { skin, gloss, k: k * 0.8 });
   ctx.restore();

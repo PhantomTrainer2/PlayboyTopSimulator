@@ -683,6 +683,15 @@ export function drawPauldron(S, A) {
       neonStroke(S, S.ctx, it.color2 || def.color2 || '#3fe0ff', Math.max(S.px * 1.2, 0.0025), () => { S.ctx.beginPath(); S.ctx.moveTo(last.x - dd.y * last.l, last.y + dd.x * last.l); S.ctx.lineTo(last.x + dd.y * last.r, last.y - dd.x * last.r); });
     }
   }
+  // V8 P-PIPE (P-WAR): ombreira extra-larga (Vanguarda) — calota que se abre para fora do ombro; só aparece quando o lado do ombro está de frente/3-4
+  if (g.wide) {
+    const out = S.pr.dir(app(S.J.Rc, [A.side, 0, 0]));
+    const vis = Math.min(1, Math.abs(out.x)), ctr = S.pr(add3(A.S, app(S.J.Rc, [0, 0.014 * size, 0])));
+    const rx = D.armW * size * 0.95 * (0.3 + 0.7 * vis) * g.wide, ry = D.armW * size * 0.8;
+    const cx = ctr.x + Math.sign(out.x || 1) * D.armW * size * 0.55 * g.wide * vis, cy = ctr.y - ry * 0.1;
+    paintCloth(S, c => { c.beginPath(); c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); }, color, g.mat, boxOf([{ x: cx - rx, y: cy - ry }, { x: cx + rx, y: cy + ry }]), { seed: 19 });
+    if (g.neon) neonStroke(S, S.ctx, it.color2 || def.color2 || '#3fe0ff', Math.max(S.px * 1.2, 0.0025), () => { S.ctx.beginPath(); S.ctx.ellipse(cx, cy, rx * 0.92, ry * 0.92, 0, 0.15 * Math.PI, 0.85 * Math.PI); });
+  }
 }
 
 /** Sode: placa lamelar retangular pendurada do ombro, por fora do braço (samurai). */

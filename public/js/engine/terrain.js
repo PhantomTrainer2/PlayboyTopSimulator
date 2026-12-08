@@ -33,7 +33,13 @@ const TILE = 32;
 const BASE_H = 0.2;           // altura normalizada do "chão" (y ≈ 0)
 const LAYER_IDS = ['grass', 'dirt', 'stone', 'sand'];
 const LAYER_TEX = { grass: 'grass', dirt: 'dirt', stone: 'cobblestone', sand: 'sand' };
-const LAYER_ROUGH = [1, 1, 0.82, 1];
+const LAYER_ROUGH = [1, 1, 1, 1];
+// V8 (V2, 3.3c): relevo por camada (força do normal; antes 2,2 em todas), rugosidade base e variação (alfa do normal-array)
+const LAYER_RELIEF = [3.4, 4.6, 5.2, 2.1];
+const LAYER_RBASE = [0.95, 0.9, 0.78, 0.96];
+const LAYER_RVAR = [0.22, 0.3, 0.55, 0.16];
+const TERR_Q = { value: 2 };   // V8 (V2): qualidade do chão (0 baixa, 1 média, 2 alta, 3 ultra) — só um uniform lido do preset, sem variante de shader
+const WALL_MAX = 48;           // V8 (V2): paredes mais próximas da câmera no shader do chão (faixa de terra junto à base)
 const CHUNK = 16;              // metros por bloco de grama
 export const MAX_RES = 2049;   // amostras por lado (≈ 1 km com 0,5 m)
 export const MAX_SIZE = 4096;  // metros
@@ -66,6 +72,36 @@ float vttGridA(vec3 w) {
   float f = 0.0;
   for (int i = 0; i < 4; i++) { if (float(i) < uGridFocusN) f = max(f, 1.0 - smoothstep(uGridFocus[i].z * 0.5, uGridFocus[i].z, distance(w.xz, uGridFocus[i].xy))); }
   return min(line * uGridOpacity * fade * mix(1.0, 1.0 / max(uGridBase, 0.02), f), 1.0) * (1.0 - 0.9 * uGridSnow);
+}
+`;
+
+// V8 (V2, 3.3c): funções do chão com relevo — camada lida em duas escalas (quebra de repetição) e microrelevo procedural
+const TERRAIN_GLSL = /* glsl */`
+// altura (m) do microrelevo no ponto: sulcos (terra), pedras salientes (terra/pedra), raízes (borda grama/terra e pé das paredes)
+float vttTerrMicro(vec2 p, vec4 w, float wm) {
+  float fp = dot(p, vec2(0.82, 0.57)) * 5.0 + vttBN(p * 0.9) * 6.0;
+  float fur = pow(0.5 + 0.5 * sin(fp), 1.6) * smoothstep(0.36, 0.6, vttBN(p * 0.16 + 4.0));
+  float rk = smoothstep(0.62, 0.8, vttBN(p * 2.3 + 11.0)) * (0.55 + 0.45 * vttBN(p * 6.0));
+  float rt = pow(1.0 - abs(vttBN(p * 1.15 + 23.0) * 2.0 - 1.0), 14.0);
+  float rz = clamp(w.x * w.y * 4.0 + wm * 0.8, 0.0, 1.0);
+  float mound = vttBN(p * 1.1 + 40.0) * 0.05 * (w.x + w.w);
+  return w.y * fur * 0.14 + (w.y * 0.65 + w.z * 0.9 + w.w * 0.15) * rk * 0.2 + rt * rz * 0.13 + mound;
+}
+// lê a camada l (escala sc): 1ª amostra já feita (cA); a 2ª é a mesma textura girada ~37° em escala 0,73, misturada por ruído (bn)
+void vttTerrLayer(float l, float sc, vec4 cA, vec2 tw, vec2 gx, vec2 gy, float bn, out vec3 col, out vec3 nrm, out float rgh) {
+  vec2 uA = tw / sc;
+  vec4 nA = textureGrad(uNA, vec3(uA, l), gx / sc, gy / sc);
+  col = cA.rgb; nrm = nA.xyz * 2.0 - 1.0; rgh = nA.a;
+  if (bn > 0.01) {
+    mat2 M = mat2(0.8, 0.6, -0.6, 0.8);
+    float sB = sc * 0.73;
+    vec2 uB = (M * tw) / sB + vec2(l * 0.37, l * 0.61), bx = (M * gx) / sB, by = (M * gy) / sB;
+    vec4 cB = textureGrad(uLA, vec3(uB, l), bx, by);
+    vec4 nB = textureGrad(uNA, vec3(uB, l), bx, by);
+    vec3 n2 = nB.xyz * 2.0 - 1.0;
+    n2.xy = n2.xy * M;   // gira a normal de volta ao referencial do mundo
+    col = mix(col, cB.rgb, bn); nrm = mix(nrm, n2, bn); rgh = mix(rgh, nB.a, bn);
+  }
 }
 `;
 
@@ -119,14 +155,41 @@ function layerArrays() {
   const W = tex[0].map.image.width, H = tex[0].map.image.height;
   const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
   const tctx = tmp.getContext('2d', { willReadFrequently: true });
+  // V8 (V2, 3.3c): altura real de cada camada (guardada por proceduralTextures) → alfa da cor (blend por altura) e normal MAIS FUNDO
+  // calculado só para o terreno (os geradores compartilhados com pisos e calçadas não mudam); alfa do normal = rugosidade por camada.
+  const readPx = (img) => { tctx.clearRect(0, 0, W, H); tctx.drawImage(img, 0, 0, W, H); return tctx.getImageData(0, 0, W, H).data; };
+  const colPx = tex.map(t => readPx(t.map.image));
+  const hts = tex.map((t, l) => {
+    const n = W * H, h = new Float32Array(n);
+    let mn = 1, mx = 0;
+    if (t.heights && t.heights.length === n) for (let i = 0; i < n; i++) { const v = t.heights[i]; h[i] = v; if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (mx - mn < 0.12) {   // sem altura própria (areia): luminância da cor (+ ondulação de vento na areia)
+      const px = colPx[l];
+      for (let i = 0; i < n; i++) h[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
+      if (LAYER_IDS[l] === 'sand') for (let y = 0; y < H; y++) { const rip = 0.5 + 0.5 * Math.sin((y / H * 5 + 0.9 * h[y * W]) * Math.PI * 2); for (let x = 0; x < W; x++) h[y * W + x] = h[y * W + x] * 0.84 + rip * 0.16; }
+      mn = 1; mx = 0; for (let i = 0; i < n; i++) { if (h[i] < mn) mn = h[i]; if (h[i] > mx) mx = h[i]; }
+    }
+    const k = 1 / Math.max(0.15, mx - mn);   // normaliza para 0..1 (o blend por altura vê o contraste inteiro)
+    for (let i = 0; i < n; i++) h[i] = Math.max(0, Math.min(1, (h[i] - mn) * k));
+    return h;
+  });
   const pack = (key, srgb) => {
     const data = new Uint8Array(W * H * 4 * LAYER_IDS.length);
     tex.forEach((t, l) => {
-      tctx.clearRect(0, 0, W, H);
-      tctx.drawImage(t[key].image, 0, 0, W, H);
-      const px = tctx.getImageData(0, 0, W, H).data;
+      const h = hts[l], hAt = (x, y) => h[((y + H) % H) * W + ((x + W) % W)];
+      const px = key === 'map' ? colPx[l] : null;
+      const str = LAYER_RELIEF[l], rb = LAYER_RBASE[l];
       // CanvasTexture sobe com flipY: a linha 0 da GPU é a última do canvas
-      for (let y = 0; y < H; y++) data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), (l * H + y) * W * 4);
+      for (let y = 0; y < H; y++) {
+        const sy = H - 1 - y;
+        for (let x = 0; x < W; x++) {
+          const o = ((l * H + y) * W + x) * 4, i = sy * W + x;
+          if (px) { data[o] = px[i * 4]; data[o + 1] = px[i * 4 + 1]; data[o + 2] = px[i * 4 + 2]; data[o + 3] = Math.round(h[i] * 255); continue; }
+          const dx = (hAt(x + 1, sy) - hAt(x - 1, sy)) * str, dy = (hAt(x, sy + 1) - hAt(x, sy - 1)) * str, nz = 1 / Math.hypot(dx, dy, 1);
+          data[o] = (-dx * nz * 0.5 + 0.5) * 255; data[o + 1] = (dy * nz * 0.5 + 0.5) * 255; data[o + 2] = (nz * 0.5 + 0.5) * 255;
+          data[o + 3] = Math.round(Math.max(0.3, Math.min(1, rb - (h[i] - 0.5) * LAYER_RVAR[l])) * 255);   // picos mais lisos, frestas mais ásperas
+        }
+      }
     });
     const a = new THREE.DataArrayTexture(data, W, H, LAYER_IDS.length);
     a.format = THREE.RGBAFormat;
@@ -199,6 +262,9 @@ export class TerrainView {
     this._inflight = new Map();     // bloco → envios ainda sem eco [{ sig, t }] (ignora ecos atrasados)
     this._ngById = new Map();       // V5 (45): entidade → retângulo sem grama
     this._ng = [];
+    // V8 (V2, 3.3c): paredes ao nível do chão (faixa de terra no shader do chão + grama brotando nas junções, floraRing.js)
+    this._wallsById = new Map(); this._walls = []; this._wallInv = []; this._wallsDirty = true; this._wallsListDirty = false; this._wallsSelAt = 0; this._wcx = 1e9; this._wcz = 1e9;
+    this._wallU = { uWallSeg: { value: new Float32Array(WALL_MAX * 4) }, uWallHW: { value: new Float32Array(WALL_MAX) }, uWallN: { value: 0 } };
     this._build(e);
   }
 
@@ -499,6 +565,7 @@ export class TerrainView {
         uSplat: { value: self.splatTex }, uTMin: { value: self.tMin }, uTSize: { value: self.tSize },
         uLA: { value: arr.color }, uNA: { value: arr.normal },
         uScale: { value: arr.scales }, uRough: { value: new THREE.Vector4(...LAYER_ROUGH) },
+        uTRes: { value: self.res }, uTerrQ: TERR_Q, uWallSeg: self._wallU.uWallSeg, uWallHW: self._wallU.uWallHW, uWallN: self._wallU.uWallN, // V8 (V2): faixa de terra nas paredes
       });
       sh.vertexShader = 'varying vec3 vTW;\nvarying vec3 vTN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>',
         '#include <worldpos_vertex>\n  vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vTN = normalize(mat3(modelMatrix) * objectNormal);');
@@ -507,27 +574,64 @@ export class TerrainView {
         uniform sampler2D uSplat;
         uniform sampler2DArray uLA, uNA;
         uniform vec2 uTMin; uniform float uTSize; uniform vec4 uScale; uniform vec4 uRough;
+        uniform float uTRes; uniform float uTerrQ; uniform vec4 uWallSeg[${WALL_MAX}]; uniform float uWallHW[${WALL_MAX}]; uniform float uWallN;
         varying vec3 vTW; varying vec3 vTN;
         ${GRID_GLSL}
         ${BURN_GLSL}
-        float tLum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+        ${TERRAIN_GLSL}
       ` + sh.fragmentShader
         .replace('#include <map_fragment>', `
           vec2 tSuv = (vTW.xz - uTMin) / uTSize;
-          vec4 tSp = texture2D(uSplat, tSuv);
-          tSp /= max(dot(tSp, vec4(1.0)), 0.001);
           vec2 tw = vTW.xz;
-          vec4 c0 = texture(uLA, vec3(tw / uScale.x, 0.0)), c1 = texture(uLA, vec3(tw / uScale.y, 1.0)), c2 = texture(uLA, vec3(tw / uScale.z, 2.0)), c3 = texture(uLA, vec3(tw / uScale.w, 3.0));
-          // mistura por altura (transições mais naturais que um fade linear)
-          vec4 tH = vec4(tLum(c0.rgb), tLum(c1.rgb), tLum(c2.rgb) * 1.4, tLum(c3.rgb));
-          vec4 w4 = tSp * (0.35 + tH);
-          float wMax = max(max(w4.x, w4.y), max(w4.z, w4.w));
-          w4 = max(w4 - (wMax - 0.22), 0.0);
+          // V8 (V2, 3.3c) — bordas orgânicas: a leitura do splat é deslocada por ruído (< 1 amostra: a flora lê o splat sem deslocar)
+          vec2 tWarp = (vec2(vttBN(tw * 1.7), vttBN(tw * 1.7 + 31.7)) - 0.5) * (0.9 / uTRes);
+          vec4 tSp = texture2D(uSplat, tSuv + tWarp);
+          tSp /= max(dot(tSp, vec4(1.0)), 0.001);
+          // faixa de terra escura nos primeiros ~0,4 m junto às paredes (paredes mais próximas em uniforms; distância exata, sem textura)
+          float tWallD = 99.0;
+          for (int i = 0; i < ${WALL_MAX}; i++) {
+            if (float(i) >= uWallN) break;
+            vec4 sg = uWallSeg[i]; vec2 pa = tw - sg.xy, ba = sg.zw - sg.xy;
+            tWallD = min(tWallD, length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0)) - uWallHW[i]);
+          }
+          float tWm = (1.0 - smoothstep(0.0, 0.3 + 0.22 * vttBN(tw * 2.3), tWallD)) * step(tWallD, 1.0);
+          tWm *= 1.0 - 0.85 * tSp.z;   // piso de pedra (estrada) não vira terra
+          tSp.y += tWm * 2.0;
+          tSp /= max(dot(tSp, vec4(1.0)), 0.001);
+          // ruído multiplicativo nas zonas de mistura (camada com peso 0 continua em 0): a borda deixa de seguir a grade do splat
+          vec4 tN4 = vec4(vttBN(tw * 3.1), vttBN(tw * 3.1 + 7.3), vttBN(tw * 3.1 + 13.7), vttBN(tw * 3.1 + 21.1));
+          tSp *= 1.0 + (tN4 - 0.5) * 1.3 * smoothstep(0.0, 0.2, 1.0 - max(max(tSp.x, tSp.y), max(tSp.z, tSp.w)));
+          tSp /= max(dot(tSp, vec4(1.0)), 0.001);
+          // 1ª leitura (só camadas com peso): cor + ALTURA real no alfa → mistura por altura (blend de relevo, sem linha reta)
+          vec2 tdx = dFdx(tw), tdy = dFdy(tw);
+          vec4 cA0 = vec4(0.0), cA1 = vec4(0.0), cA2 = vec4(0.0), cA3 = vec4(0.0);
+          if (tSp.x > 0.004) cA0 = textureGrad(uLA, vec3(tw / uScale.x, 0.0), tdx / uScale.x, tdy / uScale.x);
+          if (tSp.y > 0.004) cA1 = textureGrad(uLA, vec3(tw / uScale.y, 1.0), tdx / uScale.y, tdy / uScale.y);
+          if (tSp.z > 0.004) cA2 = textureGrad(uLA, vec3(tw / uScale.z, 2.0), tdx / uScale.z, tdy / uScale.z);
+          if (tSp.w > 0.004) cA3 = textureGrad(uLA, vec3(tw / uScale.w, 3.0), tdx / uScale.w, tdy / uScale.w);
+          vec4 tH = vec4(cA0.a, cA1.a, cA2.a, cA3.a);
+          vec4 hb = mix(vec4(-1.0), tH * 0.45 + tSp * 1.2, step(0.004, tSp));
+          float hbMax = max(max(hb.x, hb.y), max(hb.z, hb.w));
+          vec4 w4 = max(hb - (hbMax - 0.3), 0.0);
           w4 /= max(dot(w4, vec4(1.0)), 0.0001);
-          vec3 tCol = c0.rgb * w4.x + c1.rgb * w4.y + c2.rgb * w4.z + c3.rgb * w4.w;
-          // variação em grande escala (quebra a repetição)
-          float tMac = texture(uLA, vec3(tw / (uScale.y * 11.3), 1.0)).g * 0.6 + texture(uLA, vec3(tw / (uScale.x * 7.1), 0.0)).g * 0.4;
-          tCol *= 0.8 + 0.4 * tMac;
+          // 2ª leitura: textura repetida em outra escala e rotação, misturada por ruído (quebra a repetição); normais e rugosidade
+          // qualidade: baixa = 1 leitura por camada; média = 2ª leitura só até ~32 m; alta/ultra = 2ª leitura com fade até ~62 m
+          float tDist = length(vViewPosition);
+          float tBn = smoothstep(0.3, 0.7, vttBN(tw * 0.07 + 5.0));
+          tBn *= 1.0 - smoothstep(uTerrQ < 1.5 ? 18.0 : 32.0, uTerrQ < 1.5 ? 32.0 : 62.0, tDist);
+          if (uTerrQ < 0.5) tBn = 0.0;
+          vec3 tCol = vec3(0.0), tNrm = vec3(0.0); float tRgh = 0.0;
+          if (w4.x > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(0.0, uScale.x, cA0, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.x; tNrm += nn * w4.x; tRgh += rr * w4.x; }
+          if (w4.y > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(1.0, uScale.y, cA1, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.y; tNrm += nn * w4.y; tRgh += rr * w4.y; }
+          if (w4.z > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(2.0, uScale.z, cA2, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.z; tNrm += nn * w4.z; tRgh += rr * w4.z; }
+          if (w4.w > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(3.0, uScale.w, cA3, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.w; tNrm += nn * w4.w; tRgh += rr * w4.w; }
+          // frestas escurecem (relevo lido pela altura) e a terra junto à parede escurece e fica úmida
+          tCol *= mix(0.74, 1.08, smoothstep(0.05, 0.7, dot(w4, tH)));
+          tCol *= 1.0 - 0.34 * tWm;
+          tRgh *= 1.0 - 0.1 * tWm;
+          // variação em grande escala (também quebra a repetição): ruído, sem leituras de textura
+          float tMac = vttBN(tw * 0.043) * 0.6 + vttBN(tw * 0.113 + 9.0) * 0.4;
+          tCol *= 0.84 + 0.32 * tMac;
           diffuseColor.rgb *= tCol;
           // V5 (47): chão queimado (carvão com manchas de cinza) onde o fogo passou — máscara do incêndio
           vec3 tBurn = vttBurnAt(vTW.xz);
@@ -540,15 +644,23 @@ export class TerrainView {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // brasa no chão enquanto queima (cintila)
           if (tBurn.g > 0.004) { float eb = vttBN(vTW.xz * 3.7 + vec2(uFireTime * 0.9, -uFireTime * 0.5)); totalEmissiveRadiance += vec3(1.0, 0.3, 0.05) * tBurn.g * (0.12 + 2.2 * eb * eb * eb); }`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * dot(w4, uRough);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * tRgh * dot(w4, uRough);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           {
-            vec3 tn = (texture(uNA, vec3(tw / uScale.x, 0.0)).xyz * 2.0 - 1.0) * w4.x + (texture(uNA, vec3(tw / uScale.y, 1.0)).xyz * 2.0 - 1.0) * w4.y
-                    + (texture(uNA, vec3(tw / uScale.z, 2.0)).xyz * 2.0 - 1.0) * w4.z + (texture(uNA, vec3(tw / uScale.w, 3.0)).xyz * 2.0 - 1.0) * w4.w;
+            vec3 tn = tNrm;
+            // V8 (V2, 3.3c) — microrelevo procedural: sulcos na terra, pedras salientes, raízes entre a grama e a terra (some com a distância)
+            float tLod = (1.0 - smoothstep(16.0, uTerrQ > 2.5 ? 46.0 : 34.0, tDist)) * step(1.5, uTerrQ);   // baixa/média: sem microrelevo; alta: fade até 34 m; ultra: 46 m
+            // só onde há terra/pedra/areia ou parede por perto: grama pura só perderia os montinhos de 5 cm (21 ruídos a menos por pixel)
+            if (tLod > 0.01 && (w4.y + w4.z + w4.w + tWm) > 0.03) {
+              float e = 0.045;
+              float m0 = vttTerrMicro(tw, w4, tWm);
+              vec2 gm = vec2(vttTerrMicro(tw + vec2(e, 0.0), w4, tWm) - m0, vttTerrMicro(tw + vec2(0.0, e), w4, tWm) - m0) / e;
+              tn.xy -= gm * (0.9 * tLod);
+            }
             vec3 Nw = normalize(vTN);
             vec3 Tw = normalize(vec3(1.0, 0.0, 0.0) - Nw * Nw.x);
             vec3 Bw = cross(Tw, Nw);
-            vec3 nW = normalize(Tw * tn.x * 0.8 + Bw * tn.y * 0.8 + Nw * max(tn.z, 0.25));
+            vec3 nW = normalize(Tw * tn.x * 0.9 + Bw * tn.y * 0.9 + Nw * max(tn.z, 0.25));
             normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
           }`)
         .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, uGridColor, vttGridA(vTW));\n#include <opaque_fragment>');
@@ -557,7 +669,7 @@ export class TerrainView {
       patchToonShader(sh, m);
       patchHoleShader(sh, 'vTW'); // V5 (S): chão recortado sob a água funda (bacia real visível)
     };
-    m.customProgramCacheKey = () => 'vtt-terrain-4';
+    m.customProgramCacheKey = () => 'vtt-terrain-5';
     return m;
   }
 
@@ -652,6 +764,66 @@ export class TerrainView {
     const ents = _app?.store?.scene?.entities;
     if (ents) for (const e of Object.values(ents)) { const q = noGrassRect(e); if (q) this._ngById.set(e.id, q); }
     this._ng = [...this._ngById.values()];
+    this._wallsInit();
+  }
+
+  // ---------------------------------------------------------------- V8 (V2): paredes junto ao chão
+  _wallsInit() {
+    this._wallsById.clear();
+    const ents = _app?.store?.scene?.entities;
+    if (ents) for (const e of Object.values(ents)) { const w = wallSeg(e); if (w) this._wallsById.set(e.id, w); }
+    this._walls = [...this._wallsById.values()];
+    this._wallsDirty = true; this._wallsListDirty = false; this._wallInv.length = 0;
+  }
+
+  /** Parede mudou/apareceu (e) ou sumiu (id): o shader do chão relê as mais próximas; a flora é refeita só depois que a rajada de eventos acalma. */
+  _wallsUpdate(e, removedId = null) {
+    const id = e?.id ?? removedId;
+    if (!id) return;
+    const old = this._wallsById.get(id) || null, nw = e ? wallSeg(e) : null;
+    if (!old && !nw) return;
+    if (old && nw && old.key === nw.key) return;
+    if (nw) this._wallsById.set(id, nw); else this._wallsById.delete(id);
+    this._wallsDirty = true; this._wallsListDirty = true;
+    for (const q of [old, nw]) if (q) this._wallInv.push(q);
+    this._wallInvT = performance.now();
+  }
+
+  /** Paredes cujo retângulo (+ margem) toca [x0,x1]×[z0,z1] (null se nenhuma): usado pela flora. */
+  wallsIn(x0, z0, x1, z1, m = 1) {
+    if (!this._walls.length) return null;
+    const out = [];
+    for (const w of this._walls) if (w.x1 > x0 - m && w.x0 < x1 + m && w.z1 > z0 - m && w.z0 < z1 + m) out.push(w);
+    return out.length ? out : null;
+  }
+
+  /** Por quadro (barato): reordena as paredes mais próximas da câmera nos uniforms do chão e refaz a flora das paredes alteradas. */
+  _wallsTick(cx, cz) {
+    const now = performance.now();
+    if (this._wallsListDirty) { this._walls = [...this._wallsById.values()]; this._wallsListDirty = false; }
+    if (this._wallInv.length && now - this._wallInvT > 350) {
+      for (const q of this._wallInv.splice(0)) this._markChunksXZ(q.x0 - 1.5, q.z0 - 1.5, q.x1 + 1.5, q.z1 + 1.5);
+    }
+    if (!this._wallsDirty && Math.hypot(cx - this._wcx, cz - this._wcz) < 2.5) return;
+    if (now - this._wallsSelAt < 200) return;
+    this._wallsSelAt = now; this._wallsDirty = false; this._wcx = cx; this._wcz = cz;
+    const K = WALL_MAX, D = (this._wSelD ||= new Float32Array(K)), I = (this._wSelI ||= new Int32Array(K));
+    let n = 0;
+    const ws = this._walls, R2 = 40;
+    for (let i = 0; i < ws.length; i++) {
+      const w = ws[i];
+      if (w.x1 < cx - R2 || w.x0 > cx + R2 || w.z1 < cz - R2 || w.z0 > cz + R2) continue;
+      const bx = w.bx - w.ax, bz = w.bz - w.az, pl = bx * bx + bz * bz;
+      const t = pl > 1e-6 ? Math.max(0, Math.min(1, ((cx - w.ax) * bx + (cz - w.az) * bz) / pl)) : 0;
+      const d = Math.hypot(cx - (w.ax + bx * t), cz - (w.az + bz * t)) - w.hw;
+      if (d > R2) continue;
+      if (n < K) n++; else if (d >= D[K - 1]) continue;
+      let j = n - 1; while (j > 0 && D[j - 1] > d) { D[j] = D[j - 1]; I[j] = I[j - 1]; j--; }
+      D[j] = d; I[j] = i;
+    }
+    const S = this._wallU.uWallSeg.value, H = this._wallU.uWallHW.value;
+    for (let k = 0; k < n; k++) { const w = ws[I[k]]; S[k * 4] = w.ax; S[k * 4 + 1] = w.az; S[k * 4 + 2] = w.bx; S[k * 4 + 3] = w.bz; H[k] = w.hw; }
+    this._wallU.uWallN.value = n;
   }
 
   /** Uma entidade mudou/apareceu (e) ou sumiu (id): refaz a grama só nos blocos tocados. */
@@ -1034,8 +1206,18 @@ export class TerrainView {
     const scene = this.ctx.engine?.scene;
     const cam3 = camera || this.ctx.engine?.camera;
     updateGrassShared(scene, cam3, t);
+    {   // V8 (V2): qualidade do chão pelo preset gráfico (só atualiza o uniform compartilhado; nenhum programa novo ao trocar)
+      const g = this.ctx.engine?.settings;
+      if (g) TERR_Q.value = { baixa: 0, media: 1, alta: 2, ultra: 3 }[g.preset] ?? (g.ssr ? 3 : g.ssao ? 2 : g.shadows ? 1 : 0);
+    }
     this._syncWorld();
     if (cam3) this._lodTick(cam3.position);
+    if (cam3) {   // V8 (V2): centro das paredes do shader = câmera (vista alta usa o alvo, como a flora)
+      let wx = cam3.position.x, wz = cam3.position.z;
+      const tgt = _app?.cameras?.target;
+      if (tgt && cam3.position.y > 14) { const k = Math.min(1, (cam3.position.y - 14) / 26); wx += (tgt.x - wx) * k; wz += (tgt.z - wz) * k; }
+      this._wallsTick(wx, wz);
+    }
     this._floraTick(cam3);
     if (this._boundsDirty && !this._painting) this._finishBounds();
   }
@@ -1207,6 +1389,16 @@ export async function commitResample(app, view, r) {
 }
 
 /** Retângulo (orientado) sem grama de uma entidade: piso térreo (casa, rua, calçada…) ou contorno do telhado. */
+/** V8 (V2): parede encostada no chão ({ ax, az, bx, bz, hw (meia espessura), caixa e chave de mudança }) ou null. */
+export function wallSeg(e) {
+  if (e?.kind !== 'wall' || !Array.isArray(e.a) || !Array.isArray(e.b)) return null;
+  if ((Number(e.bottom) || 0) > 0.6 || (e.height ?? 3) < 0.4) return null;
+  const ax = +e.a[0], az = +e.a[1], bx = +e.b[0], bz = +e.b[1];
+  if (!(isFinite(ax) && isFinite(az) && isFinite(bx) && isFinite(bz))) return null;
+  const hw = Math.max(0.05, (Number(e.thickness) || 0.2) / 2);
+  return { id: e.id, ax, az, bx, bz, hw, x0: Math.min(ax, bx) - hw, x1: Math.max(ax, bx) + hw, z0: Math.min(az, bz) - hw, z1: Math.max(az, bz) + hw, key: [ax, az, bx, bz, hw].map(v => v.toFixed(2)).join() };
+}
+
 export function noGrassRect(e) {
   if (e?.kind !== 'prop') return null;
   const p = e.position || [0, 0, 0];
@@ -1647,6 +1839,11 @@ export function install(app) {
   app.scenes.on?.('entity.added', e => { if (e?.kind === 'prop') ng(e); });
   app.scenes.on?.('entity.changed', e => { if (e?.kind === 'prop' && (e.primitive === 'floor' || e.roof)) ng(e); });
   app.scenes.on?.('entity.removed', (id, kind) => { if (kind === 'prop') ng(null, id); });
+  // V8 (V2, 3.3c): paredes (faixa de terra no pé + grama brotando na junção)
+  const wl = (e, id = null) => { for (const v of app.scenes.viewsOf?.('terrain') || []) v._wallsUpdate?.(e, id); };
+  app.scenes.on?.('entity.added', e => { if (e?.kind === 'wall') wl(e); });
+  app.scenes.on?.('entity.changed', e => { if (e?.kind === 'wall') wl(e); });
+  app.scenes.on?.('entity.removed', (id, kind) => { if (kind === 'wall') wl(null, id); });
   app.terrain = {
     tool,
     view: () => tool.view,

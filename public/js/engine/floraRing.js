@@ -293,6 +293,9 @@ export class FloraRing {
     const mid = Math.hypot(x0 + CELL / 2 - this.cx, z0 + CELL / 2 - this.cz);
     const ng = v._ng?.length ? v._ng.filter(q => q.x1 > x0 - 4 && q.x0 < x0 + CELL + 4 && q.z1 > z0 - 4 && q.z0 < z0 + CELL + 4) : null;
     const hasNg = !!(ng && ng.length);
+    // V8 (V2, 3.4): paredes ao nível do chão que tocam a célula (faixa de terra nua + grama brotando nas junções)
+    const wl = v.wallsIn?.(x0, z0, x0 + CELL, z0 + CELL, 1.2) || null;
+    const wallD = (x, z) => { let d = 9; for (const w of wl) { const bx = w.bx - w.ax, bz = w.bz - w.az, pl = bx * bx + bz * bz, t = pl > 1e-6 ? Math.max(0, Math.min(1, ((x - w.ax) * bx + (z - w.az) * bz) / pl)) : 0; const e = Math.hypot(x - w.ax - bx * t, z - w.az - bz * t) - w.hw; if (e < d) d = e; } return d; };
     this._pack(x0, z0, hasNg ? ng : null);
     const F = this.F, hasWet = F.anyWet;
     for (const S of this.S) S.n = 0;
@@ -331,6 +334,7 @@ export class FloraRing {
       const dn = fbm2(x * 0.11, z * 0.11, sd + 1);
       if (rr() > c * (0.3 + 0.7 * sstep(0.12, 0.5, dn))) return;
       if ((hasNg || hasWet) && !exact(x, z)) return;
+      if (wl && wallD(x, z) < 0.38) return;   // V8 (V2): faixa de terra escura (shader do chão) fica à mostra junto à parede
       push(LAYER_INDEX.ground, x, z, -9999, false, (0.75 + rr() * 0.5) * kT(x, z), rr(), GREEN, 0);
     });
     if (inLayer('tuft') && bm.tuft > 0) scan(DENS.tuft * bm.tuft, (x, z) => {
@@ -395,6 +399,26 @@ export class FloraRing {
         if ((hasNg || hasWet) && !exact(x, z)) return;
         push(LAYER_INDEX.rock, x, z, -9999, false, 0.6 + rr() * 1.1, rr(), GREEN, 0);
       });
+    }
+    // --- V8 (V2, 3.4): grama brotando na junção parede-chão — touceiras e ervas rentes à base das duas faces (cada célula cuida do seu pedaço)
+    if (wl && inLayer('tuft') && bm.tuft > 0) {
+      for (const w of wl) {
+        const bx = w.bx - w.ax, bz = w.bz - w.az, len = Math.hypot(bx, bz);
+        if (len < 0.05) continue;
+        const ux = bx / len, uz = bz / len, nx = -uz, nz = ux;
+        const cnt = Math.min(120, Math.ceil(len * 2.4 * Math.sqrt(D) * f));
+        for (let k = 0; k < cnt; k++) {
+          const t = rr(), side = rr() < 0.5 ? -1 : 1, off = w.hw + 0.05 + rr() * rr() * 0.75;
+          const x = w.ax + ux * len * t + nx * side * off, z = w.az + uz * len * t + nz * side * off;
+          if (x < x0 || x >= x0 + CELL || z < z0 || z >= z0 + CELL) continue;
+          if (rr() > 0.22 + 0.78 * sstep(0.3, 0.6, fbm2(x * 0.45 + 17, z * 0.45, sd + 14))) continue;   // em tufos, não em fileira
+          if ((hasNg || hasWet) && !exact(x, z)) continue;
+          if (wallD(x, z) < 0) continue;
+          const u = rr();
+          if (u < 0.62) push(LAYER_INDEX.tuft, x, z, -9999, true, (0.55 + rr() * 0.6) * kT(x, z), rr(), GREEN, 0);
+          else if (bm.weed > 0) push(LAYER_INDEX.weed, x, z, -9999, true, (0.6 + rr() * 0.6) * kT(x, z), rr(), GREEN, rr() < 0.4 ? 1 : 0);
+        }
+      }
     }
     // --- flores: zonas cromáticas (tapetes/faixas por espécie), manchas do mapa e campos do mestre
     if (amt > 0 || this.patches.length || this.fields.size) {

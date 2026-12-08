@@ -12,7 +12,7 @@ import { createEntity } from '../shared/entities.js';
 import { registerMediaType, litBillboard } from '../engine/entities/tokenView.js';
 import { MONSTERS, monsterById } from '../dnd/monsters.js';
 import { monsterTokenFields, formation, spaceOf, randomEncounter, encounterXp } from '../dnd/build.js';
-import { artAspect, paintMonster } from '../dnd/monsterArt.js';
+import { artAspect, artFrame, paintMonster } from '../dnd/monsterArt.js';
 import { ASI_RULES } from '../dnd/races.js';
 import { logLimited } from '../core/util.js';
 
@@ -51,7 +51,7 @@ export function artFor(id) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  a = { id: m.id, canvas, tex, aspect: W / H, done: false };
+  a = { id: m.id, canvas, tex, aspect: W / H, done: false, fr: artFrame(m) }; // V8 (4.1a): fr = escala/folga do quadro do boneco (null nos demais)
   a.ready = (async () => {
     const ctx = canvas.getContext('2d');
     try {
@@ -209,8 +209,11 @@ export function install(app) {
           st0.flip += (st0.want - st0.flip) * Math.min(1, dt * 10);
           const f = Math.abs(st0.flip) < 0.08 ? Math.sign(st0.flip || 1) * 0.08 : st0.flip;
           const breath = 1 + Math.sin(t * 2.1 + st0.phase) * 0.012;
-          mesh.scale.set(f, breath, 1);
-          if (st0.float) mesh.position.y = 0.35 + Math.sin(t * 1.7 + st0.phase) * 0.06;
+          // V8 (4.1a): monstro doll pintado no quadro da receita: o plano cresce por u/1,25 (mesma escala do corpo no mundo) e desce a folga dos pés
+          const fr = a.fr, sc = fr ? fr.s : 1;
+          mesh.scale.set(f * sc, breath * sc, sc);
+          if (fr) mesh.position.y = -fr.g * (v.e.size?.[1] || 1.25);
+          if (st0.float) mesh.position.y = 0.35 + Math.sin(t * 1.7 + st0.phase) * 0.06 - (fr ? fr.g * (v.e.size?.[1] || 1.25) : 0);
           // placa do nome do tamanho de um token comum (o núcleo escala pela largura do billboard: dragões ficavam enormes)
           if (v.plate) { const w = Math.min(1.3, Math.max(0.8, v.e.size?.[0] ?? 1)); if (v.plate.scale.x !== 2 * w) v.plate.scale.set(2 * w, 0.75 * w, 1); }
         },

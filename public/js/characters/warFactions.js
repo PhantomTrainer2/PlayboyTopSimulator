@@ -74,7 +74,7 @@ const AC = (slot, id, label, color) => ({ slot, id, label, color, era: 'guerra' 
 export const WAR_FACTION_OUTFITS = [
   // Vanguarda: peitoral angulado (placas, rebites, friso do 'trim' em color2), ombreiras extra-largas com friso luminoso dourado
   AR('vg_plate', 'Peitoral angulado (Vanguarda)', { neck: 'plate', sleeve: 0, len: 'hip', loose: 0.85, mat: 'metal', det: ['plates', 'rivets', 'trim'] }, { color: '#1a3a7a', color2: '#c9a24a' }),
-  SP('vg_pauldrons', 'Ombreiras extra-largas (Vanguarda)', { mat: 'metal', size: 2.15, neon: true }, { color: '#1a3a7a', color2: '#c9a24a' }),
+  SP('vg_pauldrons', 'Ombreiras extra-largas (Vanguarda)', { mat: 'metal', size: 2.15, neon: true, wide: 1.45 }, { color: '#1a3a7a', color2: '#c9a24a' }),
   BT('vg_greaves', 'Perneiras reforçadas com joelheiras (Vanguarda)', { kind: 'pants', len: 1, fit: 0.7, mat: 'metal', det: ['plates', 'kneecops'] }, { color: '#1a3a7a' }),
   SH('vg_boots', 'Botas pesadas (Vanguarda)', { h: 0.85, mat: 'metal', sole: '#0c0d10', det: ['plates'] }, { color: '#1a3a7a' }),
   GL('vg_gauntlets', 'Manoplas de juntas pretas (Vanguarda)', { len: 0.5, mat: 'metal' }, { color: '#1a3a7a' }),

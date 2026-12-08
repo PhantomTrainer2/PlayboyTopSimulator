@@ -13,7 +13,7 @@ export default async ({ page, base }) => {
     let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     r = LK.applyRaceLook(r, DR.resolveRace('centauro', null), { rnd }); r.clothes.top = { id: 'tshirt', color: '#7a8fb0' };
     const rec = C.normalize(r);
-    const errs = [], clip = {}; let n = 0;
+    const errs = [], clip = {}; let n = 0; const t0 = performance.now();
     for (const a of names) for (let d = 0; d < 8; d++) for (let f = 0; f < FP; f++) {
       try {
         const D = AN.ANIMS[AN.resolveAnim(a)]; const fr = Math.floor(f * (D.frames / FP));
@@ -24,9 +24,9 @@ export default async ({ page, base }) => {
         for (let x = 0; x < w; x++) { if (px[x * 4 + 3] > 40) T++; if (px[((h - 1) * w + x) * 4 + 3] > 40) B++; }
         const k = d + ':' + (L ? 'L' : '') + (R ? 'R' : '') + (T ? 'T' : '');
         if (L || R || T) (clip[a] = clip[a] || {})[d] = { L, R, T };
-      } catch (e) { errs.push(a + ' d' + d + ' f' + f + ': ' + (e.stack || e.message || e).toString().split('\n').slice(0, 3).join(' | ')); }
+      } catch (e) { errs.push(a + ' d' + d + ' f' + f + ': ' + (e.stack || e.message || e).toString().slice(0, 240)); }
     }
-    return { n, errs: errs.slice(0, 12), nErr: errs.length, clipAnims: Object.keys(clip).length, clip: Object.fromEntries(Object.entries(clip).slice(0, 8)) };
+    return { n, ms: Math.round(performance.now() - t0), errs: errs.slice(0, 12), nErr: errs.length, clipAnims: Object.keys(clip).length, clip: Object.fromEntries(Object.entries(clip).slice(0, 8)) };
   `, 600000);
   if (!r.ok) throw new Error(r.e);
   console.log(JSON.stringify(r.r, null, 1));

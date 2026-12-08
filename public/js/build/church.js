@@ -135,7 +135,7 @@ def('stained-glass', {
     const g = grp();
     const w = clamp(+p.w || 0.9, 0.3, 4), h = clamp(+p.h || 1.9, 0.3, 4), seed = Math.floor(+p.seed || 1) % 6;
     const tex = stainedTex(seed, h / w);
-    const m = mat('vitralm' + seed + '|' + (h / w).toFixed(2), () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.85, roughness: 0.3, side: THREE.DoubleSide }));
+    const m = mat('vitralm' + seed + '|' + (h / w).toFixed(2), () => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 2.3, roughness: 0.3, side: THREE.DoubleSide })); // V8 (U-B, 6.2/4): vitral emissivo dedicado (o bloom pega a cor saturada); antes 0,85
     const o = M(g, plane(w, h), m, 0, h / 2, 0);
     o.castShadow = false;
     return g;
@@ -375,6 +375,7 @@ export function buildChurch(o = {}) {
   const toLocal = (X, Z) => { const dx = X - (o.origin?.[0] || 0), dz = Z - (o.origin?.[1] || 0); return [dx * c - dz * s, dx * s + dz * c]; };
   // vitrais nas janelas da nave (do lado de dentro, sem brigar com o vidro) + rosácea no frontão
   let seed = 0;
+  const sideZ = { '-1': [], '1': [] }; // V8 (U-B, 6.2/4): z das janelas das paredes laterais (contrafortes ficam entre elas)
   for (const w of res.entities.filter(e => e.kind === 'window' && (e.level ?? 0) === 0)) {
     const a = toLocal(...w.a), b = toLocal(...w.b);
     const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
@@ -384,6 +385,7 @@ export function buildChurch(o = {}) {
     // normal para dentro (para o centro da nave)
     const nx = along ? 0 : (mx > 0 ? -1 : 1), nz = along ? (mz > (zb + z1) / 2 ? -1 : 1) : 0;
     const rot = along ? 0 : PI / 2;
+    if (!along) sideZ[mx < 0 ? '-1' : '1'].push(mz);
     B.item('stained-glass', mx + nx * 0.2, (w.sill ?? 0.95), mz + nz * 0.2, rot, { collider: 'none', name: 'Vitral', params: { w: r3(wlen - 0.06), h: r3((w.height ?? 1.8) - 0.06), seed: (seed++ % 6) + 1 }, extra: { castShadow: false } });
   }
   // W4 (estabelecimentos): rosácea fina (0,2 m) encostada no oitão: o plano do oitão fica em z1 + wallT/2 (telhado tem d = D + wallT)
@@ -395,6 +397,16 @@ export function buildChurch(o = {}) {
   const ts = R.chance(0.5) ? -1 : 1;
   const tower = B.item('bell-tower', ts * (W / 2 + 1.75), 0, z1 - 1.75, 0, { name: 'Torre do sino', params: { style, h: bySize(so, [11, 12.5, 14]) } });
   tower.interact = { type: 'bell', state: 'idle' };
+  // V8 (U-B, 6.2/4): contrafortes de pedra entre as janelas da nave (menos junto à torre) e portal em arco ogival na porta
+  for (const sd of [-1, 1]) {
+    const zs = sideZ[sd].sort((p, q) => p - q);
+    for (let k = 0; k < zs.length - 1; k++) {
+      const z = r3((zs[k] + zs[k + 1]) / 2);
+      if (sd === ts && Math.abs(z - (z1 - 1.75)) < 2.4) continue;
+      B.item('church-buttress', sd * (W / 2 + wallT / 2), 0, z, sd * PI / 2, { collider: 'none', name: 'Contraforte', params: { h: 3.3 } });
+    }
+  }
+  B.item('church-portal', 0, 0, r3(z1 + wallT / 2), 0, { collider: 'none', name: 'Portal em arco', params: { w: 2.4, h: 2.9 } });
   // padre junto ao altar
   const meta = res.rooms.find(r => r.type === 'nave');
   if (o.furnish !== false && meta) {
@@ -429,6 +441,13 @@ function genChurch(o, R) {
     B.prop('floor', 0, 0.004, D / 2 + 11, 0, { name: 'Rua', collider: 'none', surface: 'stone', params: { w: big + 10, d: 6, thickness: 0.05, material: 'asphalt' } });
     if (o.vehicles !== false) { const v = pickCar(R); B.vehicle(v.kind, R.pick([-1, 1]) * R.range(3, W / 2 + 2), 0.03, D / 2 + 9.4, R.chance(0.5) ? PI / 2 : -PI / 2, { color: v.color }); }
     for (const sx of [-1, 1]) B.item('streetlight', sx * (W / 2 + 3), 0.006, D / 2 + 7.6, 0, {});
+    // V8 (U-B, 6.2/4): jardim lateral no adro, do lado oposto ao da torre: jardineiras, banco e vasos
+    {
+      const gx = -r.towerSide * (W / 2 + 3.2);
+      for (let k = 0; k < 3; k++) B.item('planter-box', gx, 0.006, D / 2 + 1.4 + k * 1.7, PI / 2, { collider: 'none', params: { w: 1.5 } });
+      B.item('bench-park', r3(gx - r.towerSide * -1.4), 0.006, D / 2 + 3.2, -r.towerSide * PI / 2, {});
+      B.item('potted-plant', gx, 0.006, D / 2 + 6.4, 0, {});
+    }
   } else {
     B.prop('floor', 0, 0.006, 2, 0, { name: 'Adro', collider: 'none', surface: 'stone', params: { w: big, d: big + 4, thickness: 0.05, material: 'cobblestone' } });
     // pequeno cemitério ao lado (lápides)

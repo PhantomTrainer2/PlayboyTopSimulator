@@ -1014,14 +1014,16 @@ function drawShield3D(S, A, w) {
   const proj = (a, b) => S.pr(add3(c3, add3(sc3(u, a), sc3(v, b))));
   const ctx = S.ctx;
   const front = S.pr.dir(nn).d > 0;
-  const col = front ? '#6e4a2a' : '#4a3020';
+  // V8 P-PIPE (P-WAR): escudo-torre da Vanguarda leva a cor da Ordem (cor da armadura; faixa = filete da Ordem); os demais seguem de madeira
+  const ord = S.r.clothes.armor?.id === 'vg_plate' && w.type === 'shield_tower' ? S.r.clothes.armor.color : null;
+  const col = ord ? (front ? ord : shade(ord, -0.35)) : front ? '#6e4a2a' : '#4a3020';
   const pts = shieldPath(ctx, info.shape || 'heater', null, null, null, L, proj);
   const b = boxOf(pts);
   paintCloth(S, c => { c.beginPath(); roundedPoly(c, pts, true); }, col, 'wood', b, { seed: 77, after: c => {
     if (!front) { c.strokeStyle = rgba('#2a1a10', 0.7); c.lineWidth = 0.01; const a = proj(-L * 0.15, -L * 0.2), z = proj(-L * 0.15, L * 0.2); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(z.x, z.y); c.stroke(); return; }
     // faixa heráldica e bossa de metal
     const metal = w.color || '#c9ced6';
-    c.fillStyle = rgba(w.color2 || '#8e1d22', 0.85);
+    c.fillStyle = rgba(ord ? (S.r.clothes.shoulders?.color2 || '#c9a24a') : (w.color2 || '#8e1d22'), 0.85);
     const band = [proj(-L * 0.6, -L * 0.08), proj(L * 0.6, -L * 0.08), proj(L * 0.6, L * 0.08), proj(-L * 0.6, L * 0.08)];
     c.beginPath(); c.moveTo(band[0].x, band[0].y); for (const q of band) c.lineTo(q.x, q.y); c.closePath(); c.fill();
     const bo = proj(0, 0); c.fillStyle = metal; c.beginPath(); c.arc(bo.x, bo.y, L * 0.09, 0, Math.PI * 2); c.fill(); outline(c, S, metal, 0.8);

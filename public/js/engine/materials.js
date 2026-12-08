@@ -81,11 +81,12 @@ export function applyMaterialOverride(root, spec, ctx = {}) {
 
 /** Material de vidro usado em janelas. */
 export function windowGlassMaterial() {
+  // V8 (U-B, 6.1): vidro das janelas com roughness 0,1 (o recuo é a metade da espessura da parede: ~0,15 m nas de tijolo/concreto)
   // vidro "barato": transparente com reflexo do ambiente. Sem `transmission` — vidro com transmissão
   // faz o three redesenhar a cena inteira num passe extra a cada quadro (e trocar o lado do material
   // 2× por janela), o que derrubava o FPS em mapas com muitas janelas.
   return new THREE.MeshStandardMaterial({
-    color: 0xbcd6ea, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.4,
+    color: 0xbcd6ea, roughness: 0.1, metalness: 0.1, envMapIntensity: 1.4,
     transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
   });
 }

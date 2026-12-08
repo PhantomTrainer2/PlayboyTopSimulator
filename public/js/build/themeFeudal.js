@@ -23,6 +23,27 @@ export const FEUDAL_NAMES = {
   kids: ['Taro', 'Hana', 'Kenta', 'Momo', 'Shota', 'Yuki', 'Sora', 'Kiku'],
 };
 
+// V8 (V2, A3a): árvores do Japão feudal pelo MESMO gerador orgânico das demais (engine/nature.js: tronco retorcido com casca em relevo,
+// copa em lobos assimétricos, vento, estação, fogo), só com outra espécie/paleta: sakura (rosa em camadas, florada), momiji (bordo
+// vermelho/laranja de outono), matsu/niwaki (pinheiro japonês: tronco torto, copa em plataformas), ginkgo (dourado) e sugi (cedro alto).
+// Antes: bolinhas rosas, esferas achatadas e cones empilhados (pack:sakura/momiji/niwaki/ginkgo/sugi/matsu).
+const JP_TREE = {
+  sakura: { species: 'sakura', season: 'spring', h: [4.4, 6.6], name: 'Cerejeira (sakura)' },
+  momiji: { species: 'momiji', season: 'autumn', h: [4.2, 6], name: 'Bordo (momiji)' },
+  matsu: { species: 'matsu', h: [5, 7], name: 'Pinheiro japonês (matsu)' },
+  niwaki: { species: 'matsu', h: [3.2, 4.6], name: 'Pinheiro podado (niwaki)' },
+  ginkgo: { species: 'birch', life: 'green', leafColor: '#e9b92a', h: [6, 8.5], name: 'Ginkgo' },
+  sugi: { species: 'pine', leafColor: '#2f5a36', h: [9, 13], name: 'Cedro japonês (sugi)' },
+};
+function jpTree(ents, R, x, z, id) {
+  const d = JP_TREE[id];
+  ents.push(createEntity('prop', {
+    name: d.name, primitive: 'tree',
+    params: { species: d.species, season: d.season || 'summer', ...(d.life ? { life: d.life } : {}), ...(d.leafColor ? { leafColor: d.leafColor } : {}), height: r3(R.range(d.h[0], d.h[1])), seed: R.int(1, 99999), wind: 0.6 },
+    position: [r3(x), 0, r3(z)], rotation: [0, r3(R.range(0, 6.28)), 0], collider: 'markers', surface: 'grass', noCompanions: true,
+  }));
+}
+
 // ------------------------------------------------------------------ cômodos
 registerRoomType('chaya', {
   label: 'Casa de chá (chaya)', hub: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
@@ -458,7 +479,8 @@ function genFeudalV6(o, R) {
     if (!free(box)) continue;
     used.push(box);
     if (id === 'pine') tree(ents, R, x, z, 'pine', o.season, { h: R.range(5, 9) });
-    else item(ents, id, x, 0, z, R.range(0, 6.28), { collider: ['sakura', 'momiji', 'niwaki', 'ginkgo', 'sugi', 'matsu'].includes(id) ? 'markers' : 'none', params: { seed: R.int(1, 99) } });
+    else if (JP_TREE[id]) jpTree(ents, R, x, z, id);
+    else item(ents, id, x, 0, z, R.range(0, 6.28), { collider: 'none', params: { seed: R.int(1, 99) } });
     k++;
   }
   // V7 (bloco 1): pétalas caindo sobre a vila (emissor de partículas já existente, efeito 'petals')

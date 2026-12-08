@@ -34,7 +34,7 @@ const oneLight = c => {
   const { B, rect: r, L, by, modern, circuit } = c;
   const x = (r.x0 + r.x1) / 2, z = (r.z0 + r.z1) / 2;
   if (modern) {
-    B.light(x, by + 2.65, z, { kelvin: 3900, intensity: 4.5, distance: 9, level: L, name: 'Luz do teto', circuit });
+    B.light(x, by + 2.65, z, { kelvin: 5500, intensity: 4.5, distance: 9, level: L, name: 'Luz do teto', circuit });
     B.item('ceiling-lamp', x, by + 0.05, z, 0, { level: L, collider: 'none', circuit });
   } else {
     // V7-Y (6, QA v6d): a luz medieval agora tem fonte visível (lustre de velas no teto, como o ceiling-lamp do moderno);
@@ -735,8 +735,18 @@ export function hospitalPlan(o) {
   const zE = (floors[0].rooms.find(r => r.type === 'hosp-er')?.z0 + z1) / 2;
   const ex = x0 + 1.25, ez = z1 - 0.94; // elevador: encostado na parede da frente, ao lado da escada
   HELI = modern ? { x: (hx + x1) / 2, z: z0 + D * 0.25, r: 3.7, L: nf - 1 } : null; // W5: o círculo do H fica livre nos cômodos abaixo dele
-  const decorate = (B, { R = null } = {}) => {
+  const xe = r3(lobby.x0 + (lobby.x1 - lobby.x0) / 2); // centro da recepção (entrada principal), coordenada local
+  const decorate = (B, { R = null, W: bw = W, D: bd = D } = {}) => {
     if (!modern) return;
+    // V8 (U-B, 6.2/1): vidro azul-esverdeado (e.glass: material compartilhado do WindowView), cruz emissiva sobre a entrada,
+    // rampa de acesso, balizadores (bollards) flanqueando a calçada da entrada
+    for (const e of B.ents) if (e.kind === 'window' && !/Vitrine/.test(e.name || '')) e.glass = '#6fcfc0';
+    for (const e of B.ents) if (e.kind === 'window' && /Vitrine/.test(e.name || '')) e.glass = '#8fd6d0';
+    B.item('hosp-cross', xe, 3.4, D / 2 + 0.06, 0, { level: 0, collider: 'none', params: { s: 1.8 } });
+    B.item('hosp-ramp', r3(xe - 3.4), 0.006, D / 2 + 0.15, 0, { level: 0, collider: 'none' });
+    B.item('bollard-row', r3(xe + 3.4), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
+    B.item('bollard-row', r3(xe - 8.6), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
+    B.item('bollard-row', r3(x1 + 0.6), 0.006, zE - 3.2, Math.PI / 2, { level: 0, collider: 'none', params: { n: 3, gap: 1.3 } });
     // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
     // 1,7–3,8 s de compilação (pior quadro); com o corte ±1 do cityLod (padrão) a troca não trava.
     for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L });
@@ -772,5 +782,7 @@ export function hospitalPlan(o) {
     B.item('wheelchair', hxm - 4.7, ry, hz + 0.9, Math.PI / 2, { level: nf, collider: 'none' });
     B.item('iv-stand', hxm + 4.9, ry, hz + 1.6, 0, { level: nf, collider: 'none' });
   };
-  return { W, D, floors, core, entrance, decorate };
+  // V8 (U-B): o equipamento do teto não pode cair no heliponto nem nas bordas de embarque (±6 m x, ±3 m z em volta do centro)
+  const rooftop = modern ? { avoid: [{ x0: (hx + x1) / 2 - 6.3, x1: (hx + x1) / 2 + 6.3, z0: z0 + D * 0.25 - 3.6, z1: z0 + D * 0.25 + 3.6 }] } : false;
+  return { W, D, floors, core, entrance, decorate, rooftop };
 }

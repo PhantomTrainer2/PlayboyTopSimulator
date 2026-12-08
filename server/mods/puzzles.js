@@ -403,7 +403,7 @@ export function register(api) {
     if (!Object.keys(out).length) return { ok: true };
     set(client, room, msg.sceneId, c, out);
     if (ch.requires || ch.mode) checkGates(client, room, msg.sceneId);
-    if (ch.hint !== undefined) { const pl = sc.entities[P.plaque]; if (pl && isPiece(pl)) set(client, room, msg.sceneId, pl, { 'interact.text': ch.hint }); }
+    if (ch.hint !== undefined && !(P.fragmentIds?.length)) { const pl = sc.entities[P.plaque]; if (pl && isPiece(pl)) set(client, room, msg.sceneId, pl, { 'interact.text': ch.hint }); }
     if (ch.target !== undefined && P.kind === 'scale') { const s = scaleOf(sc, c); if (s) set(client, room, msg.sceneId, s, { 'interact.target': ch.target, 'params.target': ch.target }); }
     // levers/plates: solução nova começa do zero
     if ((ch.solution || ch.mode) && (P.kind === 'levers' || P.kind === 'plates') && !P.solved) for (const q of piecesOf(sc, c)) if (['lever', 'plate'].includes(q.interact.role) && ['on', 'down'].includes(q.interact.state)) set(client, room, msg.sceneId, q, { 'interact.state': q.interact.role === 'lever' ? 'off' : 'up' });

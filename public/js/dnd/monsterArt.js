@@ -7,11 +7,25 @@ import { paintFrame, prepare, solidify } from '../characters/painter.js';
 import { normalize } from '../characters/catalog.js';
 import { mix, shade, rgba, deepen, rng } from '../characters/paint/util.js';
 import { dollRecipe } from './look.js';
+import { idleSpec } from '../characters/framing.js'; // V8 (4.1a): mesmo enquadramento do boneco
 
 /** Proporção (largura/altura) do quadro do monstro. */
+const _dollAsp = new Map();
+/** V8 (4.1a): quadro (aspecto, escala u/1,25 e folga dos pés g/1,25 em alturas do token) do monstro `art.doll`; null nos demais. */
+export function artFrame(m) {
+  if (!m?.art?.doll) return null;
+  const key = (m.id || m.name || '') + '|' + JSON.stringify(m.art.doll);
+  let a = _dollAsp.get(key);
+  if (a == null) {
+    try { const sp = idleSpec(prepare(normalize(dollRecipe(m.art.doll, m.name)))); a = { aspect: +sp.aspect.toFixed(4), s: sp.u / 1.25, g: sp.g / 1.25 }; }
+    catch { a = { aspect: 0.72, s: 1, g: 0 }; }
+    _dollAsp.set(key, a);
+  }
+  return a;
+}
 export function artAspect(m) {
   const k = m?.art?.kind;
-  if (m?.art?.doll) return 0.72;
+  if (m?.art?.doll) return artFrame(m).aspect; // V8 (4.1a): humanoide pelo pintor do boneco — largura do quadro da receita (centauro e afins ficam mais largos)
   return { canine: 1.5, bear: 1.5, owlbear: 1.35, rat: 1.6, lizard: 1.7, dragon: 1.5, wyvern: 1.4, hydra: 1.3, spider: 1.6, bat: 1.6, eye: 1, mimic: 1.1, cube: 1, elemental: 0.8, skeleton: 0.72 }[k] || 1;
 }
 
@@ -20,7 +34,8 @@ export function paintMonster(ctx, m, W, H) {
   ctx.clearRect(0, 0, W, H);
   if (m.art?.doll) {
     const rec = normalize(dollRecipe(m.art.doll, m.name));
-    paintFrame(ctx, prepare(rec), { theta: -0.5, anim: 'idle', frame: 0, W, H, detail: 2 });
+    const P = prepare(rec);
+    paintFrame(ctx, P, { theta: -0.5, anim: 'idle', frame: 0, W, H, detail: 2, auto: true, spec: idleSpec(P), shadow: false }); // V8 (4.1a): mesmo quadro do boneco
     try { solidify(ctx, ctx.canvas); } catch { /* sem canvas de origem */ }
     ctx.restore();
     return;

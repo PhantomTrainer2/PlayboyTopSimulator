@@ -9,11 +9,11 @@ import { paintTube, hull } from './body.js';
 
 // Medidas do corpo equino (unidades do corpo; relativas ao quadril P0). Seções do barril: [z, meia-largura, topo, fundo].
 export const HB = {
-  secs: [[0.09, 0.062, 0.058, -0.102], [0.045, 0.080, 0.074, -0.142], [-0.10, 0.086, 0.064, -0.152], [-0.24, 0.082, 0.062, -0.126], [-0.38, 0.088, 0.074, -0.106], [-0.49, 0.072, 0.05, -0.078], [-0.545, 0.038, 0.032, -0.054]],
+  secs: [[0.08, 0.062, 0.058, -0.102], [0.04, 0.080, 0.074, -0.142], [-0.09, 0.086, 0.064, -0.152], [-0.215, 0.082, 0.062, -0.126], [-0.34, 0.088, 0.074, -0.106], [-0.44, 0.072, 0.05, -0.078], [-0.49, 0.038, 0.032, -0.054]],
   cut: 0.07, // altura (acima do quadril) onde o torso humano é cortado: o corpo equino sobe até aqui
-  zOff: 0.26, // o quadril humano avança 0,26 para o corpo ficar centrado no quadro (a cauda não corta)
+  zOff: 0.23, // o quadril humano avança 0,23 para o corpo ficar centrado no quadro (a cauda não corta)
   fore: { x: 0.066, z: 0.02, elbow: -0.085, a: 0.205, b: 0.185 }, // elbow = altura do cotovelo (relativa a P0)
-  hind: { x: 0.074, z: -0.405, hip: -0.012, a: 0.205, b: 0.185, thigh: 0.13 },
+  hind: { x: 0.074, z: -0.365, hip: -0.012, a: 0.205, b: 0.185, thigh: 0.13 },
   pastern: 0.062, fetlock: 0.056,
 };
 
@@ -22,17 +22,16 @@ export const HB = {
 // off = atraso de fase de cada pata no ciclo; beta = fração do ciclo com o casco no chão; A = meio curso; lift = altura do casco no ar.
 export const GAITS = {
   walk: { beta: 0.72, A: 0.085, lift: 0.05, off: [0.75, 0.25, 0, 0.5] }, // passo: 4 tempos laterais (HL, FL, HR, FR) espaçados de 1/4
-  gallop: { beta: 0.4, A: 0.2, lift: 0.12, off: [0.5, 0.32, 0, 0.82] }, // galope: 4 batidas desiguais (HL, HR, FL, FR)
+  gallop: { beta: 0.4, A: 0.16, lift: 0.1, off: [0.5, 0.32, 0, 0.82] }, // galope: 4 batidas desiguais (HL, HR, FL, FR)
 };
 /** Marcha de cada animação do rig: 'walk' e 'run' guiam as patas; as demais deixam o cavalo parado. */
 export function gaitOf(name) {
-  switch (name) {
-    case 'walk': return GAITS.walk;
-    case 'drunk': return { ...GAITS.walk, A: 0.075 };
-    case 'sneak': case 'crouch_walk': return { ...GAITS.walk, A: 0.06, lift: 0.032 };
-    case 'run': return GAITS.gallop;
-    default: return null;
-  }
+  name = String(name || '');
+  if (/^run/.test(name)) return GAITS.gallop; // run, run_brute, run_swagger...
+  if (/^drunk$/.test(name)) return { ...GAITS.walk, A: 0.075 };
+  if (/^(sneak|crouch_walk)/.test(name)) return { ...GAITS.walk, A: 0.06, lift: 0.032 };
+  if (/^walk/.test(name)) return GAITS.walk; // walk, walk_tired, walk_cool...
+  return null;
 }
 /** Deslocamento do casco da pata i no instante t (0..1 do ciclo): { dz (para a frente +), dy (altura), stance (no chão?) }. */
 export function hoofAt(g, i, t) {
@@ -207,8 +206,8 @@ function strand(S, R, i, n, hairC) {
   const { pr } = S, ctx = S.ctx;
   const W = R.W;
   const k = (i - (n - 1) / 2) / ((n - 1) / 2 || 1); // -1..1 espalha as mechas
-  const root = [k * 0.022, 0.058 - Math.abs(k) * 0.012, -0.52];
-  const len = 0.3 - Math.abs(k) * 0.05 + 0.02 * Math.sin(i * 1.7);
+  const root = [k * 0.022, 0.058 - Math.abs(k) * 0.012, -0.47];
+  const len = 0.27 - Math.abs(k) * 0.05 + 0.02 * Math.sin(i * 1.7);
   const run = clamp(R.speed, 0, 1);
   const sw = (S.hairSwing || 0);
   const pts = [], N = 6;
@@ -251,7 +250,7 @@ export function drawHorseBody(S, phase) {
     const ds = ['top', 'E', 'K', 'F'].map(k => pr(L.w[k]).d);
     items.push({ d: ds.reduce((a, b) => a + b, 0) / ds.length, draw: () => paintLeg(S, R, L, coat) });
   }
-  const tailD = pr(R.W(0, 0.05, -0.52)).d;
+  const tailD = pr(R.W(0, 0.05, -0.47)).d;
   const hasTail = S.r.feat.tail === 'horse';
   if (hasTail) items.push({ d: tailD - 0.0001, draw: () => { const n = S.detail > 0 ? 7 : 4; for (let i = 0; i < n; i++) strand(S, R, i, n, hairC); }, tail: true });
   items.sort((a, b) => a.d - b.d);
@@ -259,3 +258,13 @@ export function drawHorseBody(S, phase) {
   for (const it of items) it.draw();
 }
 void sub3; void tubePath; void outline; void rgba;
+
+/** V8 P-PIPE (4.1a): pontos 3D do corpo equino (cascos, cauda, barril) de uma pose, para o auto-enquadramento medir sem desenhar. */
+export function centaurPoints(J, D, pose, animName, animT) {
+  const R = horseRig({ J, D, pose, animName, animT });
+  const body = [...R.ring];
+  for (const l of R.legs) body.push(l.w.hoof, l.w.F, l.w.K);
+  // cauda: ponta da mecha mais longa (correndo ela vai para trás e lateral)
+  const tail = [R.W(0, -0.28, -0.72 - 0.12 * R.speed), R.W(0.06, -0.2, -0.7), R.W(-0.06, -0.2, -0.7)];
+  return { body, tail, xbb: R.xbb };
+}

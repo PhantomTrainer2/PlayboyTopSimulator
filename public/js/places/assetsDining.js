@@ -55,7 +55,8 @@ def('table-setting', {
   defaults: {},
   build: () => {
     const g = grp();
-    CM(g, 'pp-tablesetting', (a, k) => {
+    CM(g, 'pp-tablesetting2', (a, k) => { // V8 (U-B): toalha branca sob o arranjo
+      k.box(0.95, 0.012, 0.52, '#fbfbf8', 0.04, -0.008, 0.04); k.box(0.95, 0.03, 0.01, '#f1f1ec', 0.04, -0.032, 0.3);
       k.cyl(0.035, 0.04, 0.02, '#c9a227', 0, 0, 0, 12);       // castiçal
       k.cyl(0.012, 0.012, 0.12, '#f4f0e6', 0, 0.07, 0, 8);    // vela
       k.box(0.2, 0.012, 0.14, '#ffffff', 0.32, 0.004, 0.02);  // guardanapo dobrado
