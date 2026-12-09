@@ -43,11 +43,12 @@ function crackTexture() {
 export function windowLitMaterial() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const g = c.getContext('2d');
-  const COLS = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#cfe8ff', '#9b5cff', '#ffd23f'];
+  // V8 (J-C, A5): branco frio e âmbar, só um ciano e um magenta (antes lima/laranja/roxo: confete) e metade das células acesas
+  const COLS = ['#e8f2ff', '#ffc27a', '#dcecff', '#ffb455', '#f2f7ff', '#ffcf8a', '#d4e6f7', '#ffa94a', '#cfe0f0', '#00e5ff', '#ffd39c', '#ff2fb0'];
   g.fillStyle = '#05060a'; g.fillRect(0, 0, 256, 256);
-  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { if (((i * 7 + j * 13) % 10) < 7) { g.fillStyle = COLS[(i * 3 + j * 5) % COLS.length]; g.fillRect(i * 64 + 6, j * 64 + 6, 52, 52); } }
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { if (((i * 7 + j * 13) % 10) < 5) { g.fillStyle = COLS[(i * 3 + j * 5) % COLS.length]; g.fillRect(i * 64 + 6, j * 64 + 6, 52, 52); } }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return new THREE.MeshStandardMaterial({ color: '#15182a', map: t, emissiveMap: t, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 3.2, roughness: 0.2, metalness: 0.2, transparent: true, opacity: 0.95 });
+  return new THREE.MeshStandardMaterial({ color: '#15182a', map: t, emissiveMap: t, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 1.8, roughness: 0.2, metalness: 0.2, transparent: true, opacity: 0.95 });
 }
 export const windowCrackMaterial = () => sharedMaterial('wcrack', () => new THREE.MeshBasicMaterial({ map: crackTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, opacity: 0.9 }));
 

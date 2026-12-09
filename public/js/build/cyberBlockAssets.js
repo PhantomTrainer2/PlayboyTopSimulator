@@ -314,7 +314,9 @@ def('cy-floors', {
     const g = grp(); const t = Math.max(0.02, +p.t || 0.06);
     if (Array.isArray(p.cs)) {
       const r = Array.isArray(p.r) ? p.r : [], cs = p.cs;
-      CM(g, 'cyflm' + t + '|' + cs.join(',') + '|' + r.join(','), (add, k) => { for (let i = 0; i + 5 < r.length; i += 6) k.box(+r[i + 2], t, +r[i + 3], cs[r[i + 5]] || '#33353a', +r[i], +r[i + 4] - t, +r[i + 1]); }, 0.9, 0);
+      // V8 (J-C, A5): p.rough = rugosidade do piso (asfalto molhado do cyberpunk ~0,2; com o remendo de chuva vai a ~0,1); sem o parâmetro, 0,9 como antes
+      const ro = Number.isFinite(+p.rough) && p.rough !== null && p.rough !== '' ? Math.min(1, Math.max(0.04, +p.rough)) : 0.9;
+      CM(g, 'cyflm' + t + '|' + cs.join(',') + '|' + r.join(','), (add, k) => { for (let i = 0; i + 5 < r.length; i += 6) k.box(+r[i + 2], t, +r[i + 3], cs[r[i + 5]] || '#33353a', +r[i], +r[i + 4] - t, +r[i + 1]); }, ro, 0);
       return g;
     }
     const r = Array.isArray(p.r) ? p.r : []; const c = p.c || '#33353a';

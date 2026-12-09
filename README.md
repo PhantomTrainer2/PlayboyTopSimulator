@@ -3881,3 +3881,314 @@ pode ser selecionado e arrastado como qualquer outro token, projeta sombra e che
   do arquivo original. Os testes foram feitos com modelos de teste gerados pelo projeto, não com modelos de terceiros.
 - Não há teste com VRM real nem com modelo de terceiros. Os testes de animação usam os GLBs de teste (`figure.glb`,
   `figure_noclip.glb`).
+
+## 🆕 Versão 8 — o que mudou
+
+Os pedidos da V8 (arquivo "CLAUDE V5 - UPDATE.txt"): um "Adendo visual" e oito fases — bugs de UI/permissões/áudio, mecânicas de RPG, motor visual, personagens 2D, reformas medievais, cidade moderna, Japão e mundo-fortaleza de guerra. Em cada seção, o que o mestre e os jogadores veem, como usar e o que ainda tem limitação. Situação item a item e números medidos em [`tools/qa/v8/status.md`](tools/qa/v8/status.md); relatórios curtos por pacote em `tools/qa/v8/readme_*.md`; testes automáticos em `tools/qa/tests/x5_*`.
+
+Regras que valem para toda a V8: **mapas e fichas salvos antes da V8 continuam abrindo** (os geradores antigos ficam disponíveis por trás de interruptores de teste, veja "Para desenvolvedores"); a mesma semente continua gerando o mesmo mapa; os efeitos novos foram medidos para não compilar programas de shader novos ao trocar a qualidade ou ligar/desligar opções.
+
+### 🧰 Para desenvolvedores (resumo da V8)
+
+Módulos e contratos novos (cada um é explicado na fase onde aparece):
+
+| Módulo / API | Para que serve |
+|---|---|
+| `engine/combatRules.js` + `app.rangeGate` | Distância e alcance antes de rolar dados (`distanceTo`, `rangeGate`, `reachFromText`, `rangeOfLine`); servidor: `combat.spend` (1 ação + 1 bônus por turno), `scenes.isDown` (Caído). |
+| `engine/keys.js` → `DEFAULT_BINDS` | Tabela única de atalhos (antes/depois em `tools/qa/v8/binds.md`); `validate`/`rebind` recusam duplicados, teclas fixas e atalhos do navegador. |
+| `engine/vistaRing.js`, `engine/floraRing.js`, `build/floraArchetypes.js` | Anel de horizonte (1 draw call) e anel instanciado de flora (13 desenhos), material único `vtt-flora-1` (`uTramplePositions[16]`). |
+| `environment.vista`, `environment.sunKelvin`, `environment.bloomStrength`, `environment.cloudCover/skyColor` | Chaves de cena novas: horizonte, cor do sol em Kelvin, força do bloom por cena, nuvens e cor do céu. |
+| `scene.grid.baseOpacity` (+ `mods/smartGrid.js`) | Opacidade-base da grade por cena (0 = só aparece em construção/combate/foco). Contrato `app.smartGrid` com `uGridFocus/uGridBase`. |
+| `engine/buildingDirt.js` | Faixa de sujeira de 0,4 m na base de todas as paredes (malha global; vale para mapas antigos). Por parede: `dirt: false`. |
+| `engine/fakeInterior.js` | Interior falso atrás das janelas (1 material, atlas em cache, parte acesa à noite). Por prédio: `plan.fakeInterior = false`. |
+| `build/rooftops.js` + `build/rooftopKit.js` | Equipamento de teto (platibanda, HVAC, caixa d'água, mastro, claraboia, casa de máquinas, exaustor). Por prédio: `plan.rooftop = false`. |
+| `build/glowKit.js` | Emissivos/letreiros padronizados (brilho sem luz real). |
+| `build/streetFurniture.js` (`urbanize`), `build/curbs.js` + `mods/curbs.js` | Mobiliário de rua e meio-fio da cidade moderna. |
+| `engine/levels.js` → `stairPath(e)` | Caminho de subida de escada; entidades `stairs` helicoidais da torre redonda (`build/roundTower.js`). |
+| `build/villageHouses.js` (`buildVillageHouse`), `build/medievalVillage.js` | Casas A/B/C e gerador da vila medieval; reutilizável pela cidade. |
+| `build/cityKit.js`, `medievalCity.js`, `cityAssets.js`, `cityBuildings.js`, `cityPort.js` | Cidade medieval monumental (níveis, muralha, porto, catedral). |
+| `characters/framing.js`, `characters/paint/centaur.js` | Enquadramento automático por receita/animação e corpo de cavalo do centauro. |
+| `engine/ivy.js` + `mods/ivy.js`, `mods/floraFx.js`, `mods/layers.js`, `mods/corpse.js`, `mods/puzzleBuilder.js` (+ servidor `server/mods/puzzleBuilder.js`, `server/mods/buoy.js`) | Hera, pólen/sementes, camadas do mestre, menu de cadáver, construtor de puzzles, flutuação de objetos. |
+| `build/horrorPsycho.js` + `horrorProps2.js` + `mods/horrorPsycho.js`, `build/horrorVillageV8.js` + `horrorProps3.js` (`pack:h3-*`), `build/ghostCity.js`, `mods/horrorV8.js` | Formato `psycho` do tipo `horror` (hospital, porão alagado), vila assombrada nova, Pripyat (`horror-city`; formato `silent` = cidade antiga). `mods/horrorV8.js` importa os 3 geradores e faz as janelas apagarem/acenderem por distância (14/20 m, sem trocar de shader). `villageHouses` ganhou a opção aditiva `decay` (casas podres). `city.js` ganhou 4 linhas de gancho (`o.floorBag`, `blood: !o.pripyat`, export `cityLib`). |
+| Interruptores de teste `globalThis.__legacyVillage`, `__legacyMedCity`, `__legacyTavern`, `__legacyJpFeudal`, `__legacyHorrorVillage`, `__ppOff` | Devolvem o gerador/visual anterior para comparação A/B (sem recarregar a página). |
+
+Notas de compatibilidade: `generatorDialog.js` zera `sunKelvin`/`skyColor`/`grid.baseOpacity` ao gerar um mapa na cena atual (para a luz de um mapa não vazar para o próximo). Testes antigos que disparam `KeyboardEvent` só com `key` (sem `code`) precisam mandar `code`; `v6a_grass` depende de blocos por malha que a flora nova não tem; `v8w2_C_towers` e `w4_torres_subida` assumem chão a 10 m (a cidadela da cidade medieval agora fica a 24 m — use as cópias `x5_d3b_towers*.mjs`).
+
+### 🎨 Adendo visual
+
+O adendo reúne correções cirúrgicas e o overhaul de vegetação. Cada item foi feito dentro de uma fase; o mapa abaixo diz onde ler:
+
+- **Presets de rosto sem "cabeça de cone/batata"** e **olho no perfil esquerdo** → Fase 4 (rostos e corpo).
+- **Glúteos arredondados** de perfil e ¾ → Fase 4.
+- **Anel de seleção sob os tokens** mais fino e discreto, com sombra de contato → Fase 1 (tokens).
+- **Árvores e terreno do Japão feudal** (sem cones empilhados, sem meia-esfera verde nem fosso branco) → Fases 3 e 7.
+- **Grama, flores e vegetação em 4 camadas** (estilo Ghost of Tsushima / The Witcher 3) → Fase 3.
+- **Bloom do cyberpunk e janelas 70/30** → Fase 7.
+- **Fim dos quarteirões vazios** (cidade moderna e vila medieval, grade branca da vila) → Fases 5 e 6.
+
+### 🔧 Fase 1 — Bugs de UI, permissões, câmera, controles e áudio
+
+#### 🧍 Token: anel e sombra
+
+O anel amarelo sob o token ficou fino (2,5 cm) e quase transparente: 22% parado, 55% com o mouse em cima, 85% selecionado. Sob os pés fica uma sombra de contato suave (gradiente radial).
+
+#### 📜 Fichas, permissões e economia
+
+- **Fichas legíveis:** o fundo padrão ficou ardósia escura com texto claro e rótulos dourados (contraste de pelo menos 4,5:1, conferido em 5 sistemas × 6 paletas). Antes, texto escuro sobre fundo escuro em vários sistemas.
+- **Cores da ficha (🎨):** o botão 🎨 na ficha e em ⚙️ Ajustes abre 9 cores editáveis, 5 presets, "Restaurar" e um aviso quando o contraste fica baixo. Fica salvo no navegador.
+- **Trava por ficha (🔒):** o mestre trava uma ficha para o dono não editar. As **condições** só quem muda é o mestre (ou as regras e habilidades): o jogador não consegue se colocar uma condição à mão; o tique de rodada do dono vale só em combate ativo.
+- **Tokens:** o mestre ganha o filtro "Todos os Tokens da Campanha"; o jogador, a aba **🧍 Meus tokens**. O menu de criar token é só do mestre (o servidor recusa token novo de jogador, exceto o da própria ficha, 1 por cena). Jogador só põe a câmera "seguir" num token que controla.
+- **Dinheiro e itens:** a aba Equipamento mostra preço só ao mestre; vender a um NPC (`npc.sell`) cai numa **fila de aprovação** do mestre; dar um item a outro jogador vira **oferta com aceite** (jogador offline recusa); há uma carteira só — a ficha e o token mostram o mesmo saldo.
+
+#### 🖱️ Menu, sidebar e camadas
+
+- Os grupos do menu **só abrem por clique** (não mais ao passar o mouse); **Esc** fecha o menu de qualquer lugar.
+- Abrir/fechar a sidebar muitas vezes seguidas não gera mais uma rajada de redimensionamentos (1 resize em vez de 34–40) e a posição é lembrada.
+- **Camadas do mestre:** seletor na barra de cima — **Jogo** (padrão: zonas de áudio e de efeito ocultas e sem clique), **Áudio** (só reverb/sinal/som) ou **Cenário** (tudo menos as zonas de áudio). Fica salvo no navegador.
+- Mouse/teclado "grudados" (soltar a aba, mudar de cena, entrar/sair de veículo) são resetados sozinhos.
+- Sentado e arrastado: levanta antes de mover (a cadeira fica livre). Laser do elefante psíquico: não fica mais preso depois de trocar de aba.
+
+#### ⌨️ Atalhos sem conflito
+
+Os atalhos viraram **uma tabela só** (⚙️ Ajustes → Atalhos). Resumo do padrão novo — a tabela da seção **⌨️ Controles**, lá no começo deste arquivo, já mostra o essencial:
+
+- Câmeras `1` tática, `2` isométrica, `3` 3ª pessoa, `4` livre (não disparam mais a habilidade de mesmo número). Girar a câmera tática/iso: `Ctrl+←` `Ctrl+→`.
+- **Habilidades de classe:** `Q E Z X C V` (1 a 6). 7 a 9 ficam sem tecla (você escolhe).
+- `F` interage e entra/sai de veículo; `Espaço` pula; `Ctrl` agacha; `Ctrl+Espaço` (ou `Ctrl` no ar) dá o **flip**; `R` ataca com o animal.
+- **Modo ação:** `5` liga, `Tab` saca/guarda, `6` recarrega, `7` estilo, `8` detona. **Veículo:** setas `9` `0`, alerta `-`, motor `=`, caçamba `\`.
+- Ferramentas: `;` selecionar, `M` régua, `'` área, `/` ping (rótulos mostrados no layout real do seu teclado, ex.: ABNT2). Gizmo: `Insert` / `Home` / `End`.
+- **Proteção:** o jogo **recusa** (com aviso, sem salvar) atalho repetido, tecla fixa da mesa e atalho reservado do navegador (Ctrl+W/T/N/R, F5, F11, F12, Alt+F4…).
+
+#### 🔊 Áudio, microfone e boate
+
+- **Microfone:** um único contexto de áudio, cancelamento de eco/ruído e ganho automático, "ouvir minha voz" desligado por padrão, limitador master. O painel de voz traz a dica do Windows (Som → Comunicações → "Não fazer nada") e a de fones Bluetooth.
+- **Música da boate espacial:** a caixa/pista mais próxima toca a 100% perto, cai com a distância e some a 60 m. A trilha de fundo do mestre continua global (de propósito).
+- **Oclusão fracionária:** sem obstáculo o som é cheio; porta ou janela aberta abafa um pouco; 1 parede abafa forte (~750 Hz, −8 dB); 2 e 3+ paredes, mais ainda. A transição é suave.
+
+#### 🧱 Câmera, paredes e placas
+
+- Mouse-look com pitch ±1,5 rad (cabeça até 65°, o corpo gira pelo excedente).
+- **Placas internas** de lojas, hospital, shopping e supermercado ficavam a ~4,75 m (acima do teto): agora a ≤ 2,9 m (403 placas conferidas em 24 mapas). **Bancos** deixaram de ficar de frente para a parede.
+- **Paredes que sumiam:** corrigida a causa real (um corte de lote deixava a parede invisível para sempre) e criada uma rede de reparo.
+
+Limitações: o microfone não foi reproduzido em hardware real (ducking do Windows/HFP); a oclusão é 2D (piso entre andares não conta); o sintoma geral de "parede sumida" não foi reproduzido sem GPU; rampa/colina não testadas com o novo pitch.
+
+### ⚔️ Fase 2 — Mecânicas de RPG, combate, veículos, água e interações
+
+#### 🎯 Combate mais justo
+
+- **Distância antes dos dados:** marcou um alvo (`T`) e ele está fora do alcance? Aparece **"Longe demais para realizar esta ação"** e **nenhum dado é rolado**, nem recurso gasto. O alcance vem do item, de textos como "alcance 9 m", "30 pés", "toque", "corpo a corpo" (1,9 m) ou da arma com o mesmo nome; se o jogo não descobre, não bloqueia.
+- **Uma ação + uma bônus por turno** (combate ativo e "Restringir" ligado): atacar e habilidades de Ação gastam a ação; de Ação bônus, a bônus; arma automática = 1 ação por gatilho. A barra de turnos mostra "Ação ✓/✗ · Bônus ✓/✗". O mestre ajusta "Ataques por ação" em Combate → Regras do combate e não é limitado.
+- **Modo de Ação Livre (🎲 Regras):** ligado (padrão), fora do combate cada golpe rola d20 + bônus contra a CA e só dá dano se acertar (o chat mostra "d20 (14) +5 = 19 vs CA 15 — acertou"). Desligado, jogadores **não causam dano** fora do combate.
+- **Caído:** quem está Caído (e vivo) não anda, ataca nem usa itens, mas pode encerrar o turno, falar, abrir a ficha e mexer a câmera. Levanta por **"Ajudar a levantar"** de alguém a até 2 m, cura acima de zero ou pelo mestre. Não é morte (sem sangue nem "VOCÊ MORREU").
+- **Fôlego (Constituição/Vigor):** correr gasta fôlego e desacelera; zerou, o personagem fica **5 s ofegante** e só caminha até recuperar. Atacar escalando gasta fôlego e solta da parede em zero. Em ⚙️ Ajustes → 🫁 Fôlego o mestre liga/desliga para personagens e monstros (monstros começam sem), e por token no menu 🫁.
+- **Flip (`Ctrl` no ar ou `Ctrl+Espaço`):** teste de Acrobacia CD 12; sucesso gira no ar, falha cai e perde 2 PV.
+- **Animais (`R`):** cavalo/mula/camelo dão coice atrás; lobo morde, urso dá patada, elefante e mamute usam a tromba — cada um com animação, som e dano. Valem as mesmas regras de alcance, ação por turno e Caído.
+- **Conversa:** quem escuta vira a cabeça (até 70°) para quem fala.
+
+#### ☠️ Cadáveres
+
+- O menu de um corpo para o **jogador** só traz Revistar/Inventário, Examinar (painel só de leitura: estado, ferimentos, membros perdidos, causa provável), **Carregar**, **Arrastar** (pelos braços, mais lento) e Decapitar/Mutilar (só a até 2,5 m e se o mestre permitir). Carregar/arrastar não pede teste; a velocidade cai pela Força.
+- Carro passa por cima de um cadáver como numa lombada (sem bater).
+
+#### 🚗 Veículos e destruição
+
+- O carro **não atravessa mais paredes** (nem a 40 m/s). Bater machuca estrutura e carro; poste, semáforo, placa e cerca **tombam de verdade** e continuam caídos ao recarregar (o mestre pode "Restaurar objeto").
+- **Atropelar** arremessa a vítima com ragdoll e ela levanta sozinha; o mestre ajusta a força em ⚙️ Ajustes → 🚗 Veículos (0 a 5, padrão 1).
+- **Veículo prestes a explodir:** com PV 0 pega fogo e entra em contagem (padrão 7 s, faixa "explode em N s" e bipe). Quem sai durante a contagem é desvinculado na hora; só leva dano quem está no raio no instante da explosão.
+- **Subir em carros:** capô baixo, teto só sobre a cabine e porta-malas; pule para subir e quem está em cima anda junto com o veículo.
+- **Caminhão de bombeiros:** mira livre do jato (use a câmera `Y`), **canhão do teto** com assento de operador, o jato derruba (tremor ~1,8 s) e molha chão, fachadas e janelas onde bate (até 16 pontos, seca em ~8 min). Veículo em chamas ou destruído não aceita ninguém. O mestre liga/desliga em ⚙️ Ajustes → 🚒.
+
+#### 🧰 Cenário interativo
+
+- **Baús, caixões, sarcófagos e lixeiras ocos:** a tampa abre e dá para ver o modelo 3D dos itens (pilha de N quando são muitos). **Mestre → botão direito → "Conteúdo"** (ouro, ossos, cadáver, pessoa viva, refém, vampiro, tesouros, armas, armadilha 2d6, mímico ou vazio); refém, vampiro e mímico viram token quando alguém abre. A **sacola de lixo** (6 espaços) pode ser carregada nas mãos.
+- **Item largado** mostra o modelo 3D deitado no chão; itens a ≤ 40 cm viram uma pilha.
+- **Arrastar item para o mapa:** chave → porta/baú (destranca e é consumida); tábuas → porta/janela (barricada no lado do personagem, 15 PV por tábua); fusível → gerador; controle remoto → ar-condicionado (não se gasta).
+- **Vaso e pia quebrados** deixam cacos e um toco de cano que vaza; o jogador conserta com ferramenta (caixa de ferramentas ou chave inglesa) a até 2 m e teste de Consertar (CD 12, conferido pelo servidor). O mestre tem "🔧 Consertar (mestre)".
+- **Cozinha explosiva:** cozinhar um item que não é comida gera uma explosão cômica (som, fuligem, dano opcional). Ajustes em Configurações → 🍳 Cozinha explosiva (dano 0 = só efeito).
+- **Olho mágico** em portas de madeira, velhas e de metal: botão direito → "👁️ Olhar pelo olho mágico" (lente olho de peixe, olhar em volta ±35°; `Esc` ou botão direito saem). **Mestre → "👊 Bater forte"** em portas e janelas: 3 pancadas com som posicional, poeira e tremor; há versão ×3 e em loop (terror).
+- **Lagos de verdade:** o mestre escava o leito (botão **"⛏ Escavar leito"** na janela da água ou botão direito na água; automático ao criar lago, pântano ou rio). Personagens nadam e mergulham até o fundo real; **madeira boia, metal afunda**; carros afundam em ~3 s e o motor morre com mais de ~1 m de água. Mapas antigos só mudam quando o mestre escava.
+
+Limitações da fase: a ficha oculta ao jogador conta como CA 10 no Modo de Ação Livre; fusível e controle só funcionam vindos da mochila; pular/agachar não são bloqueados ao espiar pelo olho mágico; encolher um lago escavado deixa o buraco; degraus de ~8 cm no fundo; o flip não tem frames de spritesheet (boneco 3D); a mangueira só é operada do chão pelo mestre.
+
+### 🌤️ Fase 3 — Motor visual global: céu, névoa de guerra, luz, chão e vegetação
+
+#### ☁️ Céu e horizonte
+
+- **Horizonte com cenário:** em volta do mapa aparecem montanhas, colinas, floresta ou uma cidade ao longe (com janelas acesas à noite), fundidos com a névoa. A escolha é automática pelo nome da cena (cidade → prédios, Japão feudal → montanhas, vila → colinas, floresta → mata; masmorras ficam sem); o mestre troca em Cenas → Céu e clima → **"Horizonte (cenário distante)"**.
+- **Nuvens em 3 camadas** (cirros, cúmulos com base sombreada, fiapos) sempre em movimento.
+- **Painel 🌤️ de 1 clique (mestre):** Alvorada, Dia, Golden Hour, Crepúsculo, Noite; cobertura de nuvens; cor do céu; clima (Limpo, Neblina, Chuva, Neve).
+- **Luz de cinema:** o sol passa a no máximo 45° (ajustável em "Altura máxima do sol"), sombras de 1024/2048/4096 conforme a qualidade, ambiente mais azulado de dia.
+
+#### 🌫️ Editor de névoa de guerra (mestre)
+
+Botão **🌫️⚙** na barra de cima (ao lado do seletor Mestre / Visão do grupo) ou Cenas → Abrir editor de névoa. Estilos: **Tático clássico**, **Névoa volumétrica** (animada, borda fofa) e **Desfoque**. Sliders com número para densidade, brilho do que já foi explorado, suavidade da borda e cor (4 presets); **raio global** (vale também para visão no escuro) e alcance por token; área da cena; "Limpar explorado", "Ver como jogador" e "Restaurar padrão". O valor só é enviado aos jogadores quando você solta o slider. Limitação: a borda por parede continua dura (só o raio é suave).
+
+#### 🔲 Grade inteligente
+
+A grade fica quase invisível (5%) e aparece nítida perto do cursor (6 m), em torno dos tokens selecionados (4 m), em combate e durante a construção. Liga/desliga em ⚙️ Ajustes → "Grade inteligente" (padrão ligado); também vale para a grade desenhada sobre o terreno.
+
+#### 🌱 Chão, vegetação e árvores
+
+- **Grama, flores e plantas em 4 camadas** (rasteira, tufos, alta — susuki, trigo, junco — e sub-bosque com samambaias, arbustos e pedras), distribuídas por ruído em manchas naturais, com **16 espécies de flor em 5 arquétipos** agrupadas em faixas e tapetes de uma cor (sem "confete"). Luz com gradiente, translucidez do sol, **ondas de vento** que atravessam o campo e **pisoteio** (a grama dobra sob 16 tokens). Pólen, sementes e (no Japão) pétalas flutuam com o vento. Toda a flora cabe em ~13 desenhos e some das estradas, pisos e água. Presets de qualidade ganharam densidade e raio da grama.
+- **Chão PBR:** relevo real em grama, terra, pedra e areia (sulcos, pedras salientes), sem repetição visível; bordas por altura (terra "invade" a grama em manchas); **faixa de terra de 40 cm** no pé das paredes; brotos na emenda parede/chão. Em qualidade baixa o relevo é simples, em média só perto da câmera, em alta/ultra completo com fade suave. **Meio-fio** nas cidades geradas (cyberpunk sem).
+- **Hera nas paredes** (⚙️ Ajustes → "Hera nas paredes"): Automática (vilas, castelos, ruínas e Japão feudal), Sempre ligada ou Desligada nesta cena; por parede, botão direito → "Hera". Balança com o vento e nunca cobre porta ou janela.
+- **Árvores orgânicas:** tronco retorcido com casca em relevo, copas assimétricas; espécies sakura, momiji (bordo) e matsu (pinheiro japonês, copa em plataformas de propósito). Fogo, frutos e corte continuam.
+
+Limitações: a hera "automática" depende do nome da cena (gerou dentro de uma cena existente com outro nome → escolha "Sempre ligada"); a faixa de terra vale para as 48 paredes mais próximas e só no terreno pintável; o meio-fio não existe em calçadas giradas nem em cyberpunk; o flower-field e grass-patch antigos seguem no sistema antigo; a névoa continua no pós-processamento (`FogExp2` recompilaria tudo) e o filtro de sombra segue PCF por regra do projeto; em mapas grandes o chão novo custa um pouco de GPU (+5–14% na cidade).
+
+### 🧑‍🎨 Fase 4 — Personagens 2D, centauro e guerras futuristas
+
+#### 🙂 Rostos e corpo
+
+- **Rostos naturais:** a deformação dos formatos (Magro, Alongado, Fina, Cansado, Maxila larga, Gordinho, Batata, Bruto…) caiu cerca de 70% e a largura da cabeça fica sempre entre 76% e 94% da altura. Orelhas e pescoço seguem a mandíbula. Sliders de largura/altura da cabeça agora vão de 0,93 a 1,07. Personagens já salvos melhoram sozinhos.
+- **Olho no perfil:** olho, íris, sobrancelha e cílios corretos nos dois perfis e no ¾ (inclusive piscar, dormir e morto).
+- **Glúteos** com curva contínua de perfil/¾ e **pescoço sem linha na base** em todas as 8 direções.
+- **Proporção Anime/Toon:** ~5,5 cabeças; ombro mais largo no masculino, ampulheta no feminino, mãos com polegar legível, pés em perspectiva. Todos os sprites toon mudam um pouco de proporção.
+
+#### 🐴 Centauro
+
+Corpo de cavalo completo (peito, dorso, garupa, 4 patas com joelho/curvilhão/boleto/quartela/casco, cauda), humano cortado na cintura. **Anda em 4 tempos e galopa em 4 batidas**; a cauda balança. Teste no criador de personagem (raça Centauro) girando nas 8 direções. A crina opcional não foi feita.
+
+#### 🖼️ Enquadramento e acabamento
+
+- **Nada mais é cortado na borda:** cada personagem calcula o próprio quadro vendo as 8 direções e todas as animações (centauro correndo, Vanguarda de 2,4 m, armas longas). Humano comum mantém a altura e o ponto dos pés (custo zero); só os largos ou altos ganham espaço.
+- **Acabamento "desenho animado":** contorno escuro (#181412), linha interna 40% mais escura, 3 tons (base, sombra fria, luz de recorte) e sombra de contato elíptica nas folhas e prévias.
+- Corrigidos: retângulo claro na costeleta, faixa pálida no cotovelo dobrado, ombreiras e escudo-torre da Vanguarda.
+- Limitações: criaturas de terror mantêm o quadro antigo; a 1ª vez que um personagem "especial" aparece custa 10 a 30 ms (uma vez); personagens largos usam +50% a +70% de memória por quadro (humano comum +7%); em miniatura as mãos viram forma simples; a 1ª geração de mapa de guerra com "todas" as facções levou ~6,4 s (provável compilação).
+
+#### ⚔️ Pacote Guerras Futuristas: 5 facções
+
+Genérico, sem direitos autorais: **Vanguarda do Bastion** (2,4 m, 5 Ordens de cor — Azul e Ouro, Carmesim e Latão, Obsidiana e Prata, Verde e Osso, Amarelo e Preto — e 5 papéis/armas), **Horda da Sucata**, **Renegados do Abismo**, **Enxame Quitinoso** e **Legião do Sepulcro** (os dois últimos como criaturas). Cada facção ganha uma estátua 3D no mapa.
+
+- **Mapa de guerra:** gerador → tipo de guerra → **"Facções em conflito"** (escolha um conflito, "todas as cinco" ou sorteio pela semente). "Ordens clássicas" gera o mesmo mapa de antes. O céu "tarde" agora funciona na Cidade em ruínas e no Campo de guerra.
+- **Personagem:** criador de personagem → aba Roupas → época Guerra → facção, Ordem e papel (aplica corpo, armadura, armas e cores de uma vez, editável peça a peça). **Monstros:** as criaturas das facções entram em "Criaturas prontas", com botões de placas dorsais e lâminas orgânicas.
+- Limitações: Enxame e Sepulcro usam a base humanoide do criador (caveira escurecida), não corpos de inseto ou esqueleto; a rugosidade pedida (cobalto, ouro, quitina) é aproximada nos bonecos 2D.
+
+### 🏰 Fase 5 — Reformas medievais
+
+#### 🗝️ Masmorras e enigmas
+
+- **Teto de verdade em todas as masmorras** (a antiga e as catacumbas das vilas, enigmas e a nova modular): salas de 4,5 m, corredores abobadados de 3,5 m. Ninguém foge pulando ou subindo: paredes não escaláveis e perímetro fechado.
+- **Masmorra de enigmas — "🎚️ Dificuldade"** no gerador: Clássico (como antes), **Fácil** (≤ 3 enigmas, erro só volta ao começo), **Médio** (pista em pedaços escondidos + alavancas-isca) e **Difícil** (mais iscas, tempo limite, erro com armadilha, enigma bônus na entrada e condição composta E).
+- Janela "🧩 Enigma" do mestre: "Só funciona depois de", "Tempo limite (s)", fragmentos da pista e o tipo **"🔀 Condição composta (E / OU)"**.
+- **Novo tipo "Masmorra modular (abóbadas)":** 4 zonas encadeadas (posto de guarda, celas, interrogatório e alquimia, cripta e poço), duas portas trancadas (chaves em caixotes) e uma grade aberta por alavanca; 173 desenhos (metade da masmorra antiga).
+- **🧩 Construtor de puzzles (só mestre):** ferramenta na barra (ou botão direito no chão → "Construtor de puzzles…"). Paleta com sala, porta, chave, placa, alavanca, **alçapão com dano**, gatilho, tocha, baú, parede secreta, inscrição e condição E/OU; liga **causa → efeito** com setas 3D, **▶ Testar** e **↺ Resetar**; salva **modelos reutilizáveis**. As rotas do servidor só aceitam o mestre.
+- Limitações: a escada do posto de guarda é cenário (portão lacrado); o alçapão fere ao entrar, sem animação de queda; a masmorra antiga com teto desenha mais (340 → 471) mas a GPU fica igual.
+
+#### 🍺 Taverna, torre redonda e vendinhas
+
+- **Taverna** (gerador → Taverna, tamanho médio): prédio 14 × 18 m com base de pedra e andar em enxaimel (balanço de 0,4 m), balcão de 5 m, lareira em arco, 5 mesas comunais + 2 redondas, lustres de roda, **mezanino com escada andável e 4 quartos** (o 2 tem um baú), estalajadeiro com loja e cozinha. Só 6 luzes reais; o resto é brilho emissivo. O telhado é de duas águas a 45,5° (cumeeira 9,6 m — desvio do pedido para não passar de 12 m).
+- **Torre redonda** (castelo, portões, muralha e mapa Torre): cilindro de pedra com relevo, talude e seteiras, **escada em caracol que se sobe andando** (menu Subir/Descer e duplo clique continuam), ameias e bandeira. No gerador, tipo Torre: **"Forma"** (Redonda ou Quadrada) e **"Telhado cônico"** (só na redonda). Mapas salvos mantêm as torres quadradas. Limitação: a espiral não dispara a animação de escada.
+- **Vendinhas:** 17 mercadorias 3D (frutas, pão, peixe, açougue, flores, ferreiro, especiarias, brinquedos, vinho, cerâmica, joalheiro, livros, ervas, tecidos, curiosidades, curandeiro, exóticos), toldos desbotados com franjas. Nunca fica balcão vazio; japonesas e modernas não mudaram.
+
+#### 🏘️ Vila medieval imersiva
+
+O tipo **Vila** foi refeito: colina de 3,2 m com capela ou torre redonda, **riacho sinuoso com margens e ponte de pedra em arco**, praça 25 × 25 m com poço coberto e 3–4 barracas, estrada de 4,5 m e vielas de 2,5 m, cercas/muros/hortas/varais, periferia com campos, moinho e estábulo. **3 casas:** A camponês (6 × 8, palha e musgo), B artesão (8 × 10, enxaimel em balanço de 0,5 m, com loja) e C ferreiro (9 × 7, forja acesa). Luz Golden Hour (sol 24°, 3200 K, céu azul-acinzentado) e **grade branca desligada** fora de construção e combate. Médio: −40% de desenhos. Limitação: hospital/escola/mercado dentro da vila ainda vêm do `city.js`.
+
+#### 🏙️ Cidade medieval monumental
+
+O tipo **Cidade medieval** tem agora **3 níveis**: porto (0,9 m), cidade baixa (5–7 m), cidade alta (16–24 m) e cidadela (20–28 m); avenidas de 7,2 m, ruas de 4,4 m com sarjeta e vielas de 2,2 m com placas; **muralha de 11 m** com talude, mata-cães, ameias, torres de 16 m e barbacã; praça com salão arcado, campanário, pelourinho e casas geminadas de 3–4 andares; **porto** com cais, píeres, guindastes, armazéns, barcos e ponte habitada; **catedral** em cruz latina com interior, rio escuro, varais, aves, braseiros e estandartes. Caminhada porto → cidadela sem bloqueios.
+
+- **Dia/Noite:** no diálogo do gerador (tipo Cidade medieval) o seletor **"Luz"** escolhe *Dia (fim de tarde dourado)* ou *Noite*; "Fosso" começa em Desligado.
+- Parciais: poucas mansões (0 em small); casa em obra depende da semente; adarve e grade da barbacã são só visuais; as torres de 16 m são maciças (menos as do portão e do castelo); rosácea e torres gêmeas não foram conferidas de perto em foto.
+
+### 🏙️ Fase 6 — Cidade moderna, placas de rua e estabelecimentos
+
+#### 🏢 Todos os prédios modernos
+
+- **Telhado equipado** (ar-condicionado com duto, caixa d'água, antenas, claraboias, casa de máquinas, exaustor; some ao esconder o telhado), **vidro mais brilhante com recuo**, **marquises**, faixa de sujeira de 40 cm na base de toda parede (mapas antigos também) e **cômodos de verdade atrás das janelas**, com parte acesa à noite (só em prédios gerados de novo). Cyberpunk, terror e medieval ficam sem teto equipado e sem interior falso.
+- **Desligar:** `plan.rooftop = false` (teto), `plan.fakeInterior = false` (janelas), `dirt: false` (sujeira da parede).
+
+#### 🛣️ Ruas, esquinas e quarteirões
+
+- **Faixas de pedestres** e **semáforos** acesos (só visuais; o trânsito não obedece), **placas azuis de esquina** com nomes brasileiros por semente, hidrantes ativos, lixeiras que guardam itens (algumas com sacola de lixo), bancos virados para a calçada e pontos de ônibus.
+- **Pátios** viraram estacionamento com vagas pintadas, carros parados, postes e canteiros; supermercado e shopping têm estacionamento em ~60% dos casos.
+- **Apartamentos de 2 a 12 andares**, com escada em todos (sem elevador). Lojas e hospital seguem 1–2 andares.
+- Limitação: ao trocar de dia para noite, +7–9 programas de shader são compilados uma vez.
+
+#### 🏥 Os 18 estabelecimentos
+
+- **Hospital** (marquise de emergência com ambulância, heliponto, macas), **escola** (torre do relógio, pátio, bandeira; **sem nenhuma arma** em 17 083 entidades testadas), **biblioteca** neoclássica, **igreja** (contrafortes, vitrais, jardim), **mercadinho**, **supermercado** (pórtico de vidro, doca, carrinhos; placas das seções abaixo do forro), **shopping** (fachada de vidro curva, letreiro 3D, cúpula, telões, palmeiras), **açougue** e **restaurante**.
+- **Novos/refeitos:** **Loja 24h** (nova: letreiro "24H", geladeiras com LED, caixa eletrônico; pelo estabelecimento 🏠 "Loja 24h" e como lote da cidade moderna, com contador próprio no diálogo), **sorveteria**, **cafeteria**, **padaria**, **pizzaria** (forno a lenha com luz pulsante), **lanchonete**, **boate** (fachada que pulsa, holofotes, globo de espelhos), **oficina** e **garagem cyberpunk**.
+- **Boate:** a música sai das caixas — alta e nítida dentro, abafada do lado de fora (450 Hz, −24 dB). Liga pelo show de luzes (volume no menu do objeto).
+- Limitações: biblioteca com escadaria rasa (porta no nível do piso); o chafariz do shopping não tem luz própria; estacionamento/doca do supermercado, fonte da biblioteca e jardim da igreja só aparecem nos mapas avulsos (não no lote da cidade); na boate, a queda de volume com a distância satura entre 5 e 10 m nos tamanhos pequeno e médio; a garagem cyberpunk tem um retângulo rosa não identificado perto do teto e o piso molhado é uma mancha brilhante. Mapas salvos só ganham os objetos novos ao gerar o prédio de novo.
+
+### ⛩️ Fase 7 — Japão: feudal, onsen, Tóquio e cyberpunk
+
+#### 🏯 Japão feudal renovado — 4 climas
+
+- **Pagode** de 3 a 5 andares (padrão 5; campo `floors` em "Parâmetros — Pagode") com telhados curvos de telha, pilares vermelhos e torre de anéis. **Castelo** sobre base de pedra inclinada e curva (ishigaki) com escadaria, **fosso de água de verdade** com borda de pedra, **lago de carpas** orgânico com ponte arqueada e **relevo real** (acabaram as meias-esferas verdes; o morro antigo vira um montinho suave). **Jardim karesansui** de cascalho rastelado com pedras de musgo; torii vermelhos, shoji âmbar.
+- No gerador, tipo "Japão feudal": **Japão feudal** (primavera, padrão), **Japão feudal (outono)** (bordos vermelhos e laranja, folhas na estrada), **Japão feudal (manhã com neblina)** (névoa fria, montanhas em camadas, raios de luz) e **Japão feudal (inverno)** (neve em telhados, torii e pinheiros, poças de gelo).
+- Limitações: o lago perdeu vitória-régia e juncos; a 1ª geração do mapa novo demora ~7% a mais que a do legado.
+
+#### ♨️ Onsen e vegetação japonesa
+
+- **Novo mapa "Fonte termal (onsen)"** (tipo de mapa, "Formato": Japão feudal ou moderno; pequeno, médio, grande): pavilhão de cipreste com telhado curvo, recepção, estações de banho, **piscinas em terraços** de água leitosa, esmeralda ou jade, rochas vulcânicas molhadas e facetadas, **vapor denso**, bicas de bambu e shishi-odoshi, biombos, baldes, lanternas, fim de tarde. Clique numa piscina → **"Entrar na fonte termal"** (funciona em todas); "Sair da fonte" volta ao terraço. A piscina de onsen da vila feudal e do estabelecimento também ganhou rochas, vapor e bica.
+- **Vegetação em todos os mapas do Japão:** bambu, touceira e **bambuzal denso** balançam ao vento; o campo de flores é feito de flores de verdade, em ondas; **cerejeiras, bordos, pinheiros, ginkgos e cedros dos mapas salvos** passam a usar o gerador orgânico (sem regerar o mapa).
+- Limitações: a sombra do bambu não balança; os postes do pavilhão não têm colisão; árvores antigas com colisão em caixa passam a usar a colisão de tronco.
+
+#### 🗼 Tóquio moderna
+
+Mapa "Japão moderno": **Torre de Tóquio** de treliça (faixas laranja e brancas, 2 mirantes, antena com luzes piscando; fica na borda do mapa e não bloqueia o movimento), **arranha-céus espelhados** em anel ao fundo e no centro, **yokochō** (fileiras de izakayas de 3 a 5 andares, só fachada, com chōchin, letreiros verticais de kanji e fios) e **viaduto com trem de 4 carros** animado. Limitações: o yokochō não tem interior navegável; faltam placas com o nome da rua em Tóquio.
+
+#### 🌃 Cidade cyberpunk
+
+- **Bloom controlado:** o brilho dos neons ficou fino e perto da fonte (força 0,22, limiar 2,0 por cena), sem "estourar" a tela em branco.
+- **Janelas:** ~70% escuras e refletivas, ~30% acesas (branco frio, âmbar e raros toques de ciano e magenta). A paleta mais sóbria vale para todas as cidades; o brilho novo e as janelas 70/30 só vêm em mapas gerados agora.
+- **Megaestruturas brutalistas** (favelas penduradas nos andares baixos, torre corporativa, passarela, heliponto), asfalto molhado e vapor de bueiro. O reflexo real do neon no asfalto só aparece com os reflexos em tela (preset **Ultra**).
+- Limitação: neons de peças antigas perderam um pouco de halo.
+
+### 🏰 Fase 8 — Mundo-fortaleza gótico futurista
+
+#### ⚙️ 8.1 Mundo-fortaleza gótico em guerra
+
+Novo mapa **"Mundo-fortaleza gótico"** (gerador → grupo dos mapas de guerra; pequeno, médio e grande; o campo "Facções em conflito" também vale aqui). É uma batalha ao redor das ruínas de uma **basílica gótica de pedra escura fundida a bunkers de concreto**:
+
+- **Basílica em ruínas:** nave com arcadas, janelas ogivais, contrafortes e arcobotantes quebrados, abside, rosácea de vitral estilhaçada, duas torres gêmeas de alturas diferentes, friso de caveiras; brechas remendadas com concreto e vergalhão. Os **vitrais** são vidro com chumbo, em tons de joia foscos, com cacos faltando e caídos no chão.
+- **Linhas de combate:** duas trincheiras (a nossa e a inimiga) com estrado e parapeito de sacos de areia, trincheiras de ligação até a basílica, arame farpado (concertina), bunkers com seteiras e **passarelas de metal enferrujado com escadas de verdade**.
+- **Cenário:** cavaleiros gigantes de pedra com espadões, colunas quebradas, blindados destruídos soltando fogo e fumaça, crateras fumegantes, braseiros e holofotes industriais.
+- **Clima:** céu coberto de fumaça, cinzas e brasas no ar, névoa azul-fria contra o laranja dos fogos; a cena já nasce com visão global ligada.
+- **Exércitos:** nascem como nos outros mapas de guerra (linha amiga na trincheira, atiradores, oficial, pesado e médico; inimigos e bestas do outro lado).
+
+**Como usar:** ferramenta de gerar mapa → **Mundo-fortaleza gótico**. A mesma semente gera o mesmo mapa e os mapas de guerra antigos não mudaram. Comparado ao mapa de guerra comum: 0,67–0,86× os desenhos e 0,67–0,90× o tempo de quadro (médio).
+
+Limitações: só há braseiros (sem tochas de parede); a 1ª geração numa página recém-aberta demora alguns segundos (preparo gráfico); visto de cima tem ~25% mais detalhe que o mapa de guerra comum, mas desenha menos objetos por quadro; os cavaleiros e a basílica ficam bem sombrios sob o céu nublado, aparecendo mais à luz dos braseiros e holofotes.
+
+#### 👻 8.2 Os 3 mapas de terror
+
+Três mapas de terror renovados, todos integrados ao **olho mágico** e às **batidas** da Fase 2: em cada um, de 1 a 3 portas fechadas escondem um monstro hostil logo atrás. Só o mestre sabe: cada porta e cada monstro marcado leva uma nota oculta ("Dica do mestre") visível só para ele. **Nada dispara sozinho**: o mestre espia pelo olho mágico e, no menu da porta, escolhe "👊 Bater forte" ou "(monstro) bate forte na porta".
+
+##### 🏥 8.2.1 Terror psicológico (hospital abandonado)
+
+Ferramenta de gerar mapa → **Terror** → "Formato" → **"Psicológico (enfermaria, porão inundado, espelhos)"**. Os formatos antigos (mansão, casa pequena, caminho linear) e o "Aleatório" ficam exatamente como eram; a mesma semente gera o mesmo mapa. Tamanhos pequeno (corredor em L), médio e grande (em U, com 2 curvas cegas).
+
+- **Hospital em dois andares:** corredores estreitos (2,2 m livres, 3,5 m de pé-direito) com curvas cegas, ligando enfermaria com macas, posto de enfermagem, consultório, banheiro, depósito, sala de TV, **sala de espelhos** e uma sala dos fundos com **círculo de velas** (ritual).
+- **Porão alagado:** escada reta do corredor até um porão de concreto e tijolo com água escura e parada na altura dos tornozelos (corredor em anel em volta de uma cisterna com ilha de pedra e velas, casa de máquinas, necrotério e depósito). As fichas andam dentro d'água.
+- **Escuridão quase total:** fundo #05070a, neblina baixa, poeira no ar; a luz vem de lâmpadas que falham de forma errática, do luar azul-gelo entre as tábuas das janelas, das velas e da estática azulada das TVs. A lanterna do jogador mostra o cone de luz na névoa.
+- **Detalhes de pavor:** papel de parede rasgado, azulejos rachados, poças lisas que refletem as luzes, arranhões, quadros tortos, espelhos antigos (um rachado, outro com um vulto pálido), cadeiras de rodas e macas enferrujadas, **tábuas soltas que rangem** sob os passos.
+- Uma ficha "Paciente" assustada, um corpo no necrotério, bilhetes e prontuários espalhados e uma nota de início na enfermaria (a gaveta do criado-mudo tem uma lanterna velha e pilhas). As portas dos corredores são do tipo "velha" ou "metal", então têm olho mágico.
+- Desempenho (médio): 157–513 chamadas de desenho contra 699 do formato "caminho linear".
+- Limitações: o motor não tem andares abaixo do chão, então a enfermaria fica no 1º andar e o "porão" no térreo (o telhado cobre os dois); portas não ficam "entreabertas" (só fechada, aberta, trancada ou destruída — ficam fechadas ou abertas por sorteio); os espelhos não refletem o ambiente (vidro escuro com brilho e vulto desenhados); a quantidade de luzes ligadas ao mesmo tempo segue limitada pelo motor (as mais distantes apagam); a água do porão é uma só, sem correnteza.
+
+##### 🏚️ 8.2.2 Vila assombrada
+
+O tipo **Vila assombrada** (`horror-village`, mesmo rótulo e opções) ganhou um gerador novo.
+
+- **Estrada de lama** (sulcos de carroça, poças que espelham a lua) que **sobe uma colina** até um **casarão sombrio de 3 andares** ou uma **igreja de madeira abandonada** (pelo contador do diálogo; sem preferência a semente decide), com **cemitério** ao lado: grades de ferro tortas, lápides musgosas, covas, árvores mortas e coveiro.
+- **Casas podres** (madeira cinza-esverdeada, portas velhas, janelas tapadas com tábuas ou quebradas), **lua cheia gigante** (#b8c9e6), neblina rasteira de 1,3 m e chão molhado.
+- **Janelas à distância** com brilho âmbar ou espectral que **apagam quando um personagem chega a menos de 14 m** e voltam a acender depois de 20 m.
+- Árvores mortas retorcidas, espantalhos com corvos, poço lacrado com tábuas, corvos nos telhados, lanternas que balançam e **portões que rangem** (som quando a câmera está a menos de 26 m).
+- **Mantém todo o conteúdo antigo:** ritual, árvore dos enforcados, vala comum, forca, catacumbas (masmorra), mausoléu e sarcófago, casas destruídas com sangue e monstros, moradores dentro das casas e as cenas em loop.
+- Desempenho (rua): 473 → 152 chamadas de desenho, triângulos +29%, +20 programas de shader compilados uma vez.
+- Limitações: o conteúdo legado (cenas, monstros, corpos, covas) foi escrito para chão plano e é ajustado ao relevo (catacumbas e cenas macabras ficam em platôs planos ao nível 0); o vidro tem um tom único (sem controle de rugosidade nas janelas); a batida forte é a do mod de batidas existente; no primeiro quadro, o nível de detalhe esconde o interior de casas distantes da câmera inicial.
+
+##### ☢️ 8.2.3 Cidade fantasma (estilo Pripyat)
+
+O tipo **Cidade fantasma** (`horror-city`) agora gera **Pripyat por padrão** ("Formato" → **"Pripyat (dia nublado) — formato automático"**). O visual antigo continua em **"Neblina / noite (antigo)"** (idêntico ao de antes, byte a byte); os outros formatos antigos viram variantes de Pripyat.
+
+- **Avenidas vazias:** sem funcionários, corpos nem gente na rua; ficam só alguns moradores parados **dentro** das casas e os monstros.
+- Blocos de 4 a 8 andares, escola, hospital, igreja e loja vazios, vidros sujos e quebrados, concreto com ferrugem escorrida, tinta descascando, asfalto rachado com mato e mudas, hera, **carros enferrujados de portas abertas**, carrinhos tombados, placas tortas e fios arrebentados.
+- Uma quadra vira **parque de diversões enferrujado** (roda-gigante parada com cabine caída e carrossel inclinado), outra um **posto de gasolina abandonado**; as sobras viram terreno tomado pelo mato.
+- Céu cinza-chumbo (#6e7b8b, novo preset de céu "Pripyat"), névoa cinza-esverdeada, sem energia e sem sangue. As portas de entrada de casas marcadas (madeira) aceitam olho mágico.
+- Limitações: o teste de carga `v7q_horror` na cidade só passa com folga de CPU (estoura o tempo também no formato antigo); os moradores parados dentro das casas são um desvio mantido porque testes antigos os exigem.

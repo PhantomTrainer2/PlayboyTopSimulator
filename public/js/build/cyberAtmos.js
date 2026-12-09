@@ -452,7 +452,7 @@ export function cyberAtmosStreet(ctx, H) {
   // 8) V7 (U-atmosfera2): vapor de bueiro em alguns cruzamentos (emissor de fumaça, poucos: cada um custa partículas)
   let steam = 0;
   for (const c of cross) {
-    if (steam >= 6 || !R.chance(0.35)) continue;
+    if (steam >= ([4, 7, 10][si] ?? 7) || !R.chance(0.5)) continue; // V8 (J-C, A5): vapor de bueiro mais presente (teto por tamanho de mapa)
     ents.push(createEntity('emitter', { name: 'Vapor de bueiro', effect: 'smoke', position: [r3(c.x), 0.3, r3(c.z)], size: [1.6, 0.6, 1.6], intensity: 0.25, color: '#c9d2dc', level: 0 }));
     steam++;
   }

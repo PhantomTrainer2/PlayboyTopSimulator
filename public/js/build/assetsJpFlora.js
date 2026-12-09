@@ -71,10 +71,11 @@ function swayMaterial(key, params, H, amp, kind) {
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform float uSwayAmp; attribute float aPart; varying float vJbCrest;\n' + WIND_GLSL + WAVE_GLSL)
           // a cor da instância só tinge as pétalas (aPart = 1); caule, folhas e miolo ficam com a cor de vértice
-          .replace('#include <color_vertex>', `#if defined( USE_COLOR )
-            vColor = color;
+          .replace('#include <color_vertex>', `vColor = vec4(1.0);
+          #ifdef USE_COLOR
+            vColor.rgb = color;
             #ifdef USE_INSTANCING_COLOR
-              vColor = mix(color, color * instanceColor.rgb, aPart);
+              vColor.rgb = mix(color, color * instanceColor.rgb, aPart);
             #endif
           #endif`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FLOWER_SWAY);

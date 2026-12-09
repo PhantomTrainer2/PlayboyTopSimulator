@@ -141,6 +141,9 @@ const LOTS = {
     { name: 'Cais', w: 6, d: 6, mat: 'concrete', col: '#4d5058', parts: [['cy-container', 0, -1.6, 0, { n: 1, c: '#8a2c22' }], ['puddle', 0, 1.8, 0]] },
   ],
   favela: [
+    // V8 (J-C, A5): megaestrutura brutalista (favela vertical embaixo + torre corporativa em cima; teto por mapa em ctx.jcMega) e colmeia de barracos (favela mais densa)
+    { name: 'Megaestrutura', w: 23, d: 23, mat: 'concrete', col: '#3c3833', mega: true, parts: [['cy-mega', 0, 0, 0, { w: 20, d: 20, h: 58, neon: '#ffb000', seed: 5 }]] },
+    { name: 'Colmeia', w: 11, d: 11, mat: 'concrete', col: '#4a4036', parts: [['cy-shack', -2.7, -2.7, 0, { n: 3, c: '#7a5a3a' }], ['cy-shack', 2.7, -2.7, 0, { n: 3, c: '#5f6b3a' }], ['cy-shack', -2.7, 2.7, 0, { n: 2, c: '#6a5a6a' }], ['cy-shack', 2.7, 2.7, 0, { n: 3, c: '#8a6e4a' }], ['cy-lona', 0, 0, 0, { c: '#d24a1e' }], ['power-wires', 0, -4.8, 0, { l: 9.6, sag: 0.9, n: 3, y: 8, color: '#0a0a0a' }]] },
     { name: 'Casas empilhadas', w: 9, d: 9, mat: 'concrete', col: '#5c5044', parts: [['cy-shack', -2.5, -2.5, 0, { n: 3, c: '#7a6a58' }], ['cy-shack', 2.5, -2.5, 0, { n: 2, c: '#6a5a6a' }], ['cy-shack', 0, 2.5, 0, { n: 2, c: '#8a6e4a' }], ['power-wires', 0, 0, 0, { l: 8.4, sag: 0.8, n: 3, y: 7, color: '#0a0a0a' }]] },
     { name: 'Mercado de lona', w: 8, d: 6, mat: 'asphalt', col: '#4a4236', parts: [['cy-lona', -2.2, 0, 0, { c: '#d24a1e' }], ['cy-lona', 2.2, 0, 0, { c: '#2e8b57' }], ['crate-wood', 0, -1.8, 0], ['potted-plant', 0, 2, 0]] },
     { name: 'Varal de roupas', w: 6, d: 6, mat: 'concrete', col: '#5c5044', parts: [['cy-lona', 0, 0, 0, { c: '#3f5fa0' }], ['trash-bags', -2, 2, 0], ['cart', 1.5, 2, 0]] },
@@ -298,10 +301,12 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
   for (let t = 0; t < 36 && nL < 4; t++) {
     const L = R.pick(order);
     if (L.w > I.x1 - I.x0 + 1e-6 || L.d > I.z1 - I.z0 + 1e-6) continue;
+    if (L.mega && (globalThis.__cyNoMega || (ctx.jcMega || 0) >= ([1, 3, 5][ctx.si] ?? 2))) continue; // V8 (J-C): teto de megaestruturas por mapa
     const x = R.range(I.x0 + L.w / 2, I.x1 - L.w / 2), z = R.range(I.z0 + L.d / 2, I.z1 - L.d / 2);
     const r = { x0: x - L.w / 2, x1: x + L.w / 2, z0: z - L.d / 2, z1: z + L.d / 2 };
     if (!clear(r, 0.6)) continue;
     used.push(r); nL++; placed.push({ L, x, z });
+    if (L.mega) ctx.jcMega = (ctx.jcMega || 0) + 1;
     H.floor(L.name, r3(x), floorY, r3(z), L.w, L.d, L.mat, { color: L.col });
     for (const [id, dx, dz, rot, params] of L.parts) { H.item(id, r3(x + dx), floorY, r3(z + dz), rot, params ? { params } : {}); nP++; }
   }
@@ -339,7 +344,7 @@ export function cyberFillBlock(b, ctx, H, maxDist) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     if (R.chance(0.2) && r.x1 - r.x0 > 2.2 && r.z1 - r.z0 > 2.2) { H.item(left.part, r3(cx), floorY, r3(cz), R.range(0, 6.28), {}); nP++; }
   }
-  if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, cs: [left.col, ALLEY_C], t: 0.06 }, collider: 'none', extra: { surface: 'stone' } });
+  if (flat.length) H.item('cy-floors', r3(bx), floorY, r3(bz), 0, { name: region === 'corp' ? 'Calçada corporativa' : region === 'ruins' ? 'Entulho' : 'Pátio', params: { r: flat, cs: [left.col, ALLEY_C], t: 0.06, rough: 0.3 }, collider: 'none', extra: { surface: 'stone' } });
   // (C) W2-C: letreiros emissivos por região, por último (sem tocar a ocupação das fases anteriores)
   // W5: testa contra a ocupação ANTES do piso (freePre). Antes usava `used`, que já tinha os pisos da fase B (a quadra toda):
   // quase nenhum letreiro/holograma/LED entrava (7 no mapa médio inteiro). Sem colisão: ficam sobre o piso, fora dos lotes.

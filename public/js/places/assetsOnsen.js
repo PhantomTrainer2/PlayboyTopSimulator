@@ -13,9 +13,10 @@ import { ONSEN_WATER_Y } from './onsenData.js';
 export const ONSEN_DEFS = {};
 const def = (id, d) => { ONSEN_DEFS[id] = d; };
 
+// V8: pegadas nominais para o validador (o biombo mede ate 3 m, mas dois biombos lado a lado nao podem contar como sobrepostos)
 registerFootprints({
   'volcanic-rock': [1.5, 1.3, 0, 'Rochas vulcânicas molhadas'], 'onsen-terrace': [8, 6, 0, 'Terraço de pedra', 'none'], 'onsen-pavilion': [11, 7.6, 1, 'Pavilhão de hinoki (onsen)', 'markers'],
-  'bamboo-screen': [3, 0.14, 1, 'Biombo de bambu trançado'], oke: [0.4, 0.4, 0, 'Balde de madeira (oke)', 'none'], 'shishi-odoshi': [0.9, 0.9, 0, 'Bica de bambu (shishi-odoshi)'],
+  'bamboo-screen': [1.8, 0.14, 1, 'Biombo de bambu trançado'], oke: [0.4, 0.4, 0, 'Balde de madeira (oke)', 'none'], 'shishi-odoshi': [0.9, 0.9, 0, 'Bica de bambu (shishi-odoshi)'],
   'onsen-mist': [6, 4, 0, 'Névoa de vapor', 'none'],
 });
 
@@ -99,14 +100,15 @@ const steamMat = () => mat('jb-onsensteam', () => new THREE.ShaderMaterial({
       vec2 rc = vec2(corner.x * ca - corner.y * sa, corner.x * sa + corner.y * ca);
       vec4 mv = modelViewMatrix * vec4(c, 1.0);
       mv.xy += rc * size;
-      vA = smoothstep(0.0, 0.2, life) * (1.0 - life) * mix(0.2, 0.15, kind);
+      vA = smoothstep(0.0, 0.2, life) * (1.0 - life) * mix(0.13, 0.1, kind);
       vUv = corner; vS = seed;
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `varying vec2 vUv; varying float vA; varying float vS;
     void main(){
-      float d = length(vUv), w = 0.84 + 0.16 * sin(atan(vUv.y, vUv.x) * 3.0 + vS * 31.0);
-      float a = smoothstep(w, 0.1, d) * vA;
+      float d = length(vUv);
+      float n = 0.88 + 0.12 * sin(vUv.x * 5.0 + vS * 40.0) * sin(vUv.y * 4.0 + vS * 23.0);
+      float a = exp(-d * d * 3.4) * smoothstep(1.0, 0.7, d) * vA * n;
       if (a < 0.003) discard;
       gl_FragColor = vec4(0.95, 0.96, 0.97, a);
     }`,
@@ -199,7 +201,7 @@ export function buildOnsenPool(p) {
   water.castShadow = false; water.renderOrder = 2;
   const jet = addStream(g, rx - 0.66, 0, 0.82, ONSEN_WATER_Y);
   // vapor denso: nuvens que sobem + névoa baixa em volta da piscina
-  const st = steamMesh(rx - 0.3, rz - 0.3, Math.round(clampN(w * d * 2.8, 22, 72)), Math.round(clampN(w * d * 1.0, 8, 26)), ONSEN_WATER_Y);
+  const st = steamMesh(rx - 0.3, rz - 0.3, Math.round(clampN(w * d * 2.2, 18, 56)), Math.round(clampN(w * d * 0.8, 8, 20)), ONSEN_WATER_Y);
   g.add(st);
   g.userData.animated = true;
   return { object: g, tick: (dt, t) => { st.material.uniforms.uTime.value = t; onsenRipples(t); jet.tick(t); } };

@@ -613,7 +613,7 @@ function genMedievalCity(o, R) {
     const gate = name === 'Torre do portão';
     const t = buildTower({ kind, size: big ? 8 : 7, floors: big && name !== 'Torre de canto' ? 4 : 2, furnish: furn, loot: gate, chests: true, locked: kind === 'prisao' && furn && !big, seed: `${o.seed}-muralha-${wallTk}`, origin: [r3(x), r3(z)], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: gate ? (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) : null });
     ents.push(...t.ents);
-    if (MON && gate) item(ents, 'city-tower', x, 6, z, Math.atan2(nx, nz), { name: 'Coroamento da torre do portão', params: { r: 4, h: 16, y0: 6, shape: 'round', roof: 'cone', color, seed: 3, stage: true }, collider: 'none', extra: { blocksVision: true } });
+    if (MON && gate) item(ents, 'city-tower', x, 0, z, Math.atan2(nx, nz), { name: 'Coroamento da torre do portão', params: { r: 4, h: 16, y0: 6, shape: 'round', roof: 'cone', color, seed: 3, stage: true }, collider: 'none', extra: { blocksVision: true } });
     return t;
   };
   // 1) geometria: pedaços de cada lanço (quebras a cada 32 m; portão no meio do lanço) e torres (quebras + cantos)

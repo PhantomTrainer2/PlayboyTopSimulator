@@ -46,7 +46,7 @@ function genOnsenMap(o, R) {
     B.prop('pack:onsen-terrace', 0, t.y, t.z, 0, { name: 'Terraço de pedra', collider: 'none', surface: 'stone', params: { w: t.w, d: t.d, h: 0.5, deck: 'stone', seed: R.int(1, 99), stairW: 2.2 } });
     used.push(box(0, t.z, t.w + 1, t.d + 1.5));
   }
-  B.prop('pack:onsen-pavilion', 0, 0, PZ, 0, { name: 'Pavilhão de cipreste (hinoki)', collider: 'markers', surface: 'wood', params: { w: PW, d: PD, h: 3.3, seed: R.int(1, 99) } });
+  B.prop('pack:onsen-pavilion', 0, 0, PZ, 0, { name: 'Pavilhão de cipreste (hinoki)', collider: 'none', surface: 'wood', params: { w: PW, d: PD, h: 3.3, seed: R.int(1, 99) } });
   used.push(box(0, PZ, PW + 4, PD + 4));
   // chão sob tudo: pedra molhada nos terraços e no pátio, caminho de lajes da entrada até o pavilhão
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: [[-9, -4], [9, -4]], radius: 8, strength: 1 });
@@ -177,7 +177,7 @@ function genOnsenMap(o, R) {
     entities: B.ents,
     scene: {
       name,
-      environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 18.9, ambient: 0.85, vista: 'mountains', fog: { enabled: true, color: '#c9bfcf', density: 0.014, height: 3.6, falloff: 0.4, noise: 0.6 } },
+      environment: { sky: true, skyPreset: 'afternoon', timeOfDay: 17.7, ambient: 0.95, vista: 'mountains', fog: { enabled: true, color: '#c9bfcf', density: 0.011, height: 3.6, falloff: 0.4, noise: 0.6 } },
       vision: { fogOfWar: true, globalLight: true },
       weather: { type: 'none', intensity: 0.5, layers: [], wind: [0.9, 0.35], gust: 0.55, windRandom: 0.45 },
       background: { color: '#3d5a30' }, grid: { size: 1.5, unit: 'm', type: 'square' },

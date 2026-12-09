@@ -280,7 +280,7 @@ function genFeudalV6(o, R) {
       const a0 = Math.PI / 2 - rot, gap = 0.3, N = 30, ph1 = RJ.range(0, 6.28), ph2 = RJ.range(0, 6.28); // a frente (+z local) aponta para (sin rot, cos rot)
       const pts = [];
       for (let k = 0; k <= N; k++) { const a = a0 + gap + (k / N) * (2 * Math.PI - 2 * gap), rr = 10.1 + 0.45 * Math.sin(3 * a + ph1) + 0.3 * Math.sin(5 * a + ph2); pts.push([r3(x + Math.cos(a) * rr), r3(z + Math.sin(a) * rr)]); }
-      ents.push(createEntity('water', { name: 'Fosso do castelo', position: [0, 0.05, 0], size: [0, 0], path: pts, width: hw * 2, depth: 1.5, flowSpeed: 0, waterKind: 'lake', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
+      ents.push(createEntity('water', { name: 'Fosso do castelo', position: [0, 0.05, 0], size: [0, 0], path: pts, width: hw * 2, depth: 1.5, flowSpeed: 0, waterKind: 'river', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
       ents.push(createEntity('prop', { name: 'Margem de pedra do fosso', primitive: 'pack:moat-bank', params: { kind: 'path', pts, hw, wy: 0.05, h: 0.42, seed: RJ.int(1, 99), ...(o.winter ? { snow: true } : {}) }, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
       ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: pts, radius: hw + 1.0, strength: 1 });
       ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: pts, radius: hw + 1.5, strength: 0.7 });
@@ -379,6 +379,8 @@ function genFeudalV6(o, R) {
   ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: circlePts(0, shrineZ + 1, 7, 14), radius: 3, strength: 1 });
   if (take({ x0: -13, x1: -8, z0: shrineZ - 4, z1: shrineZ + 2 })) item(ents, 'pagoda', -10.5, 0, shrineZ - 1, 0, {});
   if (take({ x0: 8, x1: 14.5, z0: shrineZ - 2.2, z1: shrineZ + 2.2 })) item(ents, 'zen-garden', 11.2, 0, shrineZ, 0, { params: { w: 6, d: 4 } });
+  // V8 (J-A): karesansui — cascalho rastelado com anéis em volta de pedras musgosas na frente do santuário (sem sorteio do R: layout igual ao legado)
+  if (!legacy) for (const [kx, kz] of [[11.2, shrineZ - 5.2], [-11.2, shrineZ - 5.2], [11.2, shrineZ + 6], [-11.2, shrineZ + 6], [0, shrineZ - 9.4], [11.2, shrineZ - 10], [-11.2, shrineZ - 10], [17, shrineZ], [-17, shrineZ]]) { if (take({ x0: kx - 3.5, x1: kx + 3.5, z0: kz - 2.5, z1: kz + 2.5 })) { item(ents, 'karesansui', kx, 0, kz, 0, { collider: 'none', params: { w: 6.4, d: 4.4, seed: RJ.int(1, 9) } }); ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[kx - 2.4, kz], [kx + 2.4, kz]], radius: 2.6, strength: 1 }); break; } }
   const nTorii = clamp(Math.floor((crossZ - 4 - (shrineZ + 6)) / 6), 1, 4);
   used.push({ x0: -4.2, x1: 4.2, z0: shrineZ + 4, z1: shrineZ + 9.5 + nTorii * 6 }); // caminho dos torii com as lanternas
   for (let k = 0; k < nTorii; k++) {
@@ -416,7 +418,7 @@ function genFeudalV6(o, R) {
   else {
     // V8 (J-A): lago de margem orgânica com leito de verdade (a água reflete o ambiente), margem de pedra com a passagem da ponte e carpas nadando
     const psize = [6.6, 10.5];
-    ents.push(createEntity('water', { name: 'Lago de carpas', position: [pond[0], 0.05, pond[1]], size: psize, round: true, coast: 0.5, depth: 1.3, waterKind: 'lake', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
+    ents.push(createEntity('water', { name: 'Lago de carpas', position: [pond[0], 0.05, pond[1]], size: psize, round: true, coast: 0.5, depth: 1.3, waterKind: 'river', fish: 0, shallowColor: '#3f8f7a', deepColor: '#0d2f2a', floorColor: '#4d4536', waveHeight: 0.02, waveSpeed: 0.35, foam: false, opacity: 0.9 }));
     ents.push(createEntity('prop', { name: 'Margem de pedra do lago', primitive: 'pack:moat-bank', params: { kind: 'pond', size: psize, coast: 0.5, round: true, cx: pond[0], cz: pond[1], wy: 0.05, h: 0.4, seed: RJ.int(1, 99), nz: pond[1], nw: 1.1, ...(o.winter ? { snow: true } : {}) }, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
     ents.push(createEntity('prop', { name: 'Carpas (koi)', primitive: 'pack:koi', params: { rx: 1.9, rz: 3.6, n: 5 + si * 2, seed: RJ.int(1, 99) }, position: [r3(pond[0]), 0.05, r3(pond[1])], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true }));
   }
@@ -702,8 +704,8 @@ function genFeudalV6(o, R) {
       for (const e of ents) if (e.primitive === 'roof') cand.push([e.position[0], e.position[2], 2]);
       for (const e of ents) if (e.primitive === 'tree' && e.params?.height > 6) cand.push([e.position[0], e.position[2], 3]);
       const rays = [], want = [10, 14, 20][si];
-      for (const c of RJ.shuffle(cand)) { if (rays.length >= want) break; rays.push([r3(c[0] + RJ.range(-2, 2)), r3(c[1] + RJ.range(-2, 2)), r3(RJ.range(2.2, 4.2)), r3(RJ.range(7, 11)), r3(RJ.range(0, 3.14)), r3(RJ.next())]); }
-      if (rays.length) ents.push(asEnt('Raios de luz da manhã', 'pack:god-rays', { rays, slant: [0.5, -0.42], color: '#fff0d2', intensity: 0.5 }));
+      for (const c of RJ.shuffle(cand)) { if (rays.length >= want) break; rays.push([r3(c[0] + RJ.range(-2, 2)), r3(c[1] + RJ.range(-2, 2)), r3(RJ.range(1.6, 3.2)), r3(RJ.range(9, 14)), r3(RJ.range(0, 3.14)), r3(RJ.next())]); }
+      if (rays.length) ents.push(asEnt('Raios de luz da manhã', 'pack:god-rays', { rays, slant: [0.5, -0.42], color: '#ffe0a0', intensity: 0.85 }));
     }
   }
   B.note(0, half - 3, { name: 'Entrada', title: 'Vila de ' + R.pick(['Kiyomizu', 'Hanamura', 'Takeshima', 'Kurokawa', 'Shirakawa', 'Tsumago']), text: 'Pétalas de cerejeira caem sobre a estrada de terra. Ao norte, os torii levam ao santuário; no cruzamento, a feira; nos arredores, os arrozais.', icon: '⛩️', hidden: false });

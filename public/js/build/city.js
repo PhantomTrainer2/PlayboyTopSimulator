@@ -121,7 +121,7 @@ const houseDims = (w, d, floors) => { let W = Math.max(4.5, snapTo(w)), D = Math
 
 /** V8 (U-A): andares do prédio (2–12; generateHouse limita a 12), mais baixos que altos, determinístico pela semente do prédio. */
 const FLOOR_BAG = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const apartmentFloors = seed => makeRng(`${seed}-andares`).pick(FLOOR_BAG);
+const apartmentFloors = (seed, bag = FLOOR_BAG) => makeRng(`${seed}-andares`).pick(bag); // V8 (H2): o.floorBag restringe os andares (cidade fantasma: blocos de 4 a 8)
 
 /** Sorteia os detalhes de uma construção (tamanho, estilo, casa) → item { kind, W, D, extW, … }. */
 function makeItem(kind, o, R, k) {
@@ -146,7 +146,7 @@ function makeItem(kind, o, R, k) {
     if (h === 'small') { it.floors = 1; it.w = R.pick([7.5, 7.5, 9, 9]); it.d = R.pick([6, 7.5, 7.5]); }
     else if (h === 'large') { it.floors = medieval ? R.int(1, 2) : 2; it.w = R.pick([10.5, 12]); it.d = R.pick([9, 10.5]); }
     else if (h === 'mansion') { it.floors = medieval ? 2 : R.int(2, 3); it.w = R.pick([15, 16.5, 18]); it.d = R.pick([12, 13.5]); }
-    else { it.floors = o.theme || o.horror ? 6 : apartmentFloors(it.seed); it.w = 12; it.d = 10.5; } // V8 (U-A): 2–12 andares na cidade moderna (RNG próprio: não mexe no sorteio da cidade)
+    else { it.floors = o.floorBag ? apartmentFloors(it.seed, o.floorBag) : o.theme || o.horror ? 6 : apartmentFloors(it.seed); it.w = 12; it.d = 10.5; } // V8 (U-A): 2–12 andares na cidade moderna (RNG próprio: não mexe no sorteio da cidade)
     [it.W, it.D] = houseDims(it.w, it.d, it.floors);
     it.yard = h === 'apartment' ? 2 : h === 'mansion' ? 6 : 3;
   }
@@ -1047,7 +1047,7 @@ function haunt(ents, built, o, R) {
   const fate = new Map();
   for (const b of R.shuffle(built.map(x => x.res.groupId))) fate.set(b, R.chance(0.35) ? 'ruin' : R.chance(0.55) ? 'abandoned' : 'dark');
   const pick = f => rooms.filter(r => fate.get(r.groupId) === f && r.L === 0);
-  applyDecor(ents, decorate(ents, pick('ruin'), { dirt: true, destruction: true, blood: true, monsters: true, monsterChance: 0.2, darker: true, intensity: 0.55, seed: `${o.seed}-terror` }));
+  applyDecor(ents, decorate(ents, pick('ruin'), { dirt: true, destruction: true, blood: !o.pripyat, monsters: true, monsterChance: 0.2, darker: true, intensity: 0.55, seed: `${o.seed}-terror` }));
   applyDecor(ents, decorate(ents, pick('abandoned'), { dirt: false, destruction: true, blood: false, monsters: false, darker: true, intensity: 0.3, seed: `${o.seed}-ruina` }));
   applyDecor(ents, decorate(ents, rooms.filter(r => fate.get(r.groupId) === 'dark' || r.L > 0), { darker: true, intensity: 0.7, seed: `${o.seed}-escuro` }));
   // NPCs comuns somem dos estabelecimentos abandonados; quem fica é estranho
@@ -1484,6 +1484,6 @@ registerMapType(VILLAGE_DEF, genVillageV5);
 registerMapType({ id: 'horror-village', label: 'Vila assombrada', icon: '🏚️', desc: 'Vila inteira de terror: cemitério, igreja abandonada, catacumbas (masmorra), círculo ritual, árvore dos enforcados, vala comum e casas destruídas com sangue', cat: 'terror', layouts: VILLAGE_LAYOUTS, counts: VILLAGE_COUNTS }, (o, R) => genVillageV5({ ...o, horror: true }, R));
 registerMapType({ id: 'horror-city', label: 'Cidade fantasma', icon: '🌆', desc: 'Cidade moderna abandonada: ruas com carros largados, prédios destruídos, hospital e igreja macabros, cemitério e túneis (masmorra) — com névoa e luzes falhando', cat: 'terror', layouts: CITY_LAYOUTS, counts: CITY_COUNTS }, (o, R) => genCityV5({ ...o, horror: true, powerOff: o.powerOff ?? false }, R));
 
-export { genCityV5, genVillageV5 };
+export { genCityV5, genVillageV5, LIB as cityLib }; // V8 (H2): LIB para o gancho de terror da vila assombrada nova
 // V5 (pacote X, pedido 7): peças reaproveitadas pelo gerador a partir do desenho do mestre (build/fromDrawing.js)
 export { makeItem, buildItem, populate, Folk, buildPark, cemetery, catacombs, macabre, villageYard, storefront, haunt, lake, tree as cityTree, item as cityItem, floor as cityFloor, light as cityLight, fenceLine, stallGoods, KIDS };

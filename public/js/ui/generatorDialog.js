@@ -16,6 +16,7 @@ import '../build/themes.js'; // registra Japão feudal, Tóquio e cyberpunk
 import '../build/themeCity.js'; // V6 (25): Tóquio, cyberpunk e Japão feudal no padrão das cidades/vilas (por cima dos de themes.js)
 import '../build/themeWar.js'; // V7 (45): campo de guerra futurista genérico (tipo de mapa "Campo de guerra")
 import '../build/warMaps.js'; // V8 W2 (H): variantes de guerra (cidade em ruínas, planeta industrial, deserto com fortaleza)
+import '../build/warFortress.js'; // V8 W (8.1): mundo-fortaleza gótico em guerra (tipo de mapa "Mundo-fortaleza gótico")
 import '../build/assetsAsia.js';
 import '../build/assetsCyber.js';
 import '../build/cyberBlockAssets.js'; // V7 (U, 1-2): contêiner, horta, caixa d'água, chaminé, casa empilhada, telhados
@@ -262,7 +263,7 @@ export function install(app) {
   const S = {
     type: 'dungeon', cat: 'mapa', style: 'modern', culture: '', shopKind: '', layout: '', size: 'medium', theme: {}, seed: randSeed(), building: 'house', furnish: true, lights: true, traps: true, sky: true, dest: 'new', water: 'none',
     towerShape: 'round', towerRoof: false, // V8 (D2): forma da torre (redonda/quadrada) e telhado cônico
-    moat: 'off', cave: true, // V8-Y (2): fosso com água, Desligado por padrão ('auto' = só cidade grande em qualidade alta); caverna (cidade medieval)
+    moat: 'off', cave: true, medPreset: 'day', // V8 (D3b): medPreset = Dia (Golden Hour) / Noite da cidade medieval; V8-Y (2): fosso com água, Desligado por padrão ('auto' = só cidade grande em qualidade alta); caverna (cidade medieval)
     decor: { dirt: true, destruction: true, blood: true, monsters: true, darker: true, intensity: 0.7 }, lastDecor: [],
     img: { file: null, an: null, ppm: 20, ppmAuto: true, threshold: 0, doors: true, colors: true, furnish: true, asFloor: false, style: 'modern', dest: 'new', res: null, mode: 'auto', outside: 'auto', asFloorSet: false, furnishSet: false },
     house: { style: 'medieval', material: 'wood', width: 9, depth: 7.5, floors: 1, roof: 'gable', rotation: 0, seed: randSeed(), furnish: true, interiorWalls: true },
@@ -288,7 +289,7 @@ export function install(app) {
     if (S.type === 'medieval-city') {
       // V8-Y (2): 'auto' liga o fosso só em cidade grande e com qualidade alta/ultra (o custo do fosso pesa em qualidade média)
       const hiQ = ['alta', 'ultra'].includes(app.engine?.settings?.preset);
-      o.moat = S.moat === 'auto' && !hiQ ? 'off' : S.moat; o.cave = S.cave;
+      o.moat = S.moat === 'auto' && !hiQ ? 'off' : S.moat; o.cave = S.cave; o.preset = S.medPreset;
     }
     const th = THEMES[S.type];
     if (th) {
@@ -439,8 +440,10 @@ export function install(app) {
           if (tNew && app.terrain?.mergeGenerated) { status.textContent = 'Ampliando o terreno…'; await app.terrain.mergeGenerated(tNew).catch(err => console.warn('[gerador] terreno', err)); }
         }
         // V8 (D3a): chaves especiais de um mapa anterior (vila: sol 3200 K, céu, grade invisível) não vazam para o mapa novo
-        const env = res.scene?.environment || {}, reset = { 'grid.baseOpacity': res.scene?.grid?.baseOpacity ?? null };
-        for (const k of ['sunKelvin', 'sunElevationMax', 'skyColor']) reset[`environment.${k}`] = env[k] ?? null;
+        // (só limpa o que a cena atual tem e o mapa novo não define; null = sem valor nos leitores do motor)
+        const env = res.scene?.environment || {}, curEnv = st.scene?.environment || {}, reset = {};
+        if (st.scene?.grid?.baseOpacity != null || res.scene?.grid?.baseOpacity != null) reset['grid.baseOpacity'] = res.scene?.grid?.baseOpacity ?? null;
+        for (const k of ['sunKelvin', 'sunElevationMax', 'skyColor', 'bloomStrength', 'bloomThreshold', 'moonIntensity']) if (curEnv[k] != null || env[k] != null) reset[`environment.${k}`] = env[k] ?? null;
         if (S.sky) await st.updateScene(sceneId, { ...reset, ...flattenScene(res.scene) });
       }
       // V6 (26): NPCs easter egg (raros, 1 de cada por mapa) — ponto central: npc/easterEggs.js
@@ -703,7 +706,7 @@ export function install(app) {
         const meta = MAP_TYPES.find(t => t.id === S.type) || {};
         if (th) themeRow.append(h('span', th.label), selectEl(th.options, S.theme[S.type] ?? th.options[0][0], v => { S.theme[S.type] = v; refreshMap(); }));
         // V7-Y (2, 3): fosso com água em volta da muralha (cidades médias e grandes) e entrada de caverna no morro
-        if (S.type === 'medieval-city') themeRow.append(h('span', 'Fosso'), selectEl([['off', 'Desligado (padrão)'], ['auto', 'Automático (cidade grande, qualidade alta)'], ['on', 'Ligado']], S.moat, v => { S.moat = v; refreshMap(); }), check('Caverna ligada (ATP)', S.cave, v => { S.cave = v; refreshMap(); }));
+        if (S.type === 'medieval-city') themeRow.append(h('span', 'Fosso'), selectEl([['off', 'Desligado (padrão)'], ['auto', 'Automático (cidade grande, qualidade alta)'], ['on', 'Ligado']], S.moat, v => { S.moat = v; refreshMap(); }), check('Caverna ligada (ATP)', S.cave, v => { S.cave = v; refreshMap(); }), h('span', 'Luz'), selectEl([['day', 'Dia (fim de tarde dourado)'], ['night', 'Noite']], S.medPreset, v => { S.medPreset = v; refreshMap(); }));
         if (meta.styles) themeRow.append(h('span', 'Época'), selectEl(meta.styles, S.style, v => { S.style = v; refreshMap(); }));
         if (meta.culture) themeRow.append(h('span', 'Cozinha'), selectEl([['', 'Aleatória'], ...CULTURES.map(c => [c.id, c.label])], S.culture, v => { S.culture = v; refreshMap(); }));
         if (meta.shop) themeRow.append(h('span', 'Loja'), selectEl(SHOP_KINDS, S.shopKind, v => { S.shopKind = v; refreshMap(); }));

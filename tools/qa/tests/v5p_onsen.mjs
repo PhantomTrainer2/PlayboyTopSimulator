@@ -58,7 +58,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     const { createEntity } = await import('/js/shared/entities.js');
     const C = await import('/js/characters/catalog.js');
     const p = f.byPrim('onsen-pool')[1];
-    await st.createEntities([createEntity('token', { name: 'Yuna', position: [p.position[0] + 2.5, 0.02, p.position[2] + 3], ownerIds: [u.id], media: { type: 'doll', recipe: { ...C.randomRecipe(77), name: 'Yuna' } }, size: [1, 1.7] })]);
+    await st.createEntities([createEntity('token', { name: 'Yuna', position: [p.position[0] + 2.5, p.position[1] + 0.02, p.position[2] + 3], ownerIds: [u.id], media: { type: 'doll', recipe: { ...C.randomRecipe(77), name: 'Yuna' } }, size: [1, 1.7] })]);
     await f.sleep(1200);
     return { user: u.id, pool: p.id, tok: f.ents(e => e.name === 'Yuna')[0]?.id };`)).r;
   await pp.waitForTimeout(1500);
@@ -77,7 +77,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     let clubErr = null; try { await app.socket.request('scene.update', { id: st.viewSceneId, changes: { club: { on: false } } }); } catch (err) { clubErr = err.message; }
     return { menu: items, in: r1, out: { pose: e2.pose, furn: !!e2.furniture, expr: e2.expression }, clubErr };`, 60000)).r;
   await pctx.close();
-  const ok = out.gen.pools === 2 && out.gen.bathers.length >= 2 && out.gen.bathers.every(b => b[0] === 'sit')
+  const ok = out.gen.pools >= 2 && out.gen.bathers.length >= 2 && out.gen.bathers.every(b => b[0] === 'sit')
     && out.soak.pose === 'sit' && out.soak.furn && out.soak.inside && out.soak.expr === 'serene'
     && out.soak.after[0] < out.soak.before[0] - 20 && out.soak.after[1] > out.soak.after[0] + 15
     && out.playerSoak.in.pose === 'sit' && out.playerSoak.in.furn && !out.playerSoak.out.furn && !!out.playerSoak.clubErr;

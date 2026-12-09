@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { registerPrimitive, getPrimitive } from '../engine/primitives.js';
 import { PI, geo, mat, glow, M, grp, ctex, rng, cyl, finishStatic } from './kit3d.js';
 import './themeFootprints.js';
+import { registerFootprints } from '../engine/generators.js'; // V8 (J-C): pegada da megaestrutura
 
 const NEON = ['#ff2fb0', '#00e5ff', '#b6ff00', '#ffd23f', '#9b5cff', '#ff4d4d', '#2bffb8'];
 const NEON_HI = ['#ff2fb0', '#00e5ff', '#ff7a1a', '#b6ff00', '#9b5cff', '#ffd23f'];
@@ -46,9 +47,11 @@ function ledSlot(c, x0, color) {
 // vê de dia) e emissivo (preto, só com os vidros acesos, letreiros e LED). O brilho vem de UM emissiveIntensity compartilhado que o
 // relógio do dia atualiza (sem recompilar shader). 'hi' = ~12% dos vidros em brilho cheio; o resto fica a ~1/3: de dia (intensidade
 // baixa) só os 'hi' aparecem, à noite todos acendem em tons quentes/frios variados e alguns neon.
-const WARM = ['#ffcf8a', '#ffb96b', '#ffe2b0', '#ffd39c', '#ffc27a'];
-const COOL = ['#bfe6ff', '#9fd0ff', '#d4f0ff', '#a8f0e6', '#c9d8ff'];
-const ACC = ['#ff2fb0', '#00e5ff', '#b6ff00', '#9b5cff', '#ff7a1a', '#ff4d4d'];
+// V8 (J-C, A5): ~30% das janelas acesas (branco frio e âmbar; só de vez em quando ciano/magenta) e ~70% de vidro escuro refletivo.
+// Antes: 56% acesas com acentos lima/laranja/vermelho (confete) e 12% em brilho cheio (virava mancha branca no bloom).
+const WARM = ['#ffc27a', '#ffb455', '#ffcf8a', '#ffa94a', '#ffd39c'];
+const COOL = ['#e8f2ff', '#d4e6f7', '#f2f7ff', '#cfe0f0', '#dcecff'];
+const ACC = ['#00e5ff', '#ff2fb0'];
 let PLAN = null;
 /** Plano das 256 células de janela (idêntico nas duas texturas e para os moradores 3D): { t:'lit'|'dim'|'off'|'dark', col, b, fig }. */
 function plan() {
@@ -59,16 +62,16 @@ function plan() {
     const idx = j * N + i;
     if (i === N - 1 && j === N - 1) { PLAN[idx] = { t: 'dark' }; continue; }
     const roll = r();
-    if (roll < 0.56) {
-      const k = r(), pool = k < 0.44 ? WARM : k < 0.78 ? COOL : ACC;
-      const cell = { t: 'lit', col: pool[Math.floor(r() * pool.length)], b: r() < 0.12 ? 1 : 0.3 + r() * 0.2, fig: null };
+    if (roll < 0.30) {
+      const k = r(), pool = k < 0.5 ? COOL : k < 0.93 ? WARM : ACC;
+      const cell = { t: 'lit', col: pool[Math.floor(r() * pool.length)], b: r() < 0.1 ? 0.7 : 0.28 + r() * 0.2, fig: null };
       if (rf() < 0.2) { // W2-B: 1 ou 2 moradores pintados (silhueta, às vezes com implante de LED)
         const n = rf() < 0.35 ? 2 : 1, items = [];
         for (let q = 0; q < n; q++) items.push({ fx: n === 1 ? 0.5 + (rf() - 0.5) * 0.25 : (q ? 0.7 : 0.3), s: 0.85 + rf() * 0.25, imp: rf() < 0.5 ? { col: rf() < 0.5 ? '#00e5ff' : '#ff2fb0', side: rf() < 0.5 ? -1 : 1 } : null });
         cell.fig = items;
       }
       PLAN[idx] = cell;
-    } else PLAN[idx] = { t: roll < 0.66 ? 'dim' : 'off' };
+    } else PLAN[idx] = { t: roll < 0.36 ? 'dim' : 'off' };
   }
   return PLAN;
 }
@@ -103,7 +106,7 @@ function drawCell(c, emi, x0, y0, cw, chh, cell) {
 
 /** Atlas da pele: janelas (16×16 células, a última escura), letreiros (6) e painéis de LED (2). emi=false: albedo; true: emissivo. */
 function atlas(emi = false) {
-  return ctex('cybertower-atlas-w4-' + (emi ? 'emi' : 'alb'), AW, AH, (c) => {
+  return ctex('cybertower-atlas-jc-' + (emi ? 'emi' : 'alb'), AW, AH, (c) => {
     c.fillStyle = emi ? '#000000' : '#05060a'; c.fillRect(0, 0, AW, AH);
     const N = 16, cw = WIN_PX / N, chh = AH / N, P = plan();
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) drawCell(c, emi, i * cw, j * chh, cw, chh, P[j * N + i]);
@@ -142,7 +145,10 @@ const facadeMat = () => {
     return m;
   });
 };
-const fireMat = () => glow('#ff7a1a', 2.2, '#140800');
+const fireMat = () => glow('#ff7a1a', 5, '#140800');
+// V8 (J-C, A5): o bloom do cyberpunk agora tem limiar alto (2,0): o neon precisa passar dele. Multiplicador por cor = luminância alvo ~2,6 (limitado a 2..9).
+const _lin = c => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+export const neonK = (hex, target = 2.6, lo = 2, hi = 9) => { const n = parseInt(String(hex).slice(1, 7), 16) || 0, lum = 0.2126 * _lin((n >> 16 & 255) / 255) + 0.7152 * _lin((n >> 8 & 255) / 255) + 0.0722 * _lin((n & 255) / 255); return Math.min(hi, Math.max(lo, +(target / Math.max(lum, 0.02)).toFixed(1))); };
 
 /** Geometria com todas as UVs na célula escura (aço, fuligem): usa o material da pele sem brilho. */
 function dark(key, make) {
@@ -241,7 +247,7 @@ export function skinLayout(pw, ph) {
   return { w, floorH: sh / L.nr, nc: L.nc, nr: L.nr, cells, rects };
 }
 
-function neonGlowMat(color) { return glow(color, 1.6, '#050505'); }
+function neonGlowMat(color) { return glow(color, neonK(color), '#050505'); }
 function neonEdges(g, x0, z0, w, d, h, color) {
   const m = neonGlowMat(color);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(g, geo('ctow-nb|' + h.toFixed(1), () => new THREE.BoxGeometry(0.14, h, 0.14)), m, x0 + sx * (w / 2), h / 2, z0 + sz * (d / 2));
@@ -297,12 +303,12 @@ registerPrimitive('cyber-tower', {
     // topo: helipad com anel de neon, ou antenas e farol
     if (p.pad && sil !== 'spire') {
       M(g, dcyl(Math.min(w, d) * 0.28, Math.min(w, d) * 0.28, 0.12, 20), facadeMat(), 0, top + 0.1, 0);
-      M(g, cyl(Math.min(w, d) * 0.3, Math.min(w, d) * 0.3, 0.05, 20, true), glow('#ffd23f', 2.5, '#111'), 0, top + 0.18, 0);
+      M(g, cyl(Math.min(w, d) * 0.3, Math.min(w, d) * 0.3, 0.05, 20, true), glow('#ffd23f', neonK('#ffd23f'), '#111'), 0, top + 0.18, 0);
     } else {
       const ax = w * 0.15;
       M(g, dcyl(0.1, 0.16, 8, 6), facadeMat(), ax, top + 4, 0);
       M(g, dbox(0.06, 0.06, 2.4), facadeMat(), ax, top + 8, 0);
-      M(g, cyl(0.28, 0.28, 0.4, 8), glow('#ff2030', 4, '#200000'), ax, top + 8.3, 0); // farol vermelho (aviação)
+      M(g, cyl(0.28, 0.28, 0.4, 8), glow('#ff2030', 9, '#200000'), ax, top + 8.3, 0); // farol vermelho (aviação)
     }
     // AC no alto
     M(g, dbox(w * 0.3, 1.6, 1.4), facadeMat(), -w * 0.2, top + 0.8, d * 0.3);
@@ -365,7 +371,8 @@ registerPrimitive('cyber-facade', {
     }
     // brilho de cor no chão, em frente (sobre a calçada: topo em 0.06; fica acima dela)
     const r = Math.min(6, Math.max(2, +p.glow || 4));
-    M(g, geo('cglowg|' + r.toFixed(1), () => new THREE.PlaneGeometry(r * 2, r * 2)), groundGlowMat(neon), 0, Math.max(0.02, 0.09 - base), 2.4, -PI / 2, 0, 0);
+    // V8 (J-C, A5): a poça de luz é esticada para a rua (faixa comprida, como o reflexo do neon no asfalto molhado); antes um círculo
+    M(g, geo('cglows|' + r.toFixed(1), () => new THREE.PlaneGeometry(r * 1.5, r * 3.6)), groundGlowMat(neon), 0, Math.max(0.02, 0.09 - base), 2.4 + r * 0.55, -PI / 2, 0, 0);
     return { object: finishStatic(g) };
   },
 });
@@ -373,3 +380,82 @@ registerPrimitive('cyber-facade', {
 // W4: os geradores (city.js item(), Builder.item) criam as entidades como 'pack:<id>'; sem estes nomes a view não achava
 // a primitiva e desenhava só uma caixinha: os arranha-céus e as fachadas cyberpunk nunca apareciam no mapa.
 for (const id of ['cyber-tower', 'cyber-facade']) { const d = getPrimitive(id); if (d) registerPrimitive('pack:' + id, { ...d, hidden: true }); }
+
+// ------------------------------------------------------------------ V8 (J-C, A5): megaestrutura brutalista
+// Favela vertical embaixo (núcleo de concreto escuro, lajes a cada 6 m e barracos de cores diferentes pendurados nas bordas, com
+// telhas de zinco, dutos e barras de neon) e, em cima de um deque de transferência largo, uma torre corporativa de vidro escuro
+// (a mesma pele de janelas: ~30% acesas) com torre satélite e passarela entre as duas, antena e farol. Poucos desenhos: tudo
+// funde por material (núcleo/lajes/dutos no material escuro; um material por cor de barraco; a torre e as luzes).
+const FAV_TINT = ['#7a5a3a', '#5f6b3a', '#6a5a6a', '#8a6e4a', '#4f6a72'];
+function neonEdgesAt(g, x0, z0, w, d, y0, y1, color) {
+  const m = neonGlowMat(color), h = y1 - y0;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(g, geo('ctow-nb|' + h.toFixed(1), () => new THREE.BoxGeometry(0.14, h, 0.14)), m, x0 + sx * (w / 2), y0 + h / 2, z0 + sz * (d / 2));
+  for (const sz of [-1, 1]) M(g, geo(`ctow-nrx|${w.toFixed(1)}`, () => new THREE.BoxGeometry(w + 0.3, 0.22, 0.22)), m, x0, y1, z0 + sz * (d / 2));
+  for (const sx of [-1, 1]) M(g, geo(`ctow-nrz|${d.toFixed(1)}`, () => new THREE.BoxGeometry(0.22, 0.22, d + 0.3)), m, x0 + sx * (w / 2), y1, z0);
+}
+function volumeAt(g, x, y0, z, w, d, h, neon) {
+  M(g, facadeGeo(w, h, d), facadeMat(), x, y0, z);
+  neonEdgesAt(g, x, z, w, d, y0, y0 + h, neon);
+  if (w >= 8 && h >= 20) {
+    const key = Math.round(w * 7 + d * 3 + h);
+    let sh = Math.min(14, h * 0.2), sw = Math.min(2.8, w * 0.2);
+    sh = Math.min(sh, sw * 7); sw = sh / 7;
+    M(g, slotGeo(key % SIGN_SLOTS, sw, sh), facadeMat(), x + w * 0.2, y0 + h * 0.6, z + d / 2 + 0.12);
+  }
+}
+function buildMega(p) {
+  const g = grp();
+  const w = Math.min(30, Math.max(12, +p.w || 18)), d = Math.min(30, Math.max(12, +p.d || 18)), h = Math.min(160, Math.max(40, +p.h || 80));
+  const r = rng(Math.round(+p.seed || (w * 13 + d * 7 + h))), neon = p.neon || NEON[1];
+  TOWER_WALL = p.wall || null;
+  const T = Math.max(3, Math.round(h * 0.4 / 6)), H1 = T * 6;                // andares de 6 m na favela
+  // núcleo escuro, lajes e pilares nos cantos (concreto bruto)
+  M(g, dbox(w * 0.74, H1, d * 0.74), facadeMat(), 0, H1 / 2, 0);
+  for (let t = 0; t <= T; t++) M(g, dbox(w * 0.97, 0.7, d * 0.97), facadeMat(), 0, t * 6 + 0.35, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) M(g, dbox(2.4, H1, 2.4), facadeMat(), sx * (w / 2 - 1.3), H1 / 2, sz * (d / 2 - 1.3));
+  // barracos nas quatro faces de cada andar (cantilever até 1,2 m para fora; um material por cor)
+  for (let t = 0; t < T; t++) for (let side = 0; side < 4; side++) {
+    const alongX = side < 2, sgn = side % 2 ? 1 : -1, span = alongX ? w : d, face = (alongX ? d : w) / 2;
+    let u = -span / 2 + 1.6;
+    while (u < span / 2 - 3.5) {
+      const sw = 3 + r() * 3.4, sd = 3 + r() * 1.8, sh = r() < 0.35 ? 5.6 : 2.9, tint = FAV_TINT[Math.floor(r() * FAV_TINT.length)], out = r() * 1.2;
+      if (r() < 0.78) {
+        const c = u + sw / 2, cx = alongX ? c : sgn * (face - sd / 2 + out), cz = alongX ? sgn * (face - sd / 2 + out) : c;
+        TOWER_WALL = tint;
+        M(g, facadeGeo(alongX ? sw : sd, sh, alongX ? sd : sw), facadeMat(), cx, t * 6 + 0.7, cz);
+        TOWER_WALL = p.wall || null;
+        M(g, dbox((alongX ? sw : sd) + 0.35, 0.14, (alongX ? sd : sw) + 0.35), facadeMat(), cx, t * 6 + 0.7 + sh + 0.07, cz); // telha de zinco
+        if (r() < 0.22) M(g, geo('ctow-nbar|' + sh.toFixed(1), () => new THREE.BoxGeometry(0.12, sh * 0.8, 0.12)), neonGlowMat(NEON[Math.floor(r() * NEON.length)]), cx + (alongX ? sw / 2 : sgn * (sd / 2 + out * 0.1 + 0.05)), t * 6 + 0.7 + sh * 0.5, cz + (alongX ? sgn * (sd / 2 + 0.05) : sw / 2));
+      }
+      u += sw + 0.3 + r() * 1.4;
+    }
+  }
+  // dutos horizontais enrolados nas faces (cilindros deitados no material escuro)
+  for (let k = 0; k < 3; k++) {
+    const y = 6 * (1 + Math.floor(r() * Math.max(1, T - 1))) + 5.8, sgn = k % 2 ? 1 : -1;
+    M(g, dcyl(0.35, 0.35, w * 0.9, 8), facadeMat(), 0, y, sgn * (d / 2 + 0.2), 0, 0, PI / 2);
+  }
+  // deque de transferência (concreto) e torre corporativa por cima, com torre satélite e passarela
+  const yD = H1, h2 = h - H1 - 2.4, y2 = yD + 2.4;
+  M(g, dbox(w * 1.06, 2.4, d * 1.06), facadeMat(), 0, yD + 1.2, 0);
+  const tx = -w * 0.17, tw = w * 0.5, td = d * 0.72;
+  volumeAt(g, tx, y2, 0, tw, td, h2 * 0.78, neon);
+  volumeAt(g, tx, y2 + h2 * 0.78, 0, tw * 0.62, td * 0.62, h2 * 0.22, neon);
+  const sx = w * 0.33, sw2 = w * 0.26, sh2 = h2 * 0.58;
+  volumeAt(g, sx, y2, -d * 0.08, sw2, d * 0.4, sh2, NEON[(NEON.indexOf(neon) + 3) % NEON.length]);
+  M(g, dbox(sx - sw2 / 2 - (tx + tw / 2) + 0.6, 2.6, 3.2), facadeMat(), (sx - sw2 / 2 + tx + tw / 2) / 2, y2 + sh2 * 0.62, -d * 0.04); // passarela entre as torres
+  M(g, dbox(sx - sw2 / 2 - (tx + tw / 2) + 0.6, 0.14, 3.4), neonGlowMat(neon), (sx - sw2 / 2 + tx + tw / 2) / 2, y2 + sh2 * 0.62 + 1.38, -d * 0.04);
+  // antena com farol de aviação no topo da torre principal e heliponto no satélite
+  const top = y2 + h2;
+  M(g, dcyl(0.1, 0.16, 9, 6), facadeMat(), tx, top + 4.5, 0);
+  M(g, cyl(0.28, 0.28, 0.4, 8), glow('#ff2030', 9, '#200000'), tx, top + 9.2, 0);
+  M(g, dcyl(sw2 * 0.34, sw2 * 0.34, 0.12, 16), facadeMat(), sx, y2 + sh2 + 0.1, -d * 0.08);
+  M(g, cyl(sw2 * 0.37, sw2 * 0.37, 0.05, 16, true), glow('#ffd23f', neonK('#ffd23f'), '#111'), sx, y2 + sh2 + 0.18, -d * 0.08);
+  TOWER_WALL = null;
+  return { object: finishStatic(g) };
+}
+registerFootprints({ 'cy-mega': [20, 20, 1, 'Megaestrutura brutalista', 'box'] });
+const MEGA_DEF = { label: 'Megaestrutura brutalista (favela + torre)', category: 'Cyberpunk', icon: '🏗️', collider: 'box', defaults: { w: 18, d: 18, h: 80, neon: '#00e5ff', seed: 1 }, build: buildMega };
+registerPrimitive('cy-mega', MEGA_DEF);
+registerPrimitive('pack:cy-mega', { ...MEGA_DEF, hidden: true });
+export { buildMega };

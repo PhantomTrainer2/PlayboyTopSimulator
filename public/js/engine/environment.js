@@ -109,7 +109,7 @@ export class Environment {
   /** Direção do sol para a hora (0..24). V8 (S): elevação máxima padrão 45° (environment.sunElevationMax; luz oblíqua ao meio-dia). */
   _sunDir(hour) {
     const t = ((hour - 6) / 12) * Math.PI; // 6h nasce, 18h se põe
-    const maxDeg = Number(this.settings?.sunElevationMax);
+    const maxDeg = this.settings?.sunElevationMax == null ? NaN : Number(this.settings.sunElevationMax); // null = sem valor (reset do gerador)
     const elev = Math.sin(t) * THREE.MathUtils.degToRad(Number.isFinite(maxDeg) ? clamp(maxDeg, 15, 85) : 45);
     const az = THREE.MathUtils.degToRad(-60) + ((hour - 6) / 12) * Math.PI;
     return new THREE.Vector3(Math.cos(elev) * Math.cos(az), Math.sin(elev), Math.cos(elev) * Math.sin(az));
@@ -284,9 +284,21 @@ export class Environment {
     const bp = this.engine.postfx?.bloomPass;
     // (o UnrealBloomPass não tem userData: guarda o limiar padrão aqui; antes isto dava erro a cada quadro e cortava a névoa e o reflexo do céu)
     if (bp) {
-      const bt = Number(env.bloomThreshold);
+      const bt = env.bloomThreshold == null ? NaN : Number(env.bloomThreshold); // null = sem valor (reset do gerador)
       // sem valor na cena: o limiar é o do ⚙️ Ajustes → Gráficos (o mesmo que renderer.js aplica)
       bp.threshold = Number.isFinite(bt) ? bt : (this.engine.settings?.bloomThreshold ?? bp.threshold);
+      // V8 (J-C, A5): força do bloom por cena (cyberpunk: prédios deixam de virar mancha branca). Mesma conta do postfx.applyGrade
+      // (força dos Ajustes × bloom do filtro de cor × toon), com a força da cena no lugar da dos Ajustes. Sem a chave, só
+      // restaura o padrão se esta cena (ou a anterior) tinha mudado a força; nada é gravado quando não há valor de cena.
+      const bs = env.bloomStrength == null ? NaN : Number(env.bloomStrength), px = this.engine.postfx, rg = px?._resolved;
+      if (Number.isFinite(bs) && bs >= 0) {
+        const k = (rg?.bloom ?? 1) * (rg?.toon > 0 ? 1.35 : 1), v = bs * k;
+        if (Math.abs(bp.strength - v) > 1e-4) bp.strength = v;
+        this._bloomStrOver = true;
+      } else if (this._bloomStrOver) {
+        this._bloomStrOver = false;
+        bp.strength = (this.engine.settings?.bloomStrength ?? 0.35) * (rg?.bloom ?? 1) * (rg?.toon > 0 ? 1.35 : 1);
+      }
     }
     const u = this.engine.postfx?.atmosphere?.uniforms;
     if (!u) return;

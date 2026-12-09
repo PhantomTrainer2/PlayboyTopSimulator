@@ -348,7 +348,8 @@ export function horrorAfter(ctx, where = 'city') {
   });
   stat.people = { acts: hp.acts, corpses: hp.corpses, grim: hp.grim };
   // ---------------- cenas em loop (item 20), monstros (item 3), corpos e enforcados
-  const nScenes = [2, 4, 6][si] ?? 4, nMon = [2, 3, 5][si] ?? 3, nHang = [2, 4, 6][si] ?? 4, nBeds = [2, 4, 6][si] ?? 4;
+  const PRIP = !!ctx.o?.pripyat; // V8 (H2): Pripyat = parada no tempo, sem cenas de crime, corpos nem enforcados (só os monstros)
+  const nScenes = PRIP ? 0 : [2, 4, 6][si] ?? 4, nMon = [2, 3, 5][si] ?? 3, nHang = PRIP ? 0 : [2, 4, 6][si] ?? 4, nBeds = PRIP ? 0 : [2, 4, 6][si] ?? 4;
   const add = list => { for (const e of list) ents.push(e); return list; };
   const spots = [];
   // cômodos grandes das ruínas e dos lugares macabros

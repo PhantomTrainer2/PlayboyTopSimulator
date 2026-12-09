@@ -103,9 +103,9 @@ def('city-talus', {
 // ======================== BARBACÃ
 def('city-barbican', {
   label: 'Barbacã', category: 'Cidade medieval', icon: '🏰', collider: 'none', surface: 'stone',
-  defaults: { w: 15, d: 5.2, gate: 4.6, h: 9, color: '#7a1420' },
+  defaults: { w: 27, d: 5.2, gate: 4.6, h: 9, color: '#7a1420' },
   build: p => {
-    const W = +p.w || 15, D = +p.d || 5.2, GW = +p.gate || 4.6, H = +p.h || 9, flag = hex(p.color) || '#7a1420', T = 1.6;
+    const W = +p.w || 27, D = +p.d || 5.2, GW = +p.gate || 4.6, H = +p.h || 9, flag = hex(p.color) || '#7a1420', T = 1.6;
     const g = grp();
     SM(g, `cbarb:${W}:${D}:${GW}:${H}`, (add, k) => {
       // muros laterais e frente com vão central (a frente fica em +Z: lado de fora)
@@ -137,7 +137,7 @@ def('city-barbican', {
     return g;
   },
   segments(e, root) { // muros laterais, frente com o vão do portal livre e as duas torrinhas redondas (aproximadas por quadrados)
-    const W = +e.params?.w || 15, D = +e.params?.d || 5.2, GW = +e.params?.gate || 4.6, H = +e.params?.h || 9, T = 1.6, fw = (W - GW) / 2, out = [];
+    const W = +e.params?.w || 27, D = +e.params?.d || 5.2, GW = +e.params?.gate || 4.6, H = +e.params?.h || 9, T = 1.6, fw = (W - GW) / 2, out = [];
     for (const s of [-1, 1]) {
       out.push(...localRect(e, root, s * (W / 2 - T / 2), D / 2, T / 2, D / 2, H, 0));
       out.push(...localRect(e, root, s * (GW / 2 + fw / 2), D - T / 2, fw / 2, T / 2, H, 0));
@@ -145,7 +145,7 @@ def('city-barbican', {
     }
     return out;
   },
-}, [15.6, 5.8, 0, 'Barbacã', 'none']);
+}, [27.6, 5.8, 0, 'Barbacã', 'none']);
 
 // ======================== PLACA DE ORIENTAÇÃO
 const SIGN_SETS = [['Castelo', 'Catedral', 'Praça'], ['Porto', 'Mercado', 'Ponte'], ['Cidadela', 'Muralha', 'Taverna'], ['Cais', 'Armazéns', 'Ferraria'], ['Sé', 'Hospital', 'Biblioteca']];

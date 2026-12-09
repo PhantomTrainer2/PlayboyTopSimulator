@@ -19,6 +19,8 @@ const PI = Math.PI;
 const DAUB = ['#d9c7a0', '#cdb48a', '#e2d5b8', '#c9a77c', '#d6bf94'];
 const PLASTER = ['#e8dcc0', '#efe6d0', '#e0cfa8', '#ead9b8'];
 const STONEC = ['#cfc6b4', '#c4baa6', '#d6ccb8'];
+// V8 (H2): opção `decay` (vila assombrada) — madeira/reboco/pedra podres cinza-esverdeados (as peças decoradas viram pack:h3-rot, ver horrorProps3.js)
+const ROT_DAUB = ['#7d8374', '#6f766a', '#868b7a'], ROT_PLASTER = ['#8a9082', '#7a8174', '#939886'], ROT_STONE = ['#7a7f72', '#6c7167', '#848a7c'];
 export const TRADES = {
   baker: { label: 'Padaria', shop: 'market', role: 'baker', vendor: 'Padeiro', sign: 'baker' },
   tailor: { label: 'Alfaiataria', shop: 'clothes', role: 'tailor', vendor: 'Alfaiate', sign: 'tailor' },
@@ -44,6 +46,7 @@ function footprintOf(B, x0, z0, x1, z1, pad, top) {
  *   baseY, scale (índice 0..4 de HOUSE_SCALES; padrão 2 = 100%), mirror (bool), trade (B: chave de TRADES), furnish, lights, fire (lareira/forja acesa) }
  */
 export function buildVillageHouse(o = {}) {
+  const decay = !!o.decay;   // V8 (H2): apodrecida — cores cinza-esverdeadas, portas 'old' (olho mágico), janelas tapadas/quebradas, peças decoradas recoloridas
   const type = ['A', 'B', 'C'].includes(o.type) ? o.type : 'A';
   const si = Math.max(0, Math.min(4, o.scale ?? 2)), sc = HOUSE_SCALES[si], mir = !!o.mirror, mx = mir ? -1 : 1;
   const [w0, d0] = HOUSE_DIMS[type], w = Math.round(w0 * sc * 100) / 100, d = Math.round(d0 * sc * 100) / 100;
@@ -61,18 +64,21 @@ export function buildVillageHouse(o = {}) {
   let vendor = null, title = '', chimTop = null;
 
   const wall = (a, b, op) => B.wall(a, b, op);
+  const Rd = decay ? makeRng(`dk-${o.seed ?? 'casa'}`) : null;   // RNG próprio: nada muda nas casas sem `decay`
   const opening = (op, kind) => {
     const pose = openingPose(L, op, mir), h2 = op.wd / 2;
     const a = [pose.x - pose.tx * h2, pose.z - pose.tz * h2], b = [pose.x + pose.tx * h2, pose.z + pose.tz * h2];
-    if (kind === 'door') return B.door(a, b, op.o);
-    return B.window(a, b, op.o);
+    if (kind === 'door') return B.door(a, b, decay ? { ...op.o, doorType: 'old', color: '#4a4036' } : op.o);
+    const w = B.window(a, b, op.o);
+    if (decay && w) { const q = Rd.next(); if (q < 0.3) w.barricade = { front: { planks: 3, hp: 3 }, back: { planks: 0, hp: 0 } }; else if (q < 0.5) w.state = 'broken'; else if (q < 0.7) w.glassHp = 1; }
+    return w;
   };
   const floorProp = (name, x, y, z, ww, dd, mat, surf, lv = 0, th = 0.1) => B.prop('floor', x, y, z, 0, { name, collider: 'none', level: lv, surface: surf, params: { w: r3(ww), d: r3(dd), thickness: th, material: mat } });
   const item = (id, x, y, z, r, op = {}) => B.item(id, X(x), y, z, rot(r), op);
   const prop = (prim, x, y, z, r, op = {}) => B.prop(prim, X(x), y, z, rot(r), op);
 
   if (type === 'A') {
-    const T = L.thick, H = L.wallH, daub = DAUB[seedNum % DAUB.length];
+    const T = L.thick, H = L.wallH, daub = (decay ? ROT_DAUB : DAUB)[seedNum % (decay ? ROT_DAUB : DAUB).length];
     for (const [a, b, nm] of [[[-hw, hd], [hw, hd], 'frente'], [[-hw, -hd], [hw, -hd], 'fundos'], [[-hw, -hd], [-hw, hd], 'esquerda'], [[hw, -hd], [hw, hd], 'direita']]) wall(a, b, { name: `Parede ${nm} (taipa)`, height: H, thickness: T, material: 'plaster', color: daub });
     opening({ ...L.door, o: { name: 'Porta da casa', height: L.door.h, color: '#5e3c22' } }, 'door');
     for (const op of L.windows) opening({ ...op, o: { name: 'Janela', sill: op.sill, height: op.h, color: '#4a3a2a', level: 0 } }, 'win');
@@ -101,7 +107,7 @@ export function buildVillageHouse(o = {}) {
     rooms.push({ type: 'living', label: 'Casa', L: 0, x0: Math.min(-hw + 0.3, hw - 0.3), x1: hw - 0.3, z0: -hd + 0.3, z1: hd - 0.3 });
     title = 'Casa de camponês';
   } else if (type === 'B') {
-    const T = L.thick, upT = L.upT, jet = L.jet, plaster = PLASTER[seedNum % PLASTER.length], stoneC = STONEC[seedNum % STONEC.length];
+    const T = L.thick, upT = L.upT, jet = L.jet, plaster = (decay ? ROT_PLASTER : PLASTER)[seedNum % (decay ? ROT_PLASTER : PLASTER).length], stoneC = (decay ? ROT_STONE : STONEC)[seedNum % (decay ? ROT_STONE : STONEC).length];
     for (const [a, b, nm] of [[[-hw, hd], [hw, hd], 'frente'], [[-hw, -hd], [hw, -hd], 'fundos'], [[-hw, -hd], [-hw, hd], 'esquerda'], [[hw, -hd], [hw, hd], 'direita']]) wall(a, b, { name: `Parede ${nm} (pedra)`, height: L.wallH, thickness: T, material: 'stone', color: stoneC });
     const ox = hw + 0.075, zf = hd + jet;
     wall([-ox, zf], [ox, zf], { name: 'Andar de cima (frente, projetado)', bottom: FLOOR_Y, height: L.upH, thickness: upT, material: 'plaster', color: plaster, level: 1 });
@@ -155,7 +161,7 @@ export function buildVillageHouse(o = {}) {
     title = `${TR.label} (casa de artesão)`;
   } else {
     // C: ferreiro
-    const T = L.thick, por = L.porch, sc2 = STONEC[(seedNum + 1) % STONEC.length];
+    const T = L.thick, por = L.porch, sc2 = (decay ? ROT_STONE : STONEC)[(seedNum + 1) % (decay ? ROT_STONE : STONEC).length];
     for (const [a, b, nm] of [[[-hw, hd], [hw, hd], 'frente'], [[-hw, -hd], [hw, -hd], 'fundos'], [[-hw, -hd], [-hw, hd], 'esquerda'], [[hw, -hd], [hw, hd], 'direita']]) wall(a, b, { name: `Parede ${nm} (pedra)`, height: L.wallH, thickness: T, material: 'stone', color: sc2 });
     opening({ ...L.door, o: { name: 'Porta da oficina', height: L.door.h, doorType: 'double', color: '#4e331d' } }, 'door');
     for (const op of L.windows) opening({ ...op, o: { name: 'Janela', sill: op.sill, height: op.h, color: '#3a2a1a', level: 0 } }, 'win');
@@ -189,6 +195,7 @@ export function buildVillageHouse(o = {}) {
     rooms.push({ type: 'hall', label: 'Oficina', L: 0, x0: -hw + 0.4, x1: hw - 0.4, z0: -hd + 0.4, z1: hd - 0.4 });
     title = 'Oficina do ferreiro';
   }
+  if (decay) for (const e of B.ents) if (e.kind === 'prop' && (e.primitive === 'pack:vv-shell' || e.primitive === 'pack:vv-roofkit')) { e.params = { b: e.primitive, p: e.params }; e.primitive = 'pack:h3-rot'; }
   // fumaça da chaminé (um emissor; o gerador pode removê-lo nas casas de longe)
   if (lights && chimTop && o.smoke !== false) {
     const sm = B.emitter(chimTop[0], chimTop[1] + 0.2, chimTop[2], { effect: 'smoke', size: [0.5, 1.6, 0.5], intensity: type === 'C' ? 0.5 : 0.32, color: '#8d8a84', level: 0, name: 'Fumaça da chaminé' });

@@ -347,8 +347,8 @@ export function monGateworks(X) {
   const g = gates.find(q => Math.abs(q.out[0]) < 0.05 && q.out[1] > 0);
   if (!g) return null;
   const [ox, oz] = g.out, rot = Math.atan2(ox, oz), MR = 8.5, MW = 3.2;
-  it('city-barbican', g.x + ox * 1.2, 0, g.z + oz * 1.2, rot, { name: 'Barbacã', params: { w: 15, d: 5.2, gate: 4.6, h: 9, color }, collider: 'none' });
-  used.push(obb(g.x + ox * 4, g.z + oz * 4, 16, 7.5, rot));
+  it('city-barbican', g.x + ox * 1.2, 0, g.z + oz * 1.2, rot, { name: 'Barbacã', params: { w: 27, d: 5.2, gate: 4.6, h: 9, color }, collider: 'none' });
+  used.push(obb(g.x + ox * 4, g.z + oz * 4, 28, 7.5, rot));
   let moat = null;
   if (!moatOn) {
     const tx = -oz, tz = ox, pts = [];

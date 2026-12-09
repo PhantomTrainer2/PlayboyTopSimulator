@@ -140,6 +140,11 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
     Se a mesa já estiver aberta nesta máquina, o programa usa a que está aberta.
   • Microfone não funciona para o jogador: use o link de internet (https),
     permita o microfone no cadeado ao lado do endereço do navegador.
+  • Microfone abafado ou com volume que cai no Windows: em Som → Comunicações,
+    marque "Não fazer nada". Com fone Bluetooth, prefira outro microfone (o
+    do fone troca para qualidade de chamada). O painel de voz repete a dica.
+  • Atalho que "não grava" em ⚙️ Ajustes → Atalhos: o jogo recusa tecla repetida,
+    tecla fixa da mesa (Esc, F1, F2...) e atalho do navegador (Ctrl+W, F5...).
   • Onde ficam as mesas salvas: pasta "data" do projeto. Faça cópia (backup)
     dessa pasta de vez em quando.
 
@@ -202,5 +207,82 @@ Os jogadores NÃO instalam nada: só abrem um link no navegador.
     "📦 Importar / gerenciar" do criador de personagem.
   • Os jogadores só escolhem os modelos que o mestre já importou.
   • Se um modelo for removido, os personagens que o usavam voltam ao boneco normal.
+
+
+--------------------------------------------------------------------------
+  9) NOVIDADES DA VERSÃO 8 (como usar)
+--------------------------------------------------------------------------
+
+  Jogadores e mestre — jogando:
+  • Ataque ou magia fora do alcance: o jogo avisa "Longe demais para realizar
+    esta ação" e não rola dado. Marque o alvo com T e chegue perto.
+  • Em combate, cada turno tem 1 ação + 1 ação bônus (aparece na barra de
+    turnos). Fora do combate, o mestre escolhe em 🎲 Regras se vale o
+    "Modo de Ação Livre" (d20 contra a CA; desligado = sem dano fora do combate).
+  • Personagem "Caído" não anda nem ataca; peça ajuda: botão direito nele →
+    "Ajudar a levantar" (a até 2 m).
+  • Correr gasta fôlego (roda ao lado do personagem). Ctrl no ar ou Ctrl+Espaço
+    = flip (teste de Acrobacia). R = ataque do animal que você monta/controla.
+  • Câmeras: 1 tática, 2 isométrica, 3 3ª pessoa, 4 livre. Habilidades de
+    classe: Q E Z X C V. Ctrl+← / Ctrl+→ gira a câmera tática/isométrica.
+  • Corpo no chão (botão direito): revistar, examinar, carregar, arrastar.
+  • Ficha ilegível? 🎨 na ficha (ou em ⚙️ Ajustes) muda as cores e restaura o padrão.
+  • Meus tokens: aba 🧍 do jogador lista os seus personagens.
+  • Portas de madeira/metal: botão direito → "👁️ Olhar pelo olho mágico"
+    (Esc sai). Arraste chave sobre a porta para destrancar, tábuas para barricar.
+
+  Mestre — painéis novos:
+  • 🌤️ (barra de cima): hora do dia, nuvens, cor do céu e clima de 1 clique.
+    Horizonte (montanhas, cidade ao longe): Cenas → Céu e clima.
+  • 🌫️⚙ (ao lado de "Visão do grupo"): editor da névoa de guerra (estilo, cor,
+    densidade, alcance global e por token).
+  • Camadas (barra de cima): Jogo (padrão, esconde zonas), Áudio ou Cenário.
+  • Grade inteligente (⚙️ Ajustes): a grade só aparece perto do cursor, de
+    tokens selecionados, em combate e ao construir.
+  • Hera nas paredes (⚙️ Ajustes): automática, sempre ou nunca na cena.
+  • Veículos (⚙️ Ajustes → 🚗): força do arremesso em atropelamento (0 a 5).
+  • Baú, caixão ou sarcófago: botão direito → "Conteúdo" (ouro, ossos, refém,
+    mímico, armadilha...). Porta ou janela → "👊 Bater forte".
+  • Lago: botão direito na água → "Escavar leito" para dar profundidade real.
+  • Construtor de puzzles: ferramenta 🧩 na barra (ou botão direito no chão).
+    Monte portas, chaves, alavancas, placas, alçapões e ligue causa → efeito;
+    use ▶ Testar antes de liberar para os jogadores.
+  • Masmorra de enigmas: no gerador, escolha a "🎚️ Dificuldade" (Fácil, Médio
+    ou Difícil). Novo mapa "Masmorra modular (abóbadas)".
+
+  Mapas novos ou refeitos (ferramenta de gerar mapa):
+  • Medieval: Taverna (andar de cima com 4 quartos), Vila (riacho, ponte,
+    casas de camponês, artesão e ferreiro), Cidade medieval (porto, muralha,
+    catedral; seletor "Luz": Dia ou Noite), Torre ("Forma": Redonda ou
+    Quadrada, "Telhado cônico"; a escada em caracol se sobe andando).
+  • Japão: "Japão feudal" (primavera), "(outono)", "(manhã com neblina)" e
+    "(inverno)"; "Fonte termal (onsen)" (clique numa piscina → "Entrar na
+    fonte termal"); "Japão moderno" (Tóquio) e Cyberpunk, com visual novo.
+  • Cidade moderna: faixas, semáforos, placas de rua, estacionamentos,
+    prédios de 2 a 12 andares. Estabelecimentos (🏠): Loja 24h, sorveteria,
+    cafeteria, padaria, pizzaria, lanchonete, boate, oficina, garagem cyberpunk.
+    Na boate a música toca alta lá dentro e abafada lá fora.
+  • Guerra: tipo "Campo de guerra" etc. agora tem "Facções em conflito"
+    (Vanguarda do Bastion, Horda da Sucata, Renegados do Abismo, Enxame e
+    Legião do Sepulcro) e o novo mapa "Mundo-fortaleza gótico".
+  • Terror: no tipo "Terror", "Formato" → "Psicológico (enfermaria, porão
+    inundado, espelhos)" gera um hospital abandonado em dois andares. "Vila
+    assombrada" tem estrada de lama, colina com casarão ou igreja e cemitério.
+    "Cidade fantasma" agora é Pripyat (cidade vazia, parque de diversões
+    enferrujado); o visual antigo está em "Neblina / noite (antigo)".
+  • Nos 3 mapas de terror, 1 a 3 portas fechadas escondem um monstro. Só o
+    mestre vê a "Dica do mestre" da porta. Espie pelo olho mágico e use
+    "👊 Bater forte" (nada dispara sozinho).
+
+  Personagens 2D:
+  • Rostos e corpos mais naturais; ninguém é cortado na borda do quadro.
+  • Raça Centauro no criador de personagem (anda e galopa de verdade).
+  • Época "Guerra" no criador de personagem: escolha facção, Ordem e papel
+    (a Vanguarda do Bastion tem 5 Ordens de cores). Criaturas das facções
+    aparecem em "Criaturas prontas" do criador de monstros.
+
+  Dica: mapas e fichas salvos antes da versão 8 continuam funcionando. Objetos
+  novos (tetos, interiores das janelas, estabelecimentos) só aparecem ao gerar
+  o mapa ou o prédio de novo. Detalhes completos: README.md → "Versão 8".
 
 ==========================================================================

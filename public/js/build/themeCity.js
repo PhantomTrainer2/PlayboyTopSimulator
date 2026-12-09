@@ -26,6 +26,8 @@ import { cyberLotGarage } from './garage.js'; // V8 (w2E2): oficina cyber de lot
 import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, stationYard, mergeTokyoProps } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
 import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways, stationsAfter, mergeFx } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
+import './assetsTokyoTower.js'; import './assetsTokyoBuildings.js'; // V8 (J-C): Torre de Tóquio, arranha-céus de vidro, yokochō e viaduto (registram sozinhos)
+import { tokyoFill, tokyoSkyline, tokyoViaduct } from './tokyoLandmarks.js'; // V8 (J-C): onde essas peças entram no mapa (RNG próprio)
 
 // ------------------------------------------------------------------ nomes
 export const THEME_NAMES = {
@@ -346,6 +348,8 @@ function tokyoStreet(ctx) {
   tokyoTrafficLights(ctx, put);
   // V8 (Tóquio vivo, passo 3): corvos nos postes, tampas de bueiro com vapor, hokora, pachinko e trem parado
   tokyoLife(ctx, put, facadeAt, FACE);
+  // V8 (J-C): Torre de Tóquio e coroa de arranha-céus de vidro no fundo, viaduto de trem elevado (RNG próprio: o resto do mapa não muda)
+  ctx.jcSky = tokyoSkyline(ctx); ctx.jcVia = tokyoViaduct(ctx);
   // carrinhos de lámen (yatai) com vendedor e clientes sentados conversando
   const nY = [1, 2, 3][ctx.si];
   for (let k = 0, t = 0; k < nY && t < 40; t++) {
@@ -404,7 +408,8 @@ function cyberStreet(ctx) {
   const { ents, R, F, segs, built, total } = ctx;
   occupyProps(ctx);
   // V7 (U): janelas dos prédios do cyberpunk acesas (vidro emissivo com cores neon), em todas as construções
-  for (const e of ents) if (e.kind === 'window') e.lit = true;
+  // V8 (J-C, A5): só ~30% das janelas acesas (sorteio por posição: sem consumir o RNG do mapa); as outras ficam de vidro escuro refletivo
+  for (const e of ents) if (e.kind === 'window') { const a = e.a || [0, 0]; let h = (Math.round(a[0] * 8) * 73856093) ^ (Math.round(a[1] * 8) * 19349663) ^ ((e.level ?? 0) * 83492791) ^ (Math.round((e.bottom || 0) * 4) * 668265263); h = (h ^ (h >>> 13)) >>> 0; e.lit = h % 1000 < 300; }
   const cross = crossings(segs);
   // neon nas fachadas (acima da porta e na quina), ar-condicionado
   const maxD = cyMaxDist(ctx);
@@ -540,6 +545,15 @@ function cyberTower(b, ctx) {
   const P = CY_TOWER[cyberRegion(b, cyMaxDist(ctx))];
   // V7 (Z, item 2 bairros): a torre usa a cor da fachada e o neon do bairro (uma cor de fachada por bairro: material compartilhado)
   const D = CY_DISTRICT[cyberRegion(b, cyMaxDist(ctx))];
+  // V8 (J-C, A5): parte das quadras do centro e do anel do meio vira megaestrutura brutalista (favela vertical + torre corporativa por cima).
+  // RNG próprio por quadra; teto por mapa em ctx.jcMega (dividido com os lotes de favela de cyberBlocks.js).
+  const reg = cyberRegion(b, cyMaxDist(ctx)), Gm = makeRng(`jc-mega-${ctx.o?.seed}-${b.i},${b.j}`), mw = clamp((I.x1 - I.x0) * 0.62, 16, 24), md = clamp((I.z1 - I.z0) * 0.62, 16, 24);
+  if (!globalThis.__cyNoMega && (reg === 'neon' || reg === 'corp') && (ctx.jcMega || 0) < ([1, 3, 5][ctx.si] ?? 2) && Gm.chance(reg === 'neon' ? 0.5 : 0.18) && I.x1 - I.x0 > mw + 2 && I.z1 - I.z0 > md + 2) {
+    b.used.pop(); b.used.push({ x0: cx - mw / 2 - 1, x1: cx + mw / 2 + 1, z0: cz - md / 2 - 1, z1: cz + md / 2 + 1 });
+    ctx.jcMega = (ctx.jcMega || 0) + 1;
+    item(ents, 'cy-mega', cx, 0.06, cz, 0, { name: 'Megaestrutura', params: { w: r3(mw), d: r3(md), h: r3(reg === 'corp' ? Gm.range(100, 140) : Gm.range(72, 112)), neon: Gm.pick(D.neon), seed: Gm.int(1, 9999), wall: D.wall[0] } });
+    return true;
+  }
   item(ents, 'cyber-tower', cx, 0.06, cz, 0, { name: 'Arranha-céu', params: { w: r3(w), d: r3(d), h: r3(R.range(P.h[0], P.h[1])), sil: R.pick(P.sil), pad: R.chance(P.pad), dmg: R.chance(P.dmg), neon: R.pick(D.neon), wall: D.wall[0] } });
   return true;
 }
@@ -622,7 +636,7 @@ export function mergeLooseFloors(ents, cell = 60) {
   for (const c of cells.values()) {
     const ox = (c.kx + 0.5) * cell, oz = (c.kz + 0.5) * cell;
     const r = []; for (const [x0, z0, x1, z1, y, ci] of c.rects) r.push(r3((x0 + x1) / 2 - ox), r3((z0 + z1) / 2 - oz), r3(x1 - x0), r3(z1 - z0), r3(y), ci);
-    out.push(createEntity('prop', { name: c.street ? 'Rua' : c.name || 'Pátio', primitive: 'pack:cy-floors', params: { r, cs: c.cols, t: 0.06 }, position: [r3(ox), 0, r3(oz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: c.surf }));
+    out.push(createEntity('prop', { name: c.street ? 'Rua' : c.name || 'Pátio', primitive: 'pack:cy-floors', params: { r, cs: c.cols, t: 0.06, rough: 0.2 }, position: [r3(ox), 0, r3(oz)], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'none', noCompanions: true, surface: c.surf }));
   }
   return out;
 }
@@ -630,7 +644,7 @@ export function mergeLooseFloors(ents, cell = 60) {
 // ------------------------------------------------------------------ geradores
 function genTokyoV6(o, R) {
   const night = o.night ?? R.chance(0.6);
-  const res = genCityV5({ ...o, theme: 'japan', night, road: 7.5, auto: AUTO_TOKYO, names: THEME_NAMES.tokyo, hooks: { street: tokyoStreet, park: tokyoPark, vacant: tokyoVacant } }, R);
+  const res = genCityV5({ ...o, theme: 'japan', night, road: 7.5, auto: AUTO_TOKYO, names: THEME_NAMES.tokyo, hooks: { street: tokyoStreet, park: tokyoPark, vacant: tokyoVacant, fill: tokyoFill } }, R);
   const s = res.scene;
   s.name = 'Tóquio';
   s.environment = { ...s.environment, vista: 'skyline', ambient: night ? 0.8 : 1, fog: { enabled: true, color: night ? '#2c3446' : '#c9d2dc', density: night ? 0.008 : 0.004, height: 4, falloff: 0.3, noise: 0.4 } };
@@ -653,8 +667,8 @@ function genCyberV6(o, R) {
   s.traffic = buildCyberGraph(res.roadSegs); delete res.roadSegs;
   // V9 (W3): anéis das calçadas para os pedestres visuais (só números; o servidor ignora; mapas antigos não têm)
   s.traffic.walks = buildCyberWalks(res.blocks); delete res.blocks;
-  // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom com limiar baixo (néon sem luz branca)
-  s.environment = { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 0.85, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
+  // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom por cena (V8 J-C, A5: limiar 2,0 e força 0,22; antes 0,85 e a força dos Ajustes: os prédios viravam manchas brancas; o néon passa do limiar pelos multiplicadores HDR dos materiais)
+  s.environment = { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 2.0, bloomStrength: 0.22, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
     // V7 (U-atmosfera2): cor da névoa por quadrante (ciano/magenta/verde/laranja, sem custo extra) e cor da chuva ácida (só tinge a gota)
     cyberAtmos: { zones: true, rainTint: '#b8ff2e' } };
   s.weather = { type: 'rain', intensity: 0.65, wetGround: 1 };

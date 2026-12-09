@@ -31,5 +31,5 @@ registerFootprints({
 // V8 (J-A): Japão feudal — base de pedra, margem de pedra do fosso/lago, pedra musgosa, neve/gelo, raios de luz, carpas e brilho de shoji (sem colisão)
 registerFootprints({
   ishigaki: [8, 8, 0, 'Base de pedra inclinada (ishigaki)', 'none'], 'moat-bank': [1, 1, 0, 'Margem de pedra', 'none'], 'moss-rock': [1, 1, 0, 'Pedra musgosa', 'none'],
-  'snow-set': [1, 1, 0, 'Neve e gelo', 'none'], 'god-rays': [1, 1, 0, 'Raios de luz', 'none'], koi: [1, 1, 0, 'Carpas', 'none'], 'shoji-glow': [1, 1, 0, 'Brilho das janelas', 'none'],
+  'snow-set': [1, 1, 0, 'Neve e gelo', 'none'], 'god-rays': [1, 1, 0, 'Raios de luz', 'none'], koi: [1, 1, 0, 'Carpas', 'none'], 'shoji-glow': [1, 1, 0, 'Brilho das janelas', 'none'], karesansui: [6.4, 4.4, 0, 'Jardim de pedras', 'none'],
 });
