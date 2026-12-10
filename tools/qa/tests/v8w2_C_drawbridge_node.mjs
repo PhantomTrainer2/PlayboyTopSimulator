@@ -55,8 +55,9 @@ for (const seed of SEEDS) {
   check(`B2 semente ${seed}: nenhuma ponte fixa do fosso sobra`, fixed.length === 0, `fixas=${fixed.length}`);
   check(`B3 semente ${seed}: começam abaixadas e com parâmetros`, open === dbs.length && okParams, `abaixadas=${open}/${dbs.length}`);
   const off = G.generateMap('medieval-city', { size: 'medium', seed, relief: 'hills', moat: 'off', cave: false });
-  const nOff = off.entities.filter(e => e.primitive === 'medieval:drawbridge').length;
-  check(`B4 semente ${seed}: sem fosso não há ponte levadiça`, nOff === 0, `pontes=${nOff}`);
+  // V8 D3b: a barbacã do portão sul tem fosso curto próprio + 1 ponte levadiça mesmo com o anel de fosso desligado
+  const nOff = off.entities.filter(e => e.primitive === 'medieval:drawbridge' && e.name !== 'Ponte levadiça do portão').length;
+  check(`B4 semente ${seed}: sem fosso não há ponte levadiça (fora a da barbacã)`, nOff === 0, `pontes=${nOff}`);
 }
 const dir = new URL('tools/qa/out/v8w2c/', root);
 mkdirSync(dir, { recursive: true });

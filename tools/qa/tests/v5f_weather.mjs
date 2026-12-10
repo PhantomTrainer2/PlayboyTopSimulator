@@ -28,7 +28,8 @@ export default async ({ page, base, outDir, msgs }) => {
     const { noGrassRect } = await import('/js/engine/terrain.js');
     const floors = Object.values(st.scene.entities).filter(e => e.primitive === 'floor').map(noGrassRect).filter(Boolean);
     let inside = 0, blades = 0;
-    for (const ch of v.gch.values()) { const off = ch.mesh.geometry.getAttribute('aOffset').array; for (let k = 0; k < ch.count; k++) { blades++; const x = off[k * 2], z = off[k * 2 + 1]; if (floors.some(q => Math.abs(x - q.cx) < q.hw - 0.05 && Math.abs(z - q.cz) < q.hd - 0.05)) inside++; } }
+    // V8: a grama vive nas camadas globais do anel (v.flora.layers[].off, 4 floats por instância), não mais em v.gch[].mesh
+    for (const L of v.flora?.layers || []) { const off = L.off.array; for (let k = 0, n = L.geo.instanceCount; k < n; k++) { const x = off[k * 4], z = off[k * 4 + 1]; if (x > 1e6) continue; blades++; if (floors.some(q => Math.abs(x - q.cx) < q.hw - 0.05 && Math.abs(z - q.cz) < q.hd - 0.05)) inside++; } }
     return { size: h.size, grassBlades: blades, grassInside: inside, floors: floors.length };`, 120000)).r;
   await mainEval(page, `
     window.__w = {

@@ -1,6 +1,7 @@
 // V8 C2 (2.4d) — vaso/pia quebrados: cacos 3D persistentes + toco de cano com o jato saindo da PONTA; sem programa de shader novo;
 // jogador sem ferramenta não conserta; com ferramenta + teste (verificado no servidor) conserta; mestre conserta direto.
 import { mainEval, joinAsGM, joinAsPlayer } from '../lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 export default async ({ page, browser, base, outDir, msgs }) => {
   globalThis.__outDir = outDir;
   const roomId = await joinAsGM(page, base);
@@ -29,7 +30,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     return { toilet: by('pack:toilet'), sink: by('pack:sink-bathroom'), hyd: by('pack:fire-hydrant'), tok: ids[ids.length - 1], a1 };`);
   const I = out.setup;
   await P.page.waitForTimeout(1500);
-  out.progs0 = await gm(`return app.engine.renderer.info.programs.length;`);
+  out.warm0 = await settleWarm(page);
+  out.progs0 =await gm(`return app.engine.renderer.info.programs.length;`);
 
   // 1) quebra o vaso e a pia (dano grande pelo caminho normal) — o hidrante fica para o conserto do mestre
   await gm(`await st.interact('${I.toilet}', 'damage', 500); await st.interact('${I.sink}', 'damage', 500); await wait(3500); return 1;`);
@@ -47,8 +49,9 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   ck('cacos + cano no vaso (e o modelo fica escondido)', out.toiletView.has && out.toiletView.hidden && out.toiletView.pipe && out.toiletView.shardTris >= 20 && out.toiletView.shardMinY > -0.01 && out.toiletView.shardMaxY < 0.15, out.toiletView);
   ck('cacos + cano na pia', out.sinkView.has && out.sinkView.pipe, out.sinkView);
   ck('cacos clicáveis (pickables)', out.toiletView.pickable && out.toiletView.tag, out.toiletView);
+  out.warm1 = await settleWarm(page);
   out.progs1 = await gm(`return app.engine.renderer.info.programs.length;`);
-  ck('nenhum programa de shader novo ao quebrar', out.progs1 === out.progs0, { antes: out.progs0, depois: out.progs1 });
+  ck('nenhum programa de shader novo ao quebrar', out.progs1 === out.progs0 && out.warm0?.settled !== false && out.warm1?.settled !== false, { antes: out.progs0, depois: out.progs1, warm0: out.warm0, warm1: out.warm1 });
 
   // 2) o jato sai da ponta do cano: pipeOf (world) coincide com a malha do cano; e há inundação no servidor
   out.pipe = await gm(`

@@ -9,8 +9,11 @@ let obj = null;
 try { obj = JSON.parse(txt); }
 catch {
   // a saída pode ter linhas de log antes do JSON: pega do primeiro "{" de início de linha até o último "}"
-  const i = txt.search(/^\{/m), j = txt.lastIndexOf('}');
-  try { obj = JSON.parse(txt.slice(i, j + 1)); } catch { obj = null; }
+  // (o teste pode imprimir outro JSON antes: tenta cada "{" de início de linha até achar o objeto com "result")
+  const j = txt.lastIndexOf('}');
+  for (const m of txt.matchAll(/^\{/mg)) {
+    try { const o = JSON.parse(txt.slice(m.index, j + 1)); if (o && 'result' in o) { obj = o; break; } } catch { }
+  }
 }
 if (!obj) { console.log('sem-pass'); process.exit(0); }
 const r = obj.result;

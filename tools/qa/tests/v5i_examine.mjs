@@ -45,6 +45,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await P.page.screenshot({ path: `${outDir}/v5i-examine-open.png` });
 
   // gira arrastando e aproxima com a roda (mouse de verdade)
+  // V8: a tela 'Preparando gráficos…' (engine/progressiveWarm.js, z-index 60) cobre o palco enquanto compila os shaders da cena maior; o mouse só chega ao palco depois que ela some
+  await P.page.waitForFunction(() => !document.querySelector('.warm-overlay'), undefined, { timeout: 90000 });
   const vp = await P.page.evaluate(() => { const r = document.querySelector('.vtt-stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await P.page.mouse.move(vp.x - 100, vp.y); await P.page.mouse.down();
   for (let i = 1; i <= 8; i++) await P.page.mouse.move(vp.x - 100 + i * 12, vp.y - i * 4);

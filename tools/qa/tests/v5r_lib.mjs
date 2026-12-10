@@ -17,6 +17,8 @@ export async function ev(page, code, timeout = 60000) {
 export async function arena(page, { tokens = [], chair = null, chair2 = null, car = null, ramp = null, table = null, walls = true } = {}) {
   return ev(page, `
     const app = window.vtt, st = app.store, C = app.characters;
+    // V8 2.1c: com "Ação Livre" ligada o golpe rola d20 contra a CA e pode errar (sem sangue/dano) — os testes de combate desligam para acertar sempre
+    try { await app.socket.request('room.settings', { changes: { freeAction: false } }); } catch { }
     const { createEntity } = await import('/js/shared/entities.js');
     const { createActorData } = await import('/js/ui/sheet.js');
     const specs = ${JSON.stringify(tokens)};
@@ -69,6 +71,17 @@ export async function arena(page, { tokens = [], chair = null, chair2 = null, ca
 }
 
 /** Câmera orbital olhando para um ponto (yaw em graus, 0 = +Z). */
+/**
+ * V8 (2.1c): golpe de JOGADOR com "Ação Livre" desligada é bloqueado (sem dano) e, ligada, rola d20 × CA e pode errar. Testes cujo
+ * atacante é o jogador ligam a regra e fixam o d20 de ataque em 19 (acerta CA ≤ 19+bônus, sem crítico) nas páginas dadas; o dano segue normal.
+ */
+export async function hitAlways(...pages) {
+  for (const [i, pg] of pages.entries()) await ev(pg, `
+    const app = window.vtt;
+    if (${i === 0}) await app.socket.request('room.settings', { changes: { freeAction: true } });
+    if (!app.__rf0) { app.__rf0 = app.rollFormula; app.rollFormula = function (f, o) { return f === '1d20' && o?.silent ? Promise.resolve({ total: 19 }) : app.__rf0.call(this, f, o); }; }
+    return 1;`);
+}
 export async function look(page, target, { yaw = 0, dist = 6, height = 1.4, wait = 1500, ty = 0.8 } = {}) {
   return ev(page, `
     const app = window.vtt, T = ${JSON.stringify(target)};

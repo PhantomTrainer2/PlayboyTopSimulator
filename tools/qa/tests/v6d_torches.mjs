@@ -23,6 +23,9 @@ export default async ({ page, base }) => {
       const E = m.entities;
       const walls = E.filter(e => e.kind === 'wall' || e.kind === 'door' || e.kind === 'window');
       const props = E.filter(e => e.kind === 'prop' && e.position);
+      // V8: objetinhos da vila (postes 'pack:vv-prop' k=lamp, etc.) vêm FUNDIDOS num 'pack:tower-decor' por célula; expande para posições do mundo (rotação 0)
+      const holders = props.slice();
+      for (const p of props) if (p.primitive === 'pack:tower-decor') for (const it of p.params?.items || []) holders.push({ primitive: it.id, params: it.p, position: [p.position[0] + it.x, p.position[1] + it.y, p.position[2] + it.z] });
       const probs = [];
       // muros e paliçadas feitos de props (fence/muralha/torre/paliçada): caixa aproximada pelos params
       const solidProps = props.filter(p => /^(fence|pack:(palisade|wall-|castle|tower|gate|watchtower)|castle:|wall)/.test(p.primitive || '') || /muralha|muro|paliçada|torre|portão/i.test(p.name || ''));
@@ -48,7 +51,8 @@ export default async ({ page, base }) => {
       }
       for (const l of E.filter(e => e.kind === 'light' && e.position && FLAME.test(e.name || ''))) {
         const [x, y, z] = l.position;
-        const h = props.find(p => HOLDER.test(p.primitive || '') && Math.hypot(p.position[0] - x, p.position[2] - z) < 0.8 && Math.abs(p.position[1] - y) < 3);
+        // V8: os postes de lampião da vila são 'pack:vv-prop' com params.k='lamp' (o nome do modelo está em k) e a luz da forja fica ~0,82 m à frente da forja
+        const h = holders.find(p => HOLDER.test((p.primitive || '') + ' ' + (p.params?.k || '')) && Math.hypot(p.position[0] - x, p.position[2] - z) < (/chandelier/.test(p.primitive || '') ? 2.2 : 1.0) && Math.abs(p.position[1] - y) < 3);
         if (!h) probs.push({ what: 'luz sem fonte', name: l.name, y: Math.round(y * 100) / 100, p: [x, z].map(v => Math.round(v * 10) / 10), g: String(l.groupId || '').slice(0, 10) });
       }
       total += probs.length;

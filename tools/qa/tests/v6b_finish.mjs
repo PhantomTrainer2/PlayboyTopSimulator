@@ -4,7 +4,7 @@
 // aldeão: a escolha aparece para o MESTRE, não para a jogadora; a jogadora não consegue escolher pelo console; o mestre não
 // escolhe pela jogadora. Prazo esgotado → morte comum. Prints de cada uma.
 import { joinAsGM, joinAsPlayer } from '../lib.mjs';
-import { ev, arena, look, sleep, req } from './v5r_lib.mjs';
+import { ev, arena, hitAlways, look, sleep, req } from './v5r_lib.mjs';
 
 export default async ({ page, browser, base, outDir, msgs }) => {
   const out = {};
@@ -28,6 +28,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const I = S.ids;
   await ev(page, `const app = window.vtt; await app.arms.equip(${JSON.stringify(I.Heroi)}, 'tpl:espada'); await app.arms.equip(${JSON.stringify(I.Armado)}, 'tpl:espada'); await app.arms.equip(${JSON.stringify(I.Orc)}, 'tpl:espada');
     await app.socket.request('room.settings', { changes: { 'gore.glory': true, 'gore.gloryWho': 'all', 'gore.gloryCam': false, 'gore.gloryTimeout': 25 } }); return 1;`);
+  // V8: o atacante é o jogador — Ação Livre ligada com o d20 de ataque fixo (acerta sempre); desligada, o golpe do jogador é bloqueado
+  await hitAlways(page, J.page);
   await sleep(3000);
   const attack = (pg, a, t) => ev(pg, `window.vtt.arms.attackTarget(${JSON.stringify(a)}, ${JSON.stringify(t)}, { style: 'slash', formula: '20', visibleRoll: false }); return 1;`);
   const state = (pg, id) => ev(pg, `const st = window.vtt.store, e = st.entity(${JSON.stringify(id)}), bar = window.vtt.scenes.getBars(e)?.[0];

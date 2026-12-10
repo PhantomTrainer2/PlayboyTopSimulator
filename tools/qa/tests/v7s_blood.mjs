@@ -21,6 +21,9 @@ export default async ({ page, base, outDir, msgs }) => {
     ],
   });
   const I = S.ids;
+  // V8 2.1c: com a Ação Livre ligada o golpe do mestre rola d20 contra a CA e pode ERRAR (sem sangue, sem camada 'decals'); o teste
+  // mede o sangue, não a pontaria — desliga a regra (GM acerta sempre) e religa no fim.
+  await ev(page, `await window.vtt.socket.request('room.settings', { changes: { freeAction: false } }); await new Promise(r => setTimeout(r, 400)); return 1;`);
   await ev(page, `await window.vtt.arms.equip(${JSON.stringify(I.Espadachim)}, 'tpl:espada'); await window.vtt.arms.equip(${JSON.stringify(I.Atirador)}, 'tpl:pistola'); return 1;`);
   await sleep(3500);
   // K6 (como os outros testes de efeito): espera o aquecimento de shaders ASSENTAR antes de contar programas;
@@ -121,6 +124,7 @@ export default async ({ page, base, outDir, msgs }) => {
     noErrors: !out.errors.length,
   };
   void vfxBlood;
+  await ev(page, `await window.vtt.socket.request('room.settings', { changes: { freeAction: true } }); return 1;`);
   out.pass = Object.values(out.checks).every(Boolean);
   return out;
 };

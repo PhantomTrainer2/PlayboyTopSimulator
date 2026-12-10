@@ -77,7 +77,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     // pontos perto de paredes (no meio de segmentos de colisão)
     const ms = sc.segments.filter(s => s.move);
-    let cDiff = 0, cBlocked = 0, cN = 0, hDiff = 0, hN = 0, hMax = 0, oDiff = 0, oN = 0;
+    let cDiff = 0, cBlocked = 0, cN = 0, hDiff = 0, hN = 0, hMax = 0, oDiff = 0, oN = 0, oSame = 0;
     const rc = new (await import('three')).Raycaster(), V3 = (await import('three')).Vector3;
     const oldHeight = (x, z, fromY) => {
       rc.set(new V3(x, fromY, z), new V3(0, -1, 0)); rc.near = 0; rc.far = fromY + 10;
@@ -103,9 +103,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
       }
       const q = ms[Math.floor(rnd() * ms.length)];
       const pa = [cx, 1, cz], pb = [(q.a[0] + q.b[0]) / 2 + 0.3, 1, (q.a[1] + q.b[1]) / 2 - 0.2];
-      oN++; if (app.audio._occlusionFn(pa, pb) !== G.countCrossings(pa[0], pa[2], pb[0], pb[2], sc.segments, 'sound')) oDiff++;
+      // V8 (1.5c): a oclusão do som ficou fracionária (porta/janela aberta vaza, dentro×fora vale ≥0,8 parede): o novo valor nunca passa da contagem antiga + 0,8 e nunca é negativo
+      { const w = app.audio._occlusionFn(pa, pb), c0 = G.countCrossings(pa[0], pa[2], pb[0], pb[2], sc.segments, 'sound'); oN++; if (!Number.isFinite(w) || w < 0 || w > c0 + 0.85) oDiff++; else if (Math.abs(w - c0) < 1e-9) oSame++; }
     }
-    return { cN, cBlocked, cDiff, hN, hDiff, hMax: +hMax.toFixed(2), oN, oDiff };`, 120000)).r;
+    return { cN, cBlocked, cDiff, hN, hDiff, hMax: +hMax.toFixed(2), oN, oDiff, oSame };`, 120000)).r;
   // ---------------------------------------------------------------- myTokens em cache (mestre dá/tira um token)
   out.myTok = (await mainEval(page, `
     const app = window.vtt, st = app.store; const { createEntity } = await import('/js/shared/entities.js');

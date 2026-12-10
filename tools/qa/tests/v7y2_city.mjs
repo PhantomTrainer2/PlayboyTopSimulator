@@ -42,6 +42,9 @@ export default async ({ page, base, outDir, msgs }) => {
     const tv = app.scenes.viewsOf('terrain')[0];
     if (!tv) return { noTerrain: true };
     const sy = (x, z) => tv.surfaceHeightAt(x, z) ?? 0;
+    // V8 D3b: o relevo de 3 níveis chega a ~24-29 m; a altura do terreno é guardada em 8 bits (passo q = maxHeight × 1,25 / 255 ≈ 0,12 m; era ≈ 0,03 m com 6-7 m de relevo).
+    // As tolerâncias de "chão" abaixo somam o passo q (e a malha de 0,79 m) aos 0,05 m de antes.
+    const q = (tv.e.maxHeight || 3) * 1.25 / 255;
     let lo = 1e9, hi = -1e9;
     for (let x = tv.minX + 1; x < tv.minX + tv.size - 1; x += 2) for (let z = tv.minZ + 1; z < tv.minZ + tv.size - 1; z += 2) { const y = sy(x, z); if (y < lo) lo = y; if (y > hi) hi = y; }
     // castelo: torres de canto (raio ~ch) e o anel (raio ~ch+12)
@@ -82,31 +85,37 @@ export default async ({ page, base, outDir, msgs }) => {
       walls++;
       let mn = 1e9;
       for (let k = 0; k <= 12; k++) { const t = k / 12; mn = Math.min(mn, sy(w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t)); }
-      if ((w.bottom ?? 0) > mn + 0.05) floating++;
+      if ((w.bottom ?? 0) > mn + 0.05 + q / 2) floating++; // V8 D3b: + meio passo de quantização do terreno (q/2 ≈ 0,06 m)
       sunk = Math.max(sunk, mn - (w.bottom ?? 0));
     }
     // ameias: y = base do lanço + 7 m (± 0,05)
-    let bat = 0, batWorst = 0;
+    let bat = 0, batWorst = 0; const wallHs = new Set();
     for (const e of E) if (e.primitive === 'pack:battlement' && e.position) {
       let best = null, bd = 0.8;
       for (const w of E) if (w.kind === 'wall' && w.a && w.b && typeof w.bottom === 'number') { const d = Math.hypot((w.a[0] + w.b[0]) / 2 - e.position[0], (w.a[1] + w.b[1]) / 2 - e.position[2]); if (d < bd) { bd = d; best = w; } }
-      // altura da ameia: muralha da cidade 7 m, muralha interna do castelo 6 m; as do torreão (topo do prédio) não entram aqui
+      // altura da ameia: muralha da cidade 7 m (gerador antigo) / 11 m (V8 D3b), muralha interna do castelo 6 m; as do torreão (topo do prédio) não entram aqui
+      // V8 D3b: a referência é a altura do próprio lanço (best.height): a muralha monumental tem 11 m em vez de 7 m
       const gid = String(best?.groupId || '');
-      if (best && /^(muralha|castelo-muralha)/.test(gid)) { bat++; const hgt = /^castelo-muralha/.test(gid) ? 6 : 7; batWorst = Math.max(batWorst, Math.abs(e.position[1] - best.bottom - hgt)); }
+      if (best && /^(muralha|castelo-muralha)/.test(gid)) { bat++; const hgt = best.height ?? (/^castelo-muralha/.test(gid) ? 6 : 7); batWorst = Math.max(batWorst, Math.abs(e.position[1] - best.bottom - hgt)); wallHs.add(gid.replace(/-.*/, '') + (/^castelo-muralha/.test(gid) ? '-castelo' : '') + ':' + hgt); }
     }
     // objetos de rua/quintal (sem grupo de prédio, fora de muralha): no chão
-    let worstProp = 0, nProp = 0, below = 0;
+    let worstProp = 0, nProp = 0, below = 0; const worstList = [];
+    // V8 D3b (medievalRelief.js:128-131): peças com base deslocada DE PROPÓSITO em relação ao terreno sob o ponto central:
+    //  - pack:city-tower (torre maciça de 16 m: base no ponto mais baixo da pegada, enterrada do lado alto da encosta) e pack:city-talus (acompanha a base do lanço da muralha);
+    //  - cais, píer, barco e ponte habitada do porto (altura ABSOLUTA, sobre a água/leito do rio: PL 0,9 m / água a 0,15 m).
+    const BY_DESIGN = new Set(['pack:city-tower', 'pack:city-talus', 'pack:city-quay', 'pack:city-pier', 'pack:city-boat', 'pack:city-bridge']);
     for (const e of E) {
       // tocha de parede tem origem a 0,15 m do chão de propósito (presa na face da muralha): fica de fora
-      if (e.kind !== 'prop' || !e.position || e.groupId || e.primitive === 'pack:battlement' || e.primitive === 'pack:castle-tower' || e.primitive === 'pack:torch-wall') continue;
+      if (e.kind !== 'prop' || !e.position || e.groupId || e.primitive === 'pack:battlement' || e.primitive === 'pack:castle-tower' || e.primitive === 'pack:torch-wall' || BY_DESIGN.has(e.primitive)) continue;
       const gy = sy(e.position[0], e.position[2]);
-      if (Math.hypot(e.position[0], e.position[2]) > 40 && Math.hypot(e.position[0], e.position[2]) < 200) { nProp++; worstProp = Math.max(worstProp, Math.abs(e.position[1] - gy)); if (e.position[1] < gy - 0.3) below++; }
+      if (Math.hypot(e.position[0], e.position[2]) > 40 && Math.hypot(e.position[0], e.position[2]) < 200) { nProp++; const dv = e.position[1] - gy; worstProp = Math.max(worstProp, Math.abs(dv)); if (e.position[1] < gy - 0.3) below++; worstList.push({ prim: e.primitive, name: e.name, pos: e.position.map(v => Math.round(v * 100) / 100), dev: Math.round(dv * 1000) / 1000 }); }
     }
+    worstList.sort((a, b) => Math.abs(b.dev) - Math.abs(a.dev)); worstList.length = Math.min(worstList.length, 10);
     // rio: a superfície do terreno sob os pontos do rio (leito) fica perto de 0 (vale plano)
     const wat = E.find(e => e.kind === 'water' && e.path && e.waterKind === 'river');
     let riverDev = null;
     if (wat) { riverDev = 0; for (const p of wat.path) riverDev = Math.max(riverDev, Math.abs(sy(wat.position[0] + p[0], wat.position[2] + p[1]))); }
-    return { terrain: { size: tv.size, res: tv.res, minY: lo, maxY: hi, maxHeight: tv.e.maxHeight }, castle: { min: cMin, max: cMax, ringAvg: outerY.reduce((a, b) => a + b, 0) / outerY.length, castleAvg: castleY.reduce((a, b) => a + b, 0) / castleY.length, towers: castle.length }, houses: { n: nHouse, worstDev: worstHouse, worstId }, walls: { n: walls, floating, sunk }, battlements: { n: bat, worst: batWorst }, props: { n: nProp, worstDev: worstProp, below }, river: riverDev, nEnts: E.length };
+    return { terrain: { size: tv.size, res: tv.res, minY: lo, maxY: hi, maxHeight: tv.e.maxHeight }, castle: { min: cMin, max: cMax, ringAvg: outerY.reduce((a, b) => a + b, 0) / outerY.length, castleAvg: castleY.reduce((a, b) => a + b, 0) / castleY.length, towers: castle.length }, houses: { n: nHouse, worstDev: worstHouse, worstId }, walls: { n: walls, floating, sunk }, battlements: { n: bat, worst: batWorst, wallHeights: [...wallHs] }, props: { n: nProp, worstDev: worstProp, below, tol: 0.05 + q, q, worstList }, river: riverDev, nEnts: E.length };
   `, 280000);
   out.result = c.ok ? c.r : c.e;
   if (c.ok && !c.r.noTerrain) {
@@ -116,8 +125,8 @@ export default async ({ page, base, outDir, msgs }) => {
     ok('castelo acima do anel do entorno (≥ 1 m)', RELIEF === 'plain' || t.castle.castleAvg - t.castle.ringAvg >= 1, t.castle);
     ok('prédios com piso no nível do terreno (desvio máx ≤ 0,15 m)', t.houses.n > 0 && t.houses.worstDev <= 0.15, t.houses);
     ok('muralha não flutua (nenhum lanço com base acima do chão)', t.walls.n > 0 && t.walls.floating === 0, t.walls);
-    ok('ameias na altura do lanço (muralha 7 m, castelo 6 m; ±0,05)', t.battlements.n > 0 && t.battlements.worst <= 0.05, t.battlements);
-    ok('objetos de rua no chão (desvio máx ≤ 0,05 m)', t.props.n > 0 && t.props.worstDev <= 0.05, t.props);
+    ok('ameias na altura do lanço (muralha 11 m [V8 D3b; era 7 m], castelo 6 m; ±0,05)', t.battlements.n > 0 && t.battlements.worst <= 0.05, t.battlements);
+    ok('objetos de rua no chão (desvio máx ≤ 0,05 m + passo q do terreno)', t.props.n > 0 && t.props.worstDev <= t.props.tol, t.props);
     ok('nada abaixo do chão (fora de prédios)', t.props.below === 0, t.props.below);
     ok('rio com o leito no nível do vale (|y| ≤ 0,5 m)', t.river === null || t.river <= 0.5, t.river);
   } else ok('terreno encontrado', false, out.result);

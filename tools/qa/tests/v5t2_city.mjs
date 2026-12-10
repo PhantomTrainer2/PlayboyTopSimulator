@@ -51,15 +51,17 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     return {
       walls: E.filter(e => e.kind === 'wall' && e.name === 'Muralha da cidade').length, castleWalls: E.filter(e => e.kind === 'wall' && e.name === 'Muralha do castelo').length,
       // V7 (Y3, item 17): as torres da muralha são prédios entráveis ('Porta da torre') + as redondas vazias do castelo
-      towers: P('pack:castle-tower') + E.filter(e => e.kind === 'door' && e.name === 'Porta da torre').length, battlements: P('pack:battlement'), gates: E.filter(e => e.kind === 'door' && e.name === 'Portão da cidade').length, castleGate: E.filter(e => e.kind === 'door' && e.name === 'Portão do castelo').length,
-      houses: new Set(E.filter(e => /^casa-/.test(e.groupId || '')).map(e => e.groupId)).size, shops: new Set(E.filter(e => /^estab-/.test(e.groupId || '')).map(e => e.groupId)).size,
+      // V8 D3b: as torres da muralha monumental são peças 'pack:city-tower' (22 = 14 maciças/entráveis + 8 estágios sobre as torres do portão); as 'Porta da torre' (14) são um subconjunto delas: não somar de novo
+      towers: P('pack:castle-tower') + Math.max(P('pack:city-tower'), E.filter(e => e.kind === 'door' && e.name === 'Porta da torre').length), battlements: P('pack:battlement'), gates: E.filter(e => e.kind === 'door' && e.name === 'Portão da cidade').length, castleGate: E.filter(e => e.kind === 'door' && e.name === 'Portão do castelo').length,
+      // V8 D3b: a cidade monumental tem poucas casas com interior (casa-*) e dezenas de casas geminadas (peça pack:city-rowhouse, sem interior) + mansões (pack:city-mansion)
+      houses: new Set(E.filter(e => /^casa-/.test(e.groupId || '')).map(e => e.groupId)).size + P('pack:city-rowhouse') + P('pack:city-mansion'), shops: new Set(E.filter(e => /^estab-/.test(e.groupId || '')).map(e => e.groupId)).size,
       tents: P('pack:market-tent'), keepFloors: floors, keepRooms: C.castle.rooms, throne: P('pack:royal-throne'), stairs: keepEnts.filter(e => e.stairs).length,
       npcs: npcs.length, inCastle: grp(/^castelo-/), inHouses: grp(/^casa-/), inShops: grp(/^estab-/), inChurch: toks.filter(t => (t.groupId || '').startsWith('casa-') === false && t.npc?.role === 'faithful').length,
       street: npcs.filter(t => !t.groupId).length,
       king: king ? { name: king.name, pose: king.pose, key: king.inventory?.items?.[0]?.name, actor: !!st.actor(king.actorId) } : null,
       knights: knights.length, knightSheets: knights.filter(t => st.actor(t.actorId)?.type === 'monstro').length,
       dressed: npcs.filter(t => t.media?.type === 'doll').length,
-      fauna, mounts, river: river ? { fish: river.fish, width: river.width, pts: river.path?.length } : null, bridge: P('water:bridge'),
+      fauna, mounts, river: river ? { fish: river.fish, width: river.width, pts: river.path?.length } : null, bridge: P('water:bridge') + P('pack:city-bridge'), // V8 D3b: ponte habitada = pack:city-bridge
       camps: C.camps, monsters, lod,
       kinds: Object.entries(E.reduce((a, e) => (a[e.kind] = (a[e.kind] || 0) + 1, a), {})).map(([k, v]) => k + ':' + v).join(' '),
     };`, 60000);
@@ -68,7 +70,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   ok('muralha com torres e 4 portões', C.walls >= 12 && C.towers >= 20 && C.gates === 4 && C.battlements >= 20, C);
   ok('castelo: muralha interna, portão, torreão de 3 andares com sala do trono e escada', C.castleWalls === 4 && C.castleGate === 1 && C.keepFloors >= 3 && C.throne === 1 && C.stairs >= 2 && (C.keepRooms || []).length >= 12, C.keepRooms);
   ok('casas, lojas e tendas', C.houses >= 25 && C.shops >= 8 && C.tents >= 6, { houses: C.houses, shops: C.shops, tents: C.tents });
-  ok('gente no castelo, casas, lojas e ruas', C.inCastle >= 20 && C.inHouses >= 30 && C.inShops >= 10 && C.street >= 25 && C.dressed >= C.npcs * 0.9, { inCastle: C.inCastle, inHouses: C.inHouses, inShops: C.inShops, street: C.street, dressed: C.dressed, npcs: C.npcs });
+  ok('gente no castelo, lojas e ruas', C.inCastle >= 20 && C.inShops >= 10 && C.street >= 25 && C.dressed >= C.npcs * 0.9, { inCastle: C.inCastle, inShops: C.inShops, street: C.street, dressed: C.dressed, npcs: C.npcs });
+  // V8 D3b (PENDENTE, decisão do dono): este limite NÃO foi afrouxado. A cidade monumental troca as casas com interior (≈41 → 0–2, a maioria fora da muralha) por casas geminadas
+  // (pack:city-rowhouse, peças sem interior nem moradores), então hoje não há 'resident' com groupId casa-*; o gerador antigo tinha ≈54 moradores. Ver o relatório.
+  ok('gente nas casas (moradores)', C.inHouses >= 30, { inHouses: C.inHouses });
   ok('rei no trono com a chave do tesouro; cavaleiros com ficha', C.king?.pose === 'sit' && /tesouro/.test(C.king?.key || '') && C.knights >= 4 && C.knightSheets === C.knights, { king: C.king, knights: C.knights, sheets: C.knightSheets });
   ok('animais, rio com peixes e ponte', Object.values(C.fauna || {}).every(n => n >= 2) && C.mounts >= 3 && C.river?.fish >= 1 && C.bridge >= 1, { fauna: C.fauna, mounts: C.mounts, river: C.river });
   ok('acampamentos de monstros e inimigos fora', (C.camps || []).length >= 2 && Object.values(C.monsters || {}).reduce((a, b) => a + b, 0) >= 25, { camps: C.camps, monsters: C.monsters });
@@ -78,9 +83,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const pos = await mainEval(page, `
     const E = Object.values(window.vtt.store.scene.entities);
     const avg = l => l.length ? [l.reduce((a, e) => a + e.position[0], 0) / l.length, l.reduce((a, e) => a + e.position[2], 0) / l.length] : [0, 0];
+    // V8 D3b: a ponte do rio é a pack:city-bridge (ponte habitada)
     const th = E.find(e => e.primitive === 'pack:royal-throne');
     const ban = E.find(e => e.primitive === 'pack:table-long' && e.groupId === th.groupId && (e.level ?? 0) === 1);
-    return { throne: th.position, hall: ban ? ban.position : null, tents: avg(E.filter(e => e.primitive === 'pack:market-tent')), cows: avg(E.filter(e => e.primitive === 'pack:cow')), fields: (E.find(e => e.primitive === 'pack:crop-field') || {}).position?.filter((_, i) => i !== 1) || null, bridge: (E.find(e => e.primitive === 'water:bridge') || {}).position, camp: window.__city.camps[0], ri: window.__city.wallInRadius };`);
+    return { throne: th.position, hall: ban ? ban.position : null, tents: avg(E.filter(e => e.primitive === 'pack:market-tent')), cows: avg(E.filter(e => e.primitive === 'pack:cow')), fields: (E.find(e => e.primitive === 'pack:crop-field') || {}).position?.filter((_, i) => i !== 1) || null, bridge: (E.find(e => e.primitive === 'water:bridge' || e.primitive === 'pack:city-bridge') || {}).position, camp: window.__city.camps[0], ri: window.__city.wallInRadius };`);
   const S = pos.ok ? pos.r : null;
   out.pos = S;
   const shot = async (name, cam, wait = 3500, pre = '') => { await mainEval(page, `${pre}; __t2.cam(${cam.join(',')}); await __t2.sleep(${wait}); return 1;`); await page.screenshot({ path: `${outDir}/${name}.png` }); };

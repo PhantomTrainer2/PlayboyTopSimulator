@@ -9,10 +9,12 @@ const COUNT = `
   const app = window.vtt, W = app.water.world;
   const { waterInfo } = await import('/js/engine/water.js');
   let total = 0, wet = 0, byKind = {};
-  for (const tv of app.scenes.viewsOf('terrain')) for (const ch of tv.gch?.values?.() || []) {
-    const g = ch.mesh.geometry, off = g.getAttribute('aOffset').array, n = g.instanceCount;
+  // V8: a grama vive nas camadas globais do anel (tv.flora.layers[].off, 4 floats por instância), não mais em tv.gch[].mesh
+  for (const tv of app.scenes.viewsOf('terrain')) for (const L of tv.flora?.layers || []) {
+    const off = L.off.array, n = L.geo.instanceCount;
     for (let i = 0; i < n; i++) {
-      const x = off[i * 2], z = off[i * 2 + 1];
+      const x = off[i * 4], z = off[i * 4 + 1];
+      if (x > 1e6) continue;
       total++;
       const y = tv.surfaceHeightAt(x, z) ?? 0;
       for (const e of W.waters) { const q = waterInfo(e, x, z); if (q && y < q.level) { wet++; byKind[e.name] = (byKind[e.name] || 0) + 1; break; } }
@@ -90,6 +92,8 @@ export default async ({ page, base, outDir, msgs }) => {
   // volta a máscara
   await ev(page, `const { COVER_CPU } = await import('/js/engine/waterHoles.js'); COVER_CPU.data = window.__cov; COVER_CPU.version++; for (const tv of window.vtt.scenes.viewsOf('terrain')) tv._markChunksXZ(-1e4, -1e4, 1e4, 1e4); return 1;`);
   out.errors = errorsOf(msgs);
-  out.pass = out.after.total > 1000 && out.after.wet === 0 && out.before.wet > 0 && (!out.after.patch || out.after.patch.inW === 0) && !out.errors.length;
+  // V8: o anel de flora só nasce onde a camada de grama pinta o chão (o fundo do mar/água rasa já não tem splat de grama), então sem a máscara o terreno
+  // pode ter 0 lâminas molhadas; o A/B que prova que a máscara importa fica no gramado animado (before.patch.inW > 0) ou no terreno
+  out.pass = out.after.total > 1000 && out.after.wet === 0 && (out.before.wet > 0 || (out.before.patch?.inW || 0) > 0) && (!out.after.patch || out.after.patch.inW === 0) && !out.errors.length;
   return out;
 };

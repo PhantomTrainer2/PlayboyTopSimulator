@@ -271,14 +271,18 @@ function genPsycho(o, R) {
 
   // ---------------------------------------------------------------- paredes
   const wallCol = { room: ['#8a8b72', '#7d8571', '#8e8676', '#76806f'], corr: ['#7c8a80', '#6f7d75', '#85897d'], base: ['#5d605d', '#666861', '#585c59'] };
+  // V8: parede do porão no FIM do lance (SB ↔ corredor): terminava em y = FLOOR_H, igual ao topo do degrau final → o token que sobe andando
+  // (pé em 2,80 no penúltimo degrau) batia nela e não chegava ao andar; 0,25 m mais baixa (o piso do andar de cima, 0,2 m, cobre o resto)
+  const sbR = Bs[P.SB], sEnd = (Math.sign(cxOf(sbR) - cxOf(Bs[P.BL])) || 1) > 0 ? sbR.x1 : sbR.x0;
   const mkWalls = (pieces, rs, L) => {
     for (const p of pieces) {
+      const stairEnd = L === 0 && p.axis === 'x' && eq(p.c, sEnd) && (p.i === P.SB || p.j === P.SB);
       const A = rs[p.i], Bq = p.j >= 0 ? rs[p.j] : null;
       const roomish = A.kind === 'room' || Bq?.kind === 'room';
       const mat = L === 0 ? (roomish ? 'brick' : 'concrete') : roomish ? 'wallpaper' : 'plaster';
       const pal = L === 0 ? wallCol.base : roomish ? wallCol.room : wallCol.corr;
       const a = p.axis === 'x' ? [p.c, p.lo] : [p.lo, p.c], b = p.axis === 'x' ? [p.c, p.hi] : [p.hi, p.c];
-      B.wall(a, b, { bottom: L === 1 ? UY : 0, height: L === 1 ? UH : BH, thickness: WT, material: mat, color: R.pick(pal), level: L, name: Bq ? 'Parede' : 'Parede externa' });
+      B.wall(a, b, { bottom: L === 1 ? UY : 0, height: L === 1 ? UH : stairEnd ? BH - 0.25 : BH, thickness: WT, material: mat, color: R.pick(pal), level: L, name: Bq ? 'Parede' : 'Parede externa' });
     }
   };
   mkWalls(PU, U, 1); mkWalls(PB, Bs, 0);

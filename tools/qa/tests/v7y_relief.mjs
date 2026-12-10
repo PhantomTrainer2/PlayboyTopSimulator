@@ -45,32 +45,44 @@ export default async ({ page, base, outDir, msgs }) => {
     let lo = 1e9, hi = -1e9;
     for (let x = tv.minX + 1; x < tv.minX + tv.size - 1; x += 1) for (let z = tv.minZ + 1; z < tv.minZ + tv.size - 1; z += 1) { const y = sy(x, z); if (y < lo) lo = y; if (y > hi) hi = y; }
     const houses = {};
+    // V8 D3a: as casas da vila nova giram (yaw livre) — o retângulo dos eixos x/z passaria por cantos FORA da pegada
+    // (fora do patamar nivelado). Mede-se, então, ao longo das próprias paredes do térreo (5 amostras por parede).
     for (const w of E) if (w.kind === 'wall' && /^casa-/.test(w.groupId || '') && (w.level ?? 0) === 0) {
-      const h = houses[w.groupId] ||= { floor: 1e9, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 };
+      const h = houses[w.groupId] ||= { floor: 1e9, pts: [] };
       h.floor = Math.min(h.floor, w.bottom ?? 0);
-      for (const p of [w.a, w.b]) { h.x0 = Math.min(h.x0, p[0]); h.x1 = Math.max(h.x1, p[0]); h.z0 = Math.min(h.z0, p[1]); h.z1 = Math.max(h.z1, p[1]); }
+      for (let k = 0; k <= 4; k++) h.pts.push([w.a[0] + (w.b[0] - w.a[0]) * k / 4, w.a[1] + (w.b[1] - w.a[1]) * k / 4]);
     }
     let worstHouse = 0, worstId = null, nHouse = 0;
     for (const [id, h] of Object.entries(houses)) {
-      if (!isFinite(h.x0)) continue;
+      if (!h.pts.length) continue;
       nHouse++;
       let dev = 0;
-      for (let a = 0; a <= 4; a++) for (let b = 0; b <= 4; b++) {
-        const x = h.x0 + (h.x1 - h.x0) * a / 4, z = h.z0 + (h.z1 - h.z0) * b / 4;
-        dev = Math.max(dev, Math.abs(sy(x, z) - h.floor));
-      }
+      for (const [x, z] of h.pts) dev = Math.max(dev, Math.abs(sy(x, z) - h.floor));
       if (dev > worstHouse) { worstHouse = dev; worstId = id; }
     }
     // objetos de rua e quintal (sem grupo de prédio): têm que estar no chão; dentro de prédio não se mede
-    let worstProp = 0, nProp = 0, below = 0;
+    let worstProp = 0, nProp = 0, below = 0, worstDecor = 0, nDecor = 0;
     for (const e of E) {
       if (e.kind !== 'prop' || !e.position || e.groupId) continue;
+      // V8 D3a: 'pack:tower-decor' é um CONTÊINER fundido por célula de ~28 m (lenha, hortas, postes, poças, varais): a posição da entidade
+      // é o centro da célula (altura = a menor dos itens), não um objeto no chão. Cada item é medido na sua própria posição de mundo
+      // (entidade + item; rotação 0, escala 1). Os itens são pequenos (samambaia, poste): tolerância de 0,07 m por causa da
+      // quantização de 8 bits da altura do terreno (passo ≈ 0,03 m) — o limite de afundar (0,3 m) continua igual.
+      if (e.primitive === 'pack:tower-decor') {
+        for (const it of e.params?.items || []) {
+          nDecor++;
+          const gy = sy(e.position[0] + it.x, e.position[2] + it.z), y = e.position[1] + it.y;
+          worstDecor = Math.max(worstDecor, Math.abs(y - gy));
+          if (y < gy - 0.3) below++;
+        }
+        continue;
+      }
       nProp++;
       const gy = sy(e.position[0], e.position[2]);
       worstProp = Math.max(worstProp, Math.abs(e.position[1] - gy));
       if (e.position[1] < gy - 0.3) below++;
     }
-    return { terrain: { size: tv.size, res: tv.res, minY: lo, maxY: hi, maxHeight: tv.e.maxHeight }, houses: { n: nHouse, worstDev: worstHouse, worstId }, props: { n: nProp, worstDev: worstProp, below }, nEnts: E.length };
+    return { terrain: { size: tv.size, res: tv.res, minY: lo, maxY: hi, maxHeight: tv.e.maxHeight }, houses: { n: nHouse, worstDev: worstHouse, worstId }, props: { n: nProp, worstDev: worstProp, below, nDecor, worstDecor }, nEnts: E.length };
   `, 120000);
   out.terrain = c.ok ? c.r : c.e;
   if (c.ok && !c.r.noTerrain) {
@@ -78,6 +90,7 @@ export default async ({ page, base, outDir, msgs }) => {
     ok('terreno com relevo (faixa > 1,5 m)', RELIEF === 'plain' || t.terrain.maxY - t.terrain.minY > 1.5, t.terrain);
     ok('casas com piso no nível do terreno (desvio máx ≤ 0,15 m)', t.houses.n > 0 && t.houses.worstDev <= 0.15, t.houses);
     ok('objetos no chão (desvio máx ≤ 0,05 m)', t.props.n > 0 && t.props.worstDev <= 0.05, t.props);
+    ok('objetos fundidos (tower-decor) no chão (desvio máx ≤ 0,07 m)', (t.props.nDecor ?? 0) === 0 || t.props.worstDecor <= 0.07, t.props);
     ok('nada abaixo do chão (fora de casas)', t.props.below === 0, t.props.below);
   } else ok('terreno encontrado', false, out.terrain);
 

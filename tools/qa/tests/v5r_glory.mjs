@@ -3,7 +3,7 @@
 // poupar (1 PV, foge), desmaiar (cai sem sangue, ko). Prazo esgotado → morte comum. O mestre vê tudo igual; jogadora não
 // grava glory/ko na mão. Prints: r-glory-choice.png, r-glory-small-player.png, r-glory-small-gm.png, r-glory-large.png, r-glory-end.png
 import { joinAsGM, joinAsPlayer } from '../lib.mjs';
-import { ev, arena, look, sleep, req, decals } from './v5r_lib.mjs';
+import { ev, arena, hitAlways, look, sleep, req, decals } from './v5r_lib.mjs';
 
 export default async ({ page, browser, base, outDir, msgs }) => {
   const out = {};
@@ -24,6 +24,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const I = S.ids;
   await ev(page, `const app = window.vtt; await app.arms.equip(${JSON.stringify(I.Heroi)}, 'tpl:espada');
     await app.socket.request('room.settings', { changes: { 'gore.glory': true, 'gore.gloryWho': 'players', 'gore.gloryCam': true, 'gore.gloryTimeout': 20 } }); return 1;`);
+  // V8: o atacante é o jogador — Ação Livre ligada com o d20 de ataque fixo (acerta sempre); desligada, o golpe do jogador é bloqueado
+  await hitAlways(page, J.page);
   await sleep(3500);
   const attack = (t) => ev(J.page, `window.vtt.arms.attackTarget(${JSON.stringify(I.Heroi)}, ${JSON.stringify(t)}, { style: 'slash', formula: '20', visibleRoll: false }); return 1;`);
   const state = (pg, id) => ev(pg, `const st = window.vtt.store, e = st.entity(${JSON.stringify(id)}), bar = window.vtt.scenes.getBars(e)?.[0];

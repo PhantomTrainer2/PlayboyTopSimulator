@@ -1,6 +1,7 @@
 // V8 (D2, 5.2c) — vendinhas: 17 tipos x (medieval, fantasia) + japonesa/moderna (não podem piorar) + tendas com `tiers`.
 // Mede triângulos e desenhos (malhas) por barraca, programas antes/depois de criar, e tira fotos em terceira pessoa.
 import { joinGMsys, T2, D2, ev } from './x5_d2_lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 
 const KINDS = ['fruit', 'bread', 'fish', 'butcher', 'flowers', 'smith', 'spices', 'toys', 'wine', 'pottery', 'jeweler', 'books', 'herbs', 'cloth', 'curio', 'healer', 'exotic'];
 const TENTS = ['fruit', 'bread', 'cloth', 'pots', 'apoth', 'fish', 'meat', 'smith', 'tavern'];
@@ -12,6 +13,7 @@ export default async ({ page, outDir, base, msgs }) => {
   await ev(page, T2); await ev(page, D2);
   await ev(page, `await __t2.quality('high'); return 1;`);
   await ev(page, `await __t2.clear(); return 1;`, 120000);
+  res.warm0 = await settleWarm(page);
   const prog0 = await ev(page, `return __d2.info().programs;`);
   // fileiras: z=0 medieval, z=-6 fantasia, z=-12 japonesa/moderna, z=-18 tendas
   const mk = (prim, params, x, z, name) => ({ kind: 'prop', name, primitive: prim, params, position: [x, 0, z], rotation: [0, 0, 0], scale: [1, 1, 1], collider: 'box', noCompanions: true });
@@ -36,6 +38,7 @@ export default async ({ page, outDir, base, msgs }) => {
     }
     return out;`);
   res.info = info;
+  res.warm1 = await settleWarm(page);
   const prog1 = await ev(page, `return __d2.info().programs;`);
   res.programs = { before: prog0, after: prog1 };
   for (const k of SHOTS) {
@@ -57,6 +60,6 @@ export default async ({ page, outDir, base, msgs }) => {
   res.errors = msgs.filter(m => /pageerror|\[error\]/i.test(m)).slice(0, 12);
   const tri = Object.entries(info).filter(([n]) => n.startsWith('med-')).map(([, v]) => v.tris);
   res.maxMedTris = Math.max(...tri); res.meanMedTris = Math.round(tri.reduce((a, b) => a + b, 0) / tri.length);
-  res.pass = !res.errors.length && res.programs.after - res.programs.before <= 2;
+  res.pass = !res.errors.length && res.programs.after - res.programs.before <= 2 && res.warm0?.settled !== false && res.warm1?.settled !== false;
   return res;
 };

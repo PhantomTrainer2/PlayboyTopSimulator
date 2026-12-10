@@ -14,7 +14,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const state = pg => mainEval(pg, `
     const app = window.vtt, it = app.interaction;
     const r = { toolbar: [...document.querySelectorAll('.toolbar .tool')].map(b => b.title), tabs: [...document.querySelectorAll('.sidebar .tab')].filter(b => b.style.display !== 'none').map(b => b.title), toolbarVisible: app.toolbar.style.display !== 'none' };
-    r.keys = {}; for (const k of ['m','x','p']) { it.setTool('select'); window.dispatchEvent(new KeyboardEvent('keydown', { key: k })); r.keys[k] = it.tool; }
+    // V8: teclas por event.code no registro único (M=régua, ' = área (antes X), / = ping (antes P)); mantemos as chaves m/x/p do resultado
+    r.keys = {}; for (const [k, code] of [['m','KeyM'],['x','Quote'],['p','Slash']]) { it.setTool('select'); window.dispatchEvent(new KeyboardEvent('keydown', { key: k, code })); r.keys[k] = it.tool; }
     r.direct = {}; for (const t of ['wall','prop','terrain','house','destr-spray','river','measure','template','ping']) { it.setTool('select'); it.setTool(t); r.direct[t] = it.tool; }
     it.setTool('select');
     const THREE = await import('three'); app._contextMenu({ entity: null, x: 300, y: 300, point: new THREE.Vector3(1, 0, 1) }); await new Promise(r => setTimeout(r, 100));

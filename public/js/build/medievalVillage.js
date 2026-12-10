@@ -136,9 +136,9 @@ function genMedievalVillage(o, R0) {
   size = Math.max(size, Math.ceil(Math.sqrt(area / 0.34) / 10) * 10);
 
   let W = null;
-  for (let attempt = 0; attempt < 8 && !W; attempt++) {
+  for (let attempt = 0; attempt < 14 && !W; attempt++) { // V8: 14 tentativas (eram 8): em formato apertado (linear médio) a casa de cura só coube na 9ª+
     const r = layoutWorld(o, { si, size: size + attempt * 14, layout, counts, amp, nA, nB, nSmith, estItems, hillBuilding, seed, attempt });
-    if (r.ok || attempt === 7) W = r;
+    if (r.ok || attempt === 13) W = r;
   }
   return furnishWorld(o, W, { si, layout, counts, amp, seed });
 }

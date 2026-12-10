@@ -77,7 +77,9 @@ export default async ({ page, base, outDir, msgs }) => {
   if (!made.ok) { ok('criou o token', false, made.e); return out; }
   const TID = made.r.id;
 
-  const sample = `(() => { const app = window.vtt, v = app.scenes.view('${TID}'); const x = v.displayPos.x, y = v.displayPos.y, z = v.displayPos.z; const ground = app.scenes.surfaceHeightAt(x, z, 3, '${TID}'); return { x, y, z, ground }; })()`;
+  // V8 D3a: o 3º argumento de surfaceHeightAt é a altura de ONDE a sonda parte (como no jogo: y do token + 0,3). Com 3 fixo, em morros
+  // acima de 3 m a sonda nascia abaixo do terreno e devolvia o fundo (-1,6 m) — falso desvio de ~6 m na vila nova (colinas mais altas).
+  const sample = `(() => { const app = window.vtt, v = app.scenes.view('${TID}'); const x = v.displayPos.x, y = v.displayPos.y, z = v.displayPos.z; const ground = app.scenes.surfaceHeightAt(x, z, y + 0.3, '${TID}'); return { x, y, z, ground }; })()`;
   await page.keyboard.down('KeyW');
   const samples = [];
   let shotTop = false, reached = false;

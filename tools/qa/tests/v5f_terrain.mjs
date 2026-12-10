@@ -26,12 +26,11 @@ export default async ({ page, base, outDir, msgs }) => {
     await f.sleep(2500); await f.frames(30);
     const rects = Object.values(st.scene.entities).map(noGrassRect).filter(Boolean);
     let blades = 0, inside = 0;
-    for (const ch of v.gch.values()) {
-      const off = ch.mesh.geometry.getAttribute('aOffset').array;
-      for (let k = 0; k < ch.count; k++) {
-        const x = off[k * 2], z = off[k * 2 + 1]; blades++;
-        if (rects.some(q => { const dx = x - q.cx, dz = z - q.cz, u = dx * q.c - dz * q.s, w = dx * q.s + dz * q.c; return Math.abs(u) <= q.hw - 0.05 && Math.abs(w) <= q.hd - 0.05; })) inside++;
-      }
+    // V8: a grama agora vive em camadas globais do anel (v.flora.layers[].off/rnd), não mais em blocos v.gch[].mesh
+    const flo = function* (v) { for (const L of v.flora?.layers || []) { const o = L.off.array, r = L.rnd.array, n = L.geo.instanceCount; for (let k = 0; k < n; k++) if (o[k * 4] < 1e6) yield { x: o[k * 4], z: o[k * 4 + 1], rh: 0.5 + 2 * r[k * 4 + 1] / 255 }; } };
+    for (const { x, z } of flo(v)) {
+      blades++;
+      if (rects.some(q => { const dx = x - q.cx, dz = z - q.cz, u = dx * q.c - dz * q.s, w = dx * q.s + dz * q.c; return Math.abs(u) <= q.hw - 0.05 && Math.abs(w) <= q.hd - 0.05; })) inside++;
     }
     return { stats: v.stats(), blades, inside, rects: rects.length };`, 150000)).r;
   await shot('v5f_village_grass');
@@ -49,7 +48,9 @@ export default async ({ page, base, outDir, msgs }) => {
     }
     f.cam(px + 4, 4, pz + 4, px, 0, pz);
     await f.sleep(2500); await f.frames(20);
-    const near = () => { let n = 0; for (const ch of v.gch.values()) { const off = ch.mesh.geometry.getAttribute('aOffset').array; for (let k = 0; k < ch.count; k++) if (Math.hypot(off[k * 2] - px, off[k * 2 + 1] - pz) < 1.5) n++; } return n; };
+    // V8: a grama agora vive em camadas globais do anel (v.flora.layers[].off/rnd), não mais em blocos v.gch[].mesh
+    const flo = function* (v) { for (const L of v.flora?.layers || []) { const o = L.off.array, r = L.rnd.array, n = L.geo.instanceCount; for (let k = 0; k < n; k++) if (o[k * 4] < 1e6) yield { x: o[k * 4], z: o[k * 4 + 1], rh: 0.5 + 2 * r[k * 4 + 1] / 255 }; } };
+const near = () => { let n = 0; for (const b of flo(v)) if (Math.hypot(b.x - px, b.z - pz) < 1.5) n++; return n; };
     const before = near();
     tool.modeId = 'cut'; tool.radius = 2.5; tool.strength = 1;
     for (let i = 0; i < 4; i++) for (const k of v.applyBrush({ x: px, z: pz, radius: 2.5, strength: 1, mode: 'cut' })) tool.dirty.add(k);
@@ -63,7 +64,9 @@ export default async ({ page, base, outDir, msgs }) => {
   out.tall = (await mainEval(page, `
     const f = window.__f, st = f.app.store, tool = f.app.terrain.tool, v = tool.view;
     const px = ${out.cut?.px ?? 0} + 5, pz = ${out.cut?.pz ?? 0};
-    const meanH = () => { let s = 0, n = 0; for (const ch of v.gch.values()) { const off = ch.mesh.geometry.getAttribute('aOffset').array, rnd = ch.mesh.geometry.getAttribute('aRand').array; for (let k = 0; k < ch.count; k++) if (Math.hypot(off[k * 2] - px, off[k * 2 + 1] - pz) < 1.2) { s += 0.55 + 0.9 * rnd[k * 4 + 1]; n++; } } return n ? +(s / n).toFixed(3) : null; };
+    // V8: a grama agora vive em camadas globais do anel (v.flora.layers[].off/rnd), não mais em blocos v.gch[].mesh
+    const flo = function* (v) { for (const L of v.flora?.layers || []) { const o = L.off.array, r = L.rnd.array, n = L.geo.instanceCount; for (let k = 0; k < n; k++) if (o[k * 4] < 1e6) yield { x: o[k * 4], z: o[k * 4 + 1], rh: 0.5 + 2 * r[k * 4 + 1] / 255 }; } };
+    const meanH = () => { let s = 0, n = 0; for (const b of flo(v)) if (Math.hypot(b.x - px, b.z - pz) < 1.2) { s += b.rh; n++; } return n ? +(s / n).toFixed(3) : null; };
     const h0 = meanH();
     for (let i = 0; i < 6; i++) for (const k of v.applyBrush({ x: px, z: pz, radius: 2, strength: 1, mode: 'tall' })) tool.dirty.add(k);
     tool.flush();

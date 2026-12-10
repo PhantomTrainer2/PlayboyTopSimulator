@@ -55,6 +55,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     return { open: app.examine.isOpen, title: document.querySelector('.vtt-stage .st-title')?.textContent };`);
   await P.page.screenshot({ path: `${outDir}/v5i-books-letter.png` });
   // gira a carta arrastando o mouse
+  // V8: a tela 'Preparando gráficos…' (engine/progressiveWarm.js, z-index 60) cobre o palco enquanto compila os shaders da cena maior; o mouse só chega ao palco depois que ela some
+  await P.page.waitForFunction(() => !document.querySelector('.warm-overlay'), undefined, { timeout: 90000 });
   const vp = await P.page.evaluate(() => { const r = document.querySelector('.vtt-stage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const cx = vp.x + vp.w / 2, cy = vp.y + vp.h / 2;
   await P.page.mouse.move(cx, cy); await P.page.mouse.down(); for (let i = 1; i <= 10; i++) await P.page.mouse.move(cx + i * 14, cy + i * 3); await P.page.mouse.up();

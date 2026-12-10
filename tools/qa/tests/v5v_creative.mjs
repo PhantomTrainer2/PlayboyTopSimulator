@@ -34,7 +34,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const T = await ev(`
     const ents = Object.values(vtt.store.scene.entities);
     const F = {
-      prop: e => e.kind === 'prop' && /crate|barrel|keg|hay|sack|cart|well|stall/.test(e.primitive || ''),
+      // V8: a vila medieval nova põe caixas/barris/sacos (os 40 primeiros do filtro) dentro das casas, fora do alcance do clique; objetos ao ar livre primeiro
+      prop: e => e.kind === 'prop' && /market-stall|hay|well/.test(e.primitive || ''),
       wall: e => e.kind === 'wall' && !!e.groupId && Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) > 3,
       tree: e => e.kind === 'prop' && e.primitive === 'tree',
       light: e => e.kind === 'light' && !e.companionOf,
@@ -96,9 +97,14 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   // ---------------------------------------------------------------- girar / redimensionar (botões do Editor com o mouse + teclas)
   let selDiag = null;
   async function selectByClick(id) {
-    await ev(`__v.look(vtt.store.entity(${JSON.stringify(id)})); await __v.frames(8); return 1;`);
-    await page.waitForTimeout(250);
-    const s = await ev(`return await __v.screenOf(${JSON.stringify(id)});`);
+    // V8: o muro movido em 'move_wall' pode ficar atrás de outro muro/telhado da vila nova nesse ângulo: tenta outros ângulos/distâncias até o clique acertar
+    let s;
+    for (const [d, hh] of [[9, 7], [6, 11], [13, 5], [4, 16], [18, 9], [3, 22]]) {
+      await ev(`__v.look(vtt.store.entity(${JSON.stringify(id)}), ${d}, ${hh}); await __v.frames(8); return 1;`);
+      await page.waitForTimeout(250);
+      s = await ev(`return await __v.screenOf(${JSON.stringify(id)});`);
+      if (s.ok) break;
+    }
     // diagnóstico: posição viva da entidade, o que o pick acerta no ponto do clique e o que ficou selecionado
     const pre = await ev(`const e = vtt.store.entity(${JSON.stringify(id)}); return { pos: e?.position ?? null, a: e?.a ?? null, kind: e?.kind };`);
     await page.mouse.click(s.x, s.y);
@@ -144,13 +150,15 @@ export default async ({ page, browser, base, outDir, msgs }) => {
 
   // alça da ponta da parede (arrastar a esfera amarela)
   await selectByClick(T.wall);
-  const hd = await ev(`const it = vtt.interaction; const h = it.handles?.[0]; if (!h) return null; await __v.frames(2); const T3 = await import('three'); const r = it.dom.getBoundingClientRect(); const w = h.position.clone().project(vtt.engine.camera); return { x: r.left + (w.x + 1) / 2 * r.width, y: r.top + (1 - w.y) / 2 * r.height, a: vtt.store.entity(${JSON.stringify(T.wall)}).a };`);
+  // V8: com a vila nova o ângulo escolhido pela seleção pode deixar a alça fora da tela/sob o painel: aproxima a câmera da alça antes de arrastar
+  await ev(`const h = vtt.interaction.handles?.[0]; if (h) { __v.look({ kind: 'light', position: [h.position.x, h.position.y, h.position.z] }, 5, 5); await __v.frames(8); } return 1;`);
+  const hd = await ev(`const it = vtt.interaction; const h = it.handles?.[0]; if (!h) return null; await __v.frames(2); const T3 = await import('three'); const r = it.dom.getBoundingClientRect(); const w = h.position.clone().project(vtt.engine.camera); return { x: r.left + (w.x + 1) / 2 * r.width, y: r.top + (1 - w.y) / 2 * r.height, a: vtt.store.entity(${JSON.stringify(T.wall)}).a, top: (document.elementFromPoint(r.left + (w.x + 1) / 2 * r.width, r.top + (1 - w.y) / 2 * r.height)?.className || '').toString().slice(0, 40), vw: [innerWidth, innerHeight] };`);
   if (hd) {
     await page.mouse.move(hd.x, hd.y); await page.mouse.down();
     for (let i = 1; i <= 8; i++) await page.mouse.move(hd.x - 6 * i, hd.y + 4 * i);
     await page.mouse.up(); await page.waitForTimeout(800);
     const a2 = await ev(`return vtt.store.entity(${JSON.stringify(T.wall)}).a;`);
-    ok('wall_handle', JSON.stringify(a2) !== JSON.stringify(hd.a), { before: hd.a, after: a2 });
+    ok('wall_handle', JSON.stringify(a2) !== JSON.stringify(hd.a), { before: hd.a, after: a2, at: [Math.round(hd.x), Math.round(hd.y)], top: hd.top, vw: hd.vw });
   } else ok('wall_handle', false, { reason: 'sem alças' });
 
   // ---------------------------------------------------------------- catálogo: arrastar para o mapa e clicar-e-colocar

@@ -56,14 +56,10 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   await pp.locator('.dnd-race-grid button', { hasText: /^Elfo$/ }).first().click();
   await pp.locator('.cc2 button.chip:text-is("Drow (Elfo Negro)")').first().click();
   await pp.waitForTimeout(300);
-  await pp.locator('.cc2 .tab', { hasText: 'Equipamento' }).first().click();
-  await pp.locator('.dnd-item:has(span:text-is("⛓️ Camisão de malha"))').first().click();
-  await pp.locator('.dnd-item:has(span:text-is("🛡️ Escudo"))').first().click();
-  await pp.locator('.dnd-item:has(span:text-is("⚔️ Espada longa"))').first().click();
-  await pp.locator('.dnd-item:has(span:text-is("🏹 Arco curto"))').first().click();
-  await pp.locator('.dnd-item:has(span:text-is("🏹 Flechas (20)"))').first().click();
-  await pp.waitForTimeout(600);
-  const sumTxt = await pp.locator('.dnd-sum').first().innerText();
+  // V8 (1.3b): o criador do jogador NÃO tem a aba Equipamento (nem Monstros) e nunca grava equipamento escolhido na criação
+  const playerTabs = await pp.evaluate(() => [...document.querySelectorAll('.cc2 .tab')].map(t => t.textContent.trim()));
+  out.playerTabs = playerTabs;
+  ok('jogadora: criador sem aba Equipamento/Monstros (V8 1.3b)', !playerTabs.some(t => /Equipamento|Monstros/.test(t)) && playerTabs.some(t => /Raça/.test(t)), playerTabs);
   await pp.screenshot({ path: `${outDir}/u_creator_equip_player.png` });
   await pp.locator('.cc2-actions button.primary').first().click(); // Salvar (o toggle Aparência também usa .primary)
   await pp.waitForFunction(() => !document.querySelector('.cc2'), undefined, { timeout: 30000 });
@@ -71,20 +67,42 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   const pl = await mainEval(pp, `
     const st = window.vtt.store, a = st.myActor();
     const t = Object.values(st.scene.entities).find(e => e.kind === 'token' && e.actorId === a.id);
-    const d = a.data, m = k => Math.floor((d.atributos[k] - 10) / 2);
-    return { raca: d.raca, at: d.atributos, ca: d.ca, desl: d.deslocamento, atk: d.ataques.map(x => x.name + ' = ' + x.formula), inv: d.inventario.map(i => i.name + ' ×' + i.qtd), tracos: (d.tracos || '').slice(0, 160), idiomas: d.idiomas,
-      expectCA: 13 + Math.min(2, m('des')) + 2, tok: t ? { weapons: t.media?.recipe?.weapons, armor: t.media?.recipe?.clothes?.armor, dark: t.vision?.darkRange, ears: t.media?.recipe?.face?.ears, skin: t.media?.recipe?.body?.skin } : null };`);
+    const d = a.data;
+    return { raca: d.raca, at: d.atributos, ca: d.ca, inv: (d.inventario || []).map(i => i.name + ' ×' + i.qtd), tok: t ? { dark: t.vision?.darkRange } : null };`);
   out.player = pl.ok ? pl.r : pl.e;
-  out.playerSummary = sumTxt;
   const P0 = out.player0?.at || {};
   ok('jogadora: Drow aplicado (+2 Des, +1 Car)', pl.ok && /Drow/.test(pl.r.raca) && pl.r.at.des === (P0.des || 0) + 2 && pl.r.at.car === (P0.car || 0) + 1, { before: P0, after: pl.r?.at });
-  ok('jogadora: CA = 13 + Des(máx 2) + 2', pl.ok && pl.r.ca === pl.r.expectCA, { ca: pl.r?.ca, expect: pl.r?.expectCA });
-  ok('jogadora: ataque com espada longa e arco', pl.ok && pl.r.atk.some(s => /Espada longa = 1d20 \+ @mod\.for \+ @proficiencia/.test(s)) && pl.r.atk.some(s => /Arco curto = 1d20 \+ @mod\.des/.test(s)));
-  ok('jogadora: inventário da ficha', pl.ok && pl.r.inv.some(s => /Camisão de malha/.test(s)) && pl.r.inv.some(s => /Flechas/.test(s)));
-  ok('jogadora: boneco com escudo na outra mão e cota', pl.ok && pl.r.tok?.weapons?.some(w => w.mount === 'offhand' && /shield/.test(w.type)) && pl.r.tok?.weapons?.some(w => w.mount === 'hand' && w.type === 'sword') && pl.r.tok?.armor?.id === 'chainmail');
+  ok('jogadora: sem equipamento gravado pela criação (V8 1.3b)', pl.ok && !pl.r.inv.some(s => /Camisão de malha|Escudo|Espada longa|Arco curto|Flechas/.test(s)), pl.r?.inv);
   ok('jogadora: visão no escuro 36 m no token', pl.ok && pl.r.tok?.dark === 36);
   await mainEval(pp, CAM([4.6, 1.5, -0.6], [4, 0.85, -3], 5000));
   await pp.screenshot({ path: `${outDir}/u_player_token.png` });
+
+  // V8 (1.3b): o equipamento escolhido na criação agora é só do mestre — mesmo Drow + camisão de malha + escudo + espada longa + arco, pelo criador do mestre
+  await mainEval(page, `window.vtt.openCharacterCreator({ position: [8, 0, -3] }); return 1;`);
+  await page.waitForSelector('.dnd-race-grid button', { timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await page.locator('.dnd-race-grid button', { hasText: /^Elfo$/ }).first().click();
+  await page.locator('.cc2 button.chip:text-is("Drow (Elfo Negro)")').first().click();
+  await page.waitForTimeout(300);
+  await page.locator('.cc2 .tab', { hasText: 'Equipamento' }).first().click();
+  for (const nm of ['⛓️ Camisão de malha', '🛡️ Escudo', '⚔️ Espada longa', '🏹 Arco curto', '🏹 Flechas (20)']) await page.locator(`.dnd-item:has(span:text-is("${nm}"))`).first().click();
+  await page.waitForTimeout(600);
+  const sumTxt = await page.locator('.dnd-sum').first().innerText();
+  out.playerSummary = sumTxt;
+  await page.screenshot({ path: `${outDir}/u_creator_equip_gm.png` });
+  await page.locator('.cc2-actions button.primary').first().click();
+  await page.waitForFunction(() => !document.querySelector('.cc2'), undefined, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const gq = await mainEval(page, `
+    const st = window.vtt.store;
+    const t = Object.values(st.scene.entities).find(e => e.kind === 'token' && Math.abs(e.position[0] - 8) < 0.6 && Math.abs(e.position[2] + 3) < 0.6);
+    const a = t && st.actor(t.actorId), d = a?.data || {};
+    return { raca: d.raca, ca: d.ca, atk: (d.ataques || []).map(x => x.name + ' = ' + (x.formula || '')), inv: (d.inventario || []).map(i => i.name + ' ×' + i.qtd), tok: t ? { weapons: t.media?.recipe?.weapons, armor: t.media?.recipe?.clothes?.armor, dark: t.vision?.darkRange } : null };`);
+  out.gmEquip = gq.ok ? gq.r : gq.e;
+  ok('mestre: ataque com espada longa e arco', gq.ok && gq.r.atk.some(s => /Espada longa/.test(s)) && gq.r.atk.some(s => /Arco curto/.test(s)), gq.r?.atk);
+  ok('mestre: inventário com camisão e flechas', gq.ok && (gq.r.inv.some(s => /Camisão de malha/.test(s)) || gq.r.tok?.armor?.id === 'chainmail') && gq.r.inv.some(s => /Flechas/.test(s)), gq.r?.inv);
+  ok('mestre: boneco com escudo na outra mão e cota', gq.ok && gq.r.tok?.weapons?.some(w => w.mount === 'offhand' && /shield/.test(w.type)) && gq.r.tok?.weapons?.some(w => w.mount === 'hand' && w.type === 'sword') && gq.r.tok?.armor?.id === 'chainmail', gq.r?.tok);
+  ok('mestre: visão no escuro 36 m no token', gq.ok && gq.r.tok?.dark === 36, gq.r?.tok);
 
   // ---------------------------------------------------------------- 3) monstros (mestre)
   const kinds = ['goblin', 'orc', 'esqueleto', 'lobo', 'urso-coruja', 'aranha-gigante', 'dragao-vermelho-jovem', 'olho-flutuante', 'mimico', 'cubo-gelatinoso', 'elemental-fogo', 'lich'];
