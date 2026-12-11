@@ -20,6 +20,7 @@ import { SKY_PARAMS, SKY_PRESETS } from '../engine/sky.js';
 import './castleAssets.js';
 import './villageProps.js';
 import './horrorProps3.js';
+import './tavernAssets.js'; // V8: pack:inn-decor (lanterna de parede do portão)
 import { buildVillageHouse, HOUSE_SCALES } from './villageHouses.js';
 
 const PI = Math.PI, SIZE_I = { small: 0, medium: 1, large: 2 };
@@ -374,7 +375,12 @@ function furnishWorld(o, W, G) {
       if (lit && o.lights !== false) { lights.n++; cityLight(ents, lx + 0.6, gY(lx, lz) + 2.3, lz, { kelvin: 2000, intensity: 3.2, distance: 9, animation: 'flicker', animStrength: 0.6, name: 'Lanterna' }); }
       used.push(obbOf(lx, lz, 0, { x0: -0.4, x1: 0.4, z0: -0.4, z1: 0.4 }, 0)); k++;
     }
-    for (const gt of gates.slice(0, 1)) if (o.lights !== false && lights.n < lights.max) { lights.n++; cityLight(ents, gt[0] + 1.2, gY(gt[0], gt[1]) + 2.2, gt[1] + 1.0, { kelvin: 1900, intensity: 3, distance: 8, animation: 'flicker', animStrength: 0.7, name: 'Vela do portão' }); } }
+    // V8: a vela do portão do casarão/igreja (gates[0]: rot 0, pilar direito em x+1,66, face de fora em z+0,16) fica numa lanterna de parede
+    // presa no pilar (antes era uma luz sem objeto); a luz nasce na chama da lanterna
+    for (const gt of gates.slice(0, 1)) if (o.lights !== false && lights.n < lights.max) {
+      const lx = gt[0] + 1.66, lz = gt[1] + 0.16, ly = gY(gt[0], gt[1]) + 1.9;
+      ents.push(createEntity('prop', { name: 'Lanterna de parede do portão', primitive: 'pack:inn-decor', params: { kind: 'wall-lantern', seed: 1 }, position: [r3(lx), r3(ly), r3(lz)], rotation: [0, 0, 0], collider: 'none', noCompanions: true }));
+      lights.n++; cityLight(ents, lx, ly - 0.2, lz + 0.42, { kelvin: 1900, intensity: 3, distance: 8, animation: 'flicker', animStrength: 0.7, name: 'Vela do portão' }); } }
   for (let k = 0, t = 0; k < [4, 6, 9][si] && t < 80; t++) { const q = R.pick(roads.slice(0, 1))?.pts[R.int(2, roads[0].pts.length - 3)], a = R.range(0, 6.28), x = q[0] + Math.cos(a) * R.range(3.5, 7), z = q[1] + Math.sin(a) * R.range(3.5, 7); if (!free(x, z, 1.2, 2.5)) continue; put('scarecrow', x, z, R.range(0, 6.28), {}); used.push(obbOf(x, z, 0, { x0: -0.6, x1: 0.6, z0: -0.6, z1: 0.6 }, 0)); dec('pack:h3-crow', x, z, R.range(0, 6.28), { v: R.int(0, 2) }, 1.7); k++; }
   const nTrees = Math.round(size * size / 240), crowTrees = [];
   for (let k = 0, t = 0; k < nTrees && t < nTrees * 20; t++) {

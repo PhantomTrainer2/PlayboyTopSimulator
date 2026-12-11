@@ -134,8 +134,8 @@ export function monRows(X, want) {
         if (why) { rej[why] = (rej[why] || 0) + 1; t += 2.5; run = 0; continue; }
         used.push(o2);
         padFor(rel, o2, 0.3);
-        it('city-rowhouse', o2.cx, 0, o2.cz, th, { name: 'Casa geminada', params: { w: W, d: D, floors: F, seed: 1 + R.int(0, 40), tone: R.int(0, 6), jet: R.pick([0.35, 0.5, 0.6]), pulley: R.chance(0.7) } });
-        X.rowList.push({ x: o2.cx, z: o2.cz, th, W, D, F });
+        const re = it('city-rowhouse', o2.cx, 0, o2.cz, th, { name: 'Casa geminada', params: { w: W, d: D, floors: F, seed: 1 + R.int(0, 40), tone: R.int(0, 6), jet: R.pick([0.35, 0.5, 0.6]), pulley: R.chance(0.7) } });
+        X.rowList.push({ x: o2.cx, z: o2.cz, th, W, D, F, e: re });
         n++; run++; t += W + 0.15;
         if (run === 1) rows++;
       }

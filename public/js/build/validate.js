@@ -117,7 +117,7 @@ export function checkEntities(ents) {
   // sobre uma parede, ou preenchendo o vão entre duas paredes alinhadas (masmorra: corredor entrando na sala)
   const onWall = op => walls.some(w => sameL(w, op) && segDist(op.a[0], op.a[1], w.a, w.b) < 0.25 && segDist(op.b[0], op.b[1], w.a, w.b) < 0.25)
     || (op.kind === 'door' && [op.a, op.b].every(p => walls.some(w => sameL(w, op) && segDist(p[0], p[1], w.a, w.b) < 0.05)));
-  for (const op of ops) if (!onWall(op)) errors.push(`${op.kind === 'door' ? 'porta' : 'janela'} fora de parede: ${op.name} ${q(op.a)}`);
+  for (const op of ops) if (!op.hostProp && !onWall(op)) errors.push(`${op.kind === 'door' ? 'porta' : 'janela'} fora de parede: ${op.name} ${q(op.a)}`);
   for (let i = 0; i < ops.length; i++) for (let j = i + 1; j < ops.length; j++) {
     const A = ops[i], Bq = ops[j];
     if (Math.abs((A.bottom || 0) - (Bq.bottom || 0)) > 0.5) continue;

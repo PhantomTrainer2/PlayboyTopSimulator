@@ -130,8 +130,16 @@ export function install(app) {
   const floorOf = y => Math.floor((y + 0.6) / FLOOR_H);
   function floorRef(g, cp, pts) {
     const inside = p => p.x >= g.x0 && p.x <= g.x1 && p.z >= g.z0 && p.z <= g.z1 && p.y < g.y1 + 0.5;
-    for (const p of pts) if (inside(p)) return floorOf(p.y);
-    return inside(cp) ? floorOf(cp.y) : null;
+    // V8 (sobrados D3b): andar RELATIVO à base do prédio (g.y0 = footprint.bottom) — num platô alto (y≈20) o y absoluto dava andar 7
+    // e escondia o interior inteiro; prédios no chão (y0 = 0) ficam como antes
+    for (const p of pts) if (inside(p)) return floorOf(p.y - g.y0);
+    return inside(cp) ? floorOf(cp.y - g.y0) : null;
+  }
+  // nível de uma parte para o corte: o 'level' numérico (local) vale como antes; sem ele, o y é medido a partir da base do prédio
+  function relLevel(e, v, tok, y0) {
+    if (!y0 || typeof e.level === 'number') return levelOf(e, tok ? v.displayPos?.y : null);
+    const y = tok ? v.displayPos?.y : (e.kind === 'wall' || e.kind === 'door' || e.kind === 'window' ? (e.bottom || 0) : (e.position?.[1] || 0));
+    return levelOf(e, (y ?? 0) - y0);
   }
   // V7 (W2e): dentro de prédio de vários andares, o que está no MESMO andar mas longe da câmera (horizontal, > 24 m)
   // também sai do desenho: num shopping grande o andar inteiro (lojas, praça, poltronas) ficava desenhado de uma vez.
@@ -155,10 +163,10 @@ export function install(app) {
       const v = sm.view(id);
       if (!v) return;
       const e = ents[id];
-      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(levelOf(e, tok ? v.displayPos?.y : null) - ref) > g.span || farFrom(e, v, tok, cx, cz));
+      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(relLevel(e, v, tok, g.y0) - ref) > g.span || farFrom(e, v, tok, cx, cz));
       if (byFloor) cut++;
       // V8 W2 D7: com o telhado cobrindo (roofLevel), o que está abaixo do nível do telhado sai; a cobertura fica
-      const byRoof = roofLevel != null && !!e && levelOf(e, tok ? v.displayPos?.y : null) < roofLevel;
+      const byRoof = roofLevel != null && !!e && relLevel(e, v, tok, g.y0) < roofLevel;
       const want = !show || byFloor || byRoof;
       const stale = !want ? false : DETACH.has(e?.kind) ? !!v.root.parent : v._lodContent !== (v.content || v.mesh || null);
       if (!!v._lodHidden !== want || stale) setView(v, want);

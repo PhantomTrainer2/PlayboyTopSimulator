@@ -52,7 +52,7 @@ export default async ({ page, base }) => {
       for (const l of E.filter(e => e.kind === 'light' && e.position && FLAME.test(e.name || ''))) {
         const [x, y, z] = l.position;
         // V8: os postes de lampião da vila são 'pack:vv-prop' com params.k='lamp' (o nome do modelo está em k) e a luz da forja fica ~0,82 m à frente da forja
-        const h = holders.find(p => HOLDER.test((p.primitive || '') + ' ' + (p.params?.k || '')) && Math.hypot(p.position[0] - x, p.position[2] - z) < (/chandelier/.test(p.primitive || '') ? 2.2 : 1.0) && Math.abs(p.position[1] - y) < 3);
+        const h = holders.find(p => HOLDER.test((p.primitive || '') + ' ' + (p.params?.k || '') + ' ' + (p.params?.kind || '')) /* V8: pack:inn-decor guarda o modelo em params.kind (ex.: 'wall-lantern' do portão do horror-village) */ && Math.hypot(p.position[0] - x, p.position[2] - z) < (/chandelier/.test(p.primitive || '') ? 2.2 : 1.0) && Math.abs(p.position[1] - y) < 3);
         if (!h) probs.push({ what: 'luz sem fonte', name: l.name, y: Math.round(y * 100) / 100, p: [x, z].map(v => Math.round(v * 10) / 10), g: String(l.groupId || '').slice(0, 10) });
       }
       total += probs.length;

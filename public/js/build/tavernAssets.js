@@ -333,6 +333,13 @@ registerPrimitive('pack:inn-decor', {
           k.cone(0.12, 0.12, IRON, 0, 0.32, 0, 4); k.torus(0.04, 0.008, IRON, 0, 0.5, 0, 0); fl.sph(0.05, '#ffd24a', 0, 0.12, 0, 1, 1.4, 1, 6, 4); k.cyl(0.035, 0.035, 0.08, '#f0e6c8', 0, 0.02, 0, 6);
           break;
         }
+        case 'wall-lantern': { // V8: lanterna de parede — chapa na parede (z=0), braço de ferro para fora e a lanterna pendurada (chama em y≈-0,23, z=0,3)
+          const ox = 0, oy = -0.35, oz = 0.3;
+          k.box(0.1, 0.22, 0.03, IRON, 0, 0.14, 0.015); k.rod([0, 0.25, 0.02], [0, 0.25, oz + 0.02], 0.014, IRON, 5); k.rod([0, 0.25, oz], [0, 0.17, oz], 0.006, IRON, 4);
+          k.box(0.14, 0.02, 0.14, IRON, ox, oy, oz); k.box(0.14, 0.02, 0.14, IRON, ox, oy + 0.3, oz); for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(0.015, 0.3, 0.015, IRON, ox + sx * 0.065, oy, oz + sz * 0.065);
+          k.cone(0.12, 0.12, IRON, ox, oy + 0.32, oz, 4); k.torus(0.04, 0.008, IRON, ox, oy + 0.5, oz, 0); fl.sph(0.05, '#ffd24a', ox, oy + 0.12, oz, 1, 1.4, 1, 6, 4); k.cyl(0.035, 0.035, 0.08, '#f0e6c8', ox, oy + 0.02, oz, 6);
+          break;
+        }
         case 'sconce': {
           k.box(0.06, 0.2, 0.04, IRON, 0, -0.1, 0.0); k.rod([0, -0.1, 0.02], [0, -0.1, 0.22], 0.015, IRON, 5); k.cyl(0.04, 0.05, 0.03, IRON, 0, -0.1, 0.22, 7); k.cyl(0.018, 0.02, 0.15, '#f0e6c8', 0, -0.07, 0.22, 6); fl.sph(0.017, '#ffd24a', 0, 0.12, 0.22, 1, 1.8, 1, 5, 4);
           break;

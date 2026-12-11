@@ -30,6 +30,7 @@ def('city-rowhouse', {
     const W = Math.max(5, Math.min(11, +p.w || 7.5)), D = Math.max(6, Math.min(13, +p.d || 9)), F = Math.max(2, Math.min(4, p.floors | 0 || 3));
     const seed = (p.seed | 0) || 1, jet = Math.max(0, Math.min(0.9, Number.isFinite(+p.jet) ? +p.jet : 0.5)), pulley = p.pulley !== false, tone = (p.tone | 0) % 7;
     const key = `crh:${W}:${D}:${F}:${seed}:${tone}:${jet}:${pulley}`;
+    if (p.open) return rowOpen(p, key);   // V8 (D3b): sobrado com interior (casco oco); a casa fechada abaixo segue igual
     const g = grp();
     const R0 = () => rng(seed * 733 + F)();
     const H0 = 3.3, FH = 2.9, top = H0 + (F - 1) * FH;
@@ -89,6 +90,7 @@ def('city-rowhouse', {
     }, 0.85);
     return g;
   },
+  segments: (e, root) => rowOpenSegments(e, root),   // só com collider 'none' (sobrado); a fechada usa a caixa ('box')
 }, [8, 9.5, 1, 'Casa geminada']);
 const pl2Of = t => C.plaster[(t + 3) % 7];
 
@@ -335,5 +337,151 @@ def('city-cathedral-roof', {
     return g;
   },
 }, [20, 40, 0, 'Telhado da catedral', 'none']);
+
+// ======================== SOBRADO (V8 D3b, decisão do dono 2026-12-10): casa geminada COM interior
+// A peça pack:city-rowhouse com params.open = 1 vira CASCO OCO (térreo de pedra + 1º andar de paredes finas, porta de verdade
+// é a entidade 'door'); os andares 2..F-1 e a empena vão para pack:city-rowhouse-top (entidade `roof`). Pisos e escada são
+// peças desta família (material de pedra/tábua do castelo, compartilhado: nenhum material novo por casa, nenhum programa novo).
+// Medidas: g = altura do piso do térreo sobre a base da peça (o terreno não fura o piso); 1º andar em g+3; teto dele em g+6.
+const ROW_T = { F: 0.45, S: 0.3, U: 0.2 };          // espessuras: frente/fundos e meeiras do térreo, paredes do 1º andar
+const rowDims = p => ({ W: Math.max(5, Math.min(11, +p.w || 7.5)), D: Math.max(6, Math.min(13, +p.d || 9)), F: Math.max(2, Math.min(4, p.floors | 0 || 3)), seed: (p.seed | 0) || 1, jet: Math.max(0, Math.min(0.9, Number.isFinite(+p.jet) ? +p.jet : 0.5)), tone: (p.tone | 0) % 7, g0: Math.max(0, Math.min(0.6, +p.g || 0)) });
+/** Fachada de um andar de enxaimel (frente em z = front): prumos, travessas, cruzes e janelas (com o vidro também na face de dentro, a `inner` m). */
+function rowTimber(k, R, W, y, h, front, inner) {
+  const nb = Math.max(3, Math.round(W / 1.6)), bw = (W - 0.3) / nb;
+  for (let b = 0; b <= nb; b++) k.box(0.16, h, 0.1, C.timber, -W / 2 + 0.15 + b * bw, y, front + 0.04);
+  k.box(W, 0.16, 0.1, C.timber, 0, y, front + 0.04); k.box(W, 0.16, 0.1, C.timber, 0, y + h - 0.16, front + 0.04);
+  for (let b = 0; b < nb; b++) if (R() < 0.45) k.rod([-W / 2 + 0.15 + b * bw + 0.08, y + 0.08, front + 0.06], [-W / 2 + 0.15 + (b + 1) * bw - 0.08, y + h - 0.18, front + 0.06], 0.045, C.timber, 4);
+  const nw = W > 8.2 ? 3 : 2;
+  for (let j = 0; j < nw; j++) {
+    const x = -W / 2 + (j + 0.5) * W / nw;
+    win(k, x, y + 0.73, front + 0.07, 0.78, 1.05, R, '#6a8a52');
+    if (inner != null) k.box(0.78, 1.05, 0.03, C.glass, x, y + 0.73, inner);
+  }
+}
+/** Casco aberto (térreo + 1º andar ocos). */
+function rowOpen(p, key) {
+  const { W, D, seed, jet, tone, g0 } = rowDims(p), T = ROW_T, yF = g0 + 3, dx = (seed % 2 ? -1 : 1) * W * 0.22;
+  const g = grp(), kk = `${key}:o${g0}`, hS = yF + 0.6;
+  SM(g, kk, (add, k) => {
+    k.box(W, hS, T.F, C.stone, 0, -0.6, -D / 2 + T.F / 2);                                                  // fundos (da saia sob o terreno ao piso do 1º andar)
+    for (const s of [-1, 1]) k.box(T.S, hS, D - 2 * T.F, C.stone, s * (W / 2 - T.S / 2), -0.6, 0);         // meeiras
+    const a1 = dx - 0.75, b0 = dx + 0.75;
+    k.box(a1 + W / 2, hS, T.F, C.stone, (a1 - W / 2) / 2, -0.6, D / 2 - T.F / 2);                          // frente, dos dois lados do vão da porta
+    k.box(W / 2 - b0, hS, T.F, C.stone, (b0 + W / 2) / 2, -0.6, D / 2 - T.F / 2);
+    k.box(1.5, yF - g0 - 2.2, T.F, C.stone, dx, g0 + 2.2, D / 2 - T.F / 2);                                 // tímpano sobre a porta
+    k.box(1.5, g0 + 0.6, T.F, C.stone3, dx, -0.6, D / 2 - T.F / 2);                                         // soleira (topo = piso)
+    if (g0 > 0.2) k.box(1.7, g0 / 2 + 0.6, 0.4, C.stone3, dx, -0.6, D / 2 + 0.2);                           // degrau de fora
+    k.box(a1 + W / 2 + 0.125, 0.35, 0.2, C.stone3, (a1 - W / 2 - 0.125) / 2, 0, D / 2 + 0.05);               // embasamento (frente e fundos)
+    k.box(W / 2 + 0.125 - b0, 0.35, 0.2, C.stone3, (b0 + W / 2 + 0.125) / 2, 0, D / 2 + 0.05);
+    k.box(W + 0.25, 0.35, 0.2, C.stone3, 0, 0, -D / 2 - 0.05);
+    arch(k, 0.8, 0.14, C.stone2, dx, g0 + 2.15, D / 2 + 0.07);                                              // arco da porta e umbrais
+    k.box(0.28, 2.15, 0.3, C.stone2, dx - 0.88, g0, D / 2 + 0.1); k.box(0.28, 2.15, 0.3, C.stone2, dx + 0.88, g0, D / 2 + 0.1);
+    k.box(W * 0.28, 1.1, 0.26, C.stone2, -dx * 0.9, g0 + 1.0, D / 2 + 0.08);                               // umbral e peitoril da vitrine
+  }, 'stone');
+  CM(g, kk + 'W', (add, k) => {
+    const R = rng(seed * 911 + 7), pl = C.plaster[tone], T2 = T.U;
+    k.box(W * 0.24, 0.95, 0.1, C.glass, -dx * 0.9, g0 + 1.05, D / 2 + 0.02);                                // vitrine (fora e dentro)
+    k.box(W * 0.24, 0.95, 0.03, C.glass, -dx * 0.9, g0 + 1.05, D / 2 - T.F - 0.015);
+    k.box(W * 0.28 + 0.1, 0.5, 0.9, '#9a4a3a', -dx * 0.9, g0 + 2.3, D / 2 + 0.45, 0, 0.35);                  // toldo
+    // 1º andar em balanço: vigas do contorno sob o piso, forro do balanço, mãos-francesas e 4 paredes finas de reboco
+    const front = D / 2 + jet;
+    k.box(W + 0.12, 0.34, 0.25, C.timber, 0, yF - 0.36, front - 0.125); k.box(W + 0.12, 0.34, 0.25, C.timber, 0, yF - 0.36, -D / 2 + 0.125);
+    for (const s of [-1, 1]) k.box(0.25, 0.34, D + jet, C.timber, s * (W / 2 - 0.065), yF - 0.36, jet / 2);
+    if (jet > 0) k.box(W, 0.08, jet, C.timber, 0, yF - 0.36, D / 2 + jet / 2);
+    for (let c = 0; c < 4; c++) k.box(0.22, 0.4, 0.55 + jet, C.wood2, -W / 2 + 0.35 + c * (W - 0.7) / 3, yF - 0.76, D / 2 + jet / 2 + 0.1);
+    k.box(W, 3, T2, pl, 0, yF, front - T2 / 2); k.box(W, 3, T2, pl, 0, yF, -D / 2 + T2 / 2);
+    for (const s of [-1, 1]) { k.box(T2, 3, D + jet, pl, s * (W / 2 - T2 / 2), yF, jet / 2); k.box(0.06, 0.5, 0.5, C.glass, s * (W / 2 + 0.02), yF + 1.3, -D * 0.12); }
+    rowTimber(k, R, W, yF, 3, front, front - T2 - 0.015);
+  }, 0.85);
+  return g;
+}
+/** Colisão do casco aberto (y ABSOLUTO: base da peça no mundo + alturas locais). Só vale com collider 'none' (propView). */
+const ROW_SEGS = new WeakMap();   // cache: rebuildSegments não realoca a cada chamada
+function rowOpenSegments(e, root) {
+  const p = e.params || {};
+  if (!p.open) return [];
+  const { W, D, seed, jet, g0 } = rowDims(p), yF = g0 + 3, yT = g0 + 6, dx = (seed % 2 ? -1 : 1) * W * 0.22, sg = seed % 2 ? 1 : -1;
+  root.updateMatrixWorld(true);
+  const m = root.matrixWorld.elements, key = `${m.join(',')}|${p.w}|${p.d}|${p.jet}|${p.g}|${p.seed}`;
+  const c = ROW_SEGS.get(e); if (c && c.key === key) return c.segs;
+  const y0 = m[13];
+  const P = (x, z) => [m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]];
+  const out = [];
+  const seg = (x0, z0, x1, z1, b, t, th, full = true) => out.push({ id: e.id, a: P(x0, z0), b: P(x1, z1), bottom: y0 + b, top: y0 + t, thickness: th, move: true, vision: full, light: full, sound: full });
+  const zf = D / 2 - 0.225, zk = -D / 2 + 0.225, xs = W / 2 - 0.15;
+  seg(-W / 2, zk, W / 2, zk, -0.6, yF, 0.45); seg(-xs, -D / 2, -xs, D / 2, -0.6, yF, 0.3); seg(xs, -D / 2, xs, D / 2, -0.6, yF, 0.3);
+  seg(-W / 2, zf, dx - 0.75, zf, -0.6, yF, 0.45); seg(dx + 0.75, zf, W / 2, zf, -0.6, yF, 0.45); seg(dx - 0.75, zf, dx + 0.75, zf, g0 + 2.2, yF, 0.45);
+  const zF = D / 2 + jet - 0.1, xu = W / 2 - 0.1;
+  seg(-W / 2, -D / 2 + 0.1, W / 2, -D / 2 + 0.1, yF, yT, 0.2); seg(-W / 2, zF, W / 2, zF, yF, yT, 0.2); seg(-xu, -D / 2, -xu, D / 2 + jet, yF, yT, 0.2); seg(xu, -D / 2, xu, D / 2 + jet, yF, yT, 0.2);
+  const hx = sg * (W / 2 - 1.35), zb = D / 2 - 1.25, zt = zb - 4.2;   // guarda-corpo do vão da escada (só movimento)
+  seg(hx, zt, hx, zb, yF, yF + 1.0, 0.1, false); seg(hx, zb, sg * (W / 2 - 0.2), zb, yF, yF + 1.0, 0.1, false);
+  ROW_SEGS.set(e, { key, segs: out }); return out;
+}
+def('city-rowhouse-top', {
+  label: 'Sobrado: andares de cima e telhado', category: 'Cidade medieval', icon: '🏘️', hidden: true, collider: 'none', surface: 'tile',
+  defaults: { w: 7.5, d: 9, floors: 3, seed: 1, tone: 0, jet: 0.5, pulley: true },
+  build: p => {
+    const { W, D, F, seed, jet, tone } = rowDims(p), pulley = p.pulley !== false, g = grp();
+    CM(g, `crt:${W}:${D}:${F}:${seed}:${tone}:${jet}:${pulley}`, (add, k) => {
+      const R = rng(seed * 733 + F), pl = C.plaster[tone], pl2 = C.plaster[(tone + 3) % 7];
+      for (let f = 2; f < F; f++) {   // andares fechados (sem interior); y = 0 é o teto do 1º andar
+        const y = (f - 2) * 3, dj = jet * f, front = D / 2 + dj, dd = D + dj;
+        k.box(W + 0.12, 0.34, dd + 0.05, C.timber, 0, y, dj / 2);
+        for (let c = 0; c < 4; c++) k.box(0.22, 0.4, 0.55 + jet, C.wood2, -W / 2 + 0.35 + c * (W - 0.7) / 3, y - 0.4, D / 2 + dj / 2 + 0.1);
+        k.box(W, 3 - 0.34, dd, f % 2 ? pl : pl2, 0, y + 0.34, dj / 2);
+        rowTimber(k, R, W, y + 0.34, 3 - 0.34, front, null);
+        for (const s of [-1, 1]) k.box(0.06, 0.5, 0.5, C.glass, s * (W / 2 + 0.02), y + 1.3, -D * 0.12);
+      }
+      const yr = (F - 2) * 3, dj = jet * (F - 1), front = D / 2 + dj, rh = Math.min(W * 0.78, 6.4);
+      gable(add, pl2, 0, yr, dj / 2, W - 0.1, rh * 0.98, D + dj - 0.1, 0);
+      gable(add, tone % 2 ? C.slate : C.tile, 0, yr - 0.04, dj / 2, W + 0.9, rh + 0.25, D + dj + 0.9, 0);
+      const fg = prism(W - 0.15, rh * 0.93, 0.12); fg.userData.temp = true; add(fg, pl2, 0, yr, front + 0.1, 0, 0, 0);
+      k.rod([-W / 2 + 0.2, yr + 0.05, front + 0.17], [0, yr + rh * 0.9, front + 0.17], 0.05, C.timber, 4); k.rod([W / 2 - 0.2, yr + 0.05, front + 0.17], [0, yr + rh * 0.9, front + 0.17], 0.05, C.timber, 4);
+      k.box(W - 0.3, 0.14, 0.1, C.timber, 0, yr + 0.1, front + 0.17);
+      k.box(1.0, 1.3, 0.1, C.dark, 0, yr + rh * 0.28, front + 0.18);
+      k.box(1.14, 0.1, 0.16, C.timber, 0, yr + rh * 0.28 + 1.3, front + 0.2); k.box(0.1, 1.3, 0.16, C.timber, -0.57, yr + rh * 0.28, front + 0.2); k.box(0.1, 1.3, 0.16, C.timber, 0.57, yr + rh * 0.28, front + 0.2);
+      if (pulley) {
+        const by = yr + rh * 0.28 + 1.6, bz = front + 0.2;
+        k.box(0.16, 0.16, 1.4, C.wood2, 0, by, bz + 0.4); k.rod([0, by, bz + 0.5], [0, by - 0.5, bz - 0.1], 0.05, C.wood2, 4);
+        k.cyl(0.2, 0.2, 0.08, C.iron, 0, by - 0.15, bz + 1.0, 12, PI / 2);
+        k.rod([0, by - 0.15, bz + 1.15], [0, by - 2.6, bz + 1.15], 0.012, '#6a5a3a', 4);
+        k.box(0.5, 0.3, 0.5, C.wood, 0, by - 3.0, bz + 1.15); k.box(0.1, 0.35, 0.02, C.iron, 0, by - 2.62, bz + 1.15);
+      }
+      const cx = (seed % 3 - 1) * W * 0.25;
+      k.box(0.8, rh * 0.9 + 1.6, 0.8, C.stone2, cx + W * 0.2, yr - 0.2, -D * 0.2); k.box(1.0, 0.18, 1.0, C.stone3, cx + W * 0.2, yr + rh * 0.9 + 1.4, -D * 0.2);
+    }, 0.85);
+    return g;
+  },
+});
+def('city-rowhouse-floor', {
+  label: 'Sobrado: piso', category: 'Cidade medieval', icon: '🟫', hidden: true, collider: 'none', surface: 'wood',
+  defaults: { w: 7.5, d: 9, jet: 0.5, lv: 0, sg: 1 },
+  build: p => {
+    const { W, D, jet } = rowDims(p), lv = p.lv | 0, sg = +p.sg < 0 ? -1 : 1, T = ROW_T, g = grp(), key = `crf:${W}:${D}:${jet}:${lv}:${sg}`;
+    const zb = D / 2 - 1.25, zt = zb - 4.2, hx = sg * (W / 2 - 1.35), wx = sg * (W / 2 - T.U), xn = -wx;   // vão da escada: x entre hx e wx, z entre zt e zb
+    const z0 = -D / 2 + T.U, z1 = D / 2 + jet - T.U, wd = W - 2 * T.U;
+    SM(g, key, (add, k) => {
+      if (!lv) { k.box(W - 2 * T.S + 0.02, 0.3, D - 2 * T.F + 0.02, '#9a7a58', 0, -0.3, 0); return; }   // térreo: topo em y = 0
+      k.box(wd, 0.22, zt - z0, '#9a7a58', 0, -0.22, (z0 + zt) / 2);                                     // 1º andar: atrás da escada
+      k.box(Math.abs(hx - xn), 0.22, zb - zt, '#9a7a58', (hx + xn) / 2, -0.22, (zt + zb) / 2);           // ao lado do vão
+      k.box(wd, 0.22, z1 - zb, '#9a7a58', 0, -0.22, (zb + z1) / 2);                                      // na frente do vão
+    }, 'planks');
+    if (lv) CM(g, key + 'R', (add, k) => {   // guarda-corpo do vão (1 m): lado de dentro e frente
+      for (let z = zt; z <= zb + 0.01; z += (zb - zt) / 4) k.box(0.08, 0.95, 0.08, C.timber, hx, 0, z);
+      k.box(0.08, 0.06, zb - zt, C.wood2, hx, 0.95, (zt + zb) / 2); k.box(0.06, 0.06, zb - zt, C.wood2, hx, 0.45, (zt + zb) / 2);
+      k.box(Math.abs(wx - hx), 0.06, 0.08, C.wood2, (hx + wx) / 2, 0.95, zb); k.box(0.08, 0.95, 0.08, C.timber, (hx + wx) / 2, 0, zb);
+    }, 0.8);
+    return g;
+  },
+});
+def('city-rowhouse-stairs', {
+  label: 'Sobrado: escada', category: 'Cidade medieval', icon: '🪜', hidden: true, collider: 'box', surface: 'wood',
+  defaults: { w: 1.0, length: 4.2, height: 3, steps: 14 },
+  build: p => {   // degraus maciços até o chão (como a escada 'stairs'), sobem para +Z; corrimão do lado de dentro fica no guarda-corpo do piso
+    const w = Math.max(0.6, +p.w || 1), len = Math.max(1, +p.length || 4.2), hgt = Math.max(0.5, +p.height || 3), n = Math.max(2, p.steps | 0 || 14), run = len / n, g = grp();
+    SM(g, `crs:${w}:${len}:${hgt}:${n}`, (add, k) => { for (let i = 0; i < n; i++) k.box(w, (i + 1) * hgt / n, run, i % 2 ? '#8a6a48' : '#94724e', 0, 0, i * run + run / 2); }, 'planks');
+    return g;
+  },
+});
 
 registerCity();

@@ -40,6 +40,7 @@ import { fitMedievalRelief } from './medievalRelief.js';
 import { drawbridgeEntity } from './medievalBridge.js'; // V8 W2-C (1): ponte levadiça no lugar da ponte fixa do fosso
 // V8 (D3b, 5.3): cidade medieval monumental (tipo 'medieval-city' em 3 níveis); `globalThis.__legacyMedCity = true` volta ao gerador antigo (A/B)
 import { monOn, monRadius, plazaDims, makeMacro, MON_AMP, envPreset, padFor, monPlaza, monRows, monSigns, monPort, monBridgeEntity, monUpper, monGateworks, monCitadel, monSlope, monDetails, PORT, portLen, slopeOf } from './medievalCity.js';
+import { buildRowInterior, rowFloorLift } from './rowInteriors.js';
 import './cityAssets.js';
 import './cityBuildings.js';
 import './cityPort.js';
@@ -1275,6 +1276,23 @@ function genMedievalCity(o, R) {
     if (X.moatPath) rel.addPath(X.moatPath, 1.8, 3, 0);
     fitMedievalRelief({ ents, rel, terr, castleHalf: ch, ...(MON ? { castleY: mac.HC, castleFall: 6 } : {}) });
   }
+  // V8 (D3b, decisão do dono): casas geminadas com interior e moradores (depois do relevo: y absoluto)
+  let PS = null;
+  if (MON && rel) {
+    const RS = makeRng(`${o.seed}-sobrados`), lit = new Set(X.rowList.filter((_, i) => i % 5 === 2).slice(0, [4, 6, 8][si]));
+    const list = [];
+    let closed = 0;
+    for (const h of X.rowList) {
+      const g = rowFloorLift(terr, rel, h, h.e.position[1]);
+      if (g > 0.55) { closed++; continue; }
+      const sb = buildRowInterior(h, { g, lit: lit.has(h) && lights, candles: lights, uid, itemBox });
+      ents.push(...sb.ents);
+      list.push(sb);
+    }
+    PS = new People(RS, ents, Math.max(list.length, P.max - P.n));   // teto: o que sobra do orçamento de NPCs (mínimo: 1 morador por casa)
+    populateRows(list, PS, RS);
+    X.sobrados = { open: list.length, closed, residents: PS.n, lit: [...lit].filter(h => h.e.groupId).length };
+  }
   return {
     entities: ents,
     scene: {
@@ -1288,10 +1306,10 @@ function genMedievalCity(o, R) {
     },
     city: {
       name: cityName, layout, wallRadius: r3(Rw), wallInRadius: ri, gates: gates.length, placed: built.length, wanted: estList.length + nHouses + 1 + farmAng.length,
-      npcs: P.n, tokens: tokens.length, houses, shops: built.filter(b => !/house|manor|church|farmhouse/.test(b.kind)).length, camps, fauna, enemies, trees, river: !!river.length, bridge: !!bridge, moat: moatPts.length ? { r: MR, width: MW, bridges: moatBridges } : null, cave,
+      npcs: P.n + (PS ? PS.n : 0), tokens: tokens.length + (PS ? PS.n : 0), houses, shops: built.filter(b => !/house|manor|church|farmhouse/.test(b.kind)).length, camps, fauna, enemies, trees, river: !!river.length, bridge: !!bridge, moat: moatPts.length ? { r: MR, width: MW, bridges: moatBridges } : null, cave,
       castle: { half: ch, floors: castle.keep.floors, rooms: castle.keep.res.rooms.map(r => `${r.L}:${r.type}`), knights: castle.knights.length, horses: castle.horses.length },
       buildings: built.map(b => ({ kind: b.kind, title: b.res.title || null, groupId: b.res.groupId })),
-      mon: MON ? { levels: { citadel: mac.HC, upper: mac.YU, lower: mac.HL, port: PORT.PL }, wallH: WH, upper: X.upper, slope: X.slope, rows: X.rows, port: X.port, gate: X.gate, citadel: X.citadel, details: X.details, plaza: { w: plaza.w, d: plaza.d, x: r3(plaza.x), z: r3(plaza.z) } } : null,
+      mon: MON ? { levels: { citadel: mac.HC, upper: mac.YU, lower: mac.HL, port: PORT.PL }, wallH: WH, upper: X.upper, slope: X.slope, rows: X.rows, port: X.port, gate: X.gate, citadel: X.citadel, details: X.details, sobrados: X.sobrados || null, plaza: { w: plaza.w, d: plaza.d, x: r3(plaza.x), z: r3(plaza.z) } } : null,
     },
   };
 }
@@ -1321,6 +1339,28 @@ function stallGoods(kind) {
   if (/Tecidos/.test(kind)) return [it('capa', 'Capa de lã', '🧥', 8), it('linho', 'Rolo de linho', '🧵', 4)];
   if (/Cerâmica/.test(kind)) return [it('jarro', 'Jarro de barro', '🏺', 3), it('tigela', 'Tigela', '🥣', 1)];
   return [it('martelo', 'Martelo', '🔨', 6), it('corda', 'Corda (10 m)', '🪢', 3), it('tocha', 'Tocha', '🔥', 1)];
+}
+
+/** V8 (D3b): moradores dos sobrados — 1º passe: um morador por casa (garantido); 2º passe: família (cônjuge, filhos) até o teto. */
+function populateRows(list, PS, R) {
+  const fams = list.map(sb => ({ sb, sur: R.pick(MED_SUR), n: R.int(1, 4), fam: [] }));
+  const place = (f, k) => {
+    const { sb } = f, kid = k >= 2 && R.chance(0.6), fem = k === 1 ? !f.fam[0]?.t.npc || f.fam[0].t.npc.base !== 'fem' : R.chance(0.5);
+    const room = k === 0 ? sb.rooms[0] : R.pick(sb.rooms);
+    const name = kid ? `${R.pick(KIDS)} ${f.sur}` : `${PS.first(fem)} ${f.sur}`;
+    const o = { role: kid ? 'child' : 'resident', age: kid ? 'child' : null, fem, name, level: room.L, groupId: sb.gid };
+    let t = null;
+    if (R.chance(0.4)) { const s = R.pick(sb.seats.filter(q => (q.level ?? 0) === room.L)); if (s) t = PS.sit(s, o); }
+    if (!t) { const p = freeIn(R, room, sb.obs); if (p) t = PS.add(p[0], room.y, p[1], o); }
+    if (t) f.fam.push({ t, room });
+  };
+  for (const f of fams) place(f, 0);
+  for (const f of R.shuffle(fams.slice())) for (let k = 1; k < f.n && !PS.full; k++) place(f, k);
+  for (const f of fams) {
+    const byRoom = new Map();
+    for (const m of f.fam) { const l = byRoom.get(m.room) || []; l.push(m.t); byRoom.set(m.room, l); }
+    for (const l of byRoom.values()) if (l.length >= 2) PS.talk(l.slice(0, 3), 'pleasant');
+  }
 }
 
 /** Moradores, fregueses e fiéis de uma construção da cidade. */
