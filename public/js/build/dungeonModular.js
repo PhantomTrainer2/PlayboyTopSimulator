@@ -145,7 +145,7 @@ export function genDungeonModular(o, R) {
   // portas e soleiras
   for (const d of doors) {
     const x = d.o === 'v' ? d.c : d.t, z = d.o === 'v' ? d.t : d.c;
-    B.prop('floor', x, 0.02, z, 0, { name: 'Piso (soleira)', collider: 'none', surface: 'stone', params: { w: d.o === 'v' ? WT + 0.02 : d.half * 2, d: d.o === 'v' ? d.half * 2 : WT + 0.02, thickness: 0.1, material: 'stone' } });
+    B.prop('floor', x, 0.0215, z, 0, { name: 'Piso (soleira)', collider: 'none', surface: 'stone', params: { w: d.o === 'v' ? WT + 0.02 : d.half * 2, d: d.o === 'v' ? d.half * 2 : WT + 0.02, thickness: 0.1, material: 'stone' } });
     if (d.kind !== 'door') continue;
     const dd = d.od.door, hf = d.half;
     const a = d.o === 'v' ? [d.c, d.t - hf] : [d.t - hf, d.c], b = d.o === 'v' ? [d.c, d.t + hf] : [d.t + hf, d.c];

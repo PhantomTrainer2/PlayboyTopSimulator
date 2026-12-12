@@ -106,6 +106,8 @@ export default async ({ page, base, outDir, msgs }) => {
     const BY_DESIGN = new Set(['pack:city-tower', 'pack:city-talus', 'pack:city-quay', 'pack:city-pier', 'pack:city-boat', 'pack:city-bridge']);
     for (const e of E) {
       // tocha de parede tem origem a 0,15 m do chão de propósito (presa na face da muralha): fica de fora
+      // V8 P5 (5.6): a Escada da muralha tem o pé no ponto mais baixo da pegada (nada flutua; o lado alto da encosta fica enterrado ate 0,6 m): fora desta conferencia (x8_p5_city_node mede flutuar/enterrado)
+      if (e.name === 'Escada da muralha') continue;
       if (e.kind !== 'prop' || !e.position || e.groupId || e.primitive === 'pack:battlement' || e.primitive === 'pack:castle-tower' || e.primitive === 'pack:torch-wall' || BY_DESIGN.has(e.primitive)) continue;
       const gy = sy(e.position[0], e.position[2]);
       if (Math.hypot(e.position[0], e.position[2]) > 40 && Math.hypot(e.position[0], e.position[2]) < 200) { nProp++; const dv = e.position[1] - gy; worstProp = Math.max(worstProp, Math.abs(dv)); if (e.position[1] < gy - 0.3) below++; worstList.push({ prim: e.primitive, name: e.name, pos: e.position.map(v => Math.round(v * 100) / 100), dev: Math.round(dv * 1000) / 1000 }); }

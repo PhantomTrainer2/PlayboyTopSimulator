@@ -530,18 +530,26 @@ function actionChanges(e, action, value, gm, ctx = {}) {
   let result = action;
   // interações registradas por módulos: pelo tipo de interação do objeto ou pelo tipo de entidade
   const hook = interactHooks[e.interact?.type] || interactHooks['kind:' + e.kind];
-  if (hook) { const r = hook(e, action, value, gm, ctx); if (r) return r; }
+  if (hook) {
+    const r = hook(e, action, value, gm, ctx);
+    if (r) {
+      // V8 (P11): destruir/reparar/trancar por módulo (destruction, trancas) também zera a entreaberta (`ajar`)
+      if (e.kind === 'door' && e.ajar && r.changes && 'state' in r.changes && !('ajar' in r.changes)) r.changes.ajar = 0;
+      return r;
+    }
+  }
   if (e.kind === 'door') {
     if (action === 'toggle') {
       if (e.state === 'locked') result = 'locked';
       else if (e.state === 'destroyed') result = 'destroyed';
       else changes = { state: e.state === 'open' ? 'closed' : 'open' };
     } else if (action === 'open' && !['locked', 'destroyed'].includes(e.state)) changes = { state: 'open' };
-    else if (action === 'close' && e.state === 'open') changes = { state: 'closed' };
+    else if (action === 'close' && (e.state === 'open' || (e.state === 'closed' && e.ajar > 0))) changes = { state: 'closed' }; // V8 (P11): "Fechar de vez" também age na porta entreaberta
     else if (['lock', 'unlock', 'destroy', 'repair'].includes(action)) {
       if (!gm) throw new Error('Apenas o mestre pode fazer isso');
       changes = { state: { lock: 'locked', unlock: 'closed', destroy: 'destroyed', repair: 'closed' }[action] };
     }
+    if (changes && e.ajar) changes.ajar = 0; // V8 (P11): porta entreaberta (campo `ajar`) deixa de estar depois de qualquer mudança de estado
   } else if (e.kind === 'window') {
     if (action === 'curtains') changes = { curtains: !e.curtains };
     else if (action === 'open') changes = { open: true };

@@ -12,10 +12,10 @@ import * as THREE from 'three';
 export const PART = { LEAF: 0, PETAL: 1, CENTER: 2, PLUME: 3, BERRY: 4, ROCK: 5, STEM: 6, SEED: 7, STAMEN: 8 };
 export const KIND = { GRASS: 0, FLOWER: 1, UNDER: 2, TALL: 3 };
 /** Camadas do anel: cada uma é um InstancedMesh (um desenho). Ordem fixa (índice = layer). */
-export const LAYERS = ['ground', 'tuft', 'tall', 'reed', 'fern', 'bush', 'weed', 'rock', 'cup', 'spike', 'bouquet', 'jp', 'small'];
+export const LAYERS = ['ground', 'tuft', 'tall', 'reed', 'fern', 'bush', 'weed', 'rock', 'cup', 'spike', 'bouquet', 'jp', 'small', 'cover'];
 export const LAYER_INDEX = Object.fromEntries(LAYERS.map((n, i) => [n, i]));
 /** Fração do raio do anel em que cada camada some (fade por distância no shader). */
-export const LAYER_FADE = { ground: 0.42, tuft: 0.72, tall: 0.95, reed: 0.9, fern: 0.8, bush: 0.92, weed: 0.55, rock: 0.62, cup: 0.85, spike: 0.85, bouquet: 0.8, jp: 0.85, small: 0.7 };
+export const LAYER_FADE = { ground: 0.42, tuft: 0.72, tall: 0.95, reed: 0.9, fern: 0.8, bush: 0.92, weed: 0.55, rock: 0.62, cup: 0.85, spike: 0.85, bouquet: 0.8, jp: 0.85, small: 0.7, cover: 0.4 };
 
 // ---------------------------------------------------------------- números determinísticos
 export function mulberry(seed) {
@@ -112,6 +112,15 @@ function leafQuad(gb, o) {
   const t = gb.v(ox + dx * len, oy + dy * len - droop, oz + dz * len, part, 1, 0, vr, 0, col);
   gb.t(b, l, r); gb.t(l, t, r);
   return t;
+}
+
+/** Folíolo oval (6 vértices, 4 triângulos) a partir de (ox,oy,oz): mais redondo que o losango de leafQuad (trevo, musgo). */
+function ovalLeaf(gb, o) {
+  const ca = Math.cos(o.a), sa = Math.sin(o.a), ce = Math.cos(o.el), se = Math.sin(o.el);
+  const dx = ce * ca, dy = se, dz = ce * sa, sx = -sa, sz = ca, { ox, oy, oz, len, wid } = o, part = o.part ?? PART.PETAL, vr = o.variant ?? -1, droop = (o.curl ?? 0) * len;
+  const at = (t, w, u, dr) => gb.v(ox + dx * len * t + sx * wid * w, oy + dy * len * t - droop * dr, oz + dz * len * t + sz * wid * w, part, u, w < 0 ? -1 : (w > 0 ? 1 : 0), vr, 0, o.col);
+  const b = at(0, 0, 0, 0), l1 = at(0.3, -0.46, 0.3, 0.1), r1 = at(0.3, 0.46, 0.3, 0.1), l2 = at(0.72, -0.4, 0.62, 0.5), r2 = at(0.72, 0.4, 0.62, 0.5), t = at(1, 0, 1, 1);
+  gb.t(b, l1, r1); gb.t(l1, l2, r2); gb.t(l1, r2, r1); gb.t(l2, t, r2);
 }
 
 /** Disco/leque no plano (centro, raio) com `n` triângulos. */
@@ -380,6 +389,48 @@ const BUILD = {
     }
     return gb.build();
   },
+
+  // ---- P1: cobertura de solo (camada 1 estendida) — UMA malha, 4 variantes escolhidas por instância (aTint.a):
+  //   0 = trevo em manta (6 folhas de 3 lóbulos), 1 = musgo de chão (almofadas baixas), 2 = folhas caídas, 3 = pétalas caídas.
+  // Tudo KIND.UNDER (sem a regra de 3–5 lâminas do tufo), rente ao chão (≤ ~8 cm) e com ~140 vértices por instância.
+  // Cores: tudo PART.PETAL (cor vem do tint da instância e ignora o gradiente de altura/raiz; u escurece a borda e clareia o topo).
+  cover() {
+    const gb = new GB(KIND.UNDER, LAYER_FADE.cover), r = mulberry(131);
+    // 0) trevo: pecíolo (triângulo fino) + 3 folíolos arredondados quase planos, mais baixos no meio da manta
+    for (let i = 0; i < 5; i++) {
+      const a = r() * TAU, rad = Math.sqrt(r()) * 0.09, px = Math.cos(a) * rad, pz = Math.sin(a) * rad, h = 0.03 + r() * 0.04, ya = r() * TAU;
+      const lx = -Math.sin(ya) * 0.003, lz = Math.cos(ya) * 0.003;
+      const A = gb.v(px - lx, 0.002, pz - lz, PART.STEM, 0, -1, 0), B = gb.v(px + lx, 0.002, pz + lz, PART.STEM, 0, 1, 0), T = gb.v(px, h, pz, PART.STEM, 1, 0, 0);
+      gb.t(A, B, T);
+      for (let k = 0; k < 3; k++) ovalLeaf(gb, { ox: px, oy: h, oz: pz, a: ya + k * (TAU / 3), el: 0.08 + r() * 0.2, len: 0.05 + r() * 0.016, wid: 0.056 + r() * 0.014, part: PART.PETAL, variant: 0, curl: 0.12 });
+    }
+    // 1) musgo: 3 lóbulos sobrepostos (anel de base, anel do meio, topo), irregulares
+    for (const [cx, cz, R, H] of [[0, 0, 0.12, 0.036], [0.09, 0.05, 0.085, 0.028], [-0.075, 0.06, 0.08, 0.026]]) {
+      const N = 7;
+      const base = [], mid = [], ph = r() * TAU;
+      for (let i = 0; i < N; i++) {
+        const an = ph + (i / N) * TAU + (r() - 0.5) * 0.35, rj = R * (0.82 + r() * 0.36);
+        base.push(gb.v(cx + Math.cos(an) * rj, 0.004, cz + Math.sin(an) * rj, PART.PETAL, 0, 0, 1));
+        mid.push(gb.v(cx + Math.cos(an) * rj * 0.68, H * (0.62 + r() * 0.2), cz + Math.sin(an) * rj * 0.68, PART.PETAL, 0.34, 0, 1));
+      }
+      const top = gb.v(cx + (r() - 0.5) * 0.02, H, cz + (r() - 0.5) * 0.02, PART.PETAL, 1, 0, 1);
+      for (let i = 0; i < N; i++) {
+        const n = (i + 1) % N;
+        gb.t(base[i], mid[i], base[n]); gb.t(base[n], mid[i], mid[n]); gb.t(mid[i], top, mid[n]);
+      }
+    }
+    // 2) folhas caídas: 4 folhas em losango deitadas (u = 0 na ponta do pecíolo → escurece; ponta clareia)
+    for (let i = 0; i < 4; i++) {
+      const a = r() * TAU, rad = Math.sqrt(r()) * 0.15;
+      leafQuad(gb, { ox: Math.cos(a) * rad, oy: 0.012 + r() * 0.02, oz: Math.sin(a) * rad, a: r() * TAU, el: 0.02 + r() * (i === 3 ? 0.4 : 0.12), len: 0.085 + r() * 0.05, wid: 0.05 + r() * 0.03, part: PART.PETAL, variant: 2, mid: 0.48, curl: 0.04 });
+    }
+    // 3) pétalas caídas: 6 pétalas pequenas, algumas levemente curvadas
+    for (let i = 0; i < 6; i++) {
+      const a = r() * TAU, rad = Math.sqrt(r()) * 0.14;
+      leafQuad(gb, { ox: Math.cos(a) * rad, oy: 0.008 + r() * 0.014, oz: Math.sin(a) * rad, a: r() * TAU, el: 0.04 + r() * 0.22, len: 0.034 + r() * 0.014, wid: 0.022 + r() * 0.01, part: PART.PETAL, variant: 3, mid: 0.5, curl: r() * 0.2 });
+    }
+    return gb.build();
+  },
 };
 
 const _geo = {};
@@ -411,24 +462,45 @@ const SI = SPECIES_INDEX;
 const _hexCache = new Map();
 export const speciesColor = (sp, k) => { const h = sp.colors[k % sp.colors.length]; let c = _hexCache.get(h); if (!c) { c = hexRGB(h); _hexCache.set(h, c); } return c; };
 
+/** P1: cores da cobertura de solo por bioma. clover = trevo; leaves = folhas caídas por grupo [peso, cores…] (secas outonais, oliva, ferrugem);
+ *  petals = pétalas caídas; petalP = fração das instâncias de serapilheira que são pétalas (resto = folhas). */
+const COVER_MEDIEVAL = {
+  clover: ['#5aa83e', '#4d9a36', '#68b24a', '#78b84c', '#55a040'], moss: ['#5f9a38', '#6aa63e', '#4f8a34', '#74a840'],
+  leaves: [[0.46, '#9a6a2c', '#8a5a24', '#b07a30', '#7a4a1e', '#a8762a'], [0.3, '#6a8a2e', '#587a28', '#7a9a34'], [0.24, '#b8581c', '#a84a18', '#c8781e']],
+  petals: ['#f7f3e6', '#efe8d2'], petalP: 0,
+};
+const COVER_JAPAN = {
+  clover: ['#5ba348', '#4e9a42', '#66ae52'], moss: ['#3f9a58', '#4aa862', '#58a868', '#3a8a50'],
+  leaves: [[0.5, '#b3281c', '#c8401c', '#a02418', '#d0561e'], [0.25, '#e0b52a', '#d8a424'], [0.25, '#8a5a24', '#9a6a2c', '#7a4a1e']],
+  petals: ['#f6bfd0', '#f9d3de', '#f2a9bf', '#fbe3ea', '#f4b2c6'], petalP: 0.62,
+};
+const COVER_CITY = {
+  clover: ['#5ea646', '#68b24a'], moss: ['#5f9a38', '#4f8a34'],
+  leaves: [[0.6, '#8a6a30', '#7a5a28', '#9a7a34'], [0.4, '#6a8a2e', '#587a28']],
+  petals: ['#f7f3e6'], petalP: 0,
+};
+
 /** Bioma → mistura de camadas, ordem das zonas de flor e cores das plumas. */
 export const BIOMES = {
   // vila medieval / Irlanda: verde rico, campos floridos, trigo silvestre, juncos
   medieval: {
-    mix: { ground: 1, tuft: 1, tall: 0.85, reed: 1, fern: 1, bush: 1, weed: 1, rock: 1, flowers: 1 },
+    mix: { ground: 1, tuft: 1, tall: 0.85, reed: 1, fern: 1, bush: 1, weed: 1, rock: 1, flowers: 1, clover: 1, moss: 0.9, litter: 1 },
     zones: [SI.daisy, SI.buttercup, SI.poppy, SI.dandelion, SI.lavender, SI.daisy, SI.lupine, SI.buttercup, SI.poppy, SI.foxglove, SI.forgetmenot, SI.hydrangea],
     wetZone: SI.forgetmenot, tall: [[1, 0.8], [0, 0.2]], plume: { 0: ['#e8e4d4', '#d8d2b4'], 1: ['#d8b24a', '#caa23c', '#e0c060'] },
+    cover: COVER_MEDIEVAL,
   },
   // Japão: susuki prateado, bambu baixo, higanbana, nanohana, íris
   japan: {
-    mix: { ground: 1, tuft: 0.9, tall: 1.5, reed: 1, fern: 1.2, bush: 0.6, weed: 0.8, rock: 1, flowers: 1 },
+    mix: { ground: 1, tuft: 0.9, tall: 1.5, reed: 1, fern: 1.2, bush: 0.6, weed: 0.8, rock: 1, flowers: 1, clover: 0.35, moss: 1.5, litter: 1.2 },
     zones: [SI.higanbana, SI.higanbana, SI.nanohana, SI.cosmos, SI.nanohana, SI.higanbana, SI.lavender, SI.cosmos],
     wetZone: SI.iris, tall: [[0, 0.8], [1, 0.2]], plume: { 0: ['#ece9dc', '#ddd5b0', '#f4f0e4', '#d6c98f'], 1: ['#cdb95a', '#b9a24a'] },
+    cover: COVER_JAPAN,
   },
   // cidade moderna: só canteiros e praças (pouca grama, sem mato alto)
   city: {
-    mix: { ground: 0.9, tuft: 0.5, tall: 0, reed: 0, fern: 0, bush: 0.3, weed: 0.3, rock: 0, flowers: 0.35 },
+    mix: { ground: 0.9, tuft: 0.5, tall: 0, reed: 0, fern: 0, bush: 0.3, weed: 0.3, rock: 0, flowers: 0.35, clover: 0.25, moss: 0.1, litter: 0.35 },
     zones: [SI.daisy, SI.poppy, SI.buttercup, SI.cosmos], wetZone: SI.daisy, tall: [[1, 1]], plume: { 0: ['#e8e4d4'], 1: ['#d8b24a'] },
+    cover: COVER_CITY,
   },
 };
 export function biomeOf(id) { return BIOMES[id] || BIOMES.medieval; }

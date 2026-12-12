@@ -86,7 +86,7 @@ const TALL = new Set(['medical-cabinet', 'filing-cabinet', 'bookshelf-modern', '
 const SIDE_ROT = { back: 0, front: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
 const FAR_SIDE = { back: 'front', front: 'back', left: 'right', right: 'left' };
 /** Lado da parede da porta do corredor: fileira da frente (z > 0) abre para o fundo (z0), fileira de trás abre para a frente (z1). */
-const doorSide = F => { const r = F.room; return r.z0 >= 1.4 ? 'back' : r.z1 <= -1.4 ? 'front' : (r.openings || [])[0]?.side || 'back'; };
+const doorSide = F => { const r = F.room; if (r.face) return (r.openings || [])[0]?.side || r.face; /* V8 (P17): planta em L/H: lado da porta de verdade (ou o do plano) */ return r.z0 >= 1.4 ? 'back' : r.z1 <= -1.4 ? 'front' : (r.openings || [])[0]?.side || 'back'; };
 /** Os dois lados perpendiculares à parede da porta. */
 const sideWalls = ds => (ds === 'back' || ds === 'front' ? ['left', 'right'] : ['back', 'front']);
 /**
@@ -690,6 +690,21 @@ const ROW = {
   surgery: { front: [['hosp-or', 1], ['hosp-or', 1], ['hosp-maternity', 0.6]], back: [['hosp-doctor', 1], ['hosp-doctor', 1], ['hosp-bloodbank', 1], ['restroom', 0.45]] },
   top: { front: [['hosp-imaging', 1.2], ['stockroom', 0.8], ['hosp-admin', 1]], back: [['hosp-admin', 1], ['hosp-doctor', 1], ['restroom', 0.45]] },
   smallTop: { front: [['hosp-or', 1], ['hosp-ward', 1], ['hosp-prep', 0.6]], back: [['hosp-doctor', 1], ['hosp-room', 1], ['restroom', 0.45]] },
+  // V8 (P17): andares novos do hospital moderno em L/H (4 a 6 andares)
+  surgerySmall: { front: [['hosp-or', 1], ['hosp-or', 1], ['hosp-maternity', 0.6]], back: [['hosp-doctor', 1], ['hosp-prep', 0.6], ['stockroom', 0.8], ['restroom', 0.45]] }, // fileira de 9,25 m: sem banco de sangue
+  wards: { front: [['hosp-ward', 1], ['hosp-ward', 1], ['hosp-nurses', 0.6]], back: [['hosp-room', 1], ['hosp-room', 1], ['hosp-pediatric', 1], ['restroom', 0.45]] },
+  maternity: { front: [['hosp-maternity', 1], ['hosp-nurses', 0.6], ['hosp-room', 1]], back: [['hosp-pediatric', 1], ['hosp-room', 1], ['hosp-doctor', 1], ['restroom', 0.45]] },
+};
+/** Perna da L (e colunas da ala esquerda da H) por tipo de andar: cômodos empilhados em z, todos com a porta para o hall/corredor à esquerda. */
+const LEG = {
+  ground: [['hosp-doctor', 1], ['stockroom', 0.8]], icu: [['hosp-ward', 1]], surgery: [['hosp-prep', 0.6], ['hosp-room', 1]], surgerySmall: [['hosp-prep', 0.6], ['hosp-room', 1]],
+  wards: [['hosp-room', 1], ['hosp-room', 1]], maternity: [['hosp-maternity', 1]], top: [['hosp-admin', 1], ['stockroom', 0.8]],
+};
+const KINDS = { 4: ['ground', 'icu', 'surgerySmall', 'top'], 5: ['ground', 'icu', 'surgery', 'wards', 'top'], 6: ['ground', 'icu', 'surgery', 'wards', 'maternity', 'top'] };
+/** Ala direita da H (coluna de 6 cômodos, z −24..24): térreo fixo; nos demais, os 6 primeiros de frente + fundo (o banco de sangue não cabe numa coluna de 9 m). */
+const RIGHT_WING = {
+  ground: [['stockroom', 0.8], ['hosp-room', 1], ['hosp-room', 1], ['hosp-nurses', 0.6], ['hosp-imaging', 1], ['hosp-er', 1.3]],
+  surgery: [['hosp-or', 1], ['hosp-or', 1], ['hosp-maternity', 0.6], ['hosp-doctor', 1], ['hosp-doctor', 1], ['hosp-prep', 0.6]],
 };
 
 /** Fileira de cômodos entre xa..xb (x) e za..zb (z), com larguras proporcionais aos pesos (passo 0,25 m). */
@@ -706,12 +721,174 @@ function row(list, xa, xb, za, zb) {
   return out;
 }
 
+/** Coluna de cômodos entre xa..xb (x) e za..zb (z), de za para zb, com alturas proporcionais aos pesos (passo 0,25 m); o último encosta em zb. */
+function col(list, xa, xb, za, zb) {
+  const tot = list.reduce((s, [, w]) => s + w, 0);
+  const out = [];
+  let acc = 0, z = za;
+  list.forEach(([type, w], k) => {
+    acc += w;
+    const ze = k === list.length - 1 ? zb : r3(snapTo(za + (zb - za) * acc / tot, 0.25));
+    out.push({ x0: xa, x1: xb, z0: r3(z), z1: ze, type });
+    z = ze;
+  });
+  return out;
+}
+const withFace = (list, face) => list.map(r => ({ ...r, face }));
+const cycle = (list, n) => Array.from({ length: n }, (_, k) => list[k % list.length]);
+
 /**
- * Planta do hospital: { W, D, floors, core, entrance, decorate }. Pequeno = 2 andares (30×24), médio = 3 (45×32),
- * grande = 4 (60×40). Só o estilo moderno tem elevador, ambulância coberta e heliponto (o medieval segue com escada).
+ * V8 (P17, 6.2.1): hospital moderno em L (pequeno 4 andares, médio 5) ou H (grande, 6 andares), contorno por `plan.shape`
+ * (engine/generators.js buildFromPlan). Coordenadas locais (z1 = fachada da entrada). Pernas/alas em coluna: a porta abre para o hall
+ * (L e ala esquerda da H) ou para o corredor direito (ala direita da H). Pátios (vazios do contorno) com piso, bancos e árvores.
+ */
+const MODERN = {
+  small: { kind: 'L', W: 30, D: 29.5, nf: 4, xl: -1.75, zl: -6.75, zb: 2.5, zt: 5.5, HP: [6.5, 4] },
+  medium: { kind: 'L', W: 45, D: 38, nf: 5, xl: -6.75, zl: -9, zb: 3.5, zt: 6.5, HP: [7.75, 5] },
+  large: { kind: 'H', W: 60, D: 48, nf: 6, HP: [0, 0] },
+};
+function hospitalPlanModern(o) {
+  const M = MODERN[o.size] || MODERN.medium; // (bySize: tamanho desconhecido = médio)
+  const { W, D, nf } = M;
+  const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const core = stairCore(nf, D);
+  const hx = x0 + core.hallW;
+  const kinds = KINDS[nf];
+  let roofs, voids;
+  const floors = kinds.map((kind, L) => {
+    const S = ROW[kind], rooms = [];
+    let open = null;
+    if (M.kind === 'L') {
+      const { xl, zl, zb, zt } = M;
+      rooms.push(...withFace(row(S.front, hx, x1, zt, z1), 'back'), ...withFace(row(S.back, hx, x1, zl, zb), 'front'));
+      rooms.push(...withFace(col(LEG[kind], hx, xl, z0, zl), 'left'));
+      rooms.push({ x0: hx, x1, z0: zb, z1: zt, type: 'hosp-corridor' });
+    } else {
+      const ground = L === 0;
+      const lw = ground ? [['hosp-imaging', 0.85], ['pharmacy', 1], ['hosp-lobby', 1.45]] : cycle(LEG[kind], 3);
+      const lb = ground ? [['hosp-morgue', 0.7], ['hosp-lab', 1], ['restroom', 0.45]] : cycle(LEG[kind], 3);
+      const tf = ground ? [['hosp-doctor', 1], ['hosp-nurses', 0.6], ['hosp-room', 1], ['hosp-doctor', 1]] : S.front;
+      const tb = ground ? [['stockroom', 0.8], ['hosp-lab', 1], ['hosp-room', 1], ['restroom', 0.45]] : S.back;
+      const rw = RIGHT_WING[kind] || [...S.front, ...S.back].slice(0, 6);
+      rooms.push(...withFace(col(lw, hx, -18, 1.5, z1), 'left'), ...withFace(col(lb, hx, -18, z0, -1.5), 'left'));
+      rooms.push(...withFace(row(tf, -18, 18, 1.5, 12.5), 'back'), ...withFace(row(tb, -18, 18, -12.5, -1.5), 'front'));
+      const iMain = rooms.length;
+      rooms.push({ x0: hx, x1: 18, z0: -1.5, z1: 1.5, type: 'hosp-corridor' });
+      const iRight = rooms.length;
+      rooms.push({ x0: 18, x1: 21, z0, z1, type: 'hosp-corridor' });
+      rooms.push(...withFace(col(rw, 21, x1, z0, z1), 'left'));
+      open = [[iMain, iRight]];
+    }
+    const f = { rooms, ...(open ? { open } : {}) };
+    if (L === 0) {
+      // ambulância: porta na parede da direita do pronto-socorro (encosta em x1 e em z1), coberta lá fora
+      const er = rooms.find(r => r.type === 'hosp-er');
+      f.extraDoors = [{ axis: 'x', c: x1, t0: (er.z0 + er.z1) / 2 - 1.1, t1: (er.z0 + er.z1) / 2 + 1.1, name: 'Entrada da ambulância' }];
+    }
+    return f;
+  });
+  if (M.kind === 'L') {
+    const { xl, zl } = M;
+    roofs = [{ x0, x1: xl, z0, z1: zl }, { x0, x1: xl, z0: zl, z1 }, { x0: xl, x1, z0: zl, z1 }];
+    voids = [{ x0: xl, x1, z0, z1: zl }];
+  } else {
+    roofs = [];
+    for (const [a, b] of [[x0, -18], [18, x1]]) for (const [c, d] of [[z0, -12.5], [-12.5, 12.5], [12.5, z1]]) roofs.push({ x0: a, x1: b, z0: c, z1: d });
+    roofs.splice(3, 0, { x0: -18, x1: 18, z0: -12.5, z1: 12.5 });
+    voids = [{ x0: -18, x1: 18, z0: 12.5, z1 }, { x0: -18, x1: 18, z0, z1: -12.5 }];
+  }
+  // entrada principal: no meio da recepção
+  const lobby = floors[0].rooms.find(r => r.type === 'hosp-lobby');
+  const entrance = { x: (lobby.x0 + lobby.x1) / 2 - x0, width: 1.8, name: 'Entrada do hospital' };
+  const er0 = floors[0].rooms.find(r => r.type === 'hosp-er');
+  const zE = (er0.z0 + er0.z1) / 2;
+  const ex = x0 + 1.25, ez = z1 - 0.94; // elevador: encostado na parede da frente, ao lado da escada (no hall)
+  const [hpx, hpz] = M.HP;
+  HELI = { x: hpx, z: hpz, r: 3.7, L: nf - 1 }; // W5: o círculo do H fica livre nos cômodos abaixo dele
+  const xe = r3(lobby.x0 + (lobby.x1 - lobby.x0) / 2); // centro da recepção (entrada principal), coordenada local
+  const decorate = (B, { R = null } = {}) => {
+    // V8 (U-B, 6.2/1): vidro azul-esverdeado (e.glass: material compartilhado do WindowView), cruz emissiva sobre a entrada,
+    // rampa de acesso, balizadores (bollards) flanqueando a calçada da entrada
+    for (const e of B.ents) if (e.kind === 'window' && !/Vitrine/.test(e.name || '')) e.glass = '#6fcfc0';
+    for (const e of B.ents) if (e.kind === 'window' && /Vitrine/.test(e.name || '')) e.glass = '#8fd6d0';
+    if (M.kind === 'H') {
+      // o toldo, o letreiro e as cadeiras de rodas da fachada (facades.js) nascem em x = 0 — na H isso é o pátio da frente: vão para a recepção
+      const near = (e, prim, lx, lz) => { const [px, pz] = B.P(lx, lz); return e.kind === 'prop' && e.primitive === prim && Math.abs(e.position[0] - px) < 0.06 && Math.abs(e.position[2] - pz) < 0.06; };
+      const move = (prim, lx, lz, nx, fn) => {
+        const k = B.ents.findIndex(e => near(e, prim, lx, lz));
+        if (k < 0) return;
+        const e = B.ents.splice(k, 1)[0];
+        B.item(prim.replace(/^pack:/, ''), nx, (e.position[1] ?? 0) - (B.baseY || 0), lz, lx === 0 && e.rotation ? 0 : (e.rotation?.[1] || 0), { collider: 'none', name: e.name, params: fn(e.params || {}) });
+      };
+      const lw = r3(lobby.x1 - lobby.x0);
+      move('pack:awning-stripes', 0, D / 2 + 0.01, xe, p => ({ ...p, w: r3(lw - 0.6) }));
+      move('pack:store-sign', 0, D / 2 + 0.17, xe, p => p);
+      for (const dx of [-1.6, 1.6]) move('pack:wheelchair', dx, D / 2 + 1.0, r3(xe + dx), p => p);
+    }
+    B.item('hosp-cross', xe, 3.4, D / 2 + 0.06, 0, { level: 0, collider: 'none', params: { s: 1.8 } });
+    B.item('hosp-ramp', r3(xe - 3.4), 0.006, D / 2 + 0.15, 0, { level: 0, collider: 'none' });
+    B.item('bollard-row', r3(xe + 3.4), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
+    B.item('bollard-row', r3(xe - 8.6), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
+    B.item('bollard-row', r3(x1 + 0.6), 0.006, zE - 3.2, Math.PI / 2, { level: 0, collider: 'none', params: { n: 3, gap: 1.3 } });
+    // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
+    // 1,7–3,8 s de compilação (pior quadro); com o corte ±1 do cityLod (padrão) a troca não trava.
+    for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L });
+    B.prop('floor', x1 + 1.3, 0.005, zE, 0, { name: 'Pátio da ambulância', collider: 'none', surface: 'stone', params: { w: 2.8, d: 6, thickness: 0.05, material: 'asphalt' } });
+    B.item('hosp-canopy', x1, 0, zE, 0, { level: 0 });
+    B.vehicle('van', x1 + 1.3, 0.03, zE, 0, { name: 'Ambulância', color: '#f5f5f5' });
+    // V7 (Z): paramédicos ao lado da van, de frente para a entrada da ambulância (pessoas fora do prédio: sem corte de LOD)
+    // (van: 5,2 m no eixo de z e 1,98 m de largura, centro em x1 + 1,3 → ocupa x1 + 0,31 a x1 + 2,29: a gente fica do lado de fora)
+    outdoorNpc(B, R, x1 + 3.4, zE - 1.2, -Math.PI / 2, 'paramedic', 'clin_exam');
+    outdoorNpc(B, R, x1 + 3.4, zE + 1.2, -Math.PI / 2, 'paramedic', null);
+    // V8 (W2 D1): maca fora da van, atrás da porta da ambulância, com paciente deitado e lençol (cabeça para a van)
+    const stX = x1 + 1.3, stZ = zE + 3.9;
+    const st = B.item('stretcher', stX, 0.03, stZ, 0, { level: 0, collider: 'none' });
+    if (st) {
+      st.id ||= uid('hfur');
+      B.item('hosp-sheet', stX, 0.03 + 0.98 + 0.02, stZ + 0.3, 0, { level: 0, collider: 'none' });
+      const seed = R ? Math.floor(R.next() * 1e9) : 4242;
+      const name = uniqueName(B, 'Paciente ' + NAMES[seed % NAMES.length]); // W5
+      const media = healthMedia('patient', seed, name);
+      B.push(createEntity('token', {
+        name, position: [r3(stX), r3(B.baseY + 0.02), r3(stZ)], facing: r3(Math.atan2(-B.c, -B.s)), disposition: 'neutral', level: 0, groupId: B.groupId,
+        npc: { role: 'patient', seed }, showName: true, vision: { enabled: false, range: 10, mode: 'normal' }, pose: 'lie',
+        furniture: { id: st.id, slot: 0, mode: 'lie', h: 0.98, dir: [0, -1], tilt: 0.12 }, clinic: { anim: null }, ...(media ? { media } : {}),
+      }));
+    }
+    // heliponto: um paramédico de guarda no telhado (nível do telhado, sem corte: está no último andar)
+    const ry = nf * FLOOR_H + 0.77;
+    B.item('hosp-helipad', hpx, ry, hpz, 0, { level: nf, collider: 'none' });
+    outdoorNpc(B, R, hpx + 1.6, hpz, Math.PI / 2, 'paramedic', null, nf * FLOOR_H + 0.79, nf);
+    // W5: equipamento de embarque nas bordas do heliponto (nada dentro do círculo): maca, carrinho de emergência e cadeira de rodas
+    B.item('stretcher', hpx + 4.9, ry, hpz + 0.4, Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('hosp-crash-cart', hpx + 4.7, ry, hpz - 1.5, -Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('wheelchair', hpx - 4.7, ry, hpz + 0.9, Math.PI / 2, { level: nf, collider: 'none' });
+    B.item('iv-stand', hpx + 4.9, ry, hpz + 1.6, 0, { level: nf, collider: 'none' });
+    // V8 (P17): pátios (vazios do contorno): piso de concreto, 2 bancos e 2 árvores cada (lodKeep: ficam desenhados com o corte de andar do cityLod)
+    voids.forEach((v, k) => {
+      const w = r3(v.x1 - v.x0), d = r3(v.z1 - v.z0), cx = (v.x0 + v.x1) / 2, cz = (v.z0 + v.z1) / 2;
+      B.prop('floor', r3(cx), 0.006, r3(cz), 0, { name: 'Pátio interno', collider: 'none', surface: 'stone', params: { w, d, thickness: 0.05, material: 'concrete' }, extra: { lodKeep: true, outdoor: true } }); // outdoor: o validador não trata o pátio como cômodo
+      const bz = M.kind === 'H' ? (v.z0 < 0 ? v.z0 + 2.2 : v.z1 - 2.2) : cz;
+      for (const sx of [-1, 1]) {
+        B.item('bench-park', r3(cx + sx * w * 0.2), 0.006, r3(bz), 0, { level: 0, collider: 'none', extra: { lodKeep: true } });
+        B.prop('tree', r3(cx + sx * w * 0.36), 0, r3(cz), 0.7 * (k + 1) * sx, { name: 'Árvore', collider: 'none', surface: 'grass', params: { species: sx < 0 ? 'oak' : 'birch', season: 'summer', height: 5.4 + 0.5 * k, seed: 4100 + k * 7 + (sx > 0 ? 3 : 0), wind: 0.6 }, extra: { lodKeep: true } });
+      }
+    });
+  };
+  // V8 (U-B): o equipamento do teto não pode cair no heliponto nem nas bordas de embarque (±6 m x, ±3 m z em volta do centro) nem sobre os pátios (+1 m)
+  const rooftop = { avoid: [{ x0: hpx - 6.3, x1: hpx + 6.3, z0: hpz - 3.6, z1: hpz + 3.6 }, ...voids.map(v => ({ x0: v.x0 - 1, x1: v.x1 + 1, z0: v.z0 - 1, z1: v.z1 + 1 }))] };
+  // preFurnish: o círculo do heliponto fica livre em TODO cômodo do último andar (stockroom, banheiro… não passam por H())
+  return { W, D, floors, core, entrance, decorate, rooftop, shape: { kind: M.kind, roofs, voids }, detail: 'full', preFurnish: heliClear };
+}
+
+/**
+ * Planta do hospital: { W, D, floors, core, entrance, decorate }. Moderno: L (pequeno 4 andares, médio 5) ou H (grande, 6 andares);
+ * ver hospitalPlanModern. Medieval: retangular, pequeno = 2 andares (30×24), médio = 3 (45×32), grande = 4 (60×40);
+ * só o moderno tem elevador, ambulância coberta e heliponto (o medieval segue com escada).
  */
 export function hospitalPlan(o) {
   const modern = o.style !== 'medieval';
+  if (modern) return hospitalPlanModern(o);
   const [W, D, nf] = bySize(o, [[30, 24, 2], [45, 32, 3], [60, 40, 4]]);
   const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
   const core = stairCore(nf, D);

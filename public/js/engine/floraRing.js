@@ -20,10 +20,14 @@ const BAND_T = [0.2, 0.4, 0.62], BAND_F = [1, 0.5, 0.22, 0.09];
 const SCRATCH = 4096;           // instâncias máx. por camada por célula
 const DEAD = 1e7;
 // instâncias por m² (faixa 0, D = 1) e orçamento de capacidade por camada (D = 1, raio 80)
-const DENS = { ground: 18, tuft: 3.6, tall: 0.45, reed: 2.6, fern: 0.24, bush: 0.07, weed: 0.8, rock: 0.14, flower: 2.2, scatter: 0.75, lotus: 0.26 };
-const CAP0 = { ground: 34000, tuft: 24000, tall: 8000, reed: 3500, fern: 3800, bush: 2200, weed: 7500, rock: 2000, cup: 7000, spike: 4800, bouquet: 2000, jp: 4200, small: 6200 };
+const DENS = { ground: 18, tuft: 3.6, tall: 0.45, reed: 2.6, fern: 0.24, bush: 0.07, weed: 0.8, rock: 0.14, flower: 2.2, scatter: 0.75, lotus: 0.26, cover: 10 };
+const CAP0 = { ground: 34000, tuft: 24000, tall: 8000, reed: 3500, fern: 3800, bush: 2200, weed: 7500, rock: 2000, cup: 7000, spike: 4800, bouquet: 2000, jp: 4200, small: 6200, cover: 6000 };
 const BERRY_C = ['#b3202a', '#2a3f7a', '#6a2a7a'], BUSHFLOWER_C = ['#f5f1e8', '#f0a0c0', '#f3d21a'];
 const SCATTER = [SPECIES_INDEX.dandelion, SPECIES_INDEX.dandelionSeeds, SPECIES_INDEX.wildwhite, SPECIES_INDEX.forgetmenot];
+/** P2: níveis do controle próprio de densidade da vegetação (Ajustes > Gráficos > floraDensity). 'auto' = segue o preset de Qualidade.
+ *  Mesmos valores de grassDensity/grassRadius de QUALITY_PRESETS (engine/renderer.js). */
+export const FLORA_LEVELS = { baixa: { d: 0.35, r: 40 }, media: { d: 0.6, r: 60 }, alta: { d: 1, r: 80 }, ultra: { d: 1.6, r: 100 } };
+const COVER_VAR = { clover: 0, moss: 1, leaf: 2, petal: 3 };   // variante (aTint.a) de cada tipo na malha 'cover'
 const _col = new THREE.Color();
 const rgbOf = hex => { _col.set(hex); return [_col.r, _col.g, _col.b]; };
 const u8 = v => Math.max(0, Math.min(255, Math.round(v * 255)));
@@ -49,6 +53,9 @@ export class FloraRing {
     this._treeN = -1; this._treeT = 0; this._treeGrid = new Map();
     this._covV = COVER_CPU.version;
     this._lastScan = { x: 1e9, z: 1e9 };
+    this.coverK = 1;                       // P1: multiplicador da cobertura de solo (0 = desliga; usado no A/B dos testes)
+    this._cv = new Int32Array(4);          // contadores por variante da célula em geração (trevo, musgo, folha, pétala)
+    this._coverT = null;
     this.stat = { gen: 0, genMs: 0, maxCellMs: 0, uploads: 0 };
     const terr = { heightTex: view.heightTex, splatTex: view.splatTex, tMin: view.tMin, tSize: view.tSize, hRange: view.hRange, hOffset: view.hOffset };
     // V8: troca de preset reconstrói o anel mas REAPROVEITA o material (mesmo programa de shader: nada recompila e nada é descartado)
@@ -58,7 +65,11 @@ export class FloraRing {
     this.group.userData.noAO = true; this.group.userData.noDepth = true;
     const scale = this.D * (this.R / 80) * (this.R / 80) * 1.5;
     this.layers = LAYERS.map(name => {
-      const pages = Math.max(8, Math.ceil(CAP0[name] * scale / PAGE)), cap = pages * PAGE;
+      let pages = Math.max(8, Math.ceil(CAP0[name] * scale / PAGE));
+      // camadas com poucas instâncias por célula (a página é de 32): o limite real é o nº de células dentro do alcance da camada. Sem esse piso, rock/tall/fern/small
+      // ficavam sem páginas, perdiam instâncias e _victim forçava novo scan sem parar (regeneração contínua). Só páginas usadas entram em hwm/instanceCount.
+      { const rc = LAYER_FADE[name] * this.R + CELL; pages = Math.max(pages, Math.ceil(Math.PI * rc * rc / (CELL * CELL) * (name === 'cover' ? 1.8 : 1.3)) + 4); }
+      const cap = pages * PAGE;
       const base = archetypeGeometry(name);
       const g = new THREE.InstancedBufferGeometry();
       g.index = base.index;
@@ -150,7 +161,7 @@ export class FloraRing {
       const key = this._key(rx, rz);
       let cell = this.cells.get(key);
       const dl = d - CELL * 0.5;
-      if (!cell) { cell = { key, cx: rx, cz: rz, band: -1, pages: LAYERS.map(() => null), counts: LAYERS.map(() => 0), stale: false, gone: false, d }; this.cells.set(key, cell); }
+      if (!cell) { cell = { key, cx: rx, cz: rz, band: -1, pages: LAYERS.map(() => null), counts: LAYERS.map(() => 0), cv: null, stale: false, gone: false, d }; this.cells.set(key, cell); }
       cell.d = d;
       const nb = this._bandOf(Math.max(0, dl), cell.band);
       if (cell.band < 0 || nb !== cell.band || cell.stale || (cell.starved > 0 && room >= cell.starved)) { // V8: célula que ficou sem páginas tenta de novo quando há espaço
@@ -174,6 +185,7 @@ export class FloraRing {
       }
       cell.pages[li] = null; cell.counts[li] = 0;
     }
+    cell.cv = null;
   }
   _dirty(L, p) { L.dirty[p] = 1; if (p < L.dMin) L.dMin = p; if (p > L.dMax) L.dMax = p; L.any = true; }
   _flush() {
@@ -496,12 +508,51 @@ export class FloraRing {
         });
       }
     }
+    // --- P1: cobertura de solo (camada 1 estendida): trevo em manta, musgo de chão, folhas e pétalas caídas.
+    // Manchas por ruído fbm de baixa frequência (nunca grade, nunca confete): trevo nas clareiras, musgo onde é úmido/sombreado
+    // (junto às paredes, à água e às árvores), serapilheira sob as copas + deriva esparsa. Mesmo material/shader da flora, 1 desenho.
+    const IDX_COVER = LAYER_INDEX.cover, ck = this.coverK;
+    this._cv.fill(0);
+    if (ck > 0 && mid - CELL * 0.75 < LAYER_FADE.cover * this.R && (bm.clover > 0 || bm.moss > 0 || bm.litter > 0)) {
+      const CT = this._coverTints(), SC = this.S[IDX_COVER], cv = this._cv, tt = [0, 0, 0], csz = sizeK;
+      const pickTint = (arr, j) => { const c = arr[(rr() * arr.length) | 0]; tt[0] = c[0] * j; tt[1] = c[1] * j; tt[2] = c[2] * j; return tt; };
+      scan(DENS.cover, (x, z) => {
+        const c = this._bl(F.cov, x, z, x0, z0); if (c < 0.2) return;
+        const sh = this._bl(F.shade, x, z, x0, z0), wallB = 1 - sstep(0.2, 1.8, this._bl(F.wall, x, z, x0, z0));
+        const dwt = hasWet ? this._bl(F.dW, x, z, x0, z0) : 9;
+        const damp = Math.max(sh, wallB * 0.8, 1 - sstep(0.4, 3.5, dwt));
+        const pc = sstep(0.47, 0.64, fbm2(x * 0.055 + 31, z * 0.055 - 17, sd + 21)) * (1 - 0.7 * sh) * bm.clover * 0.85;
+        const pm = sstep(0.56, 0.76, fbm2(x * 0.085 + 7, z * 0.085 + 3, sd + 22)) * (0.15 + 0.85 * damp) * bm.moss * 0.8;
+        const pl = Math.min(0.75, 0.5 * sstep(0.55, 0.75, fbm2(x * 0.07 + 13, z * 0.07 - 5, sd + 23)) + sh * 0.55 + wallB * 0.2) * bm.litter * (1 - 0.5 * sstep(0.2, 0.6, pc));
+        const u = rr() / ck;                                  // ck < 1 enxuga igual em todos os tipos
+        if (u >= pc + pm + pl) return;
+        if ((hasNg || hasWet) && !exact(x, z)) return;
+        if (wl && wallD(x, z) < 0.3) return;                  // faixa de terra junto à parede (shader do chão) fica à mostra
+        const n0 = SC.n, j = 0.9 + rr() * 0.2;
+        if (u < pc) { push(IDX_COVER, x, z, -9999, false, (1.1 + rr() * 0.9) * csz, rr(), pickTint(CT.clover, j), COVER_VAR.clover); if (SC.n > n0) cv[0]++; }
+        else if (u < pc + pm) { push(IDX_COVER, x, z, -9999, false, (0.9 + rr() * 1.0) * csz, rr(), pickTint(CT.moss, j), COVER_VAR.moss); if (SC.n > n0) cv[1]++; }
+        else if (rr() < CT.petalP * (0.45 + 0.55 * sstep(0, 0.5, sh) + 0.3 * pl)) { push(IDX_COVER, x, z, -9999, false, (1.2 + rr() * 0.7) * csz, rr(), pickTint(CT.petals, j), COVER_VAR.petal); if (SC.n > n0) cv[3]++; }
+        else {
+          let q = rr(), g = CT.leaves[CT.leaves.length - 1]; for (const e of CT.leaves) { if (q < e.w) { g = e; break; } q -= e.w; }
+          push(IDX_COVER, x, z, -9999, false, (1.0 + rr() * 0.6) * csz, rr(), pickTint(g.cols, j), COVER_VAR.leaf); if (SC.n > n0) cv[2]++;
+        }
+      });
+    }
     // --- grava nas páginas
     let total = 0;
     for (let li = 0; li < this.layers.length; li++) { const S = this.S[li]; total += S.n; cell.pages[li] = this._write(li, S, cell) || null; cell.counts[li] = S.n; }
     const ms = performance.now() - t0;
     this.stat.gen++; this.stat.genMs += ms; if (ms > this.stat.maxCellMs) this.stat.maxCellMs = ms;
-    cell.total = total; cell.starved = this._lost - lost0;
+    cell.total = total; cell.starved = this._lost - lost0; cell.cv = this._cv.slice();
+  }
+
+  /** Cores da cobertura de solo do bioma atual (hex → rgb, calculadas uma vez por bioma). */
+  _coverTints() {
+    if (this._coverT && this._coverT.id === this.biomeId) return this._coverT;
+    const cv = this.biome.cover || {};
+    const leaves = (cv.leaves || [[1, '#8a5a24']]).map(e => ({ w: e[0], cols: e.slice(1).map(rgbOf) }));
+    const tot = leaves.reduce((a, e) => a + e.w, 0) || 1; for (const e of leaves) e.w /= tot;
+    return (this._coverT = { id: this.biomeId, clover: (cv.clover || ['#5aa83e']).map(rgbOf), moss: (cv.moss || ['#4f8a34']).map(rgbOf), leaves, petals: (cv.petals || ['#f7f3e6']).map(rgbOf), petalP: cv.petalP || 0 });
   }
 
   _waterLevel(x, z) {
@@ -528,7 +579,9 @@ export class FloraRing {
   stats() {
     const per = {}; let inst = 0, drawn = 0;
     for (const L of this.layers) { let n = 0; for (const c of this.cells.values()) n += c.counts[LAYER_INDEX[L.name]]; per[L.name] = n; inst += n; if (L.mesh.visible && L.hwm > 0) drawn++; }
-    return { cells: this.cells.size, instances: inst, perLayer: per, drawCalls: drawn, pending: Math.max(0, this.queue.length - this.qi), overflow: this.overflow, lost: this._lost, lostLayer: Object.fromEntries(LAYERS.map((n, i) => [n, this._lostL[i]])), ...this.stat, radius: this.R, density: +this.D.toFixed(2), biome: this.biomeId };
+    const cover = { clover: 0, moss: 0, leaf: 0, petal: 0 };
+    for (const c of this.cells.values()) if (c.cv) { cover.clover += c.cv[0]; cover.moss += c.cv[1]; cover.leaf += c.cv[2]; cover.petal += c.cv[3]; }
+    return { cells: this.cells.size, instances: inst, cover, perLayer: per, drawCalls: drawn, pending: Math.max(0, this.queue.length - this.qi), overflow: this.overflow, lost: this._lost, lostLayer: Object.fromEntries(LAYERS.map((n, i) => [n, this._lostL[i]])), ...this.stat, radius: this.R, density: +this.D.toFixed(2), biome: this.biomeId };
   }
 
   dispose(keepMaterial = false) {

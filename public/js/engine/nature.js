@@ -384,7 +384,7 @@ if (gCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 float kind = aVert.w, part = aVert.y, t = aVert.x;
 float spec = floor(aTint.a * 255.0 + 0.5);
 float vis = 1.0;
-if (aVert2.z > -0.5 && abs(aVert2.z - spec) > 0.5) vis = 0.0;                         // parte de outra espécie/variante
+if (aVert2.z > -0.5 && abs(aVert2.z - spec) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // parte de outra espécie/variante: descarta já (antes só colapsava; mesmo resultado, menos trabalho no vértice)
 if (kind < 0.5 && aVert2.w > floor(3.0 + aRand.w * 2.999) - 0.5) vis = 0.0;            // tufo: 3 a 5 lâminas
 if (kind > 0.5 && kind < 1.5) vis *= uFlowerK;                                         // flores seguem a estação
 vec2 suv = (gBase.xz - uTMin) / uTSize;

@@ -45,14 +45,16 @@ export const pyr = (add, color, cx, y0, cz, r, h, n = 4, ry = PI / 4) => { const
 /** Arco de meio círculo (nervura) no plano XY com raio r, espessura t, centro (x, y, z), eixo normal Z (ry gira). */
 export const arch = (k, r, t, color, x, y, z, ry = 0) => k.torus(r, t, color, x, y, z, 0, ry, PI);
 
-/** Segmentos de colisão de um retângulo local (x, z, hw, hd) de um objeto (root = Object3D da entidade). */
+/** Segmentos de colisão de um retângulo local (x, z, hw, hd) de um objeto (root = Object3D da entidade).
+ *  `top` e `bottom` são alturas LOCAIS (base da peça = 0): somam-se ao y da peça no mundo (P5 5.1: peça num platô). */
 export function localRect(e, root, lx, lz, hw, hd, top, bottom = 0) {
   root.updateMatrixWorld(true);
   const m = root.matrixWorld.elements;
+  const y0 = m[13];
   const P = (x, z) => [m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]];
   const c = [P(lx - hw, lz - hd), P(lx + hw, lz - hd), P(lx + hw, lz + hd), P(lx - hw, lz + hd)];
   const out = [];
-  for (let i = 0; i < 4; i++) out.push({ id: e.id, a: c[i], b: c[(i + 1) % 4], bottom, top, thickness: 0.2, move: true, vision: false, light: false, sound: false });
+  for (let i = 0; i < 4; i++) out.push({ id: e.id, a: c[i], b: c[(i + 1) % 4], bottom: bottom + y0, top: top + y0, thickness: 0.2, move: true, vision: false, light: false, sound: false });
   return out;
 }
 

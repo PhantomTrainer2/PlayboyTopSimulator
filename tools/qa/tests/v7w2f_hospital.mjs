@@ -7,7 +7,7 @@ import { P_HELPERS } from './v5p_lib.mjs';
 
 const SIZES = (process.env.SIZES || 'small,medium,large').split(',');
 const SEED = Number(process.env.SEED || 4);
-const EXPECT = { small: 2, medium: 3, large: 4 };
+const EXPECT = { small: 4, medium: 5, large: 6 }; // V8 (P17): hospital moderno em L (4 e 5 andares) e H (6)
 
 export default async ({ page, base, outDir, msgs }) => {
   await joinAsGM(page, base);

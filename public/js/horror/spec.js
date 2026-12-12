@@ -17,7 +17,7 @@ const col = (c, d) => (isColor(c) ? c.toLowerCase() : d);
 // ---------------------------------------------------------------- opções (id, rótulo)
 export const BODIES = [
   ['humano', '🧍 Humanoide'], ['curvado', '🦴 Curvado e esquelético'], ['gigante', '🗿 Gigante pesado'], ['rastejante', '🕷️ Rastejante (de quatro)'],
-  ['aranha', '🕸️ Aracnídeo (corpo de aranha)'], ['serpente', '🐍 Cauda de serpente'], ['massa', '🫀 Massa amorfa de carne'], ['fantasma', '👻 Fantasma flutuante'],
+  ['aranha', '🕸️ Aracnídeo (corpo de aranha)'], ['inseto', '🪲 Inseto de quitina (4 patas + tórax)'], ['serpente', '🐍 Cauda de serpente'], ['massa', '🫀 Massa amorfa de carne'], ['fantasma', '👻 Fantasma flutuante'],
 ];
 /** Corpo base: forma do boneco, sem pernas humanas (desenhadas pelo pintor do terror), deslocamento vertical e movimento padrão. */
 export const BODY_DEF = {
@@ -26,6 +26,7 @@ export const BODY_DEF = {
   gigante: { muscle: 0.95, weight: 0.65, shoulders: 1, legs: 0.45, height: 2.8, idle: 'balanco', walk: 'pesado', run: 'pesado' },
   rastejante: { muscle: 0.15, weight: 0, shoulders: 0.45, legs: 0.6, height: 1.8, limbs: 0.4, idle: 'rastejar', walk: 'rastejar', run: 'quatro' },
   aranha: { muscle: 0.25, weight: 0.05, shoulders: 0.5, legs: 0.5, height: 2.0, noLegs: true, idle: 'aranha', walk: 'aranha', run: 'aranha' },
+  inseto: { muscle: 0.2, weight: 0, shoulders: 0.42, legs: 0.5, height: 1.6, noLegs: true, idle: 'aranha', walk: 'aranha', run: 'aranha' }, // V8 P4: tórax humanoide sobre 4 patas e abdômen de 3 segmentos (Enxame Quitinoso)
   serpente: { muscle: 0.35, weight: 0.05, shoulders: 0.55, legs: 0.5, height: 2.2, noLegs: true, drop: 0.17, idle: 'serpente', walk: 'serpente', run: 'serpente' },
   massa: { muscle: 0.5, weight: 0.7, shoulders: 0.7, legs: 0.5, height: 2.3, noLegs: true, drop: 0.2, idle: 'massa', walk: 'massa', run: 'massa' },
   fantasma: { muscle: 0.05, weight: 0, shoulders: 0.35, legs: 0.6, height: 1.9, noLegs: true, lift: 0.1, idle: 'flutuar', walk: 'flutuar', run: 'flutuar' },
@@ -65,10 +66,10 @@ export const SFX_SLOTS = [
 /** Som padrão de cada espaço pelo corpo/arma (src 'auto'). */
 export function autoSfx(d, slot) {
   const b = d.body;
-  if (slot === 'passo') return b === 'gigante' ? 'stomp' : b === 'aranha' || b === 'rastejante' ? 'skitter' : b === 'serpente' ? 'slither' : b === 'massa' ? 'squelch' : b === 'fantasma' ? null : (d.height || 2) > 2.5 ? 'stomp' : 'step';
+  if (slot === 'passo') return b === 'gigante' ? 'stomp' : b === 'aranha' || b === 'inseto' || b === 'rastejante' ? 'skitter' : b === 'serpente' ? 'slither' : b === 'massa' ? 'squelch' : b === 'fantasma' ? null : (d.height || 2) > 2.5 ? 'stomp' : 'step';
   if (slot === 'arrasto') return d.chains > 0 ? 'chain' : d.weapon !== 'nenhuma' && d.drag ? 'scrape' : null;
-  if (slot === 'rosnado') return b === 'gigante' || (d.height || 2) > 2.6 ? 'growl_deep' : b === 'aranha' || d.head === 'olhos' ? 'clicks' : b === 'fantasma' ? 'whisper' : 'growl';
-  if (slot === 'grito') return b === 'fantasma' ? 'wail' : b === 'gigante' ? 'roar' : b === 'aranha' || b === 'rastejante' ? 'shriek' : 'scream';
+  if (slot === 'rosnado') return b === 'gigante' || (d.height || 2) > 2.6 ? 'growl_deep' : b === 'aranha' || b === 'inseto' || d.head === 'olhos' ? 'clicks' : b === 'fantasma' ? 'whisper' : 'growl';
+  if (slot === 'grito') return b === 'fantasma' ? 'wail' : b === 'gigante' ? 'roar' : b === 'aranha' || b === 'inseto' || b === 'rastejante' ? 'shriek' : 'scream';
   if (slot === 'respiracao') return b === 'massa' ? 'gurgle' : b === 'fantasma' ? null : (d.mouth === 'rasgada' || d.material === 'podre') ? 'breath_wet' : 'breath';
   if (slot === 'ambiente') return b === 'fantasma' ? 'wail' : d.head === 'olhos' || b === 'massa' ? 'heartbeat' : null;
   return null;
@@ -131,6 +132,7 @@ export function normalizeDesign(input) {
   d.blood = num(o.blood, 0, 1, d.blood);
   d.glow = col(o.glow, '');
   d.core = col(o.core, ''); // V8 P-WAR
+  if (o.frame === 'quitina' || o.frame === 'metal') d.frame = o.frame; // V8 P4: armação (membros/tronco de quitina ou de metal esquelético); sem a chave = desenho de antes
   d.ghost = num(o.ghost, 0, 1, d.body === 'fantasma' ? 0.45 : 0);
   d.idle = pick(o.idle, IDLES, B.idle === 'aranha' || B.idle === 'serpente' || B.idle === 'massa' || B.idle === 'flutuar' ? 'espasmos' : B.idle);
   d.walk = pick(o.walk, WALKS, B.walk === 'aranha' || B.walk === 'serpente' || B.walk === 'massa' || B.walk === 'flutuar' ? 'quebrado' : B.walk);
@@ -159,6 +161,7 @@ export function normalizeHorror(h) {
     ghost: num(h.ghost, 0, 1, 0), idle: pick(h.idle, IDLES, 'espasmos'), walk: pick(h.walk, WALKS, 'quebrado'), run: pick(h.run, RUNS, 'frenetico'),
     // V8 P-WAR: só entram quando ligados (os monstros de antes mantêm a receita idêntica)
     ...(h.plates ? { plates: true } : {}), ...(h.blades ? { blades: true } : {}), ...(isColor(h.core) ? { core: h.core.toLowerCase() } : {}),
+    ...(h.frame === 'quitina' || h.frame === 'metal' ? { frame: h.frame } : {}), // V8 P4
   };
 }
 
@@ -219,7 +222,7 @@ const sgn = n => (n >= 0 ? '+' : '') + n;
 /** ND automático pelo corpo e pelas partes. */
 export function autoNd(d) {
   let s = 1 + (d.height > 3 ? 4 : d.height > 2.4 ? 2 : d.height < 1.2 ? -0.5 : 0);
-  if (d.body === 'gigante') s += 2; if (d.body === 'massa' || d.body === 'aranha') s += 1.5; if (d.body === 'fantasma') s += 1;
+  if (d.body === 'gigante') s += 2; if (d.body === 'massa' || d.body === 'aranha' || d.body === 'inseto') s += 1.5; if (d.body === 'fantasma') s += 1;
   s += (d.arms - 2) * 0.5 + d.tentacles * 0.25 + d.chains * 0.3 + (d.weapon !== 'nenhuma' ? 1 : 0) + (d.wings !== 'nenhuma' ? 0.5 : 0);
   const n = Math.max(0.5, Math.min(14, s));
   return n < 1 ? 0.5 : Math.round(n);
@@ -234,7 +237,7 @@ export function horrorStats(input) {
   const big = d.body === 'gigante' || d.height > 2.6;
   const at = {
     for: Math.round(Math.min(26, 10 + nd * 0.8 + d.muscle * 6 + (big ? 4 : 0))),
-    des: Math.round(Math.min(22, (d.body === 'rastejante' || d.body === 'aranha' || d.body === 'fantasma' ? 16 : big ? 9 : 13) + nd * 0.3)),
+    des: Math.round(Math.min(22, (d.body === 'rastejante' || d.body === 'aranha' || d.body === 'inseto' || d.body === 'fantasma' ? 16 : big ? 9 : 13) + nd * 0.3)),
     con: Math.round(Math.min(24, 12 + nd * 0.6 + d.fat * 4 + (big ? 3 : 0))),
     int: d.body === 'massa' ? 3 : 6, sab: 12, car: d.body === 'fantasma' ? 16 : 8,
   };
@@ -262,7 +265,7 @@ export function horrorStats(input) {
   const dc = 8 + prof + mod(at.car);
   const traits = [['Presença Aterrorizante', `Quem começa o turno a até 9 m e o vê: Sabedoria CD ${dc} ou fica Amedrontado até o fim do próximo turno (imune por 24 h se passar).`]];
   if (d.body === 'fantasma') traits.push(['Incorpóreo', 'Atravessa criaturas e objetos (terreno difícil); resistência a dano de armas não mágicas.'], ['Aparição', 'Pode ficar invisível como ação bônus até atacar.']);
-  if (d.body === 'aranha' || d.body === 'rastejante') traits.push(['Escalada Aracnídea', 'Escala paredes e tetos sem teste, de cabeça para baixo.']);
+  if (d.body === 'aranha' || d.body === 'inseto' || d.body === 'rastejante') traits.push(['Escalada Aracnídea', 'Escala paredes e tetos sem teste, de cabeça para baixo.']);
   if (d.body === 'massa') traits.push(['Massa Disforme', 'Vantagem contra ser agarrado ou derrubado; regenera 5 PV por turno se não sofrer fogo.']);
   if (d.body === 'serpente') traits.push(['Bote', 'Se mover 6 m em linha reta antes de atacar, o alvo faz Força CD ' + (8 + prof + strB) + ' ou cai.']);
   if (d.chains > 0 || (d.weapon !== 'nenhuma' && d.drag)) traits.push(['Arrasto Anunciado', 'O som de metal arrastando é ouvido a 30 m: não consegue se esconder enquanto anda.']);
@@ -273,8 +276,8 @@ export function horrorStats(input) {
   if (d.material === 'podre' || d.material === 'mofo') traits.push(['Fedor', `Criaturas a 1,5 m no começo do turno: Constituição CD ${8 + prof + mod(at.con)} ou Envenenadas.`]);
   const actions = [['Grito Horrendo (recarga 5–6)', `Todos a 18 m que ouvem: Sabedoria CD ${dc} ou ficam Amedrontados por 1 minuto (repetem no fim de cada turno).`]];
   if (d.arms > 2) actions.push(['Multiataque', `Faz ${Math.min(3, d.arms / 2 + (d.weapon !== 'nenhuma' ? 1 : 0))} ataques.`]);
-  const speed = { andar: d.body === 'gigante' ? 9 : d.body === 'rastejante' || d.body === 'aranha' ? 12 : d.body === 'massa' ? 6 : 9 };
-  if (d.body === 'aranha' || d.body === 'rastejante') speed.escalada = speed.andar;
+  const speed = { andar: d.body === 'gigante' ? 9 : d.body === 'rastejante' || d.body === 'aranha' || d.body === 'inseto' ? 12 : d.body === 'massa' ? 6 : 9 };
+  if (d.body === 'aranha' || d.body === 'inseto' || d.body === 'rastejante') speed.escalada = speed.andar;
   if (d.body === 'fantasma') speed.voo = 12;
   if (d.wings !== 'nenhuma') speed.voo = Math.max(speed.voo || 0, 12);
   return {
@@ -311,13 +314,13 @@ export const presetById = id => PRESETS.find(p => p.id === id) || null;
 // ---------------------------------------------------------------- aleatório (do simples ao bizarro)
 function rng(seed) { let s = (seed >>> 0) || 1; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const ADJ = ['Faminto', 'Pálido', 'Costurado', 'Sem Nome', 'do Poço', 'da Fornalha', 'Retorcido', 'do Hospício', 'Afogado', 'Que Ri', 'do Porão', 'Quebrado', 'Que Sussurra', 'Esfolado'];
-const NOUN = { humano: ['Vulto', 'Hóspede', 'Penitente', 'Andarilho'], curvado: ['Espantalho', 'Corcunda', 'Velho'], gigante: ['Carniceiro', 'Colosso', 'Algoz'], rastejante: ['Rastejante', 'Lacaio', 'Cão'], aranha: ['Tecelã', 'Aranha', 'Matriarca'], serpente: ['Serpente', 'Verme', 'Enguia'], massa: ['Massa', 'Tumor', 'Amálgama'], fantasma: ['Aparição', 'Lamento', 'Viúva'] };
+const NOUN = { humano: ['Vulto', 'Hóspede', 'Penitente', 'Andarilho'], curvado: ['Espantalho', 'Corcunda', 'Velho'], gigante: ['Carniceiro', 'Colosso', 'Algoz'], rastejante: ['Rastejante', 'Lacaio', 'Cão'], aranha: ['Tecelã', 'Aranha', 'Matriarca'], inseto: ['Zangão', 'Besouro', 'Ceifeiro'], serpente: ['Serpente', 'Verme', 'Enguia'], massa: ['Massa', 'Tumor', 'Amálgama'], fantasma: ['Aparição', 'Lamento', 'Viúva'] };
 /** Monstro aleatório. level 0 = simples … 1 = bizarro (mais partes). */
 export function randomDesign(seed = Date.now() % 1e9, level = 0.6) {
   const r = rng(seed);
   const one = list => list[Math.floor(r() * list.length)][0];
   const chance = p => r() < p * (0.4 + level);
-  const body = one(BODIES);
+  const body = one(BODIES.filter(b => b[0] !== 'inseto')); // V8 P4: o inseto só entra por escolha (os sorteios por semente de antes não mudam)
   const B = BODY_DEF[body];
   const d = {
     seed, body, fem: r() < 0.35, height: +(B.height * (0.75 + r() * 0.5)).toFixed(2), muscle: r(), fat: r() * (body === 'massa' ? 1 : 0.6), limbs: r() * (0.4 + level * 0.6), hunch: r() * 0.6,

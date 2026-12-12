@@ -312,7 +312,7 @@ function drawCharacter(S, fd) {
     if (miss) { arms.push({ A, miss: true }); continue; }
     const L = layer(S.W, S.H, li++);
     const cane = A.side > 0 && S.r.acc.wrist?.id === 'cane' ? [[A.T[0], 0, A.T[2] + 0.05]] : []; // V7 (46): bengala até o chão
-    paintInto(S, L, pixBox(S, [A.S, A.E, A.W, A.T, add3(A.S, [0, 0.03, 0]), ...cane], D.armW * 0.9 + D.hand * 0.6 + 0.04), () => drawArm(S, A, fd));
+    paintInto(S, L, pixBox(S, [A.S, A.E, A.W, A.T, add3(A.S, [0, 0.03, 0]), ...cane], D.armW * 0.9 + D.hand * 0.6 + 0.04), () => (hx?.frameArm ? hx.frameArm(A) : drawArm(S, A, fd))); // V8 P4: armação de quitina/metal (paint/horror.js)
     arms.push({ A, L, cls: classifyArm(S, A), d: (pr(A.S).d + pr(A.E).d + pr(A.W).d) / 3 });
   }
   arms.sort((a, b) => (a.d ?? 0) - (b.d ?? 0));
@@ -321,7 +321,7 @@ function drawCharacter(S, fd) {
     const miss = (Lg.side > 0 ? lim.legL : lim.legR) || !!hx?.noLegs;
     if (miss) { legs.push({ Lg, miss: true, d: pr(Lg.H).d }); continue; }
     const L = layer(S.W, S.H, li++);
-    paintInto(S, L, pixBox(S, [Lg.H, Lg.K, Lg.A, Lg.heel, Lg.toe, Lg.ball], D.thighW * 0.75 + 0.045), () => drawLeg(S, Lg));
+    paintInto(S, L, pixBox(S, [Lg.H, Lg.K, Lg.A, Lg.heel, Lg.toe, Lg.ball], D.thighW * 0.75 + 0.045), () => (hx?.frameLeg ? hx.frameLeg(Lg) : drawLeg(S, Lg))); // V8 P4
     legs.push({ Lg, L, front: classifyLeg(S, Lg), d: (pr(Lg.H).d + pr(Lg.K).d + pr(Lg.A).d) / 3 });
   }
   legs.sort((a, b) => a.d - b.d);
@@ -343,15 +343,15 @@ function drawCharacter(S, fd) {
   for (const l of legs) if (!l.miss) blit(S, l.L);
   mark('blitLimbs');
   // ---- 4) pescoço e tronco
-  drawNeck(S);
+  if (hx?.frameNeck) hx.frameNeck(); else drawNeck(S); // V8 P4
   const cut = centaurCut(S); // V8 (4.1b): centauro — só o torso acima da cintura (o resto é o corpo equino)
   if (cut) cut.begin(S.ctx);
-  drawTorsoSkin(S);
+  if (hx?.frameTorso) hx.frameTorso(); else drawTorsoSkin(S); // V8 P4
   drawImplants(S, 'torso');
   if (!hx) underwear(S); // monstro sem roupa: pele lisa, como um manequim
   drawPelvisWear(S);
   mark('torso');
-  blendLegsIntoPelvis(S, legs);
+  if (!hx?.frameLeg) blendLegsIntoPelvis(S, legs); // V8 P4: pernas de armação não se fundem com a pelve
   mark('blend');
   const order = torsoGarmentOrder(S);
   for (const slot of order) {
@@ -364,7 +364,7 @@ function drawCharacter(S, fd) {
   mark('garments');
   // ---- 5) joelhos/coxas na frente da pelve (sentado, agachado de frente) — saia/hakama/vestido longo cobrem
   const covered = legsCovered(S);
-  for (const l of legs) if (!l.miss && l.front && !covered) {
+  for (const l of legs) if (!l.miss && l.front && !covered && !hx?.frameLeg) {
     const Lg = l.Lg;
     const a = pr(lerp3(Lg.H, Lg.K, 0.3)), b = pr(Lg.K), c2 = pr(Lg.A), f = pr(Lg.toe);
     const rr = D.thighW * 0.75;

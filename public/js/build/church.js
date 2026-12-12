@@ -397,6 +397,14 @@ export function buildChurch(o = {}) {
   const ts = R.chance(0.5) ? -1 : 1;
   const tower = B.item('bell-tower', ts * (W / 2 + 1.75), 0, z1 - 1.75, 0, { name: 'Torre do sino', params: { style, h: bySize(so, [11, 12.5, 14]) } });
   tower.interact = { type: 'bell', state: 'idle' };
+  // V8 (6.2/4, P8): jardim lateral no lote da cidade (o.garden, build/city.js) — na faixa livre de 3,5 m do lado OPOSTO ao da torre
+  // (o lote reserva `extW` = 7 m): jardineiras ao longo da nave, banco virado para elas e vasos. Fora do lote avulso (genChurch tem o adro).
+  if (o.garden && style === 'modern') {
+    const gs = -ts, gx = r3(gs * (W / 2 + 2.6)), bx = r3(gs * (W / 2 + 1.2));
+    for (let k = 0; k < 3; k++) B.item('planter-box', gx, 0.006, r3(z1 - 2.6 - k * 2.0), PI / 2, { collider: 'none', params: { w: 1.5 } });
+    B.item('bench-park', bx, 0.006, r3(z1 - 4.6), gs * PI / 2, {});
+    for (const zz of [z1 - 1.5, z1 - 7.7]) B.item('potted-plant', r3(gs * (W / 2 + 1.5)), 0.006, r3(zz), 0, {});
+  }
   // V8 (U-B, 6.2/4): contrafortes de pedra entre as janelas da nave (menos junto à torre) e portal em arco ogival na porta
   for (const sd of [-1, 1]) {
     const zs = sideZ[sd].sort((p, q) => p - q);

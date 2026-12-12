@@ -575,6 +575,8 @@ def('uc-cy-doorframe', {
     return g;
   },
 });
+/** Posições [x, y, z, cor] dos LEDs de status nos dutos longos das vigas (determinísticas por d; o duto fica em z = ±d/4, raio 0,14, y -0,55). */
+const cyLeds = (w, d) => { const R = rng(31 + d | 0), cs = [CY.cyan, CY.mag, CY.amber], out = []; for (let i = 0; i < 14; i++) { const x = (R() * 2 - 1) * ((w - 2.4) / 2 - 0.15), y = -0.55 + (R() - 0.5) * 0.08, sd = R() < 0.5 ? -1 : 1, zc = R() < 0.5 ? -d / 4 : d / 4; out.push([x, y, zc + sd * 0.145, cs[i % 3]]); } return out; };
 /** Vigas de aço, dutos redondos e feixes de cabos (com LEDs) sob o teto. Origem: centro do galpão, y = teto (2,95). */
 def('uc-cy-beams', {
   label: 'Vigas, dutos e cabos', icon: '🏗️', defaults: { w: 14, d: 14 },
@@ -586,8 +588,16 @@ def('uc-cy-beams', {
       k.cyl(0.14, 0.14, w - 2.4, '#6b7078', 0, -0.55 - (w - 2.4) / 2, -d / 4, 10, 0, PI / 2); k.cyl(0.14, 0.14, w - 2.4, '#6b7078', 0, -0.55 - (w - 2.4) / 2, d / 4, 10, 0, PI / 2);
       const R = rng(9 + w * 3 | 0);
       for (let b = 0; b < 5; b++) { const x0 = -w / 2 + 1.2 + R() * (w - 2.4), z = -d / 2 + 0.6 + R() * (d - 1.2); let px = x0, py = -0.18; for (let s = 0; s < 6; s++) { const nx = px + 0.18 + R() * 0.1, ny = -0.18 - Math.sin((s + 1) / 6 * PI) * 0.65 - (s > 3 ? 0.2 : 0); k.rod([px, py, z], [nx, ny, z], 0.022, b % 2 ? '#151619' : '#26292f', 4); px = nx; py = ny; } }
+      for (const [x, y, z] of cyLeds(w, d)) k.box(0.07, 0.035, 0.02, '#15171b', x, y, z - Math.sign(z - Math.sign(z) * d / 4) * 0.01);
     }, 0.5, 0.75);
-    GM(g, `uc-cybg${w},${d}`, (add, k) => { const R = rng(31 + d | 0), cs = [CY.cyan, CY.mag, CY.amber]; for (let i = 0; i < 14; i++) k.box(0.1, 0.04, 0.04, cs[i % 3], -w / 2 + 1 + R() * (w - 2), -0.62 + (R() - 0.5) * 0.12, (R() < 0.5 ? -1 : 1) * 0.21 + (R() < 0.5 ? -d / 4 : d / 4)); for (let i = 0; i < nb; i++) { const zz = -d / 2 + (i + 0.5) * d / nb; if (Math.abs(zz) >= 1.2) k.box(w - 0.5, 0.03, 0.03, i % 2 ? CY.mag : CY.cyan, 0, -0.5, zz + 0.19); } }, 4.5);
+    // P9: o "retângulo rosa não identificado perto do teto" era um LED magenta desta peça: 10 × 4 cm, solto a 7 cm do duto (z = ±d/4 ± 0,21) e com HDR 4,5,
+    // que de perto estourava num retângulo rosa chapado. Agora os LEDs de status são pontos de 3,5 × 2 cm colados na lateral dos dois dutos longos
+    // (raio 0,14, eixo y -0,55), cada um com uma plaquinha escura de apoio, em intensidade 1,6 (mantém a cor) numa malha própria; os neons das vigas seguem em 4,5.
+    GM(g, `uc-cybl${w},${d}`, (add, k) => { for (const [x, y, z, c] of cyLeds(w, d)) k.box(0.035, 0.02, 0.02, c, x, y, z); }, 1.6);
+    GM(g, `uc-cybg${w},${d}`, (add, k) => {
+      // neons sob a mesa inferior das vigas (colados: mesa em y -0,44 ± 0,03, meia-largura 0,17), em vez de pendurados a 2 cm da borda
+      for (let i = 0; i < nb; i++) { const zz = -d / 2 + (i + 0.5) * d / nb; if (Math.abs(zz) >= 1.2) k.box(w - 0.5, 0.03, 0.03, i % 2 ? CY.mag : CY.cyan, 0, -0.485, zz + 0.12); }
+    }, 4.5);
     return g;
   },
 });

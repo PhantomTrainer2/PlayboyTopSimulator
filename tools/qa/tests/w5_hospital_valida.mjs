@@ -14,9 +14,9 @@ export default async ({ page, base, msgs }) => {
       const { map } = await window.__t.make('hospital', { size: '${size}', seed: ${seed}, style: '${style}' });
       const v = validateMap(map.entities);
       const E = map.entities, pr = e => (e.primitive || '').replace(/^pack:/, '');
-      const nf = { small: 2, medium: 3, large: 4 }['${size}'];
+      const nf = ('${style}' === 'modern' ? { small: 4, medium: 5, large: 6 } : { small: 2, medium: 3, large: 4 })['${size}']; // V8 (P17): moderno em L/H = 4/5/6 andares; medieval retangular = 2/3/4
       const heli = E.find(e => e.primitive === 'pack:hosp-helipad');
-      const HANG = new Set(['ceiling-lamp', 'ceiling-panel', 'chandelier', 'light-switch', 'ac-split', 'store-sign', 'surgical-lamp', 'hosp-spot-cone', 'xray-viewer', 'hosp-tv', 'breaker-panel']);
+      const HANG = new Set(['ceiling-lamp', 'ceiling-panel', 'chandelier', 'light-switch', 'ac-split', 'store-sign', 'surgical-lamp', 'hosp-spot-cone', 'xray-viewer', 'hosp-tv', 'breaker-panel', 'bld-fakeint', 'bld-rooftop']); // V8 (P17): bld-fakeint/bld-rooftop = entidades-contêiner na origem, não mobília
       const under = heli ? E.filter(e => e.kind === 'prop' && e.primitive?.startsWith('pack:') && (e.level || 0) === nf - 1 && !HANG.has(pr(e)) && Math.hypot(e.position[0] - heli.position[0], e.position[2] - heli.position[2]) < 3.6).map(e => pr(e)) : [];
       const cnt = {}; for (const e of E) if (e.kind === 'prop' && e.primitive?.startsWith('pack:')) cnt[pr(e)] = (cnt[pr(e)] || 0) + 1;
       return { n: E.length, nErr: v.errors.length, errors: v.errors.slice(0, 6), nWarn: v.warnings.length, warn: v.warnings.slice(0, 4), under, ntok: E.filter(e => e.kind === 'token').length,

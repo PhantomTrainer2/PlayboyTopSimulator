@@ -50,7 +50,13 @@ function buildFloor(p) {
   const w = Math.max(0.1, p.w), d = Math.max(0.1, p.d), t = Math.max(0.02, p.thickness ?? 0.15);
   const g = new THREE.BoxGeometry(w, t, d);
   g.translate(0, -t / 2, 0); // topo em y = 0
-  const m = new THREE.Mesh(g, mat(p.material || 'planks', w, d, { color: p.color || null }));
+  const fm = mat(p.material || 'planks', w, d, { color: p.color || null });
+  // V8 (P3 / 1.6d): z-fighting entre camadas coplanares (rua/calçada sobre terreno, tapete sobre piso). polygonOffset é estado GL (não
+  // entra no programa do shader). Sempre MAIS FRACO que os decalques existentes (-2/-2: poças, sangue, pegadas, rachaduras), para que
+  // eles continuem por cima: lâmina fina (tapete) -1/-1; piso/rua de 3 a 8 cm -0,5/-0,5; laje grossa (> 8 cm) sem offset.
+  const po = t <= 0.03 ? -1 : t <= 0.08 ? -0.5 : 0;
+  if (po) { fm.polygonOffset = true; fm.polygonOffsetFactor = po; fm.polygonOffsetUnits = po; }
+  const m = new THREE.Mesh(g, fm);
   m.receiveShadow = true;
   m.castShadow = true;
   return m;
@@ -73,6 +79,23 @@ function buildRoof(p) {
   const roofM = matUV(material, { side: THREE.DoubleSide });
   const gableM = matUV(gableMat, { side: THREE.DoubleSide });
 
+  if (style === 'flat' && Array.isArray(p.sides)) {
+    // V8 (P17): laje de um trecho de telhado de contorno não retangular (L/H): p.sides = [fundo, frente, esquerda, direita]; lado falso = interno
+    // (encosta no telhado vizinho: sem beiral e sem platibanda). Sem p.sides o ramo abaixo fica idêntico.
+    const t = 0.25, ph = 0.5, pt = 0.18;
+    const [sB, sF, sL, sR] = p.sides.map(Boolean);
+    const oB = sB ? ov : 0, oF = sF ? ov : 0, oL = sL ? ov : 0, oR = sR ? ov : 0;
+    const sw = w + oL + oR, sdp = d + oB + oF, cx = (oR - oL) / 2, cz = (oF - oB) / 2;
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(sw, t, sdp).translate(cx, t / 2, cz), mat(material, sw, sdp)));
+    const pm = mat(gableMat, w, ph);
+    for (const [on, x, z, sx, sz] of [[sB, cx, -(d / 2 + oB) + pt / 2, sw, pt], [sF, cx, d / 2 + oF - pt / 2, sw, pt], [sL, -(w / 2 + oL) + pt / 2, cz, pt, sdp], [sR, w / 2 + oR - pt / 2, cz, pt, sdp]]) {
+      if (!on) continue;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(sx, ph, sz), pm);
+      b.position.set(x, t + ph / 2, z);
+      group.add(b);
+    }
+    return shadowed(group);
+  }
   if (style === 'flat') {
     const t = 0.25;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w + ov * 2, t, d + ov * 2).translate(0, t / 2, 0), mat(material, w + ov * 2, d + ov * 2));

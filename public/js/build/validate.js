@@ -249,7 +249,7 @@ export function checkReach(ents, { outsideSeed = true } = {}) {
   for (const [L, G] of grids) {
     if (!served.has(L)) continue;
     for (const o of G.slabs) {
-      if (o.hw * o.hd * 4 > 400) continue; // pátios, ruas, chão de caverna
+      if (o.hw * o.hd * 4 > 400 || o.e.outdoor) continue; // pátios, ruas, chão de caverna; `outdoor` = terreno de fora (ex.: anel de terra do hospital psicológico)
       let free = 0, got = 0;
       const cs = obbCorners(o);
       const x0 = Math.min(...cs.map(c => c[0])), x1 = Math.max(...cs.map(c => c[0])), z0 = Math.min(...cs.map(c => c[1])), z1 = Math.max(...cs.map(c => c[1]));

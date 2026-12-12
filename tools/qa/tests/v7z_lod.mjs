@@ -44,7 +44,8 @@ export default async ({ page, base, outDir, msgs }) => {
   const measure = () => mainEval(page, `
     const app = window.__t.app, E = app.store.scene?.entities || {}, cam = app.engine.camera;
     const gid = ${JSON.stringify(P.gid)}, rid = ${JSON.stringify(P.rid)};
-    const ids = Object.values(E).filter(e => e.groupId === gid && !e.roof && e.kind !== 'token').map(e => e.id);
+    // V8 (P17): lodKeep (pátio a céu aberto do hospital em L/H) é exterior por projeto e fica sempre desenhado: fora da conta de interior
+    const ids = Object.values(E).filter(e => e.groupId === gid && !e.roof && e.kind !== 'token' && !e.lodKeep).map(e => e.id);
     const ew = Object.values(E).filter(e => e.groupId === gid && e.kind === 'wall' && e.name === 'Parede externa');
     const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
     for (const w of ew) for (const p of [w.a, w.b]) { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.z0 = Math.min(box.z0, p[1]); box.z1 = Math.max(box.z1, p[1]); }

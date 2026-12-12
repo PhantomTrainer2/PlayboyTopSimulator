@@ -33,6 +33,7 @@ import { statueParams } from '../engine/assetStatues.js'; // V7 (W2c, 24): tipo 
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
 import './castleAssets.js'; // V7 W3 (16): tenda de feira (market-tent) e pegada dela no city.js, sem depender do mod medieval
 import { streetNames, urbanize, tilesAround } from './streetFurniture.js'; // V8 (U-A): nomes de rua, faixas, semáforos, placas, mobiliário e pátios
+import { LIB_PODIUM, LIB_CITY_EXTW, SUPER_CITY_EXTW, libFront } from './ubDecor.js'; // V8 (6.2, P6/P8): pódio da biblioteca e faixas laterais dos lotes (fonte, doca)
 
 // ------------------------------------------------------------------ nomes
 const M_NAMES = ['Carlos', 'João', 'Pedro', 'Lucas', 'Rafael', 'Bruno', 'Marcos', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Diego', 'Rodrigo', 'Paulo', 'Sérgio', 'Fábio', 'Henrique', 'Otávio', 'Caio', 'Renato'];
@@ -116,6 +117,7 @@ const EST_DIMS = {
   butcher: [[9, 9], [10.5, 10.5], [13.5, 12]], 'market-small': [[12, 10.5], [13.5, 12], [15, 13.5]], 'market-big': [[24, 19.5], [27, 22.5], [33, 25.5]],
   mall: [[27, 22.5], [30, 27], [33, 30]], restaurant: [[12, 10.5], [13.5, 12], [16.5, 13.5]], shop: [[9, 9], [10.5, 10.5], [12, 12]],
 };
+const HOSP_MODERN_DIMS = [[30, 29.5], [45, 38], [60, 48]]; // V8 (P17): pegada (caixa) do hospital moderno em L/H
 const EXTRA_DIMS = { church: [[12, 18], [13.5, 21], [16.5, 25.5]], nightclub: [[13.5, 15], [16.5, 18], [19.5, 21]], cafe: [[10.5, 9]], icecream: [[10.5, 9]], store24: [[10.5, 9]] }; // V8 (U-A): a Loja 24h (build/store24.js) mede 10,5 × 9 m
 const houseDims = (w, d, floors) => { let W = Math.max(4.5, snapTo(w)), D = Math.max(4.5, snapTo(d)); if (floors > 1) { W = Math.max(W, floors >= 3 ? 10.5 : 9); D = Math.max(D, 7.5); } return [W, D]; };
 
@@ -131,7 +133,7 @@ function makeItem(kind, o, R, k) {
   const it = { kind, k, seed: `${o.seed}-${kind}-${k}` };
   if (K.est) {
     it.size = kind === 'hospital' ? 'small' : K.big && sz === 'small' ? 'small' : (kind === 'shop' || kind === 'butcher') && R.chance(0.5) ? 'small' : sz; // V7 (W2j): hospital de cidade sempre 30×24 — a quadra interna tem até ~39 m e o de 45 m não cabia (sumia da cidade média e grande)
-    [it.W, it.D] = EST_DIMS[K.est][SIZE_I[it.size]];
+    [it.W, it.D] = kind === 'hospital' && !medieval ? HOSP_MODERN_DIMS[SIZE_I[it.size]] : EST_DIMS[K.est][SIZE_I[it.size]]; // V8 (P17): hospital moderno em L/H (build/hospital.js): 30 × 29,5 (4 andares), 45 × 38, 60 × 48; o medieval segue retangular
     if (kind === 'shop') it.shopKind = R.pick(medieval ? ['clothes', 'weapons', 'accessories', 'barber', 'general', 'weapons', 'general'] : ['clothes', 'weapons', 'accessories', 'barber', 'general', 'clothes']);
     if (kind === 'restaurant') it.culture = medieval ? 'medieval' : R.pick(['italian', 'japanese', 'chinese', 'mexican', 'brazilian', 'arab', 'modern']);
   } else if (K.extra) {
@@ -155,17 +157,20 @@ function makeItem(kind, o, R, k) {
 
 // ------------------------------------------------------------------ construir (já no lugar)
 /** Gera a construção do item com origem/rotação → { entities, size, groupId, front, title, building }. */
+/** V8 (6.2, P6/P8): biblioteca da cidade moderna "limpa" (o.cityExtras) sobe num pódio de granito (baseY += h; fachada → rua tem ~3,4 m). */
+const podiumOf = (it, o) => (o.cityExtras && it.kind === 'library' ? LIB_PODIUM.city : null);
 function buildItem(it, o, origin, rot, baseY) {
   const K = CITY_KINDS[it.kind];
   const style = o.style === 'medieval' ? 'medieval' : 'modern';
-  const common = { seed: it.seed, furnish: o.furnish !== false, lights: o.lights !== false, place: { origin, rotation: rot, baseY, theme: o.theme || null, torches: !o.horror } };
+  const pod = podiumOf(it, o);
+  const common = { seed: it.seed, furnish: o.furnish !== false, lights: o.lights !== false, place: { origin, rotation: rot, baseY, theme: o.theme || null, torches: !o.horror, ...(pod ? { podium: pod.h } : {}), ...(o.cityExtras && it.extW ? { extW: it.extW } : {}) } };
   if (o.powerOff) common.powerOff = true;
   if (K.est) return generateEstablishment(K.est, { ...common, style: K.modern ? 'modern' : style, size: it.size, culture: it.culture, shopKind: it.shopKind });
   if (K.custom === 'pharmacy') return buildPharmacy({ ...common, style }, makeRng(`farmacia-${it.seed}`));
   if (K.extra) {
     const fn = EXTRA_BUILDINGS[K.extra];
     if (!fn) return null;
-    return fn({ style, seed: it.seed, size: it.size, origin, rotation: rot, baseY, furnish: o.furnish !== false, lights: o.lights !== false, night: o.night, theme: o.theme });
+    return fn({ style, seed: it.seed, size: it.size, origin, rotation: rot, baseY, furnish: o.furnish !== false, lights: o.lights !== false, night: o.night, theme: o.theme, ...(o.cityExtras ? { garden: true } : {}) }); // garden (P8): jardim lateral da igreja na faixa do lote
   }
   if (K.house) {
     const R = makeRng(`casa-${it.seed}`);
@@ -661,6 +666,7 @@ function genCityV5(o, R) {
   // V7 (T, 21): construções e ganchos da cidade fantasma (quadra vazia nunca fica vazia; ruas de Silent Hill)
   if (horror) { o.auto ||= AUTO_TABLES['horror-city']; o.hooks = { ...horrorCityHooks(o), ...(o.hooks || {}) }; }
   o.style = 'modern';
+  o.cityExtras = !horror && !o.theme && o.urban !== false; // V8 (6.2, P6/P8): cidade moderna "limpa" — pódio da biblioteca, fonte, doca lateral e jardim da igreja nos lotes
   o.bsize = si === 0 ? 'small' : 'medium';
   const night = horror ? true : (o.night ?? R.chance(0.5));
   o.night = night;
@@ -671,6 +677,7 @@ function genCityV5(o, R) {
   // itens (grandes primeiro)
   const items = [];
   for (const [kind, n] of Object.entries(counts)) if (kind !== 'park') for (let k = 0; k < n; k++) items.push(makeItem(kind, o, R, k));
+  if (o.cityExtras) for (const it of items) { if (it.kind === 'library') it.extW = LIB_CITY_EXTW; else if (it.kind === 'supermarket') it.extW = SUPER_CITY_EXTW; } // P8: faixa lateral reservada (fonte da biblioteca, doca do supermercado)
   items.sort((a, b) => (b.W + (b.extW || 0)) * b.D - (a.W + (a.extW || 0)) * a.D);
   const area = items.reduce((s, it) => s + (it.W + (it.extW || 0) + 2) * (it.D + (CITY_KINDS[it.kind].house ? it.yard : 1.5) + 1), 0);
   const nParks = counts.park + (layout === 'radial' ? 1 : 0);
@@ -721,7 +728,7 @@ function genCityV5(o, R) {
       const cand = free().concat(blocks.filter(b => b.type === 'commercial' || b.type === 'residential'));
       const uniq = [...new Set(cand)].filter(b => !b.type || (K.house ? b.type === 'residential' || (b.type === 'commercial' && K.house === 'apartment') : b.type === 'commercial'));
       uniq.sort((a, b) => (K.zone === 'out' ? b.dist - a.dist : K.zone === 'mid' ? Math.abs(a.dist - 60) - Math.abs(b.dist - 60) : a.dist - b.dist) + (a.type ? -15 : 0) - (b.type ? -15 : 0) + R.range(-6, 6));
-      const setback = K.house ? (K.house === 'mansion' ? 4 : 2.5) : 0.4;
+      const setback = K.house ? (K.house === 'mansion' ? 4 : 2.5) : 0.4 + (podiumOf(it, o) ? libFront(LIB_PODIUM.city) + 0.1 : 0); // biblioteca: a escadaria cabe no lote (P6/P8)
       const gap = K.house ? 2.2 : 1.2;
       let ok = null, blk = null;
       for (const b of uniq) { ok = fitInBlock(b, it, R, setback, gap); if (ok) { blk = b; break; } }
@@ -843,12 +850,12 @@ function genCityV5(o, R) {
   // construções
   const built = [];
   for (const p of placed) {
-    const baseY = p.blk.type === 'commercial' ? 0.06 : 0;
+    const podium = podiumOf(p.it, o), baseY = (p.blk.type === 'commercial' ? 0.06 : 0) + (podium ? podium.h : 0);
     const res = buildItem(p.it, o, [r3(p.cx), r3(p.cz)], p.rot, baseY);
     if (!res) continue;
     if (res.size && (Math.abs(res.size[0] - p.it.W) > 0.01 || Math.abs(res.size[1] - p.it.D) > 0.01)) console.warn('[cidade] tamanho diferente do previsto', p.it.kind, res.size, [p.it.W, p.it.D]);
     ents.push(...res.entities);
-    built.push({ ...p, res, baseY });
+    built.push({ ...p, res, baseY, ...(podium ? { podium } : {}) });
   }
   // terror: casas e comércio decadentes (sujeira, destruição, sangue; luzes fracas), igreja abandonada
   if (horror) haunt(ents, built, o, R);
@@ -856,7 +863,7 @@ function genCityV5(o, R) {
   for (const p of built) {
     const K = CITY_KINDS[p.it.kind];
     if (K.house && K.house !== 'apartment') yard(ents, ops, p, o, R, F);
-    else if (!K.house && !K.extra) storefront(ents, p, o, R);
+    else if (!K.house && !K.extra && !p.podium) storefront(ents, p, o, R); // biblioteca com pódio: a frente é a escadaria
   }
   // praças (gente nelas: no máximo ~30% dos NPCs; o resto fica para casas e lojas)
   F.phaseMax = Math.round(F.max * 0.3);

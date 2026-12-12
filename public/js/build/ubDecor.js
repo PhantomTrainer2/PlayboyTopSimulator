@@ -31,10 +31,40 @@ function mainDoorX(B, D) {
 const roofExtra = { roof: true, roofHidden: false };
 const tintWalls = (B, color) => { for (const e of B.ents) if (e.kind === 'wall' && e.name === 'Parede externa') e.color = color; };
 
-/** Biblioteca neoclássica: pórtico com frontão e colunas, escadaria de granito, fonte com estátua (só avulsa). */
+/**
+ * V8 (6.2/3, P6/P8): biblioteca sobre pódio de granito. O prédio sobe `h` (baseY + h); patamar na frente do pórtico, escadaria
+ * monumental (n risers) até o chão. `lot` = lote avulso (calçada de 6 m); `city` = lote da cidade (pórtico mais raso; o city.js afasta
+ * o prédio libFront(spec) m da calçada, então patamar e escadaria ficam DENTRO do lote, sem pisar na calçada nem na rua).
+ */
+export const LIB_PODIUM = { lot: { h: 0.9, n: 6, tread: 0.32, d: 2.8 }, city: { h: 0.9, n: 6, tread: 0.32, d: 2.0 } };
+export const libLanding = s => s.d + 0.2;
+export const libFront = s => libLanding(s) + (s.n - 1) * s.tread + 0.36; // fachada → ponta dos pedestais
+export const LIB_CITY_EXTW = 6; // faixa lateral livre (3 m de cada lado) para a fonte
+export const SUPER_CITY_EXTW = 3; // 1,5 m de cada lado: doca de carga (1,1 m)
+
+function libraryPodium(B, { W, D, R, dx, pw, spec, placed, extW }) {
+  const H = spec.h, dl = libLanding(spec), run = (spec.n - 1) * spec.tread, sw = clamp(W - 4, 6, 11), gy = r2(0.006 - H); // gy = chão (calçada) em y local
+  B.item('lib-podium', 0, 0, 0, 0, { collider: 'none', params: { w: r2(W), d: r2(D), h: H, dl: r2(dl) } });
+  B.item('lib-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(pw), h: 3.6, d: spec.d, cols: 4 } }); // 4 colunas: o vão central deixa o letreiro e a porta à vista; assenta no patamar
+  B.item('lib-grand-stairs', dx, 0, r2(D / 2 + dl + run / 2), 0, { collider: 'none', params: { w: r2(sw), n: spec.n, tread: spec.tread, h: H } });
+  // colisão: as malhas são chão só por cima (raycast); quem entra pela lateral do pódio ou pela mureta começaria o raio DENTRO do bloco e
+  // afundaria. Paredes invisíveis (só bloqueiam o movimento: sem visão/luz/som, fora do grupo do prédio) no perímetro exposto do pódio — a boca da
+  // escada fica livre — e ao longo das muretas. O topo do pódio é y = 0, então quem está no patamar passa por cima.
+  const hw = r2(W / 2 + 0.2), zb = r2(-(D / 2 + 0.2)), zf = r2(D / 2 + dl), mx0 = r2(dx - sw / 2), mx1 = r2(dx + sw / 2);
+  const barrier = (a, b, top, nm) => { const e = B.wall(a, b, { name: nm, bottom: -H, height: r2(H + top), thickness: 0.1, render: false, extra: { blocksVision: false, blocksLight: false, blocksSound: false } }); delete e.groupId; return e; };
+  barrier([-hw, zb], [-hw, zf], 0, 'Colisão do pódio'); barrier([hw, zb], [hw, zf], 0, 'Colisão do pódio'); barrier([-hw, zb], [hw, zb], 0, 'Colisão do pódio');
+  barrier([-hw, zf], [mx0, zf], 0, 'Colisão do pódio'); barrier([mx1, zf], [hw, zf], 0, 'Colisão do pódio');
+  for (const sx of [-1, 1]) { const x = r2(dx + sx * (sw / 2 + 0.28)); barrier([x, r2(zf - 0.2)], [x, r2(zf + run + 0.36)], 0.62, 'Colisão da mureta'); }
+  if (!placed) B.item('lib-fountain', r2(W / 2 + 2.6), gy, r2(D / 2 + 2.6), 0, { params: { r: 1.3 } });
+  else if (extW >= LIB_CITY_EXTW - 0.1) B.item('lib-fountain', r2((R.chance(0.5) ? 1 : -1) * (W / 2 + 1.65)), gy, r2(D / 2 + dl + 0.6), 0, { params: { r: 1.1 } }); // P8: na frente do prédio, junto ao patamar, dentro da faixa lateral do lote (3 m) e do adro (o city.js recua o prédio)
+}
+
+/** Biblioteca neoclássica: pórtico com frontão e colunas, escadaria de granito sobre pódio, fonte com estátua (avulsa e, na cidade, ao lado do prédio). */
 export function decorLibrary() {
-  return (B, { W, D, o }) => {
+  return (B, { W, D, o, R }) => {
     const placed = !!o.place, dx = mainDoorX(B, D), pw = clamp(W - 3, 6, 9.4);
+    const spec = placed ? (o.place.podium ? LIB_PODIUM.city : null) : LIB_PODIUM.lot; // lote da cidade sem pódio (outros mapas): composição antiga
+    if (spec) return libraryPodium(B, { W, D, R, dx, pw, spec, placed, extW: o.place?.extW || 0 });
     B.item('lib-portico', dx, 0.006, D / 2, 0, { collider: 'none', params: { w: r2(pw), h: 3.6, d: placed ? 2.0 : 2.8, cols: 4 } }); // 4 colunas: o vão central deixa o letreiro e a porta à vista
     B.item('lib-stairs', dx, 0.006, D / 2 + 0.3, 0, { collider: 'none', params: { w: r2(pw - 1.2), n: 5 } });
     if (!placed) B.item('lib-fountain', r2(W / 2 + 2.6), 0.006, D / 2 + 2.6, 0, { params: { r: 1.3 } });
@@ -68,8 +98,9 @@ export function decorSupermarket(floors = 1, title = '') {
     // letreiro grande em cima da platibanda (some junto com o telhado; sem footprint)
     B.prop('pack:bld-bigsign', 0, topY + 0.5, D / 2 - 0.4, 0, { name: 'Letreiro do supermercado', collider: 'none', level: floors, params: { text: String(title || 'SUPERMERCADO').toUpperCase().slice(0, 22), w: r2(clamp(W * 0.3, 6, 12)), h: 1.7, bg: '#0b3d91', color: '#ffd23f' }, extra: roofExtra });
     B.item('cart-nest', r2(-W / 2 + 4.5), 0.006, D / 2 + 1.0, 0, { collider: 'none' });
+    // doca lateral: na cidade só se o lote reservou a faixa lateral (o.place.extW, build/city.js; P8)
+    if (!placed || (o.place.extW || 0) >= SUPER_CITY_EXTW - 0.1) B.item('super-dock', r2(-W / 2), 0.006, r2(-D / 4), -Math.PI / 2, { collider: 'none', params: { w: 8 } });
     if (!placed) {
-      B.item('super-dock', r2(-W / 2), 0.006, r2(-D / 4), -Math.PI / 2, { collider: 'none', params: { w: 8 } });
       // estacionamento marcado ao lado, junto da calçada (asfalto + vagas + PCD + calços) com alguns carros
       const lw = 14, lcx = r2(W / 2 + 4 + lw / 2), lcd = r2(D + 6);
       B.prop('pack:parking-lot', lcx, 0.004, r2(-D / 2 + lcd / 2), 0, { name: 'Estacionamento', collider: 'none', params: { w: lw, d: lcd, bays: 6 } });

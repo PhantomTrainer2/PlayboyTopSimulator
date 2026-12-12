@@ -82,7 +82,7 @@ function fusumaTexture() {
 
 /**
  * Modelo de uma porta no referencial local (x de 0 a len ao longo da abertura, y para cima, z = normal).
- * → { frame: Group, leaves: [{ obj, mode: 'rot'|'slide'|'lift', sign, dist, max }], mats }
+ * → { frame: Group, leaves: [{ obj, mode: 'rot'|'slide'|'lift'|'raise', sign, dist, max }], mats }
  */
 export function buildDoorParts(typeId, { len = 1, h = 2.2, t = 0.08, fd = 0.2, color = null, slide = 'right', swing = 1 } = {}) {
   const T = DOOR_TYPE[typeId] || DOOR_TYPE.wood;
@@ -213,6 +213,19 @@ export function buildDoorParts(typeId, { len = 1, h = 2.2, t = 0.08, fd = 0.2, c
       leaves.push({ obj: p, mode: 'rot', sign: swing, max: PI / 2 });
       break;
     }
+    case 'portcullis': { // P5 (5.7): grade levadiça: duas canaletas de ferro nos montantes e a folha de barras que SOBE inteira (modo 'raise')
+      const iron = std('iron', col, 0.55, 0.7);
+      mesh(frame, bx('pcg' + key, [[0.16, H + 0.4, 0.22, -0.08, (H + 0.4) / 2, 0], [0.16, H + 0.4, 0.22, L + 0.08, (H + 0.4) / 2, 0]]), iron);
+      const p = pivotAt(0);
+      const bars = [], bh = H - 0.2;
+      for (let x = 0.15; x < L - 0.08; x += 0.3) bars.push([0.06, bh, 0.06, x, 0.2 + bh / 2, 0]);
+      for (let y = 0.45; y < H - 0.1; y += 0.55) bars.push([L - 0.04, 0.06, 0.07, L / 2, y, 0]);
+      bars.push([L - 0.04, 0.12, 0.09, L / 2, H - 0.06, 0]);
+      mesh(p, bx('pcb' + key, bars), iron);
+      mesh(p, sharedGeometry('dv|pctips' + key, () => { const gs = []; for (let x = 0.15; x < L - 0.08; x += 0.3) { const c = new THREE.ConeGeometry(0.045, 0.22, 6); c.rotateX(PI); c.translate(x, 0.11, 0); gs.push(c); } const g = mergeGeometries(gs, false); gs.forEach(x => x.dispose()); return g; }), iron);
+      leaves.push({ obj: p, mode: 'raise', dist: Math.max(0.5, H - 1.9) });
+      break;
+    }
     case 'cell': {
       const iron = std('celliron', col, 0.6, 0.75);
       mesh(frame, bx('cf' + key, [[L + 0.24, 0.16, Math.max(FD, 0.2), L / 2, H + 0.08, 0], [0.12, H, Math.max(FD, 0.2), -0.06, H / 2, 0], [0.12, H, Math.max(FD, 0.2), L + 0.06, H / 2, 0]]), iron);
@@ -283,6 +296,7 @@ export function applyDoorOpen(parts, k, typeId) {
     if (lf.mode === 'rot') lf.obj.rotation.y = kk * lf.max * lf.sign;
     else if (lf.mode === 'slide') lf.obj.position.x = (lf.base ??= lf.obj.position.x) + lf.dist * kk;
     else if (lf.mode === 'lift') lf.obj.scale.y = Math.max(0.04, 1 - lf.dist * kk);
+    else if (lf.mode === 'raise') lf.obj.position.y = (lf.baseY ??= lf.obj.position.y) + lf.dist * kk; // P5 (5.7): a grade sobe sem encolher
   }
   parts.frame.traverse(o => { if (o.userData.ledOn) o.visible = k > 0.02; if (o.userData.ledOff) o.visible = k <= 0.02; });
 }
@@ -311,6 +325,12 @@ export function buildBarricade(bar, { x0, len, ys, off, entityId }) {
   return g;
 }
 
+/**
+ * V8 (P11): porta ENTREABERTA — `ajar` (0..0,5) numa porta que continua 'closed' (servidor, alcance, menus, olho mágico e batidas não mudam).
+ * Só folha simples de giro (um único leaf 'rot'); nas demais o campo é ignorado. Devolve a fração de abertura da folha (0 = fechada).
+ */
+const ajarOf = (e, parts) => (e.state === 'closed' && e.ajar > 0 && !e.model && parts?.leaves?.length === 1 && parts.leaves[0].mode === 'rot' ? Math.min(0.5, e.ajar) : 0);
+
 // ------------------------------------------------------------------ porta
 export class DoorView {
   constructor(ctx, e) {
@@ -321,6 +341,7 @@ export class DoorView {
     this.root.add(this.hinge);
     this.angle = e.state === 'open' ? 1 : 0;
     this.update(e);
+    if (e.state !== 'open') { this.angle = ajarOf(e, this.parts); applyDoorOpen(this.parts, this.angle, doorTypeOf(e).id); } // V8 (P11): já nasce entreaberta (sem animar do zero)
   }
   get pickables() { return [this.frame, this.hinge, ...(this.parts?.leaves || []).map(l => l.obj)].filter(Boolean); }
   update(e) {
@@ -450,13 +471,13 @@ export class DoorView {
       for (const lf of this.parts.leaves) {
         if (lf.mode === 'rot') lf.obj.rotation.y += off * lf.sign;
         else if (lf.mode === 'slide') lf.obj.position.x += off * 0.4;
-        else if (lf.mode === 'lift') lf.obj.position.y += off * 0.3;
+        else if (lf.mode === 'lift' || lf.mode === 'raise') lf.obj.position.y += off * 0.3;
       }
       if (this._modelLeaf) this.hinge.rotation.y = this.angle * (PI / 2) * (this.e.swing === -1 ? -1 : 1) + off;
       if (this._shk.t >= this._shk.end) { this._shk = null; applyDoorOpen(this.parts, this.angle, T.id); if (this._modelLeaf) this.hinge.rotation.y = this.angle * (PI / 2) * (this.e.swing === -1 ? -1 : 1); }
       if (this._shk) return;
     }
-    const target = this.e.state === 'open' ? 1 : 0;
+    const target = this.e.state === 'open' ? 1 : ajarOf(this.e, this.parts);
     if (this.angle === target) return;
     const T = doorTypeOf(this.e);
     this.angle += (target - this.angle) * Math.min(1, dt * 5 * (this.e.speed || T.speed || 1));
@@ -472,7 +493,15 @@ export class DoorView {
     const b0 = e.bottom || 0;
     const view = this;
     // V8 (1.5c): `open` (0..1) é lido na hora pelo áudio: enquanto a porta fecha/abre ainda vaza som (leak = fração que passa)
-    return [{ id: e.id, door: true, a: e.a, b: e.b, bottom: b0, top: b0 + (e.height ?? 2.2), thickness: e.thickness ?? 0.08, move: true, vision: !see, light: !see, sound: true, leak: 0.85, get open() { return view.angle; } }];
+    // V8 (P11): entreaberta = a linha de colisão é a FOLHA girada (dobradiça a → ponta), não a–b; a fresta deixa passar luz e visão
+    let b = e.b;
+    const aj = ajarOf(e, this.parts);
+    if (aj > 0) {
+      const lf = this.parts.leaves[0], dx = e.b[0] - e.a[0], dz = e.b[1] - e.a[1], len = Math.max(0.01, Math.hypot(dx, dz));
+      const ux = dx / len, uz = dz / len, phi = aj * lf.max * lf.sign, c = Math.cos(phi) * len, s = -Math.sin(phi) * len;
+      b = [e.a[0] + ux * c - uz * s, e.a[1] + uz * c + ux * s];
+    }
+    return [{ id: e.id, door: true, a: e.a, b, bottom: b0, top: b0 + (e.height ?? 2.2), thickness: e.thickness ?? 0.08, move: true, vision: !see, light: !see, sound: true, leak: 0.85, get open() { return view.angle; } }];
   }
   /** V8 (1.5c): porta ABERTA não bloqueia (fora de `segments`), mas deixa só parte do som passar: o áudio usa esta lista. */
   soundPortal() {

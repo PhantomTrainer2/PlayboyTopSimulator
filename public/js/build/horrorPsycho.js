@@ -6,7 +6,9 @@
 //     cegas); enfermaria, posto de enfermagem, consultório, banheiro, depósito, sala de TV, sala de espelhos e sala do ritual;
 //   - PORÃO ALAGADO (nível 0, ligado por escada reta): corredor em anel em volta de cisterna, casa de máquinas, necrotério e depósito;
 //     UMA água escura e parada cobre tudo (os tokens andam dentro d'água); altar de velas numa ilha de pedra;
-//   - o andar da enfermaria é o nível 1 (y = 3 m): `levels.js` não tem níveis negativos e o plano do chão (y ≈ 0) esconderia um porão em y < 0;
+//   - o andar da enfermaria é o nível 1 (y = 3 m) e o porão fica ABAIXO do térreo de fato: o chão de fora é um anel de terra de 3 m de espessura (4 lajes
+//     'Terreno do pátio' com topo em y = 3, cercado por grade de ferro) e a água do porão sobe a 0,9 m (cintura: vadeia sem nadar); o motor continua sem
+//     nível negativo (`levels.js` corta em 0 e o plano do chão fica em y ≈ 0), por isso o "enterrado" é o anel e não um piso em y < 0;
 //   - portas 'old' e 'metal' (olho mágico) — 1 a 3 delas FECHADAS com um monstro hostil atrás (≤ 2 m do meio da porta: o menu de batidas
 //     do mestre oferece "bater" com ele) e uma nota oculta do mestre ao lado; nenhum disparo automático;
 //   - escuridão quase total (#05070a), lâmpadas penduradas piscando, luar azul-gelo pelas frestas das tábuas, TVs com estática, espelhos,
@@ -29,7 +31,8 @@ const SL = 4.2;         // comprimento do lance de escada
 const SLAB0 = 0.02;     // topo do piso do porão
 const UY = FLOOR_H;     // topo do piso do andar da enfermaria
 const ROOF_Y = UY + UH; // base do telhado
-const WATER_Y = 0.38;   // nível da água do porão (36 cm sobre o piso)
+const WATER_Y = 0.9;    // nível da água do porão (88 cm sobre o piso: na cintura; depth 0 → a profundidade vem do piso, ver water/world.js)
+const RING = 10;        // largura do anel de terra em volta do prédio (o chão de fora sobe a y = UY: o porão fica enterrado)
 const PI = Math.PI;
 
 registerFootprints({
@@ -293,9 +296,13 @@ function genPsycho(o, R) {
     for (const d of link.doors) {
       const a = d.axis === 'x' ? [d.c, d.t0] : [d.t0, d.c], b = d.axis === 'x' ? [d.c, d.t1] : [d.t1, d.c];
       const dtype = L === 0 ? 'metal' : R.chance(0.2) ? 'metal' : 'old';
-      let state = 'closed';
-      if (!d.marked) { const k = R.next(); state = k < 0.4 ? 'open' : k < 0.45 ? 'destroyed' : 'closed'; }
+      let state = 'closed', ajar = 0;
+      // V8 (P11): 25% abertas, 5% destruídas, 30% ENTREABERTAS (state 'closed' + `ajar`: a folha fica a ~20°, a colisão é a folha) — mesmo nº de chamadas ao RNG
+      if (!d.marked) { const k = R.next(); if (k < 0.25) state = 'open'; else if (k < 0.3) state = 'destroyed'; else if (k < 0.6) ajar = r3(0.18 + (k - 0.3) * 0.4); }
+      // a enfermaria (início do jogo, "a porta está entreaberta"): toda porta não marcada que toca nela fica entreaberta
+      if (!d.marked && (rs[d.from].type === 'ward' || rs[d.to].type === 'ward')) { state = 'closed'; ajar = 0.25; }
       const ent = B.door(a, b, { level: L, height: 2.2, swing: R.chance(0.5) ? 1 : -1, name: 'Porta', doorType: dtype, state });
+      if (ajar > 0) ent.ajar = ajar;
       delete ent.color;
       d.ent = ent;
       doorOut.push({ L, d, ent });
@@ -321,6 +328,27 @@ function genPsycho(o, R) {
     params: { w: r3(W + WT), d: r3(D + WT), height: 0.75, style: 'flat', material: 'concrete', gableMaterial: 'concrete', overhang: 0.1 },
     extra: { roof: true, roofHidden: false, footprint: fp },
   });
+  // V8 (P11): o chão de fora sobe a y = UY (3 m): anel de 4 lajes de terra com 3 m de espessura encostadas nas paredes externas → o porão (y 0..3) fica
+  // realmente abaixo do térreo e o andar da enfermaria vira o térreo. Topo em y = UY (buildFloor: o topo da laje é a posição y e a espessura vai para baixo).
+  {
+    const hx = r3(W / 2 + 0.1), hz = r3(D / 2 + 0.1);
+    const dirt = (x, z, w, d) => B.prop('floor', x, UY, z, 0, { name: 'Terreno do pátio', collider: 'none', level: 1, surface: 'dirt', params: { w: r3(w), d: r3(d), thickness: UY, material: 'dirt', color: '#2a2a24' }, extra: { outdoor: true } });
+    dirt(0, -(hz + RING / 2), 2 * hx + 2 * RING, RING);
+    dirt(0, hz + RING / 2, 2 * hx + 2 * RING, RING);
+    dirt(-(hx + RING / 2), 0, RING, 2 * hz);
+    dirt(hx + RING / 2, 0, RING, 2 * hz);
+    // grade de ferro na borda de fora (o degrau de 3 m do anel não é para ser atravessado)
+    const ex = hx + RING - 0.3, ez = hz + RING - 0.3;
+    const fenceLine = (x0, z0, x1, z1) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 6));
+      const rot = Math.abs(x1 - x0) > Math.abs(z1 - z0) ? 0 : PI / 2;
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        B.prop('fence', x0 + (x1 - x0) * t, UY, z0 + (z1 - z0) * t, rot, { name: 'Grade do pátio', level: 1, surface: 'metal', params: { length: r3(len / n), height: 1.6, style: 'iron' }, extra: { lodKeep: true } });
+      }
+    };
+    fenceLine(-ex, -ez, ex, -ez); fenceLine(ex, -ez, ex, ez); fenceLine(ex, ez, -ex, ez); fenceLine(-ex, ez, -ex, -ez);
+  }
   B.push(createEntity('water', {
     name: 'Água parada do porão', groupId, level: 0, position: [0, WATER_Y, 0], rotation: [0, 0, 0], size: [r3(W - 0.3), r3(D - 0.3)], depth: 0,
     waterKind: 'swamp', shallowColor: '#0d1a1c', deepColor: '#030708', floorColor: '#111715', clarity: 0.15, waveHeight: 0.006, waveSpeed: 0.12,
@@ -355,6 +383,7 @@ function genPsycho(o, R) {
 
   // ---------------------------------------------------------------- por cômodo / corredor
   const info = { rooms: [], monsters: [], tvs: 0, mirrors: 0, windows: 0, notes: 0 };
+  let island = null;   // centro da ilha de pedra da cisterna (se coube): lugar seco para o corpo do porão
   const monsterBoxes = new Map();
   for (const m of marked) { (monsterBoxes.get(m.room) || monsterBoxes.set(m.room, []).get(m.room)).push({ x0: m.x - 0.55, x1: m.x + 0.55, z0: m.z - 0.55, z1: m.z + 0.55 }); }
 
@@ -417,11 +446,14 @@ function genPsycho(o, R) {
             const tt = lo + ((k + 0.5) * (hi - lo)) / n;
             if (openings.some(op => op.side === side && tt > op.t0 - 0.75 && tt < op.t1 + 0.75)) continue;
             const x = ax === 'x' ? tt : off, z = ax === 'x' ? off : tt;
-            const mir = deco('psy-mirror', x, y + 0.2, z, rot + R.range(-0.04, 0.04), L, { v: R.int(0, 2), w: 0.95, h: 1.9 }, nm('psy-mirror'));
+            const mir = deco('psy-mirror', x, y + 0.2, z, rot + R.range(-0.04, 0.04), L, { v: R.int(0, 2), w: 0.95, h: 1.9, refl: 1 }, nm('psy-mirror'));
             void mir; info.mirrors++;
           }
           void len;
         }
+        // V8 (P11): UMA sonda de reflexo por sala de espelhos (cubemap estático capturado no carregamento, na altura dos olhos: a captura sobe a câmera 1 m);
+        // os espelhos (`refl`) recebem o cubemap da sonda mais próxima e o SSR do ultra soma o reflexo dinâmico
+        B.push(createEntity('probe', { name: 'Sonda do espelho', groupId, level: L, position: [r3(cx), r3(y + 0.6), r3(cz)], radius: r3(Math.hypot(w, d) / 2 + 0.5) }));
         F.centerItem('chair-wood');
       } else if (t === 'ritual') {
         const c = F.centerItem('ritual-circle');
@@ -433,11 +465,12 @@ function genPsycho(o, R) {
         // ilha de pedra (acima da água) com o círculo de velas; colunas ao redor
         const isl = Math.min(3, Math.min(w, d) - 1.9);
         if (isl >= 2.2) {
-          B.prop('floor', cx, 0.48, cz, 0, { name: 'Ilha de pedra', collider: 'none', level: 0, surface: 'stone', params: { w: r3(isl), d: r3(isl), thickness: 0.46, material: 'stone', color: '#5b5f5e' } });
+          island = { x: cx, z: cz };
+          B.prop('floor', cx, WATER_Y + 0.1, cz, 0, { name: 'Ilha de pedra', collider: 'none', level: 0, surface: 'stone', params: { w: r3(isl), d: r3(isl), thickness: r3(WATER_Y + 0.1 - SLAB0), material: 'stone', color: '#5b5f5e' } }); // topo 0,1 m acima da água (y 1,0), apoiada no piso
           F.placed.push({ x0: cx - isl / 2 - 0.15, x1: cx + isl / 2 + 0.15, z0: cz - isl / 2 - 0.15, z1: cz + isl / 2 + 0.15 });
-          B.item('ritual-circle', cx, 0.49, cz, 0, { level: 0, collider: 'none', scale: [Math.min(1, isl / 3), 1, Math.min(1, isl / 3)] });
-          for (const [dx, dz] of [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) B.item('candles-ritual', cx + dx, 0.49, cz + dz, R.range(0, 6.28), { level: 0, collider: 'none' });
-          B.light(cx, 1.0, cz, { kelvin: 1800, intensity: 4.2, distance: 7, animation: 'flicker', animStrength: 0.6, level: 0, name: 'Velas da ilha' });
+          B.item('ritual-circle', cx, WATER_Y + 0.11, cz, 0, { level: 0, collider: 'none', scale: [Math.min(1, isl / 3), 1, Math.min(1, isl / 3)] });
+          for (const [dx, dz] of [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) B.item('candles-ritual', cx + dx, WATER_Y + 0.11, cz + dz, R.range(0, 6.28), { level: 0, collider: 'none' });
+          B.light(cx, WATER_Y + 0.7, cz, { kelvin: 1800, intensity: 4.2, distance: 7, animation: 'flicker', animStrength: 0.6, level: 0, name: 'Velas da ilha' });
         }
         for (let k = 0; k < 4; k++) F.wallItem('pillar-stone');
         many(['barrel-wine', 'crate-wood']);
@@ -525,8 +558,9 @@ function genPsycho(o, R) {
           deco(id, wp.x, y, wp.z, wp.rot, L, { ...params, ...tilt, v: R.int(0, 5) }, nm(id));
         };
         const base = L === 1 ? UY : SLAB0;
-        add('psy-peel', { w: 1.6, h: 2.3 }, base + 0.55, 0.1 + 0.004, roomish ? 0.55 : 0.4, 0.8);
-        add('psy-scratches', {}, base + 0.9, 0.1 + 0.008, rr.type === 'ward' || rr.type === 'ritual' || rr.type === 'closet' ? 0.6 : 0.2, 0.45);
+        // porão (L = 0): decalques acima da água (0,9 m); o papel rasgado encolhe para não passar do teto (3 m)
+        add('psy-peel', { w: 1.6, h: L === 0 ? 1.9 : 2.3 }, base + (L === 0 ? 1.05 : 0.55), 0.1 + 0.004, roomish ? 0.55 : 0.4, 0.8);
+        add('psy-scratches', {}, base + (L === 0 ? 1.3 : 0.9), 0.1 + 0.008, rr.type === 'ward' || rr.type === 'ritual' || rr.type === 'closet' ? 0.6 : 0.2, 0.45);
         if (L === 1) add('psy-frame', {}, base + 1.65, 0.1 + 0.02, roomish ? 0.4 : 0.3, 0.35);
       }
     }
@@ -566,7 +600,7 @@ function genPsycho(o, R) {
 
   // ---------------------------------------------------------------- notas, sobrevivente, corpo e monstros
   const ward = U.find(r => r.type === 'ward');
-  const mk = (x, z, y, L, title, text, hidden, name, icon) => { B.note(x, z, { name, title, text, icon, hidden, level: L, y }); info.notes++; };
+  const mk = (x, z, y, L, title, text, hidden, name, icon) => { B.note(x, z, { name, title, text, icon, hidden, level: L, y: L === 0 ? WATER_Y + 0.02 : y }); info.notes++; }; // porão: a nota fica sobre a água
   if (ward) mk(cxOf(ward), czOf(ward) - 0.4, UY, 1, 'Você acorda aqui', 'Luz fraca, cheiro de mofo e desinfetante. A porta está entreaberta e a gaveta do criado-mudo tem uma lanterna velha. Algo se arrasta lá fora. (Início sugerido.)', false, 'Entrada (início)', '🚩');
   const noteRooms = R.shuffle([...U, ...Bs].filter(r => r.kind === 'room' && r.type !== 'ward')).slice(0, bySize(o, [3, 4, 5]));
   noteRooms.forEach((r, k) => { const [t, tx] = NOTES[k % NOTES.length]; mk(cxOf(r) + R.range(-0.8, 0.8), czOf(r) + R.range(-0.8, 0.8), r.y, r.L, t, tx, false, 'Bilhete', '📃'); });
@@ -584,6 +618,15 @@ function genPsycho(o, R) {
   const morg = Bs.find(r => r.type === 'morgue') || Bs.find(r => r.kind === 'room' && r.type !== 'cistern');
   if (morg && !pickedRooms.has(morg)) B.push(corpseToken(cxOf(morg) + R.range(-0.6, 0.6), SLAB0, czOf(morg) + R.range(-0.6, 0.6), R, { level: 0, groupId, name: 'Enfermeira (corpo)', style: 'back', decap: false, facing: R.range(-PI, PI) }));
   { const cp = B.ents[B.ents.length - 1]; if (cp?.corpse) cp.swim = 60; } // sem isto o gerador tira o corpo da água do porão
+  // V8 (P11): a água do porão sobe a 0,9 m e engoliria o corpo (invisível): ele vai para um lugar SECO e visível — o centro da ilha de velas, ou, sem ilha,
+  // um degrau da escada acima da água. Só a posição muda depois de sorteada (as chamadas ao RNG são as mesmas).
+  if (morg && !pickedRooms.has(morg)) {
+    const cp = B.ents[B.ents.length - 1];
+    if (cp?.corpse) {
+      if (island) cp.position = [r3(island.x), r3(WATER_Y + 0.11), r3(island.z)];
+      else { const i = 9; cp.position = [r3(sx + dir * ((i + 0.5) / 15) * SL), r3(SLAB0 + ((i + 1) * sh) / 15), r3(sz)]; }
+    }
+  }
   for (const m of marked) {
     const tok = monsterSpawn(m.x, m.L === 1 ? UY : SLAB0, m.z, R, { level: m.L, groupId, name: 'Monstro (atrás da porta)', facing: Math.atan2(-m.n[1], -m.n[0]), lv: R.range(0.5, 0.85) });
     tok.swim = 60; // anda n'água do porão sem ser tirado dela pelo gerador
@@ -612,7 +655,7 @@ function genPsycho(o, R) {
     upper: U.map(r => ({ name: r.name, kind: r.kind, type: r.type, x0: r3(r.x0), x1: r3(r.x1), z0: r3(r.z0), z1: r3(r.z1) })),
     base: Bs.map(r => ({ name: r.name, kind: r.kind, type: r.type, x0: r3(r.x0), x1: r3(r.x1), z0: r3(r.z0), z1: r3(r.z1) })),
     stairs: { x: r3(sx), z: r3(sz), dir, length: SL, bottom: [r3(sx - dir * 0.55), SLAB0, r3(sz)], top: [r3(sx + dir * (SL + 0.55)), FLOOR_H, r3(sz)] },
-    doors: doorOut.map(({ L, d }) => ({ L, id: d.ent.id, marked: !!d.marked, state: d.ent.state, type: d.ent.doorType })),
+    doors: doorOut.map(({ L, d }) => ({ L, id: d.ent.id, marked: !!d.marked, state: d.ent.state, ajar: d.ent.ajar || 0, type: d.ent.doorType })),
     unreachable: { upper: LU.unreachable, base: LB.unreachable },
     water: { y: WATER_Y },
     ...info,

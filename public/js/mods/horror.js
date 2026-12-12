@@ -158,7 +158,7 @@ export function install(app) {
     return {
       name: n > 1 ? `${d.name} ${i + 1}` : d.name, position,
       media: { type: 'doll', recipe }, size,
-      collider: { radius: +Math.min(0.9, Math.max(0.22, d.height * (d.body === 'aranha' || d.body === 'massa' ? 0.2 : 0.13))).toFixed(2), height: +Math.min(4, d.height).toFixed(2) },
+      collider: { radius: +Math.min(0.9, Math.max(0.22, d.height * (d.body === 'aranha' || d.body === 'inseto' || d.body === 'massa' ? 0.2 : 0.13))).toFixed(2), height: +Math.min(4, d.height).toFixed(2) },
       disposition: 'hostile', supernatural: d.body === 'fantasma',
       vision: { enabled: true, range: 40, mode: 'normal', darkRange: 36, thermalRange: 0, detectRange: 0 },
       horror: { id: d.id || null, sfx: d.sfx, nd: d.nd || 0, design: d }, // o servidor usa o projeto para a ficha e tira daqui
@@ -169,7 +169,7 @@ export function install(app) {
     const d = normalizeDesign(design);
     const n = Math.max(1, Math.min(30, Math.floor(count) || 1));
     const pos = position || app.cameras?.target?.toArray?.() || [0, 0, 0];
-    const sp = spacing || Math.max(1.2, d.height * (d.body === 'aranha' || d.body === 'massa' ? 0.6 : 0.4));
+    const sp = spacing || Math.max(1.2, d.height * (d.body === 'aranha' || d.body === 'inseto' || d.body === 'massa' ? 0.6 : 0.4));
     await warmMaterial();
     await prepaint(normalize(designToRecipe(d)));
     const cols = Math.ceil(Math.sqrt(n));
@@ -280,7 +280,7 @@ export function install(app) {
       if (moving) {
         const hgt = look?.height || 2;
         const body = look?.body;
-        const stride = hgt * (body === 'aranha' ? 0.16 : body === 'rastejante' || look?.walk === 'rastejar' ? 0.22 : body === 'serpente' || body === 'massa' ? 0.5 : 0.38);
+        const stride = hgt * (body === 'aranha' || body === 'inseto' ? 0.16 : body === 'rastejante' || look?.walk === 'rastejar' ? 0.22 : body === 'serpente' || body === 'massa' ? 0.5 : 0.38);
         H.step -= dt;
         if (H.step <= 0) {
           H.step = Math.max(0.12, stride / Math.max(0.4, H.speed));

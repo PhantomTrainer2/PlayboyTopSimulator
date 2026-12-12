@@ -8,6 +8,7 @@ import { renderVoiceSettings } from './playersPanel.js';
 const GFX_FIELDS = [
   { path: 'preset', label: 'Qualidade', type: 'select', options: [['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta'], ['ultra', 'Ultra'], ['custom', 'Personalizada']] },
   { path: 'preWarm', label: 'Pré-compilar gráficos ao entrar', type: 'checkbox', hint: 'Mostra "Preparando gráficos…" ao carregar a cena ou trocar a qualidade, para o jogo não travar depois. Desligado: os shaders são compilados na hora do uso (pode travar o 1º token, andar ou golpe)' },
+  { path: 'floraDensity', label: 'Densidade da vegetação', type: 'select', options: [['auto', 'Automática (segue a Qualidade)'], ['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta'], ['ultra', 'Ultra']], hint: 'Grama, flores, trevo, musgo e folhas caídas. Independente da Qualidade gráfica; muda na hora, sem recompilar' },
   { path: 'pixelRatio', label: 'Escala de resolução', type: 'range', min: 0.5, max: 2, step: 0.05 },
   { path: 'shadows', label: 'Sombras dinâmicas', type: 'checkbox' },
   { path: 'shadowType', label: 'Tipo de sombra', type: 'select', options: [['pcfsoft', 'PCF suave'], ['vsm', 'VSM (mais suave)']] },
@@ -45,7 +46,7 @@ export function renderSettingsPanel(app, el) {
     const g = { ...app.engine.settings };
     const gform = buildForm(g, GFX_FIELDS, (path, value) => {
       if (path === 'preset' && QUALITY_PRESETS[value]) Object.assign(g, QUALITY_PRESETS[value], { preset: value });
-      else if (path === 'preWarm') g[path] = value; // Pacote K: preferência, não muda a qualidade
+      else if (path === 'preWarm' || path === 'floraDensity') g[path] = value; // Pacote K / P2: preferência própria, não muda a Qualidade
       else { g[path] = value; g.preset = 'custom'; }
       app.applyGraphics(g);
       if (path === 'preset') draw(); else gform.refresh();

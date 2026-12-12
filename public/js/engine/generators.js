@@ -791,6 +791,64 @@ function roomWindows(r, side, { spacing, winW, avoid = [] }) {
   return out;
 }
 
+// ------------------------------------------------------------------ V8 (P17): contorno não retangular (L, H…) — só com plan.shape
+const ivSub = (pieces, lo, hi) => {
+  const out = [];
+  for (const [a, b] of pieces) {
+    if (hi <= a + 1e-6 || lo >= b - 1e-6) { out.push([a, b]); continue; }
+    if (lo - a > 0.05) out.push([a, lo]);
+    if (b - hi > 0.05) out.push([hi, b]);
+  }
+  return out;
+};
+const ivMerge = list => {
+  list.sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (const [a, b] of list) { const l = out[out.length - 1]; if (l && a <= l[1] + 0.01) l[1] = Math.max(l[1], b); else out.push([a, b]); }
+  return out;
+};
+/**
+ * Lados externos da união dos retângulos: cada lado de cada retângulo menos os trechos compartilhados com outro retângulo.
+ * → { pieces: [{ ri, side, axis, c, lo, hi }] (por retângulo), walls: [{ axis, c, lo, hi, out }] (unidos por linha e lado de fora) }
+ */
+function shapeExterior(rects) {
+  const shared = sharedEdges(rects, 0.05);
+  const pieces = [];
+  rects.forEach((r, ri) => {
+    for (const s of [{ side: 'back', axis: 'z', c: r.z0, lo: r.x0, hi: r.x1, out: -1 }, { side: 'front', axis: 'z', c: r.z1, lo: r.x0, hi: r.x1, out: 1 },
+      { side: 'left', axis: 'x', c: r.x0, lo: r.z0, hi: r.z1, out: -1 }, { side: 'right', axis: 'x', c: r.x1, lo: r.z0, hi: r.z1, out: 1 }]) {
+      let iv = [[s.lo, s.hi]];
+      for (const e of shared) if (e.axis === s.axis && Math.abs(e.c - s.c) < 0.01 && (e.i === ri || e.j === ri)) iv = ivSub(iv, e.lo, e.hi);
+      for (const [lo, hi] of iv) if (hi - lo > 0.05) pieces.push({ ri, side: s.side, axis: s.axis, c: s.c, out: s.out, lo, hi });
+    }
+  });
+  const lines = new Map();
+  for (const e of pieces) { const k = `${e.axis}${r3(e.c)}${e.out}`; (lines.get(k) || lines.set(k, { axis: e.axis, c: e.c, out: e.out, iv: [] }).get(k)).iv.push([e.lo, e.hi]); }
+  const walls = [];
+  for (const L of lines.values()) for (const [lo, hi] of ivMerge(L.iv)) walls.push({ axis: L.axis, c: L.c, out: L.out, lo, hi });
+  return { pieces, walls };
+}
+/** Paredes internas (de interiorWalls) menos os trechos que já são parede externa (mesmo eixo e linha). */
+function trimInterior(list, extWalls) {
+  const out = [];
+  for (const s of list) {
+    let iv = [[s.lo, s.hi]];
+    for (const e of extWalls) if (e.axis === s.axis && Math.abs(e.c - s.c) < 0.01) iv = ivSub(iv, e.lo, e.hi);
+    for (const [lo, hi] of iv) if (hi - lo > 0.05) out.push({ axis: s.axis, c: s.c, lo, hi });
+  }
+  return out;
+}
+/** Telhado de cada retângulo de plan.shape.roofs: lado externo = o ponto 0,1 m para fora (no meio e nas duas pontas) não cai em nenhum retângulo. */
+function shapeRoofSides(rc, roofs) {
+  const inAny = (x, z) => roofs.some(q => x > q.x0 + 1e-6 && x < q.x1 - 1e-6 && z > q.z0 + 1e-6 && z < q.z1 - 1e-6);
+  const side = (a, b, f) => {
+    const m = (a + b) / 2, v = [inAny(...f(m)), inAny(...f(a + 0.2)), inAny(...f(b - 0.2))];
+    if (v[0] !== v[1] || v[0] !== v[2]) throw new Error('plan.shape: lado misto no telhado');
+    return !v[0];
+  };
+  return [side(rc.x0, rc.x1, t => [t, rc.z0 - 0.1]), side(rc.x0, rc.x1, t => [t, rc.z1 + 0.1]), side(rc.z0, rc.z1, t => [rc.x0 - 0.1, t]), side(rc.z0, rc.z1, t => [rc.x1 + 0.1, t])];
+}
+
 /**
  * Monta uma construção a partir de uma planta. Usado por generateHouse e pelos estabelecimentos.
  * o    = { style, material, seed, origin, rotation, baseY, furnish, detail, roof, power, groupId, name, windowSpacing, breaker }
@@ -813,6 +871,7 @@ export function buildFromPlan(o, plan) {
   const doorColor = modern ? '#e9e5dc' : '#6b4426';
   const winColor = modern ? '#d8d8d8' : '#4a3424';
   const x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
+  const shape = plan.shape || null; // V8 (P17): contorno não retangular opcional { roofs: [{x0,x1,z0,z1}], … }
   const building = floors >= 6;
   const winW = plan.window?.width ?? (modern ? (building ? 1.8 : 1.5) : 1.1);
   const winH = plan.window?.height ?? (modern ? 1.5 : 1.2), winSill = plan.window?.sill ?? (modern ? 0.8 : 0.9);
@@ -823,6 +882,7 @@ export function buildFromPlan(o, plan) {
     if (!o.furnish) return 'none';
     if (plan.floors[L].sealed) return 'none';
     if (o.detail) return o.detail;
+    if (plan.detail) return plan.detail; // V8 (P17): a planta pode pedir o detalhe (hospital: split em todos os andares)
     if (floors <= 3) return 'full';
     if (floors <= 6) return (L === 0 || L === floors - 1) ? 'full' : 'light';
     return L === 0 ? 'full' : 'light'; // nunca andar vazio
@@ -867,10 +927,23 @@ export function buildFromPlan(o, plan) {
     const rects = core ? [...rooms, { x0, x1: core.hx, z0, z1, type: 'stairhall', hall: true }] : rooms;
     const typeDef = r => ROOM_TYPES[r.type] || {};
     // ---------- paredes externas
-    for (const e of ext) {
+    // V8 (P17): com plan.shape o contorno é a união dos cômodos (lados sem vizinho); sem ele, os 4 lados da caixa (caminho original)
+    const sx = shape ? shapeExterior(rects) : null;
+    if (sx) {
+      for (const e of sx.walls) {
+        const a = e.axis === 'x' ? [e.c, e.lo] : [e.lo, e.c], b = e.axis === 'x' ? [e.c, e.hi] : [e.hi, e.c];
+        B.wall(a, b, { bottom: by, thickness: wallT, material: wallMat, level: L, name: 'Parede externa' });
+      }
+    } else for (const e of ext) {
       const a = e.axis === 'x' ? [e.c, e.lo] : [e.lo, e.c], b = e.axis === 'x' ? [e.c, e.hi] : [e.hi, e.c];
       B.wall(a, b, { bottom: by, thickness: wallT, material: wallMat, level: L, name: 'Parede externa' });
     }
+    // lados externos de um cômodo (só com shape): [{ side, axis, c, ivs: [[lo,hi]] }]
+    const roomExt = ri => {
+      const m = new Map();
+      for (const p of sx.pieces) if (p.ri === ri) (m.get(p.side) || m.set(p.side, { side: p.side, axis: p.axis, c: p.c, ivs: [] }).get(p.side)).ivs.push([p.lo, p.hi]);
+      return [...m.values()];
+    };
     // ---------- árvore de portas (todo cômodo alcançável a partir da entrada/corredor)
     const openPairs = fl.open || [];
     const openEdges = sharedEdges(rects, 0.3).filter(e => openPairs.some(([a, b]) => (a === e.i && b === e.j) || (a === e.j && b === e.i)));
@@ -888,7 +961,7 @@ export function buildFromPlan(o, plan) {
     });
     const doors = plan2.doors;
     // ---------- paredes internas (unidas, sem duplicar)
-    for (const s of interiorWalls(rects, x0, x1, z0, z1, openEdges)) {
+    for (const s of (sx ? trimInterior(interiorWalls(rects, x0, x1, z0, z1, openEdges), sx.walls) : interiorWalls(rects, x0, x1, z0, z1, openEdges))) {
       const a = s.axis === 'x' ? [s.c, s.lo] : [s.lo, s.c], b = s.axis === 'x' ? [s.c, s.hi] : [s.hi, s.c];
       B.wall(a, b, { bottom: by, thickness: 0.12, material: innerMat, level: L, name: core && Math.abs(s.c - core.hx) < 0.01 && s.axis === 'x' ? 'Parede do corredor' : 'Parede interna' });
     }
@@ -936,13 +1009,14 @@ export function buildFromPlan(o, plan) {
       if (r.windows !== false && td.windows !== false) {
         // poucas janelas: cômodo pequeno = 1 fachada, grande = 2 (as mais compridas); vitrines sempre
         const area = (r.x1 - r.x0) * (r.z1 - r.z0);
-        const sides = ext.filter(e => (e.axis === 'x' ? Math.abs((e.side === 'left' ? r.x0 : r.x1) - e.c) < 0.01 : Math.abs((e.side === 'back' ? r.z0 : r.z1) - e.c) < 0.01))
+        const sides = (sx ? roomExt(rooms.indexOf(r)) : ext.filter(e => (e.axis === 'x' ? Math.abs((e.side === 'left' ? r.x0 : r.x1) - e.c) < 0.01 : Math.abs((e.side === 'back' ? r.z0 : r.z1) - e.c) < 0.01)))
           .sort((a, b) => (a.side === 'left' || a.side === 'right' ? r.z1 - r.z0 : r.x1 - r.x0) - (b.side === 'left' || b.side === 'right' ? r.z1 - r.z0 : r.x1 - r.x0) < 0 ? 1 : -1);
         const keep = new Set(sides.slice(0, td.smallWindow ? 1 : area >= 16 || building ? 2 : 1));
-        for (const e of ext) {
+        for (const e of (sx ? sides : ext)) {
           const onSide = keep.has(e) || (r.storefront && e.side === 'front' && sides.includes(e));
           if (!onSide) continue;
           const avoid = front.filter(d => d.axis === e.axis && Math.abs(d.c - e.c) < 0.01).map(d => [d.t0, d.t1]);
+          if (sx) { let rem = [e.axis === 'x' ? [r.z0, r.z1] : [r.x0, r.x1]]; for (const iv of e.ivs) rem = ivSub(rem, iv[0], iv[1]); avoid.push(...rem); } // V8 (P17): trecho do lado que NÃO é fachada (vizinho/pátio interno) fica sem janela
           const store = r.storefront && e.side === 'front';
           const small = td.smallWindow;
           const ww = store ? Math.min(3, (e.axis === 'x' ? r.z1 - r.z0 : r.x1 - r.x0) / 2 - 0.8) : small ? 0.7 : winW;
@@ -1030,7 +1104,7 @@ export function buildFromPlan(o, plan) {
     };
     const insetOf = (r, side) => {
       const v = side === 'back' ? r.z0 : side === 'front' ? r.z1 : side === 'left' ? r.x0 : r.x1;
-      const isExt = Math.abs(v - ({ back: z0, front: z1, left: x0, right: x1 }[side])) < 0.01;
+      const isExt = sx ? roomExt(rooms.indexOf(r)).some(q => q.side === side) : Math.abs(v - ({ back: z0, front: z1, left: x0, right: x1 }[side])) < 0.01;
       return isExt ? wallT / 2 + 0.02 : 0.08;
     };
     rooms.forEach((r, ri) => {
@@ -1039,11 +1113,12 @@ export function buildFromPlan(o, plan) {
       const label = r.label || td.label || r.type;
       if (cid) circuits[cid] = { name: `${label} (${floorName(L)})`, on: true };
       const openings = roomOpenings(r);
-      const room = { x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, y: slabY, level: L, insets: { back: insetOf(r, 'back'), front: insetOf(r, 'front'), left: insetOf(r, 'left'), right: insetOf(r, 'right') }, openings, windows: winByRoom.get(r) || [], circuit: cid, type: r.type };
+      const room = { x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, ...(r.face ? { face: r.face } : {}), y: slabY, level: L, insets: { back: insetOf(r, 'back'), front: insetOf(r, 'front'), left: insetOf(r, 'left'), right: insetOf(r, 'right') }, openings, windows: winByRoom.get(r) || [], circuit: cid, type: r.type };
       roomsMeta.push({ L, type: r.type, label, x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, circuit: cid });
       const F = new Furnisher(B, room, makeRng(`${o.seed}-${L}-${r.x0}-${r.z0}`));
       const ctx = { B, F, room, R: F.R, type: r.type, style, modern, detail, L, by, plan, o, rect: r, circuit: cid, area: (r.x1 - r.x0) * (r.z1 - r.z0) };
       if (detail !== 'none') {
+        if (plan.preFurnish) plan.preFurnish(ctx); // V8 (P17): a planta reserva áreas antes da mobília de QUALQUER tipo de cômodo (hospital: círculo do heliponto)
         if (td.furnish) td.furnish(ctx); else furnishDefault(ctx);
         ensureFurnished(ctx, td);
       }
@@ -1103,7 +1178,18 @@ export function buildFromPlan(o, plan) {
     const rmat = modern ? (roofStyle === 'flat' ? 'concrete' : 'metal') : (o.material === 'wood' ? 'thatch' : 'roof-tiles');
     roofH = roofStyle === 'flat' ? 0.75 : roofStyle === 'shed' ? 1.2 : clamp(Math.min(W, D) * 0.38, 1.2, 3.6);
     const ov = roofStyle === 'flat' ? 0.1 : (modern ? 0.25 : 0.45);
-    B.prop('roof', 0, topY, 0, 0, {
+    if (shape && roofStyle === 'flat') {
+      // V8 (P17): um telhado por retângulo de shape.roofs; lado interno (encosta no vizinho) sem beiral nem platibanda; a caixa só cresce wallT/2 nos lados externos
+      shape.roofs.forEach((rc, k) => {
+        const sd = shapeRoofSides(rc, shape.roofs), h2 = wallT / 2;
+        const ax0 = rc.x0 - (sd[2] ? h2 : 0), ax1 = rc.x1 + (sd[3] ? h2 : 0), az0 = rc.z0 - (sd[0] ? h2 : 0), az1 = rc.z1 + (sd[1] ? h2 : 0);
+        B.prop('roof', r3((ax0 + ax1) / 2), topY, r3((az0 + az1) / 2), 0, {
+          name: 'Telhado', collider: 'none', level: floors, surface: 'tile',
+          params: { w: r3(ax1 - ax0), d: r3(az1 - az0), height: r3(roofH), style: roofStyle, material: rmat, gableMaterial: wallMat, overhang: ov, sides: sd, ...(o.roofCeiling ? { ceiling: true, ceilingMaterial: modern ? 'plaster' : 'planks' } : {}) },
+          extra: { roof: true, roofHidden: false },
+        });
+      });
+    } else B.prop('roof', 0, topY, 0, 0, {
       name: 'Telhado', collider: 'none', level: floors, surface: 'tile',
       params: { w: W + wallT, d: D + wallT, height: r3(roofH), style: roofStyle, material: rmat, gableMaterial: wallMat, overhang: ov, ...(o.roofCeiling ? { ceiling: true, ceilingMaterial: modern ? 'plaster' : 'planks' } : {}) },
       extra: { roof: true, roofHidden: false },

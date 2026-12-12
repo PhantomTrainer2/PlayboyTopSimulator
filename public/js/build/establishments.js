@@ -8,7 +8,7 @@ import {
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { shopData, SHOPS } from './catalog.js';
-import { decorLibrary, decorCornerStore, decorSupermarket, decorMall, decorRestaurant } from './ubDecor.js'; // V8 (U-B, 6.2): pórtico, doca, domo, área externa…
+import { decorLibrary, decorCornerStore, decorSupermarket, decorMall, decorRestaurant, LIB_PODIUM, libFront } from './ubDecor.js'; // V8 (U-B, 6.2): pórtico, doca, domo, área externa…
 import { facadeOf, applyFacade } from './facades.js'; // V7 (35): identidade de fachada por tipo
 import { serviceMedia } from '../characters/serviceOutfits.js'; // V7 (34): uniformes de garçom, barista, açougueiro, caixa
 import '../places/assetsUB.js'; // V8 (U-B): ocupação dos objetos novos dos prédios (registerFootprints)
@@ -304,6 +304,8 @@ T('mall-hall', { label: 'Corredor do shopping', hub: true, floor: { modern: 'mar
   for (let z = i.z0 + 2; z <= i.z1 - 2; z += 0.5) zs.push(z);
   const byCenter = zs.sort((a, b) => Math.abs(a - cz) - Math.abs(b - cz));
   let f = null; for (const z of byCenter) if ((f = F.place('mall-fountain', cx, z, 0, { pad: 0.05 }))) break;
+  // V8 (6.2/7, P7): a fonte tem luz própria — ponto frio logo acima da água (entra no mesmo orçamento de luzes do salão; sem programa novo)
+  if (f && ctx.o?.lights !== false) ctx.B.light(f.x, ctx.by + 1.3, f.z, { kelvin: 7500, intensity: 2.2, distance: 6.5, level: ctx.L, circuit: ctx.circuit, name: 'Luz da fonte' });
   for (const z of byCenter.filter(z => !f || Math.abs(z - f.z) > 3.5)) if (F.place('kiosk', cx, z, R.chance(0.5) ? 0 : Math.PI, { pad: 0.3, extra: { interact: { type: 'shop', state: 'closed', shop: shopData('snacks', 'modern', { name: 'Quiosque' }) } } })) break;
   for (const z of byCenter.slice(0, 40)) { if (F.items.length > 14) break; if (R.chance(0.35)) { const sx = R.pick([-2, 2]); F.place(R.chance(0.5) ? 'bench-park' : 'potted-plant', cx + sx, z, sx < 0 ? Math.PI / 2 : -Math.PI / 2, { pad: 0.15 }); } } // V8 (1.6h): bancos dos dois lados olham para o centro do átrio
 } });
@@ -511,25 +513,28 @@ export function assemble(o, R, plan, { title, night = false, outside = 'street' 
   // V5 (T1, 57/58): o.place = { origin, rotation, baseY, theme } → só a construção, já no lugar (cidades/vilas geradas)
   if (o.place) return assemblePlaced(o, R, plan, title, style);
   const fac = style === 'modern' ? facadeOf(plan.facade) : null; // V7 (35): parede do tipo (tijolo/reboco/concreto)
-  const res = buildFromPlan({ style, material: fac?.material || matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', origin: [0, 0], rotation: 0, power: o.power !== false, powerOff: !!o.powerOff }, { ...plan, prefix: 'estab-' });
+  const pod = style === 'modern' ? plan.podium || 0 : 0; // V8 (6.2/3, P6): biblioteca sobre pódio de granito — o prédio sobe `pod`; calçada, rua e mobiliário ficam no chão
+  const res = buildFromPlan({ style, material: fac?.material || matOf(o, R), seed: o.seed, furnish: o.furnish !== false, roof: style === 'modern' ? 'flat' : 'gable', origin: [0, 0], rotation: 0, baseY: pod, power: o.power !== false, powerOff: !!o.powerOff }, { ...plan, prefix: 'estab-' });
   const ents = res.entities;
   const [W, D] = res.size;
   const B = new Builder({ groupId: res.groupId });
   B.ents = ents;
   if (res.builder) B.npcNames = (res.builder.npcNames ||= new Set()); // W5: nomes únicos por mapa também nos NPCs do átrio/cobertura (decorate)
+  const Bb = pod ? Object.assign(new Builder({ groupId: res.groupId, baseY: pod }), { ents, npcNames: B.npcNames }) : B; // construtor no nível do prédio (fachada e decorações)
   const big = Math.max(W, D) + 12;
   if (style === 'modern') {
     B.prop('floor', 0, 0.006, D / 2 + 3, 0, { name: 'Calçada', collider: 'none', surface: 'stone', params: { w: W + 8, d: 6, thickness: 0.05, material: 'concrete' } });
     B.prop('floor', 0, 0.004, D / 2 + 9, 0, { name: 'Rua', collider: 'none', surface: 'stone', params: { w: big + 10, d: 6, thickness: 0.05, material: 'asphalt' } });
     const occ = new Occupancy();
     occ.add({ x0: -1.6, x1: 1.6, z0: D / 2, z1: D / 2 + 2.5 });
-    for (const [id, x] of [['streetlight', -W / 2 - 1], ['streetlight', W / 2 + 1], ['trash-can', 2.6], ['bench-park', -3.5]]) if (occ.take(id, x, D / 2 + 4.8, 0, 0.2)) B.item(id, x, 0.006, D / 2 + 4.8, 0, {}); // V8 (1.6h): banco de frente para a rua (antes olhava a parede)
+    const zt = Math.max(D / 2 + 4.8, D / 2 + (plan.frontClear || 0) + 0.6); // a escadaria da biblioteca (plan.frontClear) empurra lixeira/banco para depois dela
+    for (const [id, x] of [['streetlight', -W / 2 - 1], ['streetlight', W / 2 + 1], ['trash-can', 2.6], ['bench-park', -3.5]]) if (occ.take(id, x, zt, 0, 0.2)) B.item(id, x, 0.006, zt, 0, {}); // V8 (1.6h): banco de frente para a rua (antes olhava a parede)
     // V5 (56): carro estacionado na rua (de verdade: dá para dirigir e abastecer)
     if (o.vehicles !== false && R.chance(0.75)) { const v = pickCar(R); const x = R.pick([-1, 1]) * R.range(2, Math.max(2.5, W / 2)); B.vehicle(v.kind, x, 0.03, D / 2 + 7.4, R.chance(0.5) ? Math.PI / 2 : -Math.PI / 2, { color: v.color }); }
     // V7 (35): fachada do tipo (toldo, letreiro e marco) ou o letreiro padrão
-    if (!applyFacade(B, plan.facade, { W, D, text: plan.title || title, signColor: plan.signColor })) B.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: (plan.title || title).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } });
+    if (!applyFacade(Bb, plan.facade, { W, D, text: plan.title || title, signColor: plan.signColor })) Bb.item('store-sign', 0, 0.3, D / 2 + 0.17, 0, { collider: 'none', params: { text: (plan.title || title).toUpperCase().slice(0, 18), color: plan.signColor || '#ffd166', bg: '#1d1f22' } });
     if (o.lights !== false && night) for (const x of [-W / 2 - 1, W / 2 + 1]) B.light(x - 0.8, 5.4, D / 2 + 4, { kelvin: 3000, intensity: 6, distance: 13, name: 'Poste' });
-    if (plan.decorate) plan.decorate(B, { W, D, o, R }); // V7 (33): escadas rolantes e guarda-corpos do átrio (shopping)
+    if (plan.decorate) plan.decorate(Bb, { W, D, o, R }); // V7 (33): escadas rolantes e guarda-corpos do átrio (shopping)
   } else {
     B.prop('floor', 0, 0.006, 0, 0, { name: 'Pátio', collider: 'none', surface: 'stone', params: { w: big, d: big, thickness: 0.05, material: 'cobblestone' } });
     // V7 (11): estandarte e tochas AO LADO da porta de entrada (a porta é sorteada na fachada; com x fixo o
@@ -642,7 +647,7 @@ function genLibrary(o, R) {
   const title = STYLE(o) === 'medieval' ? pickTitle(R, ['Grande Biblioteca', 'Arquivo do Reino', 'Biblioteca do Mago']) : pickTitle(R, ['Biblioteca Pública', 'Biblioteca Mário de Andrade', 'Biblioteca Central']);
   // V8 (W2 D6): fachada fundida (toldo + vitrine + placa) no modo moderno
   const modern = STYLE(o) === 'modern';
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.6 }, title, signColor: '#c9a227', facade: modern ? 'library' : null, ...(modern ? { decorate: decorLibrary(), rooftop: { sky: { w: 4.5, d: 3.2 } }, window: { width: 1.8, height: 1.9, sill: 0.7, spacing: 3.6 } } : {}) }, { title }); // V8 (U-B, 6.2/3): neoclássica
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.6 }, title, signColor: '#c9a227', facade: modern ? 'library' : null, ...(modern && !o.place ? { podium: LIB_PODIUM.lot.h, frontClear: libFront(LIB_PODIUM.lot) } : {}), ...(modern ? { decorate: decorLibrary(), rooftop: { sky: { w: 4.5, d: 3.2 } }, window: { width: 1.8, height: 1.9, sill: 0.7, spacing: 3.6 } } : {}) }, { title }); // V8 (U-B, 6.2/3): neoclássica
 }
 function genButcher(o, R) {
   const W = SZ(o, [9, 10.5, 13.5]), D = SZ(o, [9, 10.5, 12]);
@@ -779,6 +784,15 @@ T('food-court-big', { label: 'Praça de alimentação', hub: true, floor: { mode
     if (s) F.deco('store-sign', s.x, s.z, s.rot, { y: SIGN_Y_WALL, params: { text: name.toUpperCase().slice(0, 18), color: '#ffffff', bg: color } });
     const m = F.wallSpot(1.6, 0.2, false, ['back', 'left', 'right', 'front']);
     if (m) F.deco('menu-board', m.x, m.z, m.rot, { y: 1.2, params: { w: 1.6, h: 1.1 } });
+  }
+  // V8 (6.2/7, P7): fonte luminosa no centro da praça do térreo (embaixo do átrio/domo), antes das mesas: elas contornam a fonte
+  // (F.place reserva o espaço, pad largo deixa passagem). Sem programa novo: o brilho é do próprio asset e a luz entra no orçamento do salão.
+  if (ctx.modern && !(F.room?.level > 0)) {
+    const fcx = (i.x0 + i.x1) / 2, fcz = Math.min(Math.max(0, i.z0 + 2.5), i.z1 - 2.5), fz = [];
+    for (let z = i.z0 + 2.5; z <= i.z1 - 2.5; z += 0.5) fz.push(z);
+    fz.sort((a, b) => Math.abs(a - fcz) - Math.abs(b - fcz));
+    let fo = null; for (const z of fz) if ((fo = F.place('mall-fountain', fcx, z, 0, { pad: 0.9 }))) break;
+    if (fo && ctx.o?.lights !== false) ctx.B.light(fo.x, ctx.by + 1.3, fo.z, { kelvin: 7500, intensity: 2.2, distance: 6.5, level: ctx.L, circuit: ctx.circuit, name: 'Luz da fonte' });
   }
   // V7 (W2h, 4): grade mais espaçada na praça grande (4 × 3,4 m, antes 3,2 × 2,6): menos mesas e cadeiras por quadro
   const nx = Math.max(1, Math.floor((i.x1 - i.x0 - 1) / 4.0)), nz = Math.max(1, Math.floor((i.z1 - i.z0 - 1.6) / 3.4));

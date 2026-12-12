@@ -235,7 +235,20 @@ export function monUpper(X) {
     if (!best || sl < best.sl - 1e-6) best = { o2, sl, cx, cz, th };
     if (sl < 0.45) break;
   }
-  if (best && best.sl <= 2.4) {
+  if (!best || best.sl > 2.4) {
+    // P5 (5.4): catedral garantida. 2ª busca, mais larga (começa mais perto do castelo, folgas menores, aceita declive até 3,6 m); o platô do grupo
+    // já nasce do `padY` da pegada do telhado (fitMedievalRelief), então o aterro maior não pede código novo.
+    let b2 = null;
+    for (let r = 46; r <= ri * 0.85; r += 2) for (const u of [0, 3, -3, 6, -6, 9, -9, 12, -12, 15, -15]) {
+      const [cx, cz] = pos(r, u), th = Math.atan2(-cx, -cz);
+      const o2 = obb(cx, cz, hw * 2, hd * 2, th);
+      if (!insideWall(o2, 8) || hitsRoad(o2, 1.2) || !isFree(o2, 2.0)) continue;
+      const sl = slopeOf(rel, o2, 0.8);
+      if (sl <= 3.6 && (!b2 || sl < b2.sl - 1e-6)) b2 = { o2, sl, cx, cz, th };
+    }
+    if (b2 && (!best || b2.sl < best.sl)) best = b2;
+  }
+  if (best && best.sl <= 3.6) {
     const { o2, th } = best, loc = locOf(o2.cx, o2.cz, th);
     const [ox, oz] = loc(0, -zmid);
     const B = new Builder({ groupId: uid('catedral-'), origin: [ox, oz], rotation: th * 180 / PI });
@@ -283,26 +296,50 @@ export function monUpper(X) {
   }
   // ---- mansões de pedra aparelhada com jardim atrás (para a muralha), no terraço
   const nM = [2, 3, 4][si];
+  // P5 (5.3): a emissão virou função (RR = gerador de números: o do laço original é R, o do complemento é RM); as chamadas ao RNG ficam na mesma ordem
+  const placeMansion = (cx, cz, W, D, GD, RR) => {
+    const th = Math.atan2(-cx, -cz), loc = locOf(cx, cz, th);
+    const house = obb(cx, cz, W, D, th), [gx, gz] = loc(0, -(D / 2 + GD / 2)), all = obb(...loc(0, -GD / 2), W + 2, D + GD, th);
+    used.push(all);
+    padFor(rel, house, 0.8);
+    it('city-mansion', cx, 0, cz, th, { name: 'Mansão', params: { w: W, d: D, floors: RR.chance(0.5) ? 3 : 2, seed: RR.int(1, 60) } });
+    // jardim: sebes em U, canteiros, árvores frutíferas e chafariz
+    const hedge = (lx, lz, len, rot) => { const [X0, Z0] = loc(lx, lz); it('hedge', X0, 0, Z0, th + rot, { params: { length: r3(len) } }); };
+    hedge(0, -(D / 2 + GD - 0.4), W, 0); hedge(-(W / 2 + 0.2), -(D / 2 + GD / 2), GD - 1, PI / 2); hedge(W / 2 + 0.2, -(D / 2 + GD / 2), GD - 1, PI / 2);
+    for (const [lx, lz] of [[-W * 0.28, -(D / 2 + 2.4)], [W * 0.28, -(D / 2 + 2.4)], [-W * 0.28, -(D / 2 + GD - 0.8)], [W * 0.28, -(D / 2 + GD - 0.8)]]) { const [X0, Z0] = loc(lx, lz); it('flower-bed', X0, 0, Z0, th, { params: { seed: RR.int(0, 3) } }); }
+    if (RR.chance(0.6)) it('garden-fountain', gx, 0, gz, th, { name: 'Chafariz do jardim' });
+    for (const lx of [-W / 2 + 1.3, W / 2 - 1.3]) { const [X0, Z0] = loc(lx, -(D / 2 + GD - 1.8)); tree(ents, RR, X0, Z0, RR.pick(['oak', 'birch', 'sakura']), { fruit: RR.chance(0.5) ? 'apple' : undefined, h: RR.range(4.5, 6) }); }
+    const [nx, nz] = loc(RR.range(-2, 2), D / 2 + 1.6);
+    P.add(nx, 0, nz, { role: 'noble', dress: 'noble', name: `${RR.chance(0.5) ? 'Lady' : 'Lorde'} ${P.first(RR.chance(0.5))}`, show: false });
+    out.mansions++; out.gardens++;
+  };
   for (let k = 0, tries = 0; k < nM && tries < 1200; tries++) {
     const ang = mac.theta + (R.chance(0.5) ? 1 : -1) * R.range(0.12, 0.62), dT = R.range(mac.e1 + 5, mac.e2 + 6), sc = dT / dOf(Math.cos(ang), Math.sin(ang)), cx = Math.cos(ang) * sc, cz = Math.sin(ang) * sc;   // amostra a faixa do terraço (superelipse) no setor noroeste
     if (Math.hypot(cx, cz) < ch + 14) continue;
     const dd = dOf(cx, cz);
     if (dd < mac.e1 + 2 || dd > mac.e2 + 8) continue;
     const W = R.pick([12, 13, 14]), D = R.pick([9.5, 10]), GD = 7, th = Math.atan2(-cx, -cz), loc = locOf(cx, cz, th);
-    const house = obb(cx, cz, W, D, th), [gx, gz] = loc(0, -(D / 2 + GD / 2)), all = obb(...loc(0, -GD / 2), W + 2, D + GD, th);
+    const all = obb(...loc(0, -GD / 2), W + 2, D + GD, th);
     if (!insideWall(all, 6) || hitsRoad(all, 0.1) || !isFree(all, 1.5) || slopeOf(rel, all, 0.6) > 2.6) continue;
-    used.push(all);
-    padFor(rel, house, 0.8);
-    it('city-mansion', cx, 0, cz, th, { name: 'Mansão', params: { w: W, d: D, floors: R.chance(0.5) ? 3 : 2, seed: R.int(1, 60) } });
-    // jardim: sebes em U, canteiros, árvores frutíferas e chafariz
-    const hedge = (lx, lz, len, rot) => { const [X0, Z0] = loc(lx, lz); it('hedge', X0, 0, Z0, th + rot, { params: { length: r3(len) } }); };
-    hedge(0, -(D / 2 + GD - 0.4), W, 0); hedge(-(W / 2 + 0.2), -(D / 2 + GD / 2), GD - 1, PI / 2); hedge(W / 2 + 0.2, -(D / 2 + GD / 2), GD - 1, PI / 2);
-    for (const [lx, lz] of [[-W * 0.28, -(D / 2 + 2.4)], [W * 0.28, -(D / 2 + 2.4)], [-W * 0.28, -(D / 2 + 6.2)], [W * 0.28, -(D / 2 + 6.2)]]) { const [X0, Z0] = loc(lx, lz); it('flower-bed', X0, 0, Z0, th, { params: { seed: R.int(0, 3) } }); }
-    if (R.chance(0.6)) it('garden-fountain', gx, 0, gz, th, { name: 'Chafariz do jardim' });
-    for (const lx of [-W / 2 + 1.3, W / 2 - 1.3]) { const [X0, Z0] = loc(lx, -(D / 2 + GD - 1.8)); tree(ents, R, X0, Z0, R.pick(['oak', 'birch', 'sakura']), { fruit: R.chance(0.5) ? 'apple' : undefined, h: R.range(4.5, 6) }); }
-    const [nx, nz] = loc(R.range(-2, 2), D / 2 + 1.6);
-    P.add(nx, 0, nz, { role: 'noble', dress: 'noble', name: `${R.chance(0.5) ? 'Lady' : 'Lorde'} ${P.first(R.chance(0.5))}`, show: false });
-    k++; out.mansions++; out.gardens++;
+    placeMansion(cx, cz, W, D, GD, R);
+    k++;
+  }
+  // P5 (5.3): complemento determinístico (o sorteio quase nunca atinge o alvo): grade de ângulos (do eixo do terraço para fora) × distâncias, mansão de 11 × 9,5 m
+  // com jardim de 5,5 m e RNG próprio (`seed-mansoes`); declive até 3,2 m. Só roda se o laço acima ficou abaixo do alvo.
+  if (out.mansions < nM) {
+    const RM = X.makeRng(`${X.o.seed}-mansoes`), W = 11, D = 9.5, GD = 5.5;
+    const angs = []; for (let i = -33; i <= 33; i++) angs.push(i * 0.03); angs.sort((p, q) => Math.abs(p) - Math.abs(q));
+    for (const a of angs) {
+      if (out.mansions >= nM) break;
+      for (let dT = mac.e1; dT <= mac.e2 + 16 && out.mansions < nM; dT += 1) {
+        const ang = mac.theta + a, sc = dT / dOf(Math.cos(ang), Math.sin(ang)), cx = Math.cos(ang) * sc, cz = Math.sin(ang) * sc;
+        if (Math.hypot(cx, cz) < ch + 12) continue;
+        const th = Math.atan2(-cx, -cz), loc = locOf(cx, cz, th), all = obb(...loc(0, -GD / 2), W + 2, D + GD, th);
+        if (!insideWall(all, 6) || hitsRoad(all, 0.1) || !isFree(all, 1.5) || slopeOf(rel, all, 0.6) > 3.2) continue;
+        placeMansion(cx, cz, W, D, GD, RM);
+        break;
+      }
+    }
   }
   return out;
 }
@@ -341,14 +378,91 @@ export function findSlot(X, W, D, { tries = 220, tol = 1.3, gap = 1.0, margin = 
   return null;
 }
 
+// ---------------------------------------------------------------------------------------------------- adarve (P5, 5.6)
+/**
+ * Escolhe, antes de qualquer prédio, onde encostar a escada do adarve em cada portão (4 no total): um lanço sem portão com >= 12,7 m, o mais próximo do
+ * portão em ângulo, tentando a ponta B (fim) e depois a A (início), com o topo recuado 0,6 .. 3,6 m. Sem RNG. A escada ocupa 11,6 × 2,1 m ao lado de dentro da
+ * muralha: entra em `used` (nada nasce sobre ela). Abre o gap da ameia (3 m de cima) e troca o talude do lanço por até 2 pedaços fora da escada.
+ * segs = lanços de medieval.js ({ k, sideAng, ux, uz, A, nIn, len, gateSeg, batt, talus }). → spots para monAdarve (depois do relevo).
+ */
+export function monAdarvePick(X, segs, WT) {
+  const { gates, ents, it, used, obb, hitsRoad, isFree } = X;
+  const spots = [], usedSeg = new Set(), LEN = 11.6, OFF = WT / 2 + 0.78;
+  const angD = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (const g of gates) {
+    const cands = segs.map((sg, i) => ({ sg, i, d: angD(sg.sideAng, g.ang) })).filter(c => c.sg.batt && !c.sg.gateSeg && c.sg.len >= 12.7 && !usedSeg.has(c.sg)).sort((p, q) => p.d - q.d || p.i - q.i).map(c => c.sg);
+    let placed = false;
+    for (const sg of cands) {
+      if (placed) break;
+      for (const end of ['B', 'A']) {
+        if (placed) break;
+        for (let kb = 0; kb < 7 && !placed; kb++) {
+          const back = 0.6 + kb * 0.5, Lw = sg.len, tHi = end === 'B' ? Lw - back : back + LEN, tLo = tHi - LEN;
+          if (tLo < 0.5 || tHi > Lw - 0.5) continue;
+          const tc = (tLo + tHi) / 2, o2 = obb(sg.A[0] + sg.ux * tc + sg.nIn[0] * OFF, sg.A[1] + sg.uz * tc + sg.nIn[1] * OFF, 2.1, LEN, Math.atan2(sg.ux, sg.uz));
+          if (hitsRoad(o2, 0.3) || !isFree(o2, 0)) continue;
+          used.push(o2); usedSeg.add(sg); placed = true;
+          // o gap passa 0,5 m do topo da escada para fora: o token encostado na tampa (raio 0,25 + meia espessura do parapeito 0,2) nao pode bater na ponta do parapeito
+          const gx = end === 'B' ? [tHi - 3 - Lw / 2, tHi + 0.5 - Lw / 2] : [tLo - 0.5 - Lw / 2, tLo + 3 - Lw / 2];
+          sg.batt.params.gap = [r3(gx[0]), r3(gx[1])];
+          const rot = sg.talus.rotation[1], mid = [sg.batt.position[0], sg.batt.position[2]];
+          ents.splice(ents.indexOf(sg.talus), 1);
+          for (const [a, b] of [[0, tLo - 0.3], [tHi + 0.3, Lw]]) {
+            if (b - a < 2) continue;
+            const tm = (a + b) / 2;
+            it('city-talus', sg.A[0] + sg.ux * tm, 0, sg.A[1] + sg.uz * tm, rot, { params: { length: r3(Math.min(40, b - a)), thick: WT, h: 2.6 }, collider: 'none', extra: { wallMid: [r3(mid[0]), r3(mid[1])] } });
+          }
+          spots.push({ batt: sg.batt, A: sg.A, u: [sg.ux, sg.uz], nIn: sg.nIn, t0: tLo, t1: tHi, end, WT });
+        }
+      }
+    }
+  }
+  return spots;
+}
+
+/**
+ * Cria as escadas de pedra do adarve DEPOIS do relevo (y absoluto): degraus de ~0,3 m (o token sobe andando), o topo na laje da ameia (batt.y + 0,18) e o pé no
+ * menor chão sob a escada (nenhum degrau flutua). Fora da faixa de altura [3, 12,6] m o ponto é pulado (`skipped`). Sem groupId (o validateMap não cobra patamar).
+ */
+export function monAdarve(spots, ents, rel) {
+  const out = { stairs: 0, skipped: 0 };
+  for (const sp of spots) {
+    const { batt, A, u, nIn, t0, t1, end, WT } = sp, top = r3(batt.position[1] + 0.18);
+    const dir = end === 'B' ? u : [-u[0], -u[1]], tTop = end === 'B' ? t1 : t0, off = WT / 2 + 0.75 + 0.03;
+    const tp = [A[0] + u[0] * tTop + nIn[0] * off, A[1] + u[1] * tTop + nIn[1] * off], pr = [-dir[1], dir[0]];
+    let len = 11, y0 = 0, steps = 0;
+    for (let k = 0; k < 2; k++) {
+      let lo = Infinity;
+      for (const f of [0, 0.5, 1]) for (const sd of [-0.75, 0.75]) lo = Math.min(lo, rel.at(tp[0] - dir[0] * len * (1 - f) + pr[0] * sd, tp[1] - dir[1] * len * (1 - f) + pr[1] * sd));
+      y0 = lo; steps = Math.max(2, Math.round((top - y0) / 0.3)); len = steps * 0.27;
+    }
+    y0 = r3(y0);
+    if (top - y0 < 3 || top - y0 > 12.6) { out.skipped++; continue; }
+    const foot = [r3(tp[0] - dir[0] * len), r3(tp[1] - dir[1] * len)], psi = Math.atan2(dir[0], dir[1]);
+    const openSide = Math.cos(psi) * -nIn[0] + -Math.sin(psi) * -nIn[1] > 0 ? 'right' : 'left';   // lado encostado na muralha (a muralha já é o corrimão)
+    ents.push(createEntity('prop', {
+      name: 'Escada da muralha', primitive: 'stairs', position: [foot[0], y0, foot[1]], rotation: [0, r3(psi), 0],
+      params: { w: 1.5, length: r3(len), height: r3(top - y0), steps, material: 'stone', rail: false },
+      collider: 'box', surface: 'stone', noCompanions: true,
+      stairs: { fromLevel: Math.floor(y0 / 3), toLevel: Math.floor(top / 3), bottom: [foot[0], y0, foot[1]], top: [r3(tp[0]), top, r3(tp[1])], openSide, closedTop: true },
+    }));
+    out.stairs++;
+  }
+  return out;
+}
+
 /** Barbacã de 9 m no portão sul (o do mercado), com fosso curto e ponte levadiça quando o anel de fosso não está ligado. */
 export function monGateworks(X) {
   const { ents, it, gates, ri, ops, rel, moatOn, drawbridgeEntity, mkWater, color, lights, used, obb } = X;
   const g = gates.find(q => Math.abs(q.out[0]) < 0.05 && q.out[1] > 0);
   if (!g) return null;
   const [ox, oz] = g.out, rot = Math.atan2(ox, oz), MR = 8.5, MW = 3.2;
-  it('city-barbican', g.x + ox * 1.2, 0, g.z + oz * 1.2, rot, { name: 'Barbacã', params: { w: 27, d: 5.2, gate: 4.6, h: 9, color }, collider: 'none' });
+  it('city-barbican', g.x + ox * 1.2, 0, g.z + oz * 1.2, rot, { name: 'Barbacã', params: { w: 27, d: 5.2, gate: 4.6, h: 9, color, grate: false }, collider: 'none' });
   used.push(obb(g.x + ox * 4, g.z + oz * 4, 28, 7.5, rot));
+  // P5 (5.7): a grade levadiça é uma porta do motor de portas (doorType 'portcullis'): abre/fecha, o mestre tranca, colisão fechada, vê através, persiste.
+  // Fica na fenda da barbacã (z local = D − 0,55 → 1,2 + 4,65 = 5,85 m do portão); a barbacã deixa de desenhar a grade fixa (grate: false).
+  { const cx = g.x + ox * 5.85, cz = g.z + oz * 5.85;
+    ents.push(createEntity('door', { name: 'Grade levadiça', a: [r3(cx - oz * 2.3), r3(cz + ox * 2.3)], b: [r3(cx + oz * 2.3), r3(cz - ox * 2.3)], bottom: 0, height: 5.4, thickness: 0.12, state: 'open', swing: 1, level: 0, doorType: 'portcullis', color: '#2b2d31', indestructible: true, hostProp: true })); }   // hostProp: o vão é da barbacã (peça): validate.js não acusa 'porta fora de parede'
   let moat = null;
   if (!moatOn) {
     const tx = -oz, tz = ox, pts = [];
@@ -373,6 +487,27 @@ export function monCitadel(X) {
   return { banners: n };
 }
 
+/** Casa em obra (andaime + 2 pedreiros) num lote já escolhido por findSlot. */
+function placeScaffold(X, sc) {
+  const { it, used, rel, P } = X;
+  used.push(sc.o2); padFor(rel, sc.o2, 0.5);
+  it('city-scaffold', sc.o2.cx, 0, sc.o2.cz, sc.th, { name: 'Casa em obra', params: { w: 8, d: 7, seed: 3 } });
+  const loc = locOf(sc.o2.cx, sc.o2.cz, sc.th);
+  for (let m = 0; m < 2; m++) { const [x, z] = loc(-1.5 + m * 3, 6); P.add(x, 0, z, { role: 'mason', name: `${P.first(false)} (pedreiro)`, show: m === 0, fem: false, facing: sc.th }); }
+}
+
+/**
+ * P5 (5.2): reserva a casa em obra ANTES das fileiras de casas (monRows), quando ainda há lotes livres. RNG próprio (`seed-obra`): o resto do mapa
+ * não muda por causa do sorteio do lote. Tolerância de declive maior (2,6 m; o platô absorve) e, se falhar, uma 2ª tentativa com lote menor.
+ */
+export function monWorks(X) {
+  const RW = X.makeRng(`${X.o.seed}-obra`);
+  const sc = findSlot({ ...X, R: RW }, 9.5, 8.5, { tol: 2.6, tries: 800 }) || findSlot({ ...X, R: RW }, 8.5, 7.5, { tol: 3.5, tries: 1500, gap: 0.6 });
+  if (!sc) return { placed: false };
+  placeScaffold(X, sc);
+  return { placed: true };
+}
+
 /** Detalhes de vida: varais nas vielas, casa em obra com andaime, bandos de aves, poeira dourada, fumaça de chaminé e braseiros (2200 K). */
 export function monDetails(X) {
   const { R, ents, it, roads, rowList, plaza, si, ch, mac, rel, P, lights, color, createEntity, used, half } = X;
@@ -382,17 +517,14 @@ export function monDetails(X) {
     const rd = R.pick(lanes), i = R.int(1, rd.pts.length - 1), a = rd.pts[i - 1], b = rd.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const t = R.range(0.2, 0.8), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
     if (Math.hypot(x, z) < mac.pad + 6 || !rowList.some(h => Math.hypot(h.x - x, h.z - z) < 9)) continue; // só onde há casas dos dois lados
+    if (ents.some(e => e.primitive === 'pack:city-clothesline' && Math.hypot(e.position[0] - x, e.position[2] - z) < 1.5)) continue; // P5: o validateMap acusa varais duplicados no mesmo ponto
     it('city-clothesline', x, 0, z, Math.atan2(-ux, -uz), { name: 'Varal', params: { length: r3(rd.half * 2 + 2.2), h: 3.4, seed: k + 1 }, collider: 'none' });
     out.clotheslines++; k++;
   }
-  const sc = findSlot(X, 9.5, 8.5, { tol: 1.2 });
-  if (sc) {
-    used.push(sc.o2); padFor(rel, sc.o2, 0.5);
-    it('city-scaffold', sc.o2.cx, 0, sc.o2.cz, sc.th, { name: 'Casa em obra', params: { w: 8, d: 7, seed: 3 } });
-    const loc = locOf(sc.o2.cx, sc.o2.cz, sc.th);
-    for (let m = 0; m < 2; m++) { const [x, z] = loc(-1.5 + m * 3, 6); P.add(x, 0, z, { role: 'mason', name: `${P.first(false)} (pedreiro)`, show: m === 0, fem: false, facing: sc.th }); }
-    out.scaffold = true;
-  }
+  // P5 (5.2): a casa em obra já foi reservada antes das fileiras (monWorks); este ramo é só a reserva de segurança
+  const sc = X.works?.placed ? null : findSlot(X, 9.5, 8.5, { tol: 1.2 });
+  if (sc) placeScaffold(X, sc);
+  out.scaffold = !!X.works?.placed || !!sc;
   // aves: um bando sobre a praça e outro sobre a cidadela (InstancedMesh, só asas batendo no tick)
   it('city-flock', plaza.x, 0, plaza.z, 0, { name: 'Bando de aves', params: { n: [7, 9, 12][si], r: 26, h: 26, seed: 3 }, collider: 'none' }); out.flocks++;
   it('city-flock', 0, 0, 0, 0, { name: 'Bando de aves', params: { n: [5, 7, 9][si], r: 20, h: 16, seed: 11 }, collider: 'none' }); out.flocks++;

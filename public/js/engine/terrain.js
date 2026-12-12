@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { getSurfaceTextures } from './proceduralTextures.js';
 import { GRASS_SHARED, FLORA_U, updateGrassShared, setGrassTokens, NATURE_U, seasonFactors, DEFAULT_FLOWERS } from './nature.js';
-import { FloraRing } from './floraRing.js';
+import { FloraRing, FLORA_LEVELS } from './floraRing.js';
 import { BIOMES, FIELD_REG } from '../build/floraArchetypes.js';
 import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
@@ -679,6 +679,9 @@ export class TerrainView {
   // células de 8 m com orçamento de ms por quadro. Densidade/alcance vêm do preset (engine.settings.grassDensity/grassRadius).
   _floraSettings() {
     const s = _app?.engine?.settings || this.ctx?.engine?.settings || {};
+    // P2: floraDensity (Ajustes > Gráficos) sobrescreve densidade/alcance do preset; 'auto' (ou ausente) segue o preset de Qualidade
+    const ov = FLORA_LEVELS[s.floraDensity];
+    if (ov) return { d: ov.d, r: ov.r };
     return { d: Number(s.grassDensity) > 0 ? Number(s.grassDensity) : 1, r: Number(s.grassRadius) > 0 ? Number(s.grassRadius) : 80 };
   }
 

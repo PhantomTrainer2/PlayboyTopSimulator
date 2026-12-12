@@ -93,7 +93,7 @@ export class StaticLots {
       // textura: o clone de cada parede tem uuid próprio, mas compartilha a imagem (source) — por isso a chave usa a
       // imagem + repetição/deslocamento/rotação (a UV do lote sai igual)
       const tk = t => t ? [t.source?.uuid || t.uuid, t.repeat.x, t.repeat.y, t.offset.x, t.offset.y, t.rotation, t.wrapS, t.wrapT].join(':') : '';
-      const sig = [mat.type, mat.color?.getHexString(), mat.roughness, mat.metalness, mat.emissive?.getHexString(), mat.side, mat.opacity,
+      const sig = [mat.type, mat.color?.getHexString(), mat.roughness, mat.metalness, mat.emissive?.getHexString(), mat.side, mat.opacity, mat.polygonOffset ? mat.polygonOffsetFactor + '/' + mat.polygonOffsetUnits : '', // V8 (P3): offset de piso/tapete não pode fundir com parede lisa
         tk(mat.map), tk(mat.normalMap), tk(mat.roughnessMap), mat.envMap?.uuid, mat.userData?.surface || '', Object.keys(m.geometry.attributes).sort().join(',')].join('|');
       out.push({ m, key: `${sig}@${cell}` });
     }

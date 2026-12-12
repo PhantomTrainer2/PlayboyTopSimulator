@@ -341,3 +341,57 @@ export function mergeTokyoProps(ents, cell = 40) {
   }
   return out;
 }
+
+// V8 (P10): placas de rua com nome japonês (kanji + romaji) nas esquinas dos cruzamentos de Tóquio. Reaproveita a peça
+// 'street-sign' (poste + 2 placas cruzadas, texto no atlas de canvas de streetFurniture.js: 1 textura por ~24 nomes, em cache),
+// então não cria material, textura nem programa novo. Nomes inventados e plausíveis: bairro + sufixo (通り dōri; avenida = 大通り ōdōri).
+const JP_PLACES = [['新宿', 'Shinjuku'], ['渋谷', 'Shibuya'], ['浅草', 'Asakusa'], ['上野', 'Ueno'], ['銀座', 'Ginza'], ['原宿', 'Harajuku'], ['秋葉原', 'Akihabara'],
+  ['池袋', 'Ikebukuro'], ['下北沢', 'Shimokitazawa'], ['高円寺', 'Kōenji'], ['中野', 'Nakano'], ['谷中', 'Yanaka'], ['三軒茶屋', 'Sangenjaya'], ['恵比寿', 'Ebisu'],
+  ['六本木', 'Roppongi'], ['桜', 'Sakura'], ['朝日', 'Asahi'], ['青葉', 'Aoba'], ['月見', 'Tsukimi'], ['松原', 'Matsubara'], ['鶴見', 'Tsurumi'], ['梅ヶ丘', 'Umegaoka'],
+  ['神田', 'Kanda'], ['目黒', 'Meguro'], ['代官山', 'Daikanyama'], ['吉祥寺', 'Kichijōji'], ['荻窪', 'Ogikubo'], ['千駄木', 'Sendagi']];
+
+/**
+ * Placas de rua de Tóquio: um poste com duas placas (rua em X e rua em Z, "新宿通り Shinjuku-dōri") num canto da calçada de
+ * alguns cruzamentos. Usa RNG próprio (o sorteio do resto do mapa não muda) e a ocupação ctx.occ (via put). Devolve a lista
+ * das placas postas ({ x, z, a, b, cx, cz }) para o teste. Teto por tamanho de mapa (ctx.si).
+ */
+export function tokyoStreetSigns(ctx, put) {
+  const { segs, built, blocks = [] } = ctx;
+  const si = ctx.si ?? 1, cap = [4, 8, 12][si] ?? 8;
+  const roads = segs.filter(s => !s.river);
+  const sig = segs.reduce((h, q) => (h * 31 + Math.round(q.c * 10 + q.a)) | 0, 11);
+  const RS = makeRng(`jp-placas-${sig}`);
+  const places = RS.shuffle(JP_PLACES.slice());
+  // um nome por rua (eixo + posição); avenida (larga) = ōdōri
+  const names = new Map();
+  const nameOf = s => {
+    const k = s.axis + Math.round(s.c * 2);
+    if (!names.has(k)) {
+      const [kj, rj] = places.length ? places.shift() : JP_PLACES[names.size % JP_PLACES.length];
+      names.set(k, s.w >= 9 ? `${kj}大通り ${rj}-ōdōri` : `${kj}通り ${rj}-dōri`);
+    }
+    return names.get(k);
+  };
+  // só em calçada de quadra (os cantos de fora da malha de quadras, na borda do mapa, são terreno solto) e fora de prédios (folga de 0,5 m)
+  const onBlock = (x, z) => blocks.some(b => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
+  const free = (x, z) => onBlock(x, z) && !built.some(q => q.rect && x > q.rect.x0 - 0.5 && x < q.rect.x1 + 0.5 && z > q.rect.z0 - 0.5 && z < q.rect.z1 + 0.5);
+  const xs = roads.filter(s => s.axis === 'x'), zs = roads.filter(s => s.axis === 'z');
+  const cross = [];
+  for (const a of xs) for (const b of zs) {
+    if (b.c < a.a - 0.1 || b.c > a.b + 0.1 || a.c < b.a - 0.1 || a.c > b.b + 0.1) continue;
+    cross.push({ a, b });
+  }
+  const out = [];
+  for (const { a, b } of RS.shuffle(cross)) {
+    if (out.length >= cap) break;
+    const A = nameOf(a), B = nameOf(b);
+    for (const [sx, sz] of RS.shuffle([[1, 1], [-1, 1], [1, -1], [-1, -1]])) {
+      const x = b.c + sx * (b.w / 2 + 1.0), z = a.c + sz * (a.w / 2 + 1.0);
+      if (!free(x, z)) continue;
+      if (!put(ctx, 'street-sign', x, 0.06, z, 0, { name: 'Placa de rua', params: { a: A, b: B } }, 0.1)) continue;
+      out.push({ x: r3(x), z: r3(z), a: A, b: B, cx: r3(b.c), cz: r3(a.c) });
+      break;
+    }
+  }
+  return out;
+}

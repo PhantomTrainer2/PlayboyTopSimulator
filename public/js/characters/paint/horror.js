@@ -10,7 +10,7 @@
 // O pintor (painter.js) chama horrorPose antes de resolver o esqueleto e hx.paint(fase) nos pontos certos da ordem de pintura.
 import { app, add3, sub3, sc3, lerp3, mul, rotX, rotY, rotZ, HAND_PRESETS } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, tubePath, outline, rimLight, roundedPoly, rng, makeCanvas } from './util.js';
-import { torsoSurf, torsoSurfLerp, hull, paintTube, levelEdges } from './body.js';
+import { torsoSurf, torsoSurfLerp, torsoOutline, hull, paintTube, levelEdges } from './body.js';
 import { BODY_DEF } from '../../horror/spec.js';
 
 const TAU = Math.PI * 2;
@@ -298,7 +298,7 @@ export function horrorPrep(S, fd, api) {
   if (h.body === 'fantasma' || h.ghost > 0.3) S.L = { ...S.L, rim: '#b8e0ff', rimA: 0.8 };
   // caixa de acabamento (contorno) inclui patas, cauda, asas e arma
   const P0 = J.P0;
-  if (h.body === 'aranha') for (const s of [-1, 1]) hx.bb.push([P0[0] + s * 0.45, 0, P0[2]], [P0[0], 0.05, P0[2] - 0.5], [P0[0], 0.05, P0[2] + 0.4]);
+  if (h.body === 'aranha' || h.body === 'inseto') for (const s of [-1, 1]) hx.bb.push([P0[0] + s * 0.45, 0, P0[2]], [P0[0], 0.05, P0[2] - 0.5], [P0[0], 0.05, P0[2] + 0.4]); // V8 P4: o inseto cabe na mesma caixa da aranha
   if (h.body === 'serpente') hx.bb.push([P0[0] + 0.35, 0, P0[2] - 0.45], [P0[0] - 0.35, 0, P0[2] + 0.2]);
   if (h.body === 'massa') hx.bb.push([P0[0] + 0.4, 0, P0[2]], [P0[0] - 0.4, 0, P0[2]], [P0[0], 0, P0[2] + 0.35], [P0[0], 0, P0[2] - 0.35]);
   if (h.body === 'fantasma') hx.bb.push([P0[0], 0, P0[2]]);
@@ -307,6 +307,9 @@ export function horrorPrep(S, fd, api) {
   if (h.weapon !== 'nenhuma') { const W = J.armR.T; hx.bb.push([W[0] - 0.4, 0, W[2] - 0.6], [W[0] + 0.4, W[1] + 0.8, W[2] + 0.6]); }
   if (h.tentacles) { const c = J.levels[3].c; hx.bb.push(add3(c, [0.5, 0.3, -0.4]), add3(c, [-0.5, 0.3, -0.4])); }
   for (const A of hx.extraArms) hx.bb.push(A.T, A.E);
+  // V8 P4: armação de quitina (Enxame) ou de metal esquelético (Sepulcro) — mesmas juntas, outro desenho; o pintor chama estes ganchos no lugar da pele
+  if (h.frame === 'metal') { hx.frameArm = A => metalArm(S, hx, A); hx.frameLeg = Lg => metalLeg(S, hx, Lg); hx.frameNeck = () => metalNeck(S, hx); hx.frameTorso = () => metalTorso(S, hx); }
+  else if (h.frame === 'quitina') { hx.frameArm = A => chitinArm(S, hx, A); if (!B.noLegs) hx.frameLeg = Lg => chitinLeg(S, hx, Lg); }
   hx.paint = (phase, HC) => paintPhase(S, hx, phase, HC);
   hx.held = A => held(S, hx, A);
   return hx;
@@ -321,12 +324,13 @@ function paintPhase(S, hx, phase, HC) {
     if (h.spikes && facing > -0.2) spikes(S, hx);
     if (h.plates && facing > -0.2) dorsalPlates(S, hx); // V8 P-WAR
     if (h.body === 'aranha') spider(S, hx, 'behind');
+    if (h.body === 'inseto') insect(S, hx, 'behind'); // V8 P4
     if (h.body === 'serpente') serpent(S, hx, 'behind');
     if (h.chains) chains(S, hx, 'behind');
-    for (const A of hx.extraArms) { hx.api.drawArm(S, A); held(S, hx, A); }
+    for (const A of hx.extraArms) { if (hx.frameArm) hx.frameArm(A); else hx.api.drawArm(S, A); held(S, hx, A); }
   } else if (phase === 'torso') {
     if (h.clothes === 'avental') apron(S, hx, facing);
-    if (h.ribs && facing > 0.12) ribs(S, hx);
+    if (h.ribs && facing > 0.12 && h.frame !== 'metal') ribs(S, hx); // V8 P4: a armação de metal já tem as próprias costelas
     if (h.stitches) torsoStitches(S, hx, facing);
     if (h.bellyMouth && facing > 0.2) bellyMouth(S, hx);
     if (h.blood > 0.15) torsoBlood(S, hx, facing);
@@ -336,6 +340,7 @@ function paintPhase(S, hx, phase, HC) {
     if (h.core && facing > 0.12) chestCore(S, hx); // V8 P-WAR
   } else if (phase === 'front') {
     if (h.body === 'aranha') spider(S, hx, 'front');
+    if (h.body === 'inseto') insect(S, hx, 'front'); // V8 P4
     if (h.body === 'serpente') serpent(S, hx, 'front');
     if (h.tentacles) tentacles(S, hx, 'front');
     if (h.wings !== 'nenhuma') wings(S, hx, 'front');
@@ -344,7 +349,7 @@ function paintPhase(S, hx, phase, HC) {
     if (h.chains) chains(S, hx, 'front');
   } else if (phase === 'head') ownHead(S, hx, HC);
   else if (phase === 'headBack') {
-    if (h.head === 'caveira') { hx._skin = S.skin; S.skin = mix(h.material === 'metal' ? '#3a3d46' : h.material === 'quitina' ? '#566044' : BONE, S.skin, h.material === 'metal' || h.material === 'quitina' ? 0.4 : 0.22); }
+    if (h.head === 'caveira') { hx._skin = S.skin; S.skin = h.frame === 'metal' ? mix('#8a909c', S.skin, 0.22) : mix(h.material === 'metal' ? '#3a3d46' : h.material === 'quitina' ? '#566044' : BONE, S.skin, h.material === 'metal' || h.material === 'quitina' ? 0.4 : 0.22); } // V8 P4: caveira de aço desgastado na armação de metal
     if (h.head === 'gaiola') cage(S, hx, HC, 'back');
     if (h.head === 'dupla') twinHead(S, hx, HC, 'back');
   } else if (phase === 'face') {
@@ -581,6 +586,7 @@ function chestCore(S, hx) {
   const ctx = S.ctx, c = torsoSurfLerp(S, 3, 4, 0.3, 0, 1, 0.02), col = hx.h.core || '#39ff14', pul = 1 + 0.12 * Math.sin(hx.ph * TAU * 2);
   ctx.fillStyle = '#050607'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.034, 0, TAU); ctx.fill();
   ctx.strokeStyle = rgba('#5a5e68', 0.9); ctx.lineWidth = Math.max(S.px * 1.6, 0.003); ctx.stroke();
+  if (hx.h.frame === 'metal') { ctx.save(); ctx.globalAlpha = 0.5; glowDot(ctx, c.x, c.y, 0.075 * pul, col); ctx.restore(); } // V8 P4: núcleo intenso, a luz banha as costelas
   glowDot(ctx, c.x, c.y, 0.03 * pul, col);
   ctx.strokeStyle = rgba('#0a0c0e', 0.8); ctx.lineWidth = S.px; for (const a of [0.5, 2.1, 3.7]) { ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + Math.cos(a) * 0.034, c.y + Math.sin(a) * 0.034); ctx.stroke(); }
 }
@@ -688,6 +694,254 @@ function spider(S, hx, phase) {
     if (abdD > pd) abdomen();
   }
 }
+// ---------------------------------------------------------------- V8 P4: inseto de quitina e armações (quitina / metal esquelético)
+// Inseto: tórax humanoide (o esqueleto de sempre) sobre 4 patas de quitina e um abdômen de 3 segmentos; mesma caixa e mesma fase da aranha.
+// Armações: trocam só o DESENHO de braços, pernas, pescoço e tronco (painter.js chama hx.frameArm/frameLeg/frameNeck/frameTorso); as juntas
+// vêm do mesmo esqueleto, então todas as animações e a caixa do quadro continuam como estavam.
+const perp2 = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { x: -dy / l, y: dx / l, dx: dx / l, dy: dy / l }; };
+/** Brilho (anel/costura) na cor do preset: traço luminoso; a névoa (shadowBlur) só com detalhe. */
+function glowStroke(S, pts2, color, a = 0.85, w = 1.5) {
+  const ctx = S.ctx;
+  ctx.save();
+  if (S.detail > 0) { ctx.shadowColor = color; ctx.shadowBlur = 5; }
+  ctx.strokeStyle = rgba(color, a); ctx.lineWidth = Math.max(S.px * w, 0.0022); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(pts2[0].x, pts2[0].y);
+  if (pts2.length === 3) ctx.quadraticCurveTo(pts2[1].x, pts2[1].y, pts2[2].x, pts2[2].y); else for (let i = 1; i < pts2.length; i++) ctx.lineTo(pts2[i].x, pts2[i].y);
+  ctx.stroke(); ctx.restore();
+}
+/** Cinta em volta de um membro (placa sobreposta): arco de borda a borda, na largura w do tubo no ponto, com costura luminosa opcional. */
+function limbBand(S, a3, b3, t, w, edge, glow = null) {
+  const ctx = S.ctx, p = S.pr(lerp3(a3, b3, t)), q = S.pr(lerp3(a3, b3, Math.min(1, t + 0.03))), n = perp2(p, q);
+  const l = { x: p.x - n.x * w, y: p.y - n.y * w }, r = { x: p.x + n.x * w, y: p.y + n.y * w }, c = { x: p.x + n.dx * w * 0.5, y: p.y + n.dy * w * 0.5 };
+  ctx.strokeStyle = rgba(edge, 0.9); ctx.lineWidth = Math.max(S.px * 1.4, 0.0022); ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.quadraticCurveTo(c.x, c.y, r.x, r.y); ctx.stroke();
+  if (glow) glowStroke(S, [{ x: l.x + n.dx * 0.003, y: l.y + n.dy * 0.003 }, { x: c.x + n.dx * 0.003, y: c.y + n.dy * 0.003 }, { x: r.x + n.dx * 0.003, y: r.y + n.dy * 0.003 }], glow, 0.8, 1.4);
+}
+/** Espinho/espora: tubo curto e afunilado de um ponto a outro. */
+function spur(S, a3, b3, w, color) { return tube3(S, [a3, lerp3(a3, b3, 0.5), b3], [w, w * 0.55, w * 0.1], color, { gloss: 0.9, occl: 0.25, line: 0.9 }); }
+
+function insectGeom(S, hx) {
+  if (hx._in) return hx._in;
+  const J = S.J, R = J.Rp, P0 = J.P0, mv = hx.mv, ph = hx.ph;
+  const ceph = { c: add3(P0, app(R, [0, -0.06, -0.03])), rx: 0.14, ry: 0.09, rz: 0.12 };
+  const abd = [];
+  for (let k = 0; k < 3; k++) abd.push({ k, c: add3(P0, app(R, [0, 0.03 + 0.01 * Math.sin(ph * TAU * 2 + k), -0.15 - 0.10 * k])), rx: 0.13 - 0.02 * k, ry: 0.10 - 0.015 * k, rz: 0.10 - 0.015 * k });
+  const legs = [];
+  const ANG = [0.75, -0.7];
+  for (const s of [1, -1]) ANG.forEach((a, i) => {
+    const dir = [s * Math.cos(a), 0, Math.sin(a)];
+    const root = add3(ceph.c, app(R, [dir[0] * 0.11, 0.02, dir[2] * 0.12]));
+    const g = (i + (s > 0 ? 0 : 1)) % 2;
+    const lp = ph + g * 0.5;
+    const stride = 0.09 * Math.min(1.5, mv);
+    const fz = -Math.cos(lp * TAU) * stride, lift = Math.max(0, Math.sin(lp * TAU)) * 0.07 * Math.min(1.5, mv);
+    const fp = add3(P0, app(R, [dir[0] * 0.50, 0, dir[2] * 0.30 + fz - 0.05])); // pé bem aberto: as patas formam um Λ de inseto, não pilares
+    const foot = [fp[0], 0.008 + lift, fp[2]];
+    const knee = add3(root, app(R, [dir[0] * 0.24, 0.25 + 0.03 * Math.sin(ph * TAU + i) + lift * 0.5, dir[2] * 0.18]));
+    const ankle = add3(lerp3(knee, foot, 0.8), app(R, [dir[0] * 0.025, 0.015, dir[2] * 0.02]));
+    legs.push({ s, i, dir, pts: [root, knee, ankle, foot] });
+  });
+  hx._in = { ceph, abd, legs };
+  return hx._in;
+}
+function insect(S, hx, phase) {
+  const G = insectGeom(S, hx), R = S.J.Rp, ctx = S.ctx;
+  const pd = S.pr(S.J.P0).d;
+  const glow = S.r.feat?.glow || '#9aff6a';
+  const chit = mix(S.skin, '#0c0c0e', 0.22), edge = shade(chit, -0.65);
+  const view = [S.pr.sin, 0, S.pr.cos];
+  const drawLeg = L => {
+    const P = L.pts;
+    tube3(S, [P[0], lerp3(P[0], P[1], 0.5), P[1]], [0.032, 0.026, 0.021], chit, { gloss: 0.9, occl: 0.4 });
+    tube3(S, [P[1], P[2], P[3]], [0.021, 0.014, 0.006], shade(chit, -0.08), { gloss: 0.9, occl: 0.4 });
+    // espora triangular no joelho (para cima e para fora)
+    spur(S, P[1], add3(P[1], app(R, [L.dir[0] * 0.02, 0.06, L.dir[2] * 0.014])), 0.015, chit);
+    // garra de 2 pontas no pé
+    const f = P[3];
+    for (const [dx, dz] of [[0.028, 0.03], [0.034, -0.01]]) { const q = app(R, [L.s * dx, 0, dz]); spur(S, f, [f[0] + q[0], 0.004, f[2] + q[2]], 0.007, '#14120f'); }
+    const k = S.pr(P[1]);
+    glowDot(ctx, k.x, k.y, 0.016, glow); // fresta luminosa no joelho
+    if (S.detail > 0) { ctx.strokeStyle = rgba('#000', 0.5); ctx.lineWidth = S.px; const a = S.pr(P[1]), b = S.pr(P[2]); for (let q = 1; q < 5; q++) { const x = lerp(a.x, b.x, q / 5), y = lerp(a.y, b.y, q / 5); ctx.beginPath(); ctx.moveTo(x - 0.006, y); ctx.lineTo(x + 0.006, y - 0.004); ctx.stroke(); } }
+  };
+  /** Segmento do abdômen: elipsoide lustroso, arco de placa na borda da frente e costura luminosa. */
+  const drawSeg = o => {
+    fillShaded(S, ellipsoid(S, o.c, R, o.rx, o.ry, o.rz), o.k === 0 ? shade(chit, 0.06) : chit, { gloss: 1, light: 0.3 });
+    const ring = (z, ry, a, col, w, blur) => {
+      const sc = Math.sqrt(Math.max(0, 1 - (z / o.rz) * (z / o.rz)));
+      let run = [];
+      const flush = () => { if (run.length > 1) { ctx.save(); if (blur && S.detail > 0) { ctx.shadowColor = col; ctx.shadowBlur = 5; } ctx.strokeStyle = rgba(col, a); ctx.lineWidth = Math.max(S.px * w, 0.0022); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(run[0].x, run[0].y); for (const q of run) ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.restore(); } run = []; };
+      for (let i = 0; i <= 16; i++) {
+        const t = -1.35 + 2.7 * i / 16, lx = Math.sin(t) * o.rx * sc, ly = Math.cos(t) * o.ry * sc * ry;
+        const n = nrm3(app(R, [lx / (o.rx * o.rx), ly / (o.ry * o.ry), z / (o.rz * o.rz)]));
+        if (dot3(n, view) > 0.04) run.push(S.pr(add3(o.c, app(R, [lx, ly, z])))); else flush();
+      }
+      flush();
+    };
+    ring(o.rz * 0.55, 1, 0.55, edge, 1.6, false); // borda da placa de cima
+    ring(o.rz * 0.5, 1, 0.8, glow, 1.5, true); // costura luminosa na fresta entre as placas
+    ring(-o.rz * 0.2, 1, 0.35, edge, 1.2, false);
+  };
+  const thorax = () => fillShaded(S, ellipsoid(S, G.ceph.c, R, G.ceph.rx, G.ceph.ry, G.ceph.rz), shade(chit, 0.08), { gloss: 1, light: 0.3 });
+  const segs = G.abd.map(o => ({ o, d: S.pr(o.c).d })).sort((a, b) => (Math.abs(a.d - b.d) < 0.004 ? b.o.k - a.o.k : a.d - b.d)); // empate (de lado): do fundo para a frente
+  const legsSorted = G.legs.map(L => ({ L, d: (S.pr(L.pts[1]).d + S.pr(L.pts[2]).d) / 2 })).sort((a, b) => a.d - b.d);
+  const EPS = 0.002; // de lado a profundidade empata: o abdômen inteiro fica atrás do tronco (sem trocar de lado quadro a quadro)
+  if (phase === 'behind') {
+    for (const { o, d } of segs) if (d <= pd + EPS) drawSeg(o);
+    for (const { L, d } of legsSorted) if (d < pd) drawLeg(L);
+    thorax();
+  } else {
+    for (const { L, d } of legsSorted) if (d >= pd) drawLeg(L);
+    for (const { o, d } of segs) if (d > pd + EPS) drawSeg(o);
+  }
+}
+
+// ---- armação de quitina: placa afunilada com cintas, costura luminosa nas juntas, antebraço e perna serrilhados
+function chitinArm(S, hx, A) {
+  const ctx = S.ctx, D = S.D, glow = S.r.feat?.glow || '#9aff6a';
+  const base = mix(S.skin, '#0c0c0e', 0.2), edge = shade(base, -0.65), hi = shade(base, 0.35);
+  const aw = D.armW * 0.62, fw = D.foreW * 0.52, ww = D.wristW * 0.5;
+  const ffront = app(A.Rf, [0, 0, 1]);
+  // braço (ombro largo → cotovelo) e cotovelo com espora
+  tube3(S, [A.S, lerp3(A.S, A.E, 0.5), A.E], [aw, aw * 0.82, aw * 0.66], base, { gloss: 0.95, occl: 0.4 });
+  limbBand(S, A.S, A.E, 0.34, aw * 0.9, edge); limbBand(S, A.S, A.E, 0.66, aw * 0.74, edge);
+  spur(S, A.E, add3(A.E, add3(sc3(ffront, -0.042), sc3(nrm3(sub3(A.E, A.S)), 0.012))), 0.016, base);
+  // antebraço: placa afunilada, serrilha na borda de trás, cintas; o pulso e a mão pequena (a lâmina/garra vem de held)
+  const fp = [A.E, lerp3(A.E, A.W, 0.5), A.W];
+  tube3(S, fp, [fw * 1.05, fw * 0.9, ww * 1.1], base, { gloss: 0.95, occl: 0.4 });
+  limbBand(S, A.E, A.W, 0.3, fw * 0.95, edge); limbBand(S, A.E, A.W, 0.62, fw * 0.8, edge);
+  tube3(S, [A.W, lerp3(A.W, A.T, 0.5), A.T], [ww * 0.95, ww * 0.8, ww * 0.55], shade(base, -0.12), { gloss: 0.8, occl: 0.3 });
+  const fr = S.pr.dir(ffront);
+  for (let i = 0; i < 5; i++) {
+    const t = 0.22 + i * 0.14, p = S.pr(lerp3(A.E, A.W, t)), q = S.pr(lerp3(A.E, A.W, t + 0.04)), n = perp2(p, q);
+    const side = (n.x * fr.x + n.y * fr.y) > 0 ? -1 : 1; // borda de trás do antebraço
+    const w = lerp(fw * 0.9, ww, t) * 0.92, len = 0.02 - 0.0025 * i;
+    const b0 = { x: p.x + n.x * side * w - n.dx * 0.007, y: p.y + n.y * side * w - n.dy * 0.007 }, b1 = { x: p.x + n.x * side * w + n.dx * 0.007, y: p.y + n.y * side * w + n.dy * 0.007 };
+    const tip = { x: p.x + n.x * side * (w + len) + n.dx * 0.011, y: p.y + n.y * side * (w + len) + n.dy * 0.011 };
+    ctx.beginPath(); ctx.moveTo(b0.x, b0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(b1.x, b1.y); ctx.closePath();
+    ctx.fillStyle = hi; ctx.fill(); ctx.strokeStyle = rgba(edge, 0.95); ctx.lineWidth = Math.max(S.px * 1.2, 0.002); ctx.stroke();
+  }
+  // frestas luminosas nas juntas (ombro, cotovelo, pulso)
+  const j = (p3, w) => { const p = S.pr(p3); glowDot(ctx, p.x, p.y, w, glow); };
+  j(A.E, 0.02); j(A.W, 0.014); limbBand(S, A.E, A.W, 0.08, fw * 1.0, edge, glow);
+}
+function chitinLeg(S, hx, Lg) {
+  const ctx = S.ctx, D = S.D, glow = S.r.feat?.glow || '#9aff6a';
+  const base = mix(S.skin, '#0c0c0e', 0.2), edge = shade(base, -0.65);
+  const tw = D.thighW * 0.5, kw = D.kneeW * 0.5, cw = D.calfW * 0.42, aw = D.ankleW * 0.5;
+  const front = app(Lg.Rl, [0, 0, 1]), lat = app(Lg.Rl, [Lg.side, 0, 0]);
+  tube3(S, [Lg.H, lerp3(Lg.H, Lg.K, 0.5), Lg.K], [tw, tw * 0.86, kw], base, { gloss: 0.95, occl: 0.4 });
+  limbBand(S, Lg.H, Lg.K, 0.4, tw * 0.85, edge);
+  spur(S, Lg.K, add3(Lg.K, add3(sc3(front, 0.045), sc3(lat, 0.008))), 0.017, base); // espora no joelho
+  tube3(S, [Lg.K, lerp3(Lg.K, Lg.A, 0.4), Lg.A], [kw * 0.92, cw, aw], base, { gloss: 0.95, occl: 0.4 });
+  limbBand(S, Lg.K, Lg.A, 0.35, cw * 1.05, edge); limbBand(S, Lg.K, Lg.A, 0.68, cw * 0.8, edge);
+  // metatarso alongado (tornozelo → bola do pé) e 3 garras no dedo
+  tube3(S, [Lg.A, lerp3(Lg.A, Lg.ball, 0.5), Lg.ball], [aw * 0.85, aw * 0.72, aw * 0.6], shade(base, -0.1), { gloss: 0.8, occl: 0.3 });
+  const fw = nrm3(sub3(Lg.toe, Lg.ball));
+  tube3(S, [Lg.heel, lerp3(Lg.heel, Lg.ball, 0.5), Lg.ball, Lg.toe], [aw * 0.85, aw * 1.0, aw * 0.95, aw * 0.65], shade(base, -0.05), { gloss: 0.85, occl: 0.3 }); // pé: sola de placa
+  for (let i = -1; i <= 1; i++) { const p0 = add3(Lg.toe, sc3(lat, i * 0.011)), p1 = add3(p0, add3(sc3(fw, 0.05), [0, -0.004, 0])); const a = S.pr(p0), b = S.pr(p1), n = perp2(a, b); ctx.beginPath(); ctx.moveTo(a.x - n.x * 0.007, a.y - n.y * 0.007); ctx.lineTo(b.x, b.y); ctx.lineTo(a.x + n.x * 0.007, a.y + n.y * 0.007); ctx.closePath(); ctx.fillStyle = shade(base, 0.45); ctx.fill(); ctx.strokeStyle = rgba(edge, 0.95); ctx.lineWidth = Math.max(S.px * 1.2, 0.002); ctx.stroke(); } // garras em ponta
+  spur(S, Lg.heel, add3(Lg.heel, add3(sc3(fw, -0.03), [0, 0.008, 0])), 0.011, shade(base, 0.2));
+  const k = S.pr(Lg.K), a = S.pr(Lg.A);
+  glowDot(ctx, k.x, k.y, 0.018, glow); glowDot(ctx, a.x, a.y, 0.012, glow);
+}
+
+// ---- armação de metal esquelético (autômato do Sepulcro)
+const metalCol = S => ({ bone: mix(S.skin, '#7d8490', 0.42), dark: '#16181c', worn: mix(S.skin, '#4a4f58', 0.4) });
+function metalJoint(S, c, R, r, col) { fillShaded(S, ellipsoid(S, c, R, r, r, r), col, { gloss: 0.9, light: 0.3, line: 0.9 }); }
+function neonRing(S, c3, r, glow, a = 0.9) {
+  const ctx = S.ctx, p = S.pr(c3);
+  ctx.save(); if (S.detail > 0) { ctx.shadowColor = glow; ctx.shadowBlur = 6; }
+  ctx.strokeStyle = rgba(glow, a); ctx.lineWidth = Math.max(S.px * 1.8, 0.0028); ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.stroke(); ctx.restore();
+  glowDot(ctx, p.x, p.y, r * 0.8, glow);
+}
+/** Osso duplo: dois tubos finos lado a lado de a até b (o de trás primeiro), com um pistão fino no meio. */
+function twinBone(S, a, b, Rl, col, o = {}) {
+  const off = sc3(nrm3(app(Rl, [1, 0, 0])), o.off ?? 0.013);
+  const A1 = sub3(a, off), B1 = sub3(b, off), A2 = add3(a, off), B2 = add3(b, off);
+  const pair = S.pr(lerp3(A1, B1, 0.5)).d <= S.pr(lerp3(A2, B2, 0.5)).d ? [[A1, B1], [A2, B2]] : [[A2, B2], [A1, B1]];
+  const w = o.w ?? 0.011;
+  for (const [p, q] of pair) tube3(S, [p, lerp3(p, q, 0.5), q], [w, w * 0.92, w * 0.84], col.bone, { gloss: 0.75, occl: 0.3 });
+  if (o.piston) tube3(S, [lerp3(a, b, 0.22), lerp3(a, b, 0.62)], [0.0055, 0.0055], '#aab0ba', { gloss: 0.9, occl: 0.1, line: 0.8 });
+}
+function metalArm(S, hx, A) {
+  const ctx = S.ctx, glow = S.r.feat?.glow || '#39ff14', col = metalCol(S);
+  twinBone(S, A.S, A.E, A.Ra, col, { piston: true });
+  twinBone(S, A.E, A.W, A.Rf, col, { piston: false, w: 0.01, off: 0.011 });
+  metalJoint(S, A.S, A.Ra, 0.024, col.worn);
+  metalJoint(S, A.E, A.Rf, 0.022, col.worn);
+  metalJoint(S, A.W, A.Rw, 0.017, col.worn);
+  neonRing(S, A.E, 0.026, glow);
+  // mão esquelética (as garras/o rifle vêm de held)
+  tube3(S, [A.W, lerp3(A.W, A.T, 0.55), A.T], [0.011, 0.009, 0.006], col.bone, { gloss: 0.7, occl: 0.3 });
+  if (S.detail > 0) { ctx.strokeStyle = rgba('#05060a', 0.6); ctx.lineWidth = S.px; const a = S.pr(lerp3(A.E, A.W, 0.5)); ctx.beginPath(); ctx.arc(a.x, a.y, 0.012, 0, TAU); ctx.stroke(); }
+}
+function metalLeg(S, hx, Lg) {
+  const glow = S.r.feat?.glow || '#39ff14', col = metalCol(S);
+  twinBone(S, Lg.H, Lg.K, Lg.Rl, col, { piston: true, w: 0.013, off: 0.015 });
+  twinBone(S, Lg.K, Lg.A, Lg.Rs, col, { piston: false, w: 0.011, off: 0.013 });
+  metalJoint(S, Lg.H, Lg.Rl, 0.026, col.worn);
+  metalJoint(S, Lg.K, Lg.Rl, 0.024, col.worn);
+  metalJoint(S, Lg.A, Lg.Rf, 0.019, col.worn);
+  neonRing(S, Lg.K, 0.028, glow);
+  // pé em chapa de cunha: tornozelo → bola → ponta, com espora no calcanhar
+  const fw = nrm3(sub3(Lg.toe, Lg.ball));
+  tube3(S, [Lg.heel, lerp3(Lg.heel, Lg.ball, 0.5), Lg.ball, Lg.toe], [0.016, 0.017, 0.015, 0.009], col.worn, { gloss: 0.7, occl: 0.3 });
+  tube3(S, [Lg.A, Lg.ball], [0.009, 0.009], col.bone, { gloss: 0.7, occl: 0.2 });
+  spur(S, Lg.heel, add3(Lg.heel, add3(sc3(fw, -0.03), [0, 0.012, 0])), 0.011, col.dark);
+}
+function metalNeck(S, hx) {
+  const J = S.J, D = S.D, col = metalCol(S);
+  const base = add3(J.neckBase, app(J.Rn, [0, -0.012, -0.002])), top = add3(J.neckTop, app(J.Rh, [0, D.headH * 0.12, 0]));
+  const w = D.neckW * 0.46;
+  tube3(S, [lerp3(base, top, 0.03), lerp3(base, top, 0.2), lerp3(base, top, 0.44)], [w * 1.1, w, w], col.worn, { gloss: 0.7, occl: 0.5 });
+  tube3(S, [lerp3(base, top, 0.46), lerp3(base, top, 0.54)], [w * 0.4, w * 0.4], col.dark, { gloss: 0.1, occl: 0.1, line: 0.6 }); // cabo entre os blocos
+  tube3(S, [lerp3(base, top, 0.56), lerp3(base, top, 0.8), lerp3(base, top, 1)], [w * 0.95, w * 0.9, w * 0.85], col.worn, { gloss: 0.7, occl: 0.5 });
+}
+/** Tronco esquelético: cavidade escura, coluna de 5 vértebras, 4 costelas por lado em arco, esterno, travessa de ombro e placa de pelve (por profundidade). */
+function metalTorso(S, hx) {
+  const ctx = S.ctx, J = S.J, col = metalCol(S), glow = S.r.feat?.glow || '#39ff14';
+  const dark = '#1b1d22', rib = mix(S.skin, '#5a6068', 0.5);
+  // cavidade do tronco (atrás das costelas): o vazio escuro entre os ossos
+  const o = torsoOutline(S, 2, 7, -0.01);
+  ctx.beginPath(); ctx.moveTo(o.L[0].x, o.L[0].y); for (const p of o.L) ctx.lineTo(p.x, p.y); for (const p of o.R.slice().reverse()) ctx.lineTo(p.x, p.y); ctx.closePath();
+  ctx.fillStyle = rgba('#07080a', 0.94); ctx.fill();
+  const items = [];
+  // costelas: 4 anéis (níveis 3..6), metade de trás e metade da frente, cada um com a sua profundidade
+  for (let i = 3; i <= 6; i++) {
+    const L = J.levels[i];
+    const ring = (a0, a1) => {
+      const P3 = [];
+      for (let k = 0; k <= 8; k++) {
+        const a = lerp(a0, a1, k / 8), sn = Math.sin(a), z = sn > 0 ? L.zf : L.zb;
+        P3.push(add3(L.c, app(L.R, [Math.cos(a) * L.hw * 0.98, -0.012 * Math.max(0, sn), sn * z * 1.02])));
+      }
+      return P3;
+    };
+    const wid = i === 6 ? 0.0065 : 0.0085;
+    for (const [a0, a1] of [[Math.PI, TAU], [0.18, Math.PI - 0.18]]) {
+      const P3 = ring(a0, a1);
+      items.push({ d: P3.reduce((s, p) => s + S.pr(p).d, 0) / P3.length, fn: () => tube3(S, P3, P3.map(() => wid), rib, { gloss: 0.8, occl: 0.3, line: 0.9 }) });
+    }
+  }
+  // coluna: 5 vértebras do quadril ao pescoço (níveis 8, 6, 4, 2, 1), coladas nas costas
+  const vert = [8, 6, 4, 2, 1].map(i => add3(J.levels[i].c, app(J.levels[i].R, [0, 0, -J.levels[i].zb * 0.55])));
+  items.push({ d: S.pr(vert[2]).d, fn: () => {
+    tube3(S, vert, vert.map(() => 0.006), col.dark, { gloss: 0.3, occl: 0.1, line: 0.7 });
+    for (let k = 0; k < vert.length; k++) { const v = vert[k]; fillShaded(S, ellipsoid(S, v, J.levels[[8, 6, 4, 2, 1][k]].R, 0.018 - k * 0.001, 0.012, 0.016), col.bone, { gloss: 0.8, light: 0.3, line: 0.9 }); }
+  } });
+  // esterno e travessa de ombro (de frente)
+  const st = [3, 4, 5, 6].map(i => add3(J.levels[i].c, app(J.levels[i].R, [0, -0.006, J.levels[i].zf * 0.97])));
+  items.push({ d: S.pr(st[1]).d + 0.002, fn: () => tube3(S, st, [0.009, 0.008, 0.0075, 0.007], col.worn, { gloss: 0.8, occl: 0.2, line: 0.9 }) });
+  const L2 = J.levels[2], sh = [add3(L2.c, app(L2.R, [-L2.hw * 0.95, 0.004, 0])), L2.c, add3(L2.c, app(L2.R, [L2.hw * 0.95, 0.004, 0]))];
+  items.push({ d: S.pr(L2.c).d, fn: () => { tube3(S, sh, [0.011, 0.012, 0.011], col.bone, { gloss: 0.8, occl: 0.3 }); for (const s of [sh[0], sh[2]]) metalJoint(S, s, L2.R, 0.02, col.worn); } });
+  items.sort((a, b) => a.d - b.d);
+  for (const it of items) it.fn();
+  // pelve: placa de chapa com travessa e as duas juntas dos quadris
+  const pv = torsoOutline(S, 7, 9, 0.002);
+  const pts = [...pv.L, ...pv.R.slice().reverse()];
+  fillShaded(S, pts, col.dark, { gloss: 0.7, light: 0.25, line: 1 });
+  const hip = J.levels[8];
+  tube3(S, [add3(hip.c, app(hip.R, [-hip.hw * 0.9, 0.004, hip.zf * 0.5])), add3(hip.c, app(hip.R, [0, 0.004, hip.zf * 0.85])), add3(hip.c, app(hip.R, [hip.hw * 0.9, 0.004, hip.zf * 0.5]))], [0.008, 0.009, 0.008], col.bone, { gloss: 0.8, occl: 0.2 });
+}
+
 function serpentPts(S, hx) {
   if (hx._sn) return hx._sn;
   const J = S.J, P0 = J.P0, yaw = J.yawAt[8] || 0;
@@ -1120,7 +1374,7 @@ function faceOverlays(S, hx, HC, second = false) {
     else if (h.mouth === 'mandibula') jawDrop(S, hx, HC, R);
     else if (h.mouth === 'costurada') { const m = HC.surf(0, -0.34, 0.02); if (m.vis > 0.1) { const w = HC.W * 0.2 * Math.max(0.3, Math.abs(HC.cos)); stitchLine(ctx, S, [{ x: m.x - w, y: m.y }, { x: m.x - w * 0.3, y: m.y + 0.003 }, { x: m.x + w * 0.3, y: m.y + 0.003 }, { x: m.x + w, y: m.y }], 0.005); } }
   }
-  if (S.r.feat?.glow && (h.head === 'caveira')) { for (const s of [-1, 1]) { const e = HC.surf(s * ex, 0.0, 0.05); if (e.vis < 0.1) continue; const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, HC.W * 0.12); g.addColorStop(0, rgba('#ffffff', 0.9)); g.addColorStop(0.3, rgba(S.r.feat.glow, 0.85)); g.addColorStop(1, rgba(S.r.feat.glow, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.x, e.y, HC.W * 0.12, 0, TAU); ctx.fill(); } }
+  if (S.r.feat?.glow && (h.head === 'caveira')) { for (const s of [-1, 1]) { const e = HC.surf(s * ex, 0.0, 0.05); if (e.vis < 0.1) continue; const er = HC.W * (h.frame === 'metal' ? 0.17 : 0.12); const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, er); g.addColorStop(0, rgba('#ffffff', 0.9)); g.addColorStop(0.3, rgba(S.r.feat.glow, 0.85)); g.addColorStop(1, rgba(S.r.feat.glow, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.x, e.y, er, 0, TAU); ctx.fill(); } }
   if (h.stitches && !second) { const pts = [[0.55, 0.62], [0.35, 0.3], [0.2, 0.0], [0.28, -0.3], [0.45, -0.55]].map(([x, y]) => HC.surf(x, y, 0.01)).filter(p => p.vis > 0.05); stitchLine(ctx, S, pts, 0.004); }
   if (h.blood > 0.35 && !second) { const m = HC.surf(0.1, -0.36, 0.02); if (m.vis > 0.1) drips(ctx, S, m.x, m.y, 2, HC.H * 0.4 * h.blood, R); }
   if (h.hair === 'longo') hairOverFace(S, hx, HC, R);

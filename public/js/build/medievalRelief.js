@@ -125,7 +125,8 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf, castleY: castle
     if (e.kind === 'terrain' || e.kind === 'water' || !Array.isArray(e.position) || (e.a && e.b)) continue;
     const [x, y, z] = e.position;
     let base;
-    if (e.primitive === 'pack:battlement' || e.primitive === 'pack:city-talus') base = baseOfWall(x, z); // V8 (D3b): o talude acompanha a base do lanço
+    if (Array.isArray(e.wallMid)) base = baseOfWall(e.wallMid[0], e.wallMid[1]) ?? rel.at(x, z); // P5 (5.6): pedaço de talude: a base é a do MEIO do lanço (baseOfWall só acha o meio, raio 0,8 m)
+    else if (e.primitive === 'pack:battlement' || e.primitive === 'pack:city-talus') base = baseOfWall(x, z); // V8 (D3b): o talude acompanha a base do lanço
     else if (e.primitive === 'pack:castle-tower') { const h = rel.probe({ x0: x - 2.6, x1: x + 2.6, z0: z - 2.6, z1: z + 2.6 }); base = h.lo; }
     else if (e.primitive === 'pack:city-tower' && !e.params?.stage) { const r = (+e.params?.r || 3.4) + 0.6, h = rel.probe({ x0: x - r, x1: x + r, z0: z - r, z1: z + r }); base = h.lo; } // V8 (D3b): torre de 16 m maciça: base no ponto mais baixo da pegada
     else if (ABS_PRIMS.has(e.primitive)) base = 0; // V8 (D3b): cais, píer, barco e ponte do porto: altura absoluta (a água fica em 0,15 m; o leito está abaixo)

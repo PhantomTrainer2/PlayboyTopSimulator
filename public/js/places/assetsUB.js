@@ -157,6 +157,58 @@ def('lib-stairs', {
     return g;
   },
 });
+/** V8 (6.2/3, P6): pódio de granito sob a biblioteca (o prédio sobe até a altura do pódio; o patamar da frente leva à porta).
+ *  Origem: centro do prédio, y = piso do térreo (o pódio desce `h` até o chão). Frente = +z; o patamar sai `dl` m da fachada. */
+def('lib-podium', {
+  label: 'Pódio de granito', icon: '🏛️', defaults: { w: 15, d: 13.5, h: 0.9, dl: 3.0 },
+  build: p => {
+    const g = grp(), w = Math.max(6, +p.w || 15), d = Math.max(6, +p.d || 13.5), h = Math.max(0.3, Math.min(1.8, +p.h || 0.9)), dl = Math.max(1, +p.dl || 3);
+    CM(g, `ub-podium${w},${d},${h},${dl}`, (add, k) => {
+      const zc = (dl - 0.2) / 2, dd = d + 0.2 + dl;
+      k.box(w + 0.4, h, dd, GRAN, 0, -h, zc);                                  // corpo
+      k.box(w + 0.62, Math.min(0.28, h * 0.4), dd + 0.22, GRAN_D, 0, -h, zc + 0.11); // embasamento (rodapé mais escuro)
+      k.box(w + 0.5, 0.07, dd + 0.1, '#b9bbbf', 0, -0.07, zc + 0.05);          // cimalha (borda clara no alto)
+      // juntas de assentamento (frisos escuros) na face da frente, para não parecer um bloco liso
+      for (let y = -h + 0.3; y < -0.12; y += 0.3) { k.box(w + 0.42, 0.012, 0.02, '#5d6166', 0, y, dl + d / 2 + 0.005); }
+    }, 0.7);
+    return g;
+  },
+});
+/** V8 (6.2/3, P6): escadaria monumental de granito — `n` degraus (cada um `h / n` de altura), largura `w`, muretas laterais
+ *  inclinadas com friso, pedestais com urnas no pé. Origem: centro da escada (z = 0 no meio dos degraus); o topo (patamar, y = 0)
+ *  fica em z = −(n−1)·tread/2 e o chão (y = −h) em z = +(n−1)·tread/2 + tread; frente = +z. Os degraus são maciços até o chão
+ *  (a malha é chão para os tokens, como as demais escadas). */
+def('lib-grand-stairs', {
+  label: 'Escadaria monumental de granito', icon: '🪜', defaults: { w: 11, n: 6, tread: 0.32, h: 0.9 },
+  build: p => {
+    const g = grp(), w = Math.max(3, Math.min(14, +p.w || 11)), n = Math.max(3, Math.min(12, (+p.n | 0) || 6)), t = Math.max(0.22, Math.min(0.6, +p.tread || 0.32)), H = Math.max(0.3, Math.min(1.8, +p.h || 0.9));
+    const r = H / n, run = (n - 1) * t, zc = run / 2;
+    CM(g, `ub-gstairs${w},${n},${t},${H}`, (add, k) => {
+      for (let s = 0; s < n - 1; s++) {
+        const top = -(s + 1) * r, z0 = s * t - zc;
+        k.box(w, top + H, t, s % 2 ? GRAN : '#9a9ca0', 0, -H, z0 + t / 2);        // degrau maciço até o chão
+        k.box(w + 0.04, 0.02, 0.05, '#d7d9dc', 0, top - 0.02, z0 + t - 0.02);       // quina clara
+      }
+      k.box(w + 0.5, 0.02, 0.45, '#9a9ca0', 0, -H, run / 2 + t / 2 + 0.2);           // soleira no chão
+      const m = r / t, topY = z => 0.62 - m * (z + zc);                              // muretas: 0,62 m acima da linha dos degraus
+      const za = -0.2 - zc, zb = run + 0.3 - zc;
+      const cheek = pts => extr(pts, 0.56);
+      const body = cheek([[za, -H], [zb, -H], [zb, topY(zb)], [za, topY(za)]]);
+      const cap = cheek([[za - 0.03, topY(za)], [zb + 0.03, topY(zb)], [zb + 0.03, topY(zb) + 0.07], [za - 0.03, topY(za) + 0.07]]);
+      for (const sx of [-1, 1]) {
+        const x = sx * (w / 2 + 0.28);
+        add(body, GRAN_D, x + 0.28, 0, 0, 0, -PI / 2, 0);
+        add(cap, '#b9bbbf', x + 0.33, 0, 0, 0, -PI / 2, 0, 1, 1, 0.66 / 0.56); // friso um pouco mais largo que a mureta
+        const pz = run + 0.05 - zc;                                                   // pedestal no pé da mureta
+        k.box(0.62, 1.0, 0.62, GRAN, x, -H, pz); k.box(0.76, 0.09, 0.76, '#b9bbbf', x, -H + 1.0, pz); k.box(0.7, 0.14, 0.7, GRAN_D, x, -H, pz);
+        k.lathe([[0, 0], [0.2, 0], [0.3, 0.2], [0.2, 0.45], [0.28, 0.6], [0.22, 0.7], [0, 0.7]], '#9b8f84', x, -H + 1.09, pz, 14);
+        k.sph(0.09, '#6f7378', x, -H + 1.86, pz, 1, 1, 1, 8, 6);
+      }
+      body.dispose(); cap.dispose();
+    }, 0.7);
+    return g;
+  },
+});
 /** Fonte com estátua: bacia circular, pedestal, figura em bronze e jatos. Origem: centro da base. */
 def('lib-fountain', {
   label: 'Fonte com estátua', icon: '⛲', collider: 'box', defaults: { r: 1.6 },
@@ -456,7 +508,7 @@ def('mall-screen', {
 registerFootprints({
   'facade-marquise': [6, 2.4, 3.4, 'Marquise', 'none'], 'bollard-row': [1.3, 0.2, 0.95, 'Balizadores', 'none'], 'planter-box': [1.6, 0.55, 1.1, 'Jardineira', 'box'],
   'palm-planter': [1.5, 1.5, 3.6, 'Palmeira em floreira', 'box'], 'a-board': [0.7, 0.4, 1.0, 'Lousa de calçada', 'none'], 'rope-stanchions': [4.5, 0.4, 1.0, 'Cordões', 'none'],
-  'lib-portico': [9, 2.8, 5.4, 'Pórtico', 'none'], 'lib-stairs': [8, 2.4, 0.3, 'Escadaria de granito', 'none'], 'lib-fountain': [3.6, 3.6, 2.1, 'Fonte com estátua', 'box'],
+  'lib-portico': [9, 2.8, 5.4, 'Pórtico', 'none'], 'lib-stairs': [8, 2.4, 0.3, 'Escadaria de granito', 'none'], 'lib-fountain': [3.6, 3.6, 2.1, 'Fonte com estátua', 'box'], 'lib-podium': [16, 17, 0.9, 'Pódio de granito', 'none'], 'lib-grand-stairs': [12.2, 2.4, 1.9, 'Escadaria monumental de granito', 'none'],
   'lib-lamp': [0.34, 0.2, 0.34, 'Abajur verde', 'none'], 'lib-cart': [1.0, 0.55, 1.0, 'Carrinho de devolução', 'box'], 'lib-shelf-tall': [1.6, 0.45, 2.7, 'Estante alta', 'box'],
   'church-buttress': [0.9, 0.62, 4.6, 'Contraforte', 'none'], 'church-portal': [3.2, 0.6, 3.6, 'Portal em arco', 'none'],
   'wall-tiles': [3, 0.05, 1.6, 'Azulejos', 'none'], 'butcher-case': [1.92, 0.92, 1.4, 'Vitrine refrigerada de carnes', 'box'], 'window-offers': [1.4, 0.04, 1.0, 'Ofertas', 'none'],

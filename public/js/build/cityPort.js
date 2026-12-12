@@ -198,7 +198,8 @@ def('city-bridge', {
     const L = +e.params?.L || 28, W = +e.params?.W || 8.6;
     if (e.params?.shops === false) return [];
     const ns = Math.floor((L - 9) / 3.7), out = [];
-    for (const side of [-1, 1]) { const zc = side * (W / 2 - 1.45); out.push(...localRect(e, root, 0, zc, (ns * 3.7) / 2, 1.45, 8.0, 0.9)); }
+    const y = e.position?.[1] || 0; // P5 5.1: localRect soma o y da peça; 8,0 e 0,9 já são alturas do mundo (ponte em y = PL − 0,4)
+    for (const side of [-1, 1]) { const zc = side * (W / 2 - 1.45); out.push(...localRect(e, root, 0, zc, (ns * 3.7) / 2, 1.45, 8.0 - y, 0.9 - y)); }
     return out;
   },
 }, [28, 8.8, 0, 'Ponte habitada', 'none']);

@@ -122,12 +122,15 @@ def('city-barbican', {
       // torrinhas redondas nos cantos da frente
       for (const s of [-1, 1]) { k.cyl(1.9, 2.05, H + 3.2, C.stone, s * (W / 2 + 0.3), 0, D, 18); k.cyl(2.4, 2.4, 0.5, C.stone2, s * (W / 2 + 0.3), H + 2.7, D, 18); for (let j = 0; j < 12; j++) { const a = j / 12 * PI * 2; k.box(0.55, 0.8, 0.36, C.stone, s * (W / 2 + 0.3) + Math.sin(a) * 2.3, H + 3.2, D + Math.cos(a) * 2.3, a); } }
     }, 'stone');
-    CM(g, `cbarbm:${W}:${D}:${GW}:${H}`, (add, k) => {
+    const grate = p.grate !== false; // P5 (5.7): com `grate: false` a grade é a porta 'portcullis' do motor de portas (medievalCity.js monGateworks)
+    CM(g, `cbarbm:${W}:${D}:${GW}:${H}${grate ? '' : ':ng'}`, (add, k) => {
       // portcullis (grade de ferro levantada pela metade) e cremalheira
       const gy = 4.0;
-      for (let x = -GW / 2 + 0.25; x <= GW / 2 - 0.2; x += 0.45) k.box(0.07, 3.2, 0.07, C.iron, x, gy, D - 0.55);
-      for (let y = gy + 0.3; y < gy + 3.1; y += 0.6) k.box(GW - 0.3, 0.06, 0.07, C.iron, 0, y, D - 0.55);
-      for (let x = -GW / 2 + 0.25; x <= GW / 2 - 0.2; x += 0.45) k.cone(0.05, 0.28, C.iron, x, gy - 0.28, D - 0.55, 4, PI);
+      if (grate) {
+        for (let x = -GW / 2 + 0.25; x <= GW / 2 - 0.2; x += 0.45) k.box(0.07, 3.2, 0.07, C.iron, x, gy, D - 0.55);
+        for (let y = gy + 0.3; y < gy + 3.1; y += 0.6) k.box(GW - 0.3, 0.06, 0.07, C.iron, 0, y, D - 0.55);
+        for (let x = -GW / 2 + 0.25; x <= GW / 2 - 0.2; x += 0.45) k.cone(0.05, 0.28, C.iron, x, gy - 0.28, D - 0.55, 4, PI);
+      }
       // portão de carvalho aberto (folhas encostadas) e estandarte
       for (const s of [-1, 1]) k.box(0.12, 3.6, 1.7, C.wood, s * (GW / 2 - 0.1), 0, D - 1.4, 0.0);
       for (const s of [-1, 1]) { k.rod([s * (W / 2 + 0.3), H + 3.0, D], [s * (W / 2 + 0.3), H + 6.2, D], 0.05, C.iron); k.box(0.03, 1.8, 1.1, flag, s * (W / 2 + 0.3), H + 4.3, D + 0.6); }

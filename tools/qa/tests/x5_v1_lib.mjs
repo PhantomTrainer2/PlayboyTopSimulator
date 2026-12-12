@@ -26,7 +26,7 @@ export async function genMap(page, type = 'village', seed = 7, size = 'small') {
     const G = await import('/js/engine/generators.js');
     try { await import('/js/build/themes.js'); await import('/js/build/themeCity.js'); } catch (e) { }
     const m = G.generateMap(${JSON.stringify(type)}, { size: ${JSON.stringify(size)}, seed: ${seed} });
-    for (let i = 0; i < m.entities.length; i += 400) await st.createEntities(m.entities.slice(i, i + 400));
+    for (let i = 0; i < m.entities.length; i += 150) { const part = m.entities.slice(i, i + 150); for (let k = 0; ; k++) { try { await st.createEntities(part); break; } catch (e) { if (k >= 3) throw e; await new Promise(r => setTimeout(r, 3000)); } } } // lotes menores + nova tentativa (PC carregado: o ack passa de 15 s)
     if (m.scene?.bounds) await st.updateScene(st.viewSceneId, { bounds: m.scene.bounds }).catch(() => null);
     await new Promise(r => setTimeout(r, 5000));
     const tv = app.scenes.viewsOf('terrain')[0];

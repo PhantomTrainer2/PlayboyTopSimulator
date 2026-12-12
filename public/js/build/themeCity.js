@@ -23,7 +23,7 @@ import { buildCyberGraph, buildCyberWalks } from './cyberGraph.js'; // V7 (item 
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
 import { cyberLotGarage } from './garage.js'; // V8 (w2E2): oficina cyber de lote, versão enxuta ('cy-garage' abaixo)
-import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, stationYard, mergeTokyoProps } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
+import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, tokyoStreetSigns, stationYard, mergeTokyoProps } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
 import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways, stationsAfter, mergeFx } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
 import './assetsTokyoTower.js'; import './assetsTokyoBuildings.js'; // V8 (J-C): Torre de Tóquio, arranha-céus de vidro, yokochō e viaduto (registram sozinhos)
@@ -371,6 +371,8 @@ function tokyoStreet(ctx) {
   for (const e of ents) if (e.primitive === 'roof' && e.params?.style !== 'flat' && R.chance(0.75)) e.params = { ...e.params, material: 'roof-kawara' };
   // ar mais "Tóquio": os postes da cidade com luz um pouco mais fria
   for (const e of ents) if (e.kind === 'light' && e.name === 'Poste') e.kelvin = 4300;
+  // V8 (P10): placas de rua com nome japonês nas esquinas (por último: RNG próprio, a ocupação das demais peças não muda)
+  ctx.jcSigns = tokyoStreetSigns(ctx, put);
   void o;
 }
 /** Praça de bairro com santuário: torii na entrada, lanternas de pedra, cerejeiras no lugar de parte das árvores. */

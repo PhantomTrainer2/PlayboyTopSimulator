@@ -17,6 +17,7 @@ import { registerFootprints, PACK_FOOTPRINTS as PACK, Builder, itemBox, overlap,
 import { createEntity } from '../shared/entities.js';
 import { PI, mat, M, grp, colored, vcol, geo, std } from './kit3d.js';
 import { GM } from './glowKit.js';
+import { libLanding, libFront } from './ubDecor.js'; // V8 (6.2/3, P6): área do patamar + escadaria da biblioteca
 
 const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
 
@@ -254,6 +255,15 @@ export function urbanize(c) {
     if (!p.rect) continue;
     P.push(grow(p.rect, 0.5));
     const r = p.rect;
+    if (p.podium && p.side) { // biblioteca com pódio: patamar (largura do prédio) e escadaria saem da fachada para a calçada — mobiliário e carros do meio-fio ficam de fora
+      const out = { S: [0, 1], N: [0, -1], E: [1, 0], W: [-1, 0] }[p.side], horiz = !out[0], cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+      const span = (horiz ? r.x1 - r.x0 : r.z1 - r.z0) - (p.it.extW || 0); // largura do prédio (sem a faixa lateral)
+      const slab = (w, d) => { // retângulo de largura w (ao longo da fachada) e profundidade d (para fora) encostado na fachada
+        const ox = out[0] > 0 ? r.x1 : out[0] < 0 ? r.x0 - d : cx - w / 2, oz = out[1] > 0 ? r.z1 : out[1] < 0 ? r.z0 - d : cz - w / 2;
+        return horiz ? { x0: ox, x1: ox + w, z0: oz, z1: oz + d } : { x0: ox, x1: ox + d, z0: oz, z1: oz + w };
+      };
+      take(slab(span + 0.9, libLanding(p.podium) + 0.1)); take(slab(12.8, libFront(p.podium) + 0.1));
+    }
     for (const e of p.res?.entities || []) {
       if (e.kind !== 'door' || (e.level ?? 0) !== 0 || !e.a || !e.b) continue;
       const mx = (e.a[0] + e.b[0]) / 2, mz = (e.a[1] + e.b[1]) / 2;

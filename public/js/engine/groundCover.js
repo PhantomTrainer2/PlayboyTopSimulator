@@ -744,7 +744,7 @@ export class GroundCover {
  * Lê a cena a cada quadro:
  *  - weather.snowCover = { enabled, maxHeight, accumulateMinutes, startedAt } (se ausente e weather.type === 'snow',
  *    acumula sozinho: 0,25 m em ~6 min desde que este cliente viu a neve começar);
- *  - weather.wetGround = { enabled, startedAt } (se ausente e weather.type === 'rain', molha sozinho);
+ *  - weather.wetGround = { enabled, startedAt } (se ausente e weather.type === 'rain', molha sozinho; número > 0 ou true = { enabled: true, startedAt: 1 });
  *  - weather.layers = [{ type, intensity }] → app.weather.setLayers (escala pelo ajuste gráfico de partículas);
  *  - scene.bounds → área; terreno (se houver) → relevo; tokens visíveis → rastros na neve.
  */
@@ -788,6 +788,8 @@ export function install(app) {
 
     // chão molhado
     let wet = w.wetGround;
+    // geradores de tema gravam wetGround como número (0..1) ou true: vale como { enabled: true, startedAt: 1 } (já molhado); a forma objeto segue igual
+    if (typeof wet === 'number' || wet === true) wet = (wet === true || wet > 0) ? { enabled: true, startedAt: 1 } : null;
     if (!wet && w.type === 'rain') {
       if (!auto.rain) auto.rain = now;
       wet = { enabled: true, startedAt: auto.rain };

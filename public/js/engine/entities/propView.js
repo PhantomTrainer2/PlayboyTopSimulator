@@ -22,10 +22,13 @@ function stairSegments(e, root) {
   const W = (x, z) => [p[0] + x * c + z * s, p[2] - x * s + z * c];
   const base = { id: e.id, move: true, vision: !!e.blocksVision, light: !!e.blocksVision, sound: false };
   const y0 = p[1];
+  // P5 (5.6): `stairs.openSide` ('left' = x−, 'right' = x+) tira o corrimão desse lado (escada do adarve encostada na muralha, que já é o limite);
+  // `stairs.closedTop` fecha o topo (a escada termina numa laje alta, não no andar de cima). Sem esses campos nada muda.
+  const open = e.stairs?.openSide, closedTop = !!e.stairs?.closedTop;
   return [
-    { a: W(-w / 2, 0), b: W(-w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base },
-    { a: W(w / 2, 0), b: W(w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base },
-    { a: W(-w / 2, len), b: W(w / 2, len), bottom: y0, top: y0 + Math.max(0.3, hgt - 0.6), ...base },
+    ...(open === 'left' ? [] : [{ a: W(-w / 2, 0), b: W(-w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base }]),
+    ...(open === 'right' ? [] : [{ a: W(w / 2, 0), b: W(w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base }]),
+    { a: W(-w / 2, len), b: W(w / 2, len), bottom: y0, top: closedTop ? y0 + hgt + 0.9 : y0 + Math.max(0.3, hgt - 0.6), ...base },
   ];
 }
 
@@ -75,7 +78,7 @@ function buildPrimitive(kind, mat) {
   switch (kind) {
     case 'cylinder': { const m = mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 32)); m.position.y = 0.5; g.add(m); break; }
     case 'sphere': { const m = mesh(new THREE.SphereGeometry(0.5, 32, 16)); m.position.y = 0.5; g.add(m); break; }
-    case 'plane': { const m = mesh(new THREE.PlaneGeometry(1, 1)); m.rotation.x = -Math.PI / 2; m.position.y = 0.005; g.add(m); break; }
+    case 'plane': { mat.side = THREE.DoubleSide; mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -1; /* V8 (P3): plano fino de face única: visível por baixo; colado ao piso */ const m = mesh(new THREE.PlaneGeometry(1, 1)); m.rotation.x = -Math.PI / 2; m.position.y = 0.005; g.add(m); break; }
     case 'pillar': {
       const m = mesh(new THREE.CylinderGeometry(0.3, 0.35, 3, 24)); m.position.y = 1.5; g.add(m);
       const c1 = mesh(new THREE.BoxGeometry(0.85, 0.2, 0.85)); c1.position.y = 0.1; g.add(c1);

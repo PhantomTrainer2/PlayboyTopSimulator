@@ -224,14 +224,19 @@ def('psy-boarded', {
 });
 
 // ---------------------------------------------------------------- espelho (plano metálico; sem passe extra de render)
-const mirrorMat = v => mat('psymirror' + v, () => {
+// V8 (P11): com `refl` o vidro é REFLETIVO (userData.reflective): o motor atribui o cubemap da sonda mais próxima (a sala de espelhos tem uma, capturada
+// na geração) e o SSR do ultra o inclui. O brilho emissivo cai para o reflexo mandar; sem `refl` o material continua idêntico ao de antes.
+const mirrorMat = (v, refl = false) => mat((refl ? 'psymirrorR' : 'psymirror') + v, () => {
   const t = mirrorTex(v);
-  return new THREE.MeshStandardMaterial({ map: t, color: '#c4d2d8', metalness: 0.94, roughness: 0.07, envMapIntensity: 2.4, emissive: new THREE.Color('#7f9aa6'), emissiveMap: t, emissiveIntensity: 0.5 });
+  if (!refl) return new THREE.MeshStandardMaterial({ map: t, color: '#c4d2d8', metalness: 0.94, roughness: 0.07, envMapIntensity: 2.4, emissive: new THREE.Color('#7f9aa6'), emissiveMap: t, emissiveIntensity: 0.5 });
+  const m = new THREE.MeshStandardMaterial({ map: t, color: '#d4dfe3', metalness: 1, roughness: 0.04, envMapIntensity: 1.7, emissive: new THREE.Color('#7f9aa6'), emissiveMap: t, emissiveIntensity: 0.14 });
+  m.userData.reflective = true;
+  return m;
 });
 def('psy-mirror', {
-  label: 'Espelho antigo (moldura escura)', icon: '🪞', collider: 'none', defaults: { w: 0.95, h: 1.9, v: 0 },
+  label: 'Espelho antigo (moldura escura)', icon: '🪞', collider: 'none', defaults: { w: 0.95, h: 1.9, v: 0, refl: 0 },
   build: p => {
-    const w = clampN(p.w, 0.4, 2, 0.95), h = clampN(p.h, 0.6, 2.4, 1.9), v = (p.v | 0) % 3;
+    const w = clampN(p.w, 0.4, 2, 0.95), h = clampN(p.h, 0.6, 2.4, 1.9), v = (p.v | 0) % 3, refl = !!p.refl;
     const g = grp();
     CM(g, `psymir${w},${h}`, (a, k) => {
       const fr = '#241a13', f = 0.09;
@@ -242,7 +247,7 @@ def('psy-mirror', {
       k.box(w * 0.5, 0.1, 0.05, '#3a2c20', 0, h, 0.035);
       k.box(w * 0.22, 0.06, 0.04, '#3a2c20', 0, h + 0.1, 0.03);
     }, 0.8, 0.1);
-    const gl = M(g, plane(w - 2 * 0.09, h - 2 * 0.09), mirrorMat(v), 0, h / 2, 0.045);
+    const gl = M(g, plane(w - 2 * 0.09, h - 2 * 0.09), mirrorMat(v, refl), 0, h / 2, 0.045);
     gl.castShadow = false;
     return g;
   },

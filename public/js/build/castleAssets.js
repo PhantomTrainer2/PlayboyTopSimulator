@@ -76,23 +76,57 @@ def('castle-tower', {
 });
 
 // ======================== AMEIAS (sobre a muralha)
+// P5 (5.5): `walk` liga a colisão do parapeito (segments); `gap` = [x0, x1] (x local) e `gapSide` (±1 = sinal do z local do lado de dentro da cidade)
+// abrem uma passagem no parapeito interno (merlões e mísulas) e cortam a laje do mata-cães desse lado (onde a escada do adarve encosta);
+// `caps` = [início, fim]: tampas transversais onde o lanço não termina em torre. Sem `gap` a malha e a chave de cache são as de sempre.
+const BATT_SEGS = new WeakMap();
+const battDims = p => ({ L: Math.max(1, Math.min(40, Math.round((+p.length || 8) * 2) / 2)), T: Math.max(0.3, Math.min(3, +p.thick || 1.6)) });
+const battGap = p => (Array.isArray(p.gap) && p.gap.length === 2 && isFinite(+p.gap[0]) && isFinite(+p.gap[1]) ? [Math.min(+p.gap[0], +p.gap[1]), Math.max(+p.gap[0], +p.gap[1])] : null);
 def('battlement', {
   label: 'Ameias', category: 'Castelo e muralhas', icon: '🧱', collider: 'none', surface: 'stone',
   defaults: { length: 8, thick: 1.6 },
   build: p => {
-    const L = Math.max(1, Math.min(40, Math.round((+p.length || 8) * 2) / 2)), T = Math.max(0.3, Math.min(3, +p.thick || 1.6)), mach = p.mach ? 1 : 0;
+    const { L, T } = battDims(p), mach = p.mach ? 1 : 0;
+    const gap = battGap(p), gs = (+p.gapSide) < 0 ? -1 : 1;
+    const inGap = x => gap && x >= gap[0] - 0.3 && x <= gap[1] + 0.3;
     const g = grp();
-    SM(g, `batt:${L}:${T}${mach ? ':m' : ''}`, (add, k) => {
+    SM(g, `batt:${L}:${T}${mach ? ':m' : ''}${gap ? `:g${gap[0]},${gap[1]},${gs}` : ''}`, (add, k) => {
       k.box(L, 0.18, T + 0.1, STONE2, 0, 0, 0);
       const n = Math.max(1, Math.floor(L / 1.1));
-      for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) k.box(0.62, 0.95, 0.4, STONE, x, 0.18, s * (T / 2 - 0.15)); }
+      for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) { if (s === gs && inGap(x)) continue; k.box(0.62, 0.95, 0.4, STONE, x, 0.18, s * (T / 2 - 0.15)); } }
       // V8 (D3b): mata-cães (machicolations): laje projetada dos dois lados da muralha com mísulas por baixo (só com `mach`)
       if (mach) {
-        k.box(L, 0.3, T + 1.1, STONE2, 0, -0.3, 0);
-        for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) k.box(0.32, 0.7, 0.45, STONE, x, -1.0, s * (T / 2 + 0.2)); }
+        if (!gap) k.box(L, 0.3, T + 1.1, STONE2, 0, -0.3, 0);
+        else {
+          // 3 caixas: fora do gap a largura inteira; dentro do gap só a parte de fora (T + 0,55, deslocada −gapSide·0,275)
+          const g0 = Math.max(-L / 2, gap[0]), g1 = Math.min(L / 2, gap[1]);
+          if (g0 + L / 2 > 0.01) k.box(g0 + L / 2, 0.3, T + 1.1, STONE2, (-L / 2 + g0) / 2, -0.3, 0);
+          if (g1 > g0 + 0.01) k.box(g1 - g0, 0.3, T + 0.55, STONE2, (g0 + g1) / 2, -0.3, -gs * 0.275);
+          if (L / 2 - g1 > 0.01) k.box(L / 2 - g1, 0.3, T + 1.1, STONE2, (g1 + L / 2) / 2, -0.3, 0);
+        }
+        for (let i = 0; i < n; i++) { const x = -L / 2 + (i + 0.5) * (L / n); for (const s of [-1, 1]) { if (s === gs && inGap(x)) continue; k.box(0.32, 0.7, 0.45, STONE, x, -1.0, s * (T / 2 + 0.2)); } }
       }
     }, 'stone');
     return g;
+  },
+  // P5 (5.5): colisão do parapeito para quem anda no adarve (só com `walk`). Cache por `root`: refeito só quando a matriz ou os parâmetros mudam.
+  segments(e, root) {
+    const p = e.params || {};
+    if (!p.walk) return [];
+    root.updateMatrixWorld(true);
+    const m = root.matrixWorld.elements;
+    const c = BATT_SEGS.get(root);
+    if (c && c.p === p && c.m0 === m[0] && c.m2 === m[2] && c.m12 === m[12] && c.m13 === m[13] && c.m14 === m[14]) return c.segs;
+    const { L, T } = battDims(p), Y = m[13], zl = T / 2 - 0.15, xe = L / 2 + 0.5;
+    const gap = battGap(p), gs = (+p.gapSide) < 0 ? -1 : 1, caps = Array.isArray(p.caps) ? p.caps : [false, false];
+    const P = (x, z) => [m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]];
+    const segs = [];
+    const add = (x0, z0, x1, z1) => { if (Math.hypot(x1 - x0, z1 - z0) < 0.05) return; segs.push({ id: e.id, a: P(x0, z0), b: P(x1, z1), bottom: Y + 0.12, top: Y + 1.25, thickness: 0.4, move: true, vision: false, light: false, sound: false }); };
+    for (const s of [-1, 1]) { if (gap && s === gs) { add(-xe, s * zl, gap[0], s * zl); add(gap[1], s * zl, xe, s * zl); } else add(-xe, s * zl, xe, s * zl); }
+    if (caps[0]) add(-L / 2, -zl, -L / 2, zl);
+    if (caps[1]) add(L / 2, -zl, L / 2, zl);
+    BATT_SEGS.set(root, { p, m0: m[0], m2: m[2], m12: m[12], m13: m[13], m14: m[14], segs });
+    return segs;
   },
 });
 

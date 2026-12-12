@@ -11,6 +11,7 @@ import { surfaceMaterial } from './proceduralTextures.js';
 import { PI, geo, mat, std, glow, vcol, glass, box, cyl, sph, plane, M, grp, colored, CM, ctex, rng, openAnimator, part, liveEntity } from '../build/kit3d.js';
 import { FOOD_DEFS } from '../build/foodAssets.js';
 import { signFont } from './signFonts.js';
+import { GM } from '../build/glowKit.js'; // V8 (6.2/7): emissivo HDR (fonte do shopping)
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
@@ -736,7 +737,10 @@ def('shopping-cart', {
 // ======================== SHOPPING, LOJAS E CABELEIREIRO
 def('mall-fountain', {
   label: 'Fonte', category: 'Shopping', icon: '⛲', collider: 'box',
-  build: () => { const g = grp(); CM(g, 'fountain', (add, k) => { k.lathe([[0, 0], [1.5, 0], [1.5, 0.45], [1.35, 0.45], [1.35, 0.1], [0, 0.1]], '#d9d4c8', 0, 0, 0, 32); k.cyl(0.18, 0.25, 0.9, '#d9d4c8', 0, 0.1, 0, 16); k.lathe([[0, 0], [0.6, 0.05], [0.62, 0.15], [0.55, 0.15], [0, 0.08]], '#d9d4c8', 0, 1.0, 0, 24); k.cyl(0.05, 0.08, 0.35, '#d9d4c8', 0, 1.15, 0, 10); }, 0.6); M(g, cyl(1.34, 1.34, 0.02, 32), mat('fountainwater', () => new THREE.MeshStandardMaterial({ color: '#2f8fb0', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.8, emissive: new THREE.Color('#0a3550'), emissiveIntensity: 0.6 })), 0, 0.36, 0); M(g, cyl(0.54, 0.54, 0.02, 24), mat('fountainwater'), 0, 1.13, 0); M(g, geo('jet', () => new THREE.ConeGeometry(0.12, 0.6, 10, 1, true)), mat('jetm', () => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false })), 0, 1.75, 0, PI); return g; },
+  build: () => { const g = grp(); CM(g, 'fountain', (add, k) => { k.lathe([[0, 0], [1.5, 0], [1.5, 0.45], [1.35, 0.45], [1.35, 0.1], [0, 0.1]], '#d9d4c8', 0, 0, 0, 32); k.cyl(0.18, 0.25, 0.9, '#d9d4c8', 0, 0.1, 0, 16); k.lathe([[0, 0], [0.6, 0.05], [0.62, 0.15], [0.55, 0.15], [0, 0.08]], '#d9d4c8', 0, 1.0, 0, 24); k.cyl(0.05, 0.08, 0.35, '#d9d4c8', 0, 1.15, 0, 10); }, 0.6); M(g, cyl(1.34, 1.34, 0.02, 32), mat('fountainwater', () => new THREE.MeshStandardMaterial({ color: '#2f8fb0', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.8, emissive: new THREE.Color('#0a3550'), emissiveIntensity: 0.6 })), 0, 0.36, 0); M(g, cyl(0.54, 0.54, 0.02, 24), mat('fountainwater'), 0, 1.13, 0); M(g, geo('jet', () => new THREE.ConeGeometry(0.12, 0.6, 10, 1, true)), mat('jetm', () => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false })), 0, 1.75, 0, PI);
+    // V8 (6.2/7, P7): luz própria — refletores submersos na bacia (anel de lâmpadas ciano sob a água) e na taça de cima + gota brilhante no jato (emissivo HDR do glowKit: 1 malha, sem programa novo; a luz de verdade é a entidade 'Luz da fonte' que o shopping cria)
+    GM(g, 'fountain-glow', (add, k) => { for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; k.sph(0.075, '#7fe8ff', Math.cos(a) * 1.27, 0.27, Math.sin(a) * 1.27, 1, 0.55, 1, 8, 6); } for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; k.sph(0.05, '#9ff0ff', Math.cos(a) * 0.46, 1.1, Math.sin(a) * 0.46, 1, 0.55, 1, 8, 6); } k.sph(0.07, '#d8f8ff', 0, 2.06, 0, 1, 1, 1, 8, 6); }, 5);
+    return g; },
 });
 def('kiosk', {
   label: 'Quiosque', category: 'Shopping', icon: '🏪', collider: 'box', interact: { type: 'shop', state: 'closed', shop: { kind: 'snacks' } },

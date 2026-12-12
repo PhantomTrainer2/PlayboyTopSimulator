@@ -1294,6 +1294,7 @@ export class App {
       if (own || gm) items.push({ icon: '🗡️', label: 'Adicionar ao combate', action: () => this.combat.addTokens([e.id]) });
     } else if (e.kind === 'door') {
       items.push({ icon: e.state === 'open' ? '🚪' : '🔓', label: e.state === 'open' ? 'Fechar' : 'Abrir', action: () => it.interactWith(e) });
+      if (e.state === 'closed' && e.ajar > 0) items.push({ icon: '🚪', label: 'Fechar de vez', action: () => it.interactWith(e, 'close') }); // V8 (P11): porta entreaberta
       if (gm) {
         items.push(e.state === 'locked' ? { icon: '🔓', label: 'Destrancar', action: () => it.interactWith(e, 'unlock') } : { icon: '🔒', label: 'Trancar', action: () => it.interactWith(e, 'lock') });
         items.push(e.state === 'destroyed' ? { icon: '🔧', label: 'Reparar', action: () => it.interactWith(e, 'repair') } : { icon: '💥', label: 'Destruir', action: () => it.interactWith(e, 'destroy') });

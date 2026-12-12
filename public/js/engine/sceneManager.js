@@ -709,10 +709,10 @@ export class SceneManager extends Emitter {
   }
 
   captureProbes(force = false) {
-    for (const v of this.views.values()) if (v.e?.kind === 'probe' && (v.dirty || force)) v.capture(this.engine.renderer, this.engine.scene);
+    for (const v of this.views.values()) if (v.e?.kind === 'probe' && (v.dirty || force)) { try { v.capture(this.engine.renderer, this.engine.scene); } catch (err) { logLimited('warn', '[sonda] captura falhou', err); } }
     // reatribui envMaps aos materiais refletivos
-    const ssr = [];
-    this.engine.scene.traverse(o => {
+    const ssr = [], changed = new Set(), seen = new Set();
+    const assign = o => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       let refl = false;
@@ -720,11 +720,22 @@ export class SceneManager extends Emitter {
         refl = true;
         const p = o.getWorldPosition(new THREE.Vector3());
         const env = this.envFor([p.x, p.y, p.z]);
-        if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
+        if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; changed.add(o); }
       }
       if (refl || o.userData.isWater) ssr.push(o);
-    });
+    };
+    this.engine.scene.traverse(o => { seen.add(o); assign(o); });
+    // V8 (P11): também o conteúdo das vistas de objeto que NÃO está na cena agora (destacado pelo LOD/andar): o material é compartilhado e,
+    // sem isto, o espelho que voltava à cena depois da última captura ficava sem envMap (intermitente)
+    for (const v of this.views.values()) if (v.content && v.e?.kind === 'prop') v.content.traverse(o => { if (!seen.has(o)) assign(o); });
     this.engine.postfx.setSSRSelects(ssr);
+    // envMap novo muda o programa do material: aquece ANTES de aparecer (o aquecimento já feito é por uuid do material e não o refaria)
+    if (changed.size && this._warmed) {
+      const uuids = new Set();
+      for (const o of changed) for (const m of [].concat(o.material || [])) if (m?.userData?.reflective) uuids.add(m.uuid);
+      for (const k of [...this._warmed]) for (const u of uuids) if (k.includes(u)) { this._warmed.delete(k); break; }
+    }
+    for (const o of changed) this._hideUntilWarm(o);
   }
 
   // ---------------------------------------------------------------- picking

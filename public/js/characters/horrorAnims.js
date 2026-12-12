@@ -245,6 +245,7 @@ const WALKS = { quebrado: 'hx_broken', pesado: 'hx_heavy', rastejar: 'hx_crawl',
 const RUNS = { frenetico: 'hx_frenzy', quatro: 'hx_run4', pesado: 'hx_charge' };
 const BODY_ANIMS = {
   aranha: ['hx_spider_idle', 'hx_spider', 'hx_spider_run'],
+  inseto: ['hx_spider_idle', 'hx_spider', 'hx_spider_run'], // V8 P4: tórax em pé sobre 4 patas, mesmas animações da aranha
   serpente: ['hx_slither_idle', 'hx_slither', 'hx_slither_run'],
   massa: ['hx_mass_idle', 'hx_mass', 'hx_mass'],
   fantasma: ['hx_float', 'hx_float', 'hx_float_fast'],

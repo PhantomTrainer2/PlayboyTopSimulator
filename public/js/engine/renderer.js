@@ -33,6 +33,8 @@ export const DEFAULT_GRAPHICS = {
   ..._altaBase,
   // Pacote K: compila a cena antes de o jogador agir (overlay "Preparando gráficos…"); desligado = só compila sob demanda
   preWarm: true,
+  // P2: densidade da vegetação própria, independente do preset ('auto' = segue a Qualidade; baixa|media|alta|ultra = fixa)
+  floraDensity: 'auto',
   // intensidades (0..1/2) de cada jogador/mestre — DoF, luz volumétrica e fachos
   dofStrength: 0.45,
   dofRange: 0.35,
