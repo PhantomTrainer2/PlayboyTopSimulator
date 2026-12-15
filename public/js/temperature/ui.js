@@ -307,7 +307,7 @@ export function installTemperatureUI(app) {
   const devicesNear = (tok, R) => (tok ? Object.values(st.scene?.entities || {}).filter(e => isClimate(e) && !e.hidden && dist(tok, e) <= R).sort((a, b) => dist(tok, a) - dist(tok, b)) : []);
   const remoteIds = it => { const d = it?.data?.deviceIds; return Array.isArray(d) ? d : typeof d === 'string' ? d.split(/[\s,;]+/).filter(Boolean) : []; };
   const remoteOk = (tok, dev) => {
-    const items = app.inventory?.get(tok.id)?.items || [];
+    const items = [...(app.inventory?.get(tok.id)?.items || []), ...(tok.held?.item ? [tok.held.item] : [])]; // V8 (2.4c): o controle na mão também vale (como no servidor)
     return items.some(it => it.kind === 'remote' && (!remoteIds(it).length || remoteIds(it).includes(dev.id)));
   };
 
@@ -526,6 +526,13 @@ export function installTemperatureUI(app) {
       if (!tok) { app.toast('Use o controle com um personagem.', 'info'); return true; }
       if (remoteIds(item).length && !remoteIds(item).includes(ent.id)) { app.toast('🎛️ Este controle não é deste aparelho.', 'info'); return true; }
       if (dist(tok, ent) > 15) { app.toast('🎛️ Longe demais (até 15 m do aparelho).', 'info'); return true; }
+      // mão: o servidor (temp.device → remoteFor) já reconhece o controle em token.held.item, então abre direto (o item continua na mão).
+      // solo (saco/contêiner no chão): o servidor só vê mochila e mão, então o controle vai primeiro para a mochila (mesmo caminho do
+      // fusível — mods/dropTargets.js app.dropSource) e só então o painel abre. Em nenhum caso o controle é consumido.
+      if (!ctx.held && ctx.ref && !String(ctx.ref).startsWith('actor:') && st.entity(ctx.ref)?.kind !== 'token') {
+        (app.dropSource?.toBackpack(item, ctx) || Promise.resolve(false)).then(ok => { if (ok) devicePanel(ent.id, tok.id); }).catch(toastErr);
+        return true;
+      }
       devicePanel(ent.id, tok.id);
       return true;
     });

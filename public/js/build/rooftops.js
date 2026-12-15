@@ -146,9 +146,12 @@ export function addFakeInteriors(B, list, { seed = 1, depthIn = 0.1 } = {}) {
 }
 
 /** Janelas externas de andares altos (level ≥ minLevel) já emitidas em B.ents → itens para addFakeInteriors (coords locais). */
-export function upperWindows(B, { W, D, minLevel = 1, names = /^Janela/ } = {}) {
+export function upperWindows(B, { W, D, minLevel = 1, names = /^Janela/, roofs = null } = {}) {
   const c = B.c ?? 1, s = B.s ?? 0, ox = B.ox ?? 0, oz = B.oz ?? 0, base = B.baseY ?? 0;
   const loc = p => { const dx = p[0] - ox, dz = p[1] - oz; return [dx * c - dz * s, dx * s + dz * c]; };
+  // V8 (P17, E7): roofs = retângulos de plan.shape.roofs (contorno em L/H…). Com ele, janela externa = um lado dela cai dentro da união e o outro fora
+  // (a normal sai desse teste): cobre também os lados côncavos, voltados para o pátio. Sem roofs, só as 4 faces da caixa (caminho original).
+  const inShape = roofs?.length ? (x, z) => roofs.some(q => x > q.x0 + 1e-6 && x < q.x1 - 1e-6 && z > q.z0 + 1e-6 && z < q.z1 - 1e-6) : null;
   const out = [];
   for (const e of B.ents) {
     if (e.kind !== 'window' || (e.level ?? 0) < minLevel || !names.test(e.name || '') || e.state === 'broken' || e.state === 'destroyed') continue;
@@ -156,7 +159,12 @@ export function upperWindows(B, { W, D, minLevel = 1, names = /^Janela/ } = {}) 
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (len < 0.5) continue;
     let nx = 0, nz = 0;
-    if (Math.abs(mz - D / 2) < 0.05) nz = 1; else if (Math.abs(mz + D / 2) < 0.05) nz = -1;
+    if (inShape) {
+      const k = 0.4; // parede ao longo de x → normal em z, e vice-versa (paredes alinhadas aos eixos)
+      if (Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1])) { if (inShape(mx, mz - k) && !inShape(mx, mz + k)) nz = 1; else if (inShape(mx, mz + k) && !inShape(mx, mz - k)) nz = -1; }
+      else if (inShape(mx - k, mz) && !inShape(mx + k, mz)) nx = 1; else if (inShape(mx + k, mz) && !inShape(mx - k, mz)) nx = -1;
+      if (!nx && !nz) continue; // não é parede externa
+    } else if (Math.abs(mz - D / 2) < 0.05) nz = 1; else if (Math.abs(mz + D / 2) < 0.05) nz = -1;
     else if (Math.abs(mx - W / 2) < 0.05) nx = 1; else if (Math.abs(mx + W / 2) < 0.05) nx = -1;
     else continue; // não é parede externa
     const sill = e.sill ?? 0.9;
@@ -177,7 +185,7 @@ export function addBuildingExtras(B, { o = {}, plan = {}, W, D, floors, wallT = 
       addRooftop(B, { seed: `${seed}|${plan.title || ''}`, W, D, floors, level: floors, topY, avoid: rt.avoid || [], tanks: rt.tanks ?? null, antennas: rt.antennas ?? null, sky: rt.sky ?? null });
     }
     if (plan.fakeInterior !== false && floors >= 2) {
-      const list = upperWindows(B, { W, D, minLevel: 1 });
+      const list = upperWindows(B, { W, D, minLevel: 1, roofs: plan.shape?.roofs ?? null });
       if (list.length) addFakeInteriors(B, list, { seed: `${seed}`, depthIn: Math.max(0.05, wallT / 2 - 0.04) });
     }
   } catch (err) { console.warn('[prédio] extras do teto/janelas', err); }

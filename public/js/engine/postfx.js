@@ -354,6 +354,7 @@ const AtmosphereShader = {
     fowEnabled: { value: 0 },
     fowGM: { value: 0 },
     tVision: { value: null },
+    tVisionSoft: { value: null }, // P14: máscara de visão com a borda por parede suave (vision.js _softenVision)
     tLight: { value: null },
     tExplored: { value: null },
     tHeat: { value: null },
@@ -382,7 +383,7 @@ const AtmosphereShader = {
     uniform float fogEnabled; uniform vec3 fogColor; uniform float fogDensity; uniform float fogHeight;
     uniform float fogFalloff; uniform float fogNoise; uniform vec3 fogLight;
     uniform float fowEnabled; uniform float fowGM;
-    uniform sampler2D tVision; uniform sampler2D tLight; uniform sampler2D tExplored; uniform sampler2D tHeat;
+    uniform sampler2D tVision; uniform sampler2D tVisionSoft; uniform sampler2D tLight; uniform sampler2D tExplored; uniform sampler2D tHeat;
     uniform float heatEnabled; uniform vec2 boundsMin; uniform float boundsSize; uniform float globalLight;
     uniform float exploredBrightness; uniform float fowStyle; uniform vec3 fowColor; uniform float fowDensity; uniform float fowSoft;
     uniform float outline; uniform vec3 outlineColor; uniform vec2 resolution;
@@ -417,6 +418,10 @@ const AtmosphereShader = {
       vec3 world = (camWorld * vec4(view.xyz, 1.0)).xyz;
       bool sky = depth >= 0.999999;
       if (sky) world = cameraPos + normalize(world - cameraPos) * 500.0;
+      // P14 (névoa de guerra): normal da superfície pelas derivadas da posição — faces verticais (paredes) usam a máscara de visão
+      // dura (a face visível da parede fica a ~0,27 m da linha da parede, dentro da faixa suave); chão e tampos usam a suave
+      vec3 wN = cross(dFdx(world), dFdy(world));
+      float wallness = 1.0 - smoothstep(0.35, 0.8, abs(wN.y) / max(length(wN), 1e-8));
 
       // --- contornos (cel-shading): silhuetas (salto de profundidade) e vincos (laplaciano)
       if (outline > 0.001 && !sky) {
@@ -462,7 +467,7 @@ const AtmosphereShader = {
           vec2 wp = vec2(noise(vec3(world.xz * 0.55, time * 0.16)), noise(vec3(world.zx * 0.55 + 7.3, time * 0.13))) - 0.5;
           muv += wp * (fowSoft * 1.8 / boundsSize);
         }
-        vec4 vis = texture2D(tVision, muv) * inside;
+        vec4 vis = mix(texture2D(tVisionSoft, muv), texture2D(tVision, muv), wallness) * inside;
         float light = clamp(texture2D(tLight, muv).r + globalLight, 0.0, 1.0);
         float explored = texture2D(tExplored, muv).r * inside;
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -874,9 +879,10 @@ export class PostFX {
    * V8 (P5): materiais de substituição do g-buffer (normais do SSR e do GTAO, metal desligado/ligado do SSR). O aquecimento de objetos com ossos
    * (sceneManager.warmObject) compila a variante `skinning` de cada um: sem isso ela nascia em RENDER quando uma montaria entrava na tela.
    */
-  gbufferOverrideMaterials() {
+  gbufferOverrideMaterials({ noNormals = false } = {}) {
     const s = this.ssrPass, a = this.gtaoPass;
-    const list = [s?.normalMaterial, s?.metalnessOffMaterial, s?.metalnessOnMaterial, a?.normalMaterial].filter(Boolean);
+    // malha sem normais: o metal "ligado" só vai para refletivos/água (que têm normais), então fica de fora
+    const list = [s?.normalMaterial, s?.metalnessOffMaterial, noNormals ? null : s?.metalnessOnMaterial, a?.normalMaterial].filter(Boolean);
     return list.length ? list : null;
   }
 

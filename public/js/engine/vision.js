@@ -34,7 +34,32 @@ const PolyShader = {
       float a;
       if (mode < 0.5) a = 1.0 - smoothstep(max(radius - edge, 0.0), radius, d);
       else a = 1.0 - smoothstep(radius * 0.45, radius, d);
-      gl_FragColor = color * a;
+      // P14: na visão (mode 0) o alfa guarda a COBERTURA dura do polígono (1 em tudo que ele cobre), sem a queda radial:
+      // é ela que o passe de suavização (BlurShader) borra para fazer a borda por parede macia sem vazar visão.
+      gl_FragColor = vec4(color.rgb * a, mode < 0.5 ? 1.0 : color.a * a);
+    }`,
+};
+
+// P14 (3.2): borda por parede suave. A cobertura (alfa) da máscara de visão é borrada (gaussiana separável, 17 taps) e o
+// RGB duro é multiplicado por clamp(2*B - 1): numa parede reta vale 0 na linha da parede e sobe ~0,2 m (sigma) para o lado
+// visível; onde o RGB duro é 0 (atrás da parede) o resultado é 0 de verdade, então a suavização só escurece o lado visível.
+const BlurShader = {
+  uniforms: { tSrc: { value: null }, tHard: { value: null }, dir: { value: new THREE.Vector2(1, 0) }, finalPass: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tSrc; uniform sampler2D tHard; uniform vec2 dir; uniform float finalPass; varying vec2 vUv;
+    void main(){
+      float acc = 0.0, wsum = 0.0;
+      for (int i = -8; i <= 8; i++) {
+        float k = float(i);
+        float w = exp(-k * k * 0.0703125); // sigma = 8/3 taps
+        acc += w * texture2D(tSrc, vUv + dir * k).a;
+        wsum += w;
+      }
+      acc /= wsum;
+      if (finalPass < 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, acc); return; }
+      vec4 h = texture2D(tHard, vUv);
+      gl_FragColor = vec4(h.rgb * clamp(2.0 * acc - 1.0, 0.0, 1.0), 1.0);
     }`,
 };
 
@@ -72,6 +97,13 @@ export class VisionSystem {
     this.accumScene = new THREE.Scene();
     this.accumScene.add(this.accumQuad);
     this.accumQuad.frustumCulled = false;
+    // P14: passe de suavização da borda por parede (criado já aqui; o programa é compilado no _prewarm, nunca no jogo)
+    this.blurQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      ...BlurShader, uniforms: THREE.UniformsUtils.clone(BlurShader.uniforms), blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+    }));
+    this.blurQuad.frustumCulled = false;
+    this.blurScene = new THREE.Scene();
+    this.blurScene.add(this.blurQuad);
     this.dirty = true;
     this.sourcePolys = [];
     this.lightPolys = [];
@@ -124,8 +156,11 @@ export class VisionSystem {
 
   _makeTargets() {
     const opts = { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    for (const k of ['rtVision', 'rtLight', 'rtExplored']) this[k]?.dispose();
+    for (const k of ['rtVision', 'rtLight', 'rtExplored', 'rtVisionTmp', 'rtVisionSoft']) this[k]?.dispose();
     this.rtVision = new THREE.WebGLRenderTarget(this.res, this.res, { ...opts, samples: 4 });
+    // P14: máscara de visão com a borda por parede suave (e o intermediário do borrão separável); sem MSAA, reaproveitados
+    this.rtVisionTmp = new THREE.WebGLRenderTarget(this.res, this.res, opts);
+    this.rtVisionSoft = new THREE.WebGLRenderTarget(this.res, this.res, opts);
     this.rtLight = new THREE.WebGLRenderTarget(this.res, this.res, { ...opts, samples: 4 });
     this.rtExplored = new THREE.WebGLRenderTarget(this.res, this.res, opts);
     const r = this.engine.renderer;
@@ -316,6 +351,7 @@ export class VisionSystem {
     }
     atm.tVision.value = this.rtVision.texture;
     atm.tLight.value = this.rtLight.texture;
+    if (atm.tVisionSoft) atm.tVisionSoft.value = this.rtVisionSoft.texture; // P14
     atm.tExplored.value = this.rtExplored.texture;
     atm.boundsMin.value.set(b.minX, b.minZ);
     atm.boundsSize.value = b.size;
@@ -429,13 +465,15 @@ export class VisionSystem {
     for (const m of this.lightPool) { m.material.uniforms.boundsMin.value.set(b.minX, b.minZ); m.material.uniforms.boundsSize.value = b.size; }
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.rtVision); r.clear(); r.render(this.polyScene, this.dummyCam);
+    this._softenVision(b);
     // V7: a máscara de luz só é redesenhada quando alguma luz muda (antes: toda vez que uma fonte andava)
     if (lightsToo) {
       for (const c of this._lightCache.values()) c.mesh.material.uniforms.color.value.set(1, 1, 1, 1).multiplyScalar(Math.max(0.3, c.item.intensity));
       r.setRenderTarget(this.rtLight); r.clear(); r.render(this.lightScene, this.dummyCam);
     }
     // acumula área explorada (não limpa)
-    this.accumQuad.material.uniforms.tVision.value = this.rtVision.texture;
+    // P14: a área explorada acumula a máscara com a borda por parede suave (a dura deixaria um degrau de 28% de brilho na borda)
+    this.accumQuad.material.uniforms.tVision.value = this.rtVisionSoft.texture;
     this.accumQuad.material.uniforms.tLight.value = this.rtLight.texture;
     this.accumQuad.material.uniforms.globalLight.value = gl;
     r.setRenderTarget(this.rtExplored); r.render(this.accumScene, this.dummyCam);
@@ -443,6 +481,20 @@ export class VisionSystem {
     r.setClearColor(prevColor, prevAlpha);
     r.autoClear = prevAutoClear;
     this._exploredChanged = true;
+  }
+
+  /**
+   * P14: borda por parede suave. 2 passes de tela cheia (horizontal e vertical) só quando a máscara de visão é refeita (não por
+   * quadro parado); sigma em metros acompanha a suavidade da borda da cena (0,75 m → ~0,2 m). Sem alocação: alvos e material fixos.
+   */
+  _softenVision(b) {
+    const r = this.engine.renderer, u = this.blurQuad.material.uniforms;
+    const sigma = Math.min(0.6, Math.max(0.05, (this._edge ?? 0.75) * 0.27));
+    const step = sigma / b.size / (8 / 3); // sigma = 8/3 taps (BlurShader)
+    u.tSrc.value = this.rtVision.texture; u.tHard.value = null; u.dir.value.set(step, 0); u.finalPass.value = 0;
+    r.setRenderTarget(this.rtVisionTmp); r.render(this.blurScene, this.dummyCam);
+    u.tSrc.value = this.rtVisionTmp.texture; u.tHard.value = this.rtVision.texture; u.dir.value.set(0, step); u.finalPass.value = 1;
+    r.setRenderTarget(this.rtVisionSoft); r.render(this.blurScene, this.dummyCam);
   }
 
   /** Máscara de calor em espaço de tela: tokens (seres vivos) brancos, resto preto (com oclusão). */

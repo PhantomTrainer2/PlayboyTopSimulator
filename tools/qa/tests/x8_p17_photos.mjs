@@ -29,7 +29,7 @@ export default async ({ page, base, outDir, msgs }) => {
       const lobby = R0('hosp-lobby'), er = R0('hosp-er');
       const corr = L => rooms.filter(q => q.L === L && q.type === 'hosp-corridor').sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0))[0];
       const heli = r.entities.find(e => e.primitive === 'pack:hosp-helipad');
-      return { size: r.building.size, floors: r.building.floors, lobby, er, c2: corr(2), heli: heli.position };`, 240000);
+      return { size: r.building.size, floors: r.building.floors, lobby, er, c2: corr(2), heli: heli.position, voids: hospitalPlan({ style: 'modern', size: ${JSON.stringify(size)}, seed: ${SEED} }).shape.voids };`, 240000);
     if (!g.ok) { rows[size] = { err: g.e }; continue; }
     const I = g.r, [W, D] = I.size, nf = I.floors;
     await mainEval(page, `
@@ -64,9 +64,22 @@ export default async ({ page, base, outDir, msgs }) => {
     // exterior aéreo, telhado no lugar (frente e fundos: o pátio do L/H)
     await cam('aereo_frente', [W * 0.55, S * 0.95, D * 1.0 + 8, 0, 4, 0], { hide: false, tod: 15 });
     await cam('aereo_fundos', [W * 0.8, S * 0.95, -D * 1.0 - 4, 0, 4, 0]);
+    // V8 (P17, E7): pátio(s) de dia e à noite — de dentro do vazio, olhando as faces côncavas (interiores falsos das janelas altas); aéreo à noite
+    const open = v => ({ r: Math.abs(v.x1 - W / 2) < 0.1, l: Math.abs(v.x0 + W / 2) < 0.1, b: Math.abs(v.z0 + D / 2) < 0.1, f: Math.abs(v.z1 - D / 2) < 0.1 });
+    const patioCam = (v, k) => {
+      const o = open(v), cx = (v.x0 + v.x1) / 2, cz = (v.z0 + v.z1) / 2, y = Math.min(nf, 4) * 3 + 2;
+      const sx = o.r ? 1 : o.l ? -1 : 0, sz = o.f ? 1 : o.b ? -1 : 0;
+      const ex = sx ? (sx > 0 ? v.x1 : v.x0) : cx, ez = sz ? (sz > 0 ? v.z1 : v.z0) : cz; // ponto aberto: canto (2 lados) ou meio do lado (1 lado)
+      const out = (sx && sz) ? 2 : 8; // canto: dentro do pátio; um lado só: 8 m para fora, olhando para dentro
+      return [ex - sx * (sx && sz ? out : 0) + (sx && !sz ? sx * out : 0), y, ez - sz * (sx && sz ? out : 0) + (sz && !sx ? sz * out : 0), (sx && sz) ? cx - sx * (v.x1 - v.x0) * 0.35 : cx, Math.min(nf, 4) * 3 - 1, (sx && sz) ? cz - sz * (v.z1 - v.z0) * 0.35 : cz];
+    };
+    for (const [tag, tod] of [['dia', 15], ['noite', 22]]) {
+      if (tag === 'noite') await cam('aereo_noite', [W * 0.55, S * 0.95, D * 1.0 + 8, 0, 4, 0], { tod });
+      for (let k = 0; k < I.voids.length; k++) await cam(`patio${k ? k + 1 : ''}_${tag}`, patioCam(I.voids[k], k), { tod });
+    }
     // marquise de emergência com a ambulância (x1 = W/2, centro do pronto-socorro)
     const zE = (I.er.z0 + I.er.z1) / 2;
-    await cam('marquise', [W / 2 + 9, 3.4, zE + 10, W / 2 + 1, 1.6, zE]);
+    await cam('marquise', [W / 2 + 9, 3.4, zE + 10, W / 2 + 1, 1.6, zE], { tod: 15 });
     // heliponto à noite (telhado no lugar: o heliponto fica por cima)
     await cam('heliponto_noite', [I.heli[0] + 11, nf * 3 + 8, I.heli[2] + 13, I.heli[0], nf * 3 + 0.8, I.heli[2]], { tod: 22 });
     // recepção (dentro, térreo; sem telhado para a câmera livre)

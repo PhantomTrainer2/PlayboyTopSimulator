@@ -443,7 +443,9 @@ vUp = objectNormal.y;
 
 const FLORA_COLOR = /* glsl */`
 {
-  float part = vFP.x, u = vFP.y, kind = vFP.w;
+  // vFP.x/.w são códigos inteiros constantes por triângulo, mas a interpolação (perspectiva) não é exata: pixels isolados chegam como
+  // 0,99999994 e falhavam em todos os "part == N" (caíam no degradê de grama com raiz escura = pontilhado). Arredonda antes de comparar.
+  float part = floor(vFP.x + 0.5), u = vFP.y, kind = floor(vFP.w + 0.5);
   float n1 = vttWN(vWP.xz * 0.33), n2 = vttWN(vWP.xz * 0.085 + 7.0);
   // 3 estágios: raiz escura (AO) -> meio saturado que varia por ruído no mundo (esmeralda / oliva) -> ponta clara/dourada
   vec3 mid = mix(uBase * vec3(0.8, 0.95, 0.75), uBase * vec3(1.08, 1.12, 0.82), n2) * (0.85 + 0.3 * n1);
@@ -511,7 +513,7 @@ export function makeFloraMaterial({ color = '#4c7a31', height = 0.35, wind = 0.6
         { vec3 L = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           vec3 Vd = normalize(vViewPosition);
           float bk = pow(max(dot(-Vd, L), 0.0), 3.0);
-          float pt = vFP.x;
+          float pt = floor(vFP.x + 0.5);
           float leafy = (pt == 5.0 || pt == 2.0 || pt == 7.0 || pt == 4.0) ? 0.0 : 1.0;
           float tipW = (pt == 1.0 || pt == 3.0 || pt == 8.0) ? 1.0 : vT;
           vec3 warm = mix(diffuseColor.rgb, vec3(1.0, 0.82, 0.38), 0.45);

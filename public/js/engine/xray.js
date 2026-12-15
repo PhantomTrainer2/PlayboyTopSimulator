@@ -138,6 +138,8 @@ export function install(app) {
         if (!mesh.isMesh || mesh.userData.helper || Array.isArray(mesh.material) || !mesh.material || mesh.material.transparent && mesh.material.opacity < 0.6) continue;
         const f = faded.get(mesh);
         if (f) { f.until = now + 400; continue; }
+        // a variante com recorte só entra depois de compilada (aquecida em paralelo): senão o 1º quadro com ela compila na hora (programa RENDER)
+        if (app.scenes.variantReady && !app.scenes.variantReady(mesh, xrayMaterial(mesh.material, cache))) continue;
         // V7 (P3): parede em lote estático não pode ficar opaca atrás do token: sai do lote e volta a ser malha própria
         if (mesh.userData.lotHidden) { app.scenes._lots?.unlotMesh(mesh); app.scenes._inst?.unlot(mesh); } // V7 (P5): também sai do grupo de instâncias
         const orig = mesh.material;

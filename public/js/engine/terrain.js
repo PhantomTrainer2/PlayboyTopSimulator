@@ -1064,7 +1064,7 @@ export class TerrainView {
    * `nível − profundidade` com o MESMO perfil de margem do leito virtual (engine/water.js waterInfo: rampa suave + ruído),
    * só para baixo (nunca ergue). A areia/terra substitui a grama no leito. Devolve a região alterada ou null.
    */
-  _carveRaw(w) {
+  _carveRaw(w, snap = null) {
     if (!w?.position || w.infinite || waterShape(w) === 'ocean') return null;
     const level = w.position[1], depth = Math.max(0, Number(w.depth) || 0);
     if (depth <= 0.05) return null;
@@ -1081,8 +1081,10 @@ export class TerrainView {
       if (!info || !(info.bed > 0.001)) continue;
       const idx = j * R + i, target = level - info.bed;
       if (target >= H[idx] * hr + ho - 0.004) continue;
+      const p = idx * 4;
+      if (snap) snap.set(idx, [H[idx] * hr + ho, S[p], S[p + 1], S[p + 2], S[p + 3], this.gmask[idx]]); // P13: estado de antes (para devolver)
       H[idx] = clampN((target - ho) / hr, 0, 1);
-      const p = idx * 4, k = info.bed < 0.8 ? 3 : 1; // areia na margem rasa, terra no fundo
+      const k = info.bed < 0.8 ? 3 : 1; // areia na margem rasa, terra no fundo
       S[p] = S[p + 1] = S[p + 2] = S[p + 3] = 0; S[p + k] = 255;
       this.gmask[idx] = 0;
       n++;
@@ -1090,12 +1092,89 @@ export class TerrainView {
     return n ? { i0, j0, i1, j1, n } : null;
   }
 
-  /** V8 (C3): escava o leito da água `w` e sobe a região para a GPU/malha. Devolve o Set de blocos alterados (para encodeTiles). */
+  /**
+   * V8 (C3) + P13: escava o leito da água `w` e sobe a região para a GPU/malha. Devolve o Set de blocos alterados (para encodeTiles).
+   * Antes de escavar devolve o relevo/pintura/grama que ESTA água tinha escavado (encolher, mover ou refazer não deixa buraco);
+   * o estado de antes da nova escavação fica em `carveBase.<id>` (entidade do terreno; quem chama envia `takeCarveBase()` junto).
+   */
   carveWater(w) {
-    const r = this._carveRaw(w);
-    if (!r) return new Set();
-    this._lastCarve = r;
-    return this._commitRegion(r.i0, r.j0, r.i1, r.j1, true);
+    const id = w?.id;
+    const old = id ? this._restoreCarve(id) : null;
+    const snap = id ? new Map() : null;
+    const r = this._carveRaw(w, snap);
+    if (id) this._storeCarve(id, r, snap);
+    if (!r && !old) return new Set();
+    if (r) this._lastCarve = r;
+    const b = r && old ? { i0: Math.min(r.i0, old.i0), j0: Math.min(r.j0, old.j0), i1: Math.max(r.i1, old.i1), j1: Math.max(r.j1, old.j1) } : (r || old);
+    return this._commitRegion(b.i0, b.j0, b.i1, b.j1, true);
+  }
+
+  /** P13: apaga o leito escavado de uma água (devolve o relevo de antes). Devolve o Set de blocos alterados (vazio se nada a devolver). */
+  uncarveWater(id) {
+    const old = this._restoreCarve(id);
+    if (!old) return new Set();
+    this._cbPend().set(id, null);
+    return this._commitRegion(old.i0, old.j0, old.i1, old.j1, true);
+  }
+
+  /** P13: existe estado de antes guardado para esta água? */
+  hasCarveBase(id) { return !!this._carveBaseOf(id); }
+
+  /** P13: alterações `carveBase.<id>` (dados ou null = apagar) a enviar junto dos blocos; valem até o eco do servidor. */
+  takeCarveBase() {
+    const out = {};
+    for (const [id, v] of this._cbPend()) out['carveBase.' + id] = v;
+    return out;
+  }
+
+  _cbPend() { return this._cbp ||= new Map(); }
+
+  _carveBaseOf(id) {
+    const p = this._cbPend();
+    const d = p.has(id) ? p.get(id) : this.e?.carveBase?.[id];
+    if (!d || typeof d !== 'object' || !d.d) return null;
+    // a grade tem de ser a mesma de quando foi guardado (a ferramenta de área reamostra; a faixa de altura pode crescer, está em metros)
+    if (d.res !== this.res || Math.abs(d.minX - this.minX) > 1e-3 || Math.abs(d.minZ - this.minZ) > 1e-3 || Math.abs(d.step - this.step) > 1e-6) return null;
+    return d;
+  }
+
+  /** P13: empacota o estado de antes das amostras baixadas (altura em int16 de 2 mm, pintura 4 bytes, grama 1 byte; -32768 = intacta). */
+  _storeCarve(id, r, snap) {
+    const pend = this._cbPend();
+    if (!r || !snap?.size) { pend.set(id, null); return; }
+    const nx = r.i1 - r.i0 + 1, nz = r.j1 - r.j0 + 1, N = nx * nz, R = this.res;
+    const buf = new Uint8Array(N * 7), dv = new DataView(buf.buffer);
+    for (let q = 0; q < N; q++) dv.setInt16(q * 2, -32768, true);
+    for (const [idx, v] of snap) {
+      const q = (Math.floor(idx / R) - r.j0) * nx + (idx % R - r.i0);
+      dv.setInt16(q * 2, clampN(Math.round(v[0] / 0.002), -32767, 32767), true);
+      for (let c = 0; c < 4; c++) buf[N * 2 + q * 4 + c] = v[1 + c];
+      buf[N * 6 + q] = v[5];
+    }
+    pend.set(id, { i0: r.i0, j0: r.j0, nx, nz, res: R, minX: this.minX, minZ: this.minZ, step: this.step, d: b64encode(buf) });
+  }
+
+  /** P13: devolve ao terreno o que a escavação anterior desta água baixou (só amostras ainda abaixo do original). Devolve a caixa ou null. */
+  _restoreCarve(id) {
+    const d = this._carveBaseOf(id);
+    if (!d) return null;
+    const nx = d.nx, nz = d.nz, N = nx * nz, R = this.res, hr = this.hRange, ho = this.hOffset, H = this.heights, S = this.splat;
+    const buf = b64decode(d.d, N * 7), dv = new DataView(buf.buffer);
+    let n = 0;
+    for (let q = 0; q < N; q++) {
+      const hv = dv.getInt16(q * 2, true);
+      if (hv === -32768) continue;
+      const i = d.i0 + (q % nx), j = d.j0 + Math.floor(q / nx);
+      if (i >= R || j >= R) continue;
+      const idx = j * R + i, orig = hv * 0.002;
+      if (H[idx] * hr + ho >= orig - 0.004) continue; // já não está abaixo do original (alguém ergueu): fica como está
+      H[idx] = clampN((orig - ho) / hr, 0, 1);
+      for (let c = 0; c < 4; c++) S[idx * 4 + c] = buf[N * 2 + q * 4 + c];
+      this.gmask[idx] = buf[N * 6 + q];
+      n++;
+    }
+    this._cbPend().set(id, null);
+    return n ? { i0: d.i0, j0: d.j0, i1: Math.min(R - 1, d.i0 + nx - 1), j1: Math.min(R - 1, d.j0 + nz - 1), n } : null;
   }
 
   _applyOp(op) {
@@ -1131,7 +1210,7 @@ export class TerrainView {
     return { ti, tj, i0: ti * TILE, j0: tj * TILE };
   }
 
-  /** Codifica blocos → { 'tiles.i_j': { h, s, g? } } (e lembra o que foi enviado). */
+  /** Codifica blocos → { 'tiles.i_j': { h, s, g?, l? } } (e lembra o que foi enviado). */
   encodeTiles(keys) {
     const out = {};
     for (const key of keys) {
@@ -1139,7 +1218,7 @@ export class TerrainView {
       const v = encodeTileFrom(this, ti, tj);
       out['tiles.' + key] = v;
       const q = this._inflight.get(key) || [];
-      q.push({ sig: v.h + '|' + v.s + '|' + (v.g || ''), t: performance.now() });
+      q.push({ sig: v.h + '|' + v.s + '|' + (v.g || '') + '|' + (v.l || ''), t: performance.now() });
       this._inflight.set(key, q);
       this._localDirty.delete(key);
     }
@@ -1150,6 +1229,7 @@ export class TerrainView {
     if (!t || !/^\d+_\d+$/.test(key)) return;
     const { i0, j0 } = this._tileRange(key);
     const hb = t.h ? b64decode(t.h, TILE * TILE) : null;
+    const lb = hb && t.l ? b64decode(t.l, TILE * TILE) : null; // P13: resíduo de precisão (opcional; mapas antigos não têm)
     const sb = t.s ? b64decode(t.s, TILE * TILE * 4) : null;
     const gb = t.g ? b64decode(t.g, TILE * TILE * 2) : null;
     for (let jj = 0; jj < TILE; jj++) for (let ii = 0; ii < TILE; ii++) {
@@ -1158,7 +1238,7 @@ export class TerrainView {
       const idx = j * this.res + i, q = jj * TILE + ii;
       // amostra sem dado (fora da área quando o bloco foi gravado — terreno ampliado depois): fica a base
       if (sb && sb[q * 4] + sb[q * 4 + 1] + sb[q * 4 + 2] + sb[q * 4 + 3] === 0) continue;
-      if (hb) this.heights[idx] = hb[q] / 255;
+      if (hb) this.heights[idx] = lb && lb[q] ? clampN((hb[q] + (lb[q] - 128) / 254) / 255, 0, 1) : hb[q] / 255;
       if (sb) for (let c = 0; c < 4; c++) this.splat[idx * 4 + c] = sb[q * 4 + c];
       if (gb) { this.gmask[idx] = gb[q * 2]; this.gtall[idx] = gb[q * 2 + 1] || T_DEF; }
     }
@@ -1169,6 +1249,7 @@ export class TerrainView {
     this.e = e;
     if (!changes) { this._build(e); return; }
     const keys = Object.keys(changes);
+    if (this._cbp?.size && keys.some(k => k === 'carveBase' || k.startsWith('carveBase.'))) this._cbp.clear(); // P13: o servidor já tem o estado de antes
     if (keys.some(k => /^(size|center|res|maxHeight|ops|layers|tiles)$/.test(k) || /^(center|ops|layers)\./.test(k))) { this._build(e); return; }
     let any = false;
     for (const k of keys) {
@@ -1178,7 +1259,7 @@ export class TerrainView {
       const t = e.tiles?.[key];
       if (!t) continue;
       // eco de um envio nosso (ou envio alheio anterior ao nosso, que o servidor sobrescreve): ignora
-      const sig = t.h + '|' + t.s + '|' + (t.g || ''), now = performance.now();
+      const sig = t.h + '|' + t.s + '|' + (t.g || '') + '|' + (t.l || ''), now = performance.now();
       const q = (this._inflight.get(key) || []).filter(x => now - x.t < 10000);
       if (q.length) {
         const i = q.findIndex(x => x.sig === sig);
@@ -1268,17 +1349,21 @@ export class TerrainView {
 function encodeTileFrom(d, ti, tj) {
   const i0 = ti * TILE, j0 = tj * TILE;
   const hb = new Uint8Array(TILE * TILE), sb = new Uint8Array(TILE * TILE * 4), gb = new Uint8Array(TILE * TILE * 2);
-  let grass = false;
+  const lb = new Uint8Array(TILE * TILE).fill(128); // P13: resíduo da altura (±0,5/255 em 254 passos); 128 = sem resíduo
+  let grass = false, fine = false;
   for (let jj = 0; jj < TILE; jj++) for (let ii = 0; ii < TILE; ii++) {
     const i = i0 + ii, j = j0 + jj;
     if (i >= d.res || j >= d.res) continue;
     const idx = j * d.res + i, t = jj * TILE + ii;
     hb[t] = Math.round(d.heights[idx] * 255);
+    lb[t] = Math.max(1, Math.min(255, Math.round((d.heights[idx] * 255 - hb[t]) * 254) + 128));
+    if (lb[t] !== 128) fine = true;
     sb[t * 4] = d.splat[idx * 4]; sb[t * 4 + 1] = d.splat[idx * 4 + 1]; sb[t * 4 + 2] = d.splat[idx * 4 + 2]; sb[t * 4 + 3] = d.splat[idx * 4 + 3];
     gb[t * 2] = d.gmask[idx]; gb[t * 2 + 1] = d.gtall[idx];
     if (d.gmask[idx] !== G_DEF || d.gtall[idx] !== T_DEF) grass = true;
   }
   const v = { h: b64encode(hb), s: b64encode(sb) };
+  if (fine) v.l = b64encode(lb);
   if (grass) v.g = b64encode(gb);
   return v;
 }
@@ -1377,7 +1462,7 @@ export async function commitResample(app, view, r) {
   const parts = [];
   let cur = {}, bytes = 0;
   for (const [k, v] of ents) {
-    const b = (v.h?.length || 0) + (v.s?.length || 0) + (v.g?.length || 0) + 16;
+    const b = (v.h?.length || 0) + (v.s?.length || 0) + (v.g?.length || 0) + (v.l?.length || 0) + 16;
     if (bytes + b > 3e6 && Object.keys(cur).length) { parts.push(cur); cur = {}; bytes = 0; }
     cur[k] = v; bytes += b;
   }
@@ -1814,7 +1899,7 @@ class TerrainBrushTool {
       el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '2px' } },
         el('button.mini', { title: 'Cobre o mapa inteiro de grama', onclick: async () => { const tv = await this._ensureTerrain(); if (tv) this._sendAll(tv.fillLayer('grass')); } }, '🌿 Tudo grama'),
         v ? el('button.mini', { title: 'Remove todo o relevo (mantém a pintura)', onclick: () => { const tv = this.view; if (tv) this._sendAll(tv.flattenAll()); } }, '▬ Aplainar') : null,
-        v ? el('button.mini', { title: 'Apaga pintura e relevo (volta ao estado inicial)', onclick: () => { const tv = this.view; if (tv && confirm('Limpar todo o terreno (pintura e relevo)?')) { this.dirty.clear(); this.app.store.updateEntity(tv.e.id, { tiles: {}, ops: TERRAIN_DEFAULTS().ops }); } } }, '🧹 Limpar') : null,
+        v ? el('button.mini', { title: 'Apaga pintura e relevo (volta ao estado inicial)', onclick: () => { const tv = this.view; if (tv && confirm('Limpar todo o terreno (pintura e relevo)?')) { this.dirty.clear(); this.app.store.updateEntity(tv.e.id, { tiles: {}, ops: TERRAIN_DEFAULTS().ops, carveBase: null }); } } }, '🧹 Limpar') : null,
         v ? el('button.mini', { title: `Área do terreno: ${Math.round(v.size)} m (mantém a pintura; até ${MAX_SIZE} m)`, onclick: () => this.askArea() }, '📐 Área') : null,
         v ? el('button.mini.danger', { onclick: () => { const tv = this.view; if (tv && confirm('Remover o terreno desta cena?')) this.app.store.deleteEntities([tv.e.id]).then(() => this.app._renderToolOptions()); } }, '🗑') : null,
       ),

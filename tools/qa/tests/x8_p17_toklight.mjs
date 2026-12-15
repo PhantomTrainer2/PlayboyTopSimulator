@@ -9,11 +9,22 @@ import { mainEval, joinAsGM } from '../lib.mjs';
 import { P_HELPERS } from './v5p_lib.mjs';
 import { settleWarm } from './warm_lib.mjs';
 import { PD } from './x5_diag_progs_lib.mjs';
-import { routeBefore } from './x8_p17_base_lib.mjs';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 export default async ({ page, base, msgs }) => {
   const style = process.env.HSTYLE === 'medieval' ? 'medieval' : 'modern';
-  // CTRL=1: controle negativo — serve o sceneManager.js ANTES da correção do _padLights (HEAD): o nº de luzes tem que mudar e o teste tem que falhar
-  if (process.env.CTRL === '1') await routeBefore(page, ['engine/sceneManager.js'], 'HEAD');
+  // CTRL=1: controle negativo — serve o sceneManager.js do commit 4105b36 sem a correção do _padLights (as 3 linhas que exigem a cadeia de pais chegar a
+  // engine.scene voltam à forma anterior): o nº de luzes tem que mudar e/ou haver programa RENDER, e o teste tem que falhar. (O HEAD já traz a correção, então
+  // servir 'HEAD' não servia de controle.) Se o trecho da correção não for achado o teste aborta: nunca vira um controle que não controla.
+  if (process.env.CTRL === '1') {
+    const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+    const src = execFileSync('git', ['show', '4105b36:public/js/engine/sceneManager.js'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 }); // commit com a correção: o controle é ELE sem as 3 linhas (não o disco, que outros agentes editam)
+    const FIXED = /let on = !!l\.parent, top = l;\r?\n(\s*)for \(let p = l\.parent; p; p = p\.parent\) \{ top = p; if \(!p\.visible\) \{ on = false; break; \} \}\r?\n\s*if \(!on \|\| top !== this\.engine\.scene\) continue;/;
+    if (!FIXED.test(src)) throw new Error('CTRL=1: trecho corrigido do _padLights não encontrado em sceneManager.js (o controle negativo não pode rodar)');
+    const old = src.replace(FIXED, (m, ind) => `let on = !!l.parent;\n${ind}for (let p = l.parent; p; p = p.parent) if (!p.visible) { on = false; break; }\n${ind}if (!on) continue;`);
+    await page.route('**/js/engine/sceneManager.js*', route => route.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: old }));
+  }
   await joinAsGM(page, base);
   await mainEval(page, P_HELPERS);
   const setup = await mainEval(page, `

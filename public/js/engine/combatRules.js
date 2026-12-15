@@ -164,16 +164,32 @@ export async function rollToHit(app, token, hit, { melee = true, mod = 0, name =
   const kind = hit?.kind;
   if (!kind || kind === 'ground') return { hit: true, auto: true };
   if (kind === 'wall' || kind === 'door' || kind === 'structure' || kind === 'window') return { hit: true, auto: true };
-  const ac = kind === 'token' ? (defenseOf(app, hit.id) ?? 10) : 10;
   const bonus = attackMod(app, token, melee) + Math.round(mod);
-  let nat;
-  try { nat = (await app.rollFormula('1d20', { silent: true, actorId: token.actorId || null, tokenId: token.id })).total; }
-  catch { nat = 1 + Math.floor(Math.random() * 20); }
-  const total = nat + bonus;
-  const ok = nat === 20 || (nat !== 1 && total >= ac);
+  // CA do alvo: a da ficha quando este cliente a enxerga; ficha oculta (jogador vê só o resumo) → o SERVIDOR rola e compara com a CA
+  // real (server/mods/hitRoll.js, combat.hitRoll) e devolve só acerto/erro — a CA e a ficha nunca chegam ao jogador.
+  let ac = 10, hidden = false;
+  if (kind === 'token') {
+    const own = defenseOf(app, hit.id);
+    if (own !== null) ac = own;
+    else if (!app.store.isGM && app.store.entity(hit.id)?.actorId) hidden = true;
+  }
+  let nat, total, ok;
+  if (hidden) {
+    try {
+      const r = await app.socket.request('combat.hitRoll', { sceneId: app.store.viewSceneId, targetId: hit.id, bonus });
+      ({ nat, total, hit: ok } = r);
+      if (!Number.isFinite(nat) || !Number.isFinite(total) || typeof ok !== 'boolean') throw new Error('resposta inválida');
+    } catch { hidden = false; nat = undefined; } // servidor sem o módulo / sem resposta: cai na CA 10 (comportamento antigo)
+  }
+  if (nat === undefined) {
+    try { nat = (await app.rollFormula('1d20', { silent: true, actorId: token.actorId || null, tokenId: token.id })).total; }
+    catch { nat = 1 + Math.floor(Math.random() * 20); }
+    total = nat + bonus;
+    ok = nat === 20 || (nat !== 1 && total >= ac);
+  }
   const tgt = app.store.entity(hit.id);
   const sign = bonus >= 0 ? '+' : '−';
   logRoll(app, token.name || 'Token', tgt?.name || (kind === 'prop' ? 'objeto' : 'alvo'),
-    `d20 (${nat}) ${sign}${Math.abs(bonus)}${name ? ' ' + name : ''} = ${total} vs CA ${ac} — ${nat === 20 ? '💥 crítico' : ok ? '🎯 acertou' : nat === 1 ? '💨 falha crítica' : '💨 errou'}`);
-  return { hit: ok, crit: nat === 20, nat, total, ac };
+    `d20 (${nat}) ${sign}${Math.abs(bonus)}${name ? ' ' + name : ''} = ${total} vs CA ${hidden ? '🔒' : ac} — ${nat === 20 ? '💥 crítico' : ok ? '🎯 acertou' : nat === 1 ? '💨 falha crítica' : '💨 errou'}`);
+  return { hit: ok, crit: nat === 20, nat, total, ac: hidden ? null : ac };
 }

@@ -6,6 +6,8 @@
 //  - O intervalo de altura do terreno cresce quando o fundo passaria do piso (maxHeight; BASE_H fixa y ≈ 0,01): o relevo
 //    existente é reamostrado sem mudar em metros (resampleTerrain/commitResample, igual à ferramenta de plataforma).
 //  - A água ganha `carved: { sig, tid }`; mexer na água depois (mover/redimensionar) refaz a escavação sozinho (só o mestre que mexeu).
+//  - P13: o terreno guarda o estado de antes de cada escavação (`carveBase.<id>` na entidade do terreno): refazer a escavação
+//    (encolher/mover) e APAGAR a água devolvem o relevo, a pintura e a grama de antes fora da nova forma (sem buraco).
 import { waterShape, waterKind } from '../engine/water.js';
 import { carveMinY, maxHeightFor, resampleTerrain, commitResample, waterWorldBox } from '../engine/terrain.js';
 import { carveSig, isCarved, holeOn } from './basin.js';
@@ -34,8 +36,10 @@ export function installCarve(app) {
     return list.find(v => box[0] >= v.minX - eps && box[1] >= v.minZ - eps && box[2] <= v.minX + v.size + eps && box[3] <= v.minZ + v.size + eps) || null;
   }
 
-  async function carve(id, { auto = false, quiet = false } = {}) {
+  async function carve(id, { auto = false, quiet = false, noHist = false } = {}) {
     const say = (m, k = 'info') => { if (!quiet) app.toast?.(m, k, 5000); };
+    const sid0 = st.viewSceneId;
+    const upd = (eid, ch) => noHist ? st.socket.request('entity.update', { sceneId: sid0, id: eid, changes: ch }) : st.updateEntity(eid, ch);
     const fail = (reason, kind = 'info') => { say(reason, kind); return { ok: false, reason }; };
     if (!st.isGM) return { ok: false, reason: 'Apenas o mestre escava.' };
     if (running.has(id)) return { ok: false, reason: 'Já escavando.' };
@@ -65,12 +69,13 @@ export function installCarve(app) {
       // 2) baixa o relevo e envia os blocos
       e = st.entity(id) || e;
       const keys = tv.carveWater(e);
-      if (keys.size) {
-        const changes = tv.encodeTiles([...keys]);
-        await st.updateEntity(tid, changes);
+      const base = tv.takeCarveBase(); // P13: estado de antes (para devolver ao encolher/apagar) vai na mesma mensagem dos blocos
+      if (keys.size || Object.keys(base).length) {
+        const changes = { ...tv.encodeTiles([...keys]), ...base };
+        await upd(tid, changes);
       }
       // 3) marca a água como escavada (assinatura da geometria: mexer depois sem escavar volta ao modo antigo)
-      await st.updateEntity(id, { carved: { sig: carveSig(e), tid, t: Date.now() } });
+      await upd(id, { carved: { sig: carveSig(e), tid, t: Date.now() } });
       const cells = tv._lastCarve?.n || 0;
       say(`⛏ Leito escavado (${cells} pontos do terreno, até ${(Number(e.depth) || 0).toFixed(1)} m de fundo).`, 'ok');
       return { ok: true, cells, tiles: keys.size, hOffset: tv.hOffset };
@@ -101,6 +106,32 @@ export function installCarve(app) {
       const cur = st.entity(e.id);
       if (cur?.carved && !isCarved(cur) && app.water?.options?.autoCarve !== false) carve(e.id, { auto: true, quiet: true });
     }, 900));
+  });
+
+  // P13: apagou a água escavada → o terreno volta ao que era (só o mestre; sem estado guardado, mapas antigos, o leito fica como estava)
+  st.on('entity.deleted', (sid, ids, removed) => {
+    if (!st.isGM || sid !== st.viewSceneId) return;
+    for (const w of removed || []) {
+      if (w?.kind !== 'water' || !w.carved) continue;
+      clearTimeout(timers.get(w.id)); timers.delete(w.id);
+      const tv = app.scenes.viewsOf('terrain').find(v => v.e?.id === w.carved.tid && v.heights) || terrainFor(w);
+      if (!tv?.hasCarveBase?.(w.id)) continue;
+      const keys = tv.uncarveWater(w.id);
+      const changes = { ...tv.encodeTiles([...keys]), ...tv.takeCarveBase() };
+      // fora do histórico: Ctrl+Z da exclusão é 1 passo só (a água volta e o handler abaixo escava de novo)
+      if (Object.keys(changes).length) st.socket.request('entity.update', { sceneId: sid, id: tv.e.id, changes }).catch(() => { });
+    }
+  });
+  // P13: desfazer a exclusão recria a água já marcada como escavada, mas o terreno foi devolvido: escava de novo
+  st.on('entity.created', (sid, e) => {
+    if (e?.kind !== 'water' || !st.isGM || sid !== st.viewSceneId || !isCarved(e)) return;
+    setTimeout(() => {
+      const cur = st.entity(e.id);
+      if (!cur || !isCarved(cur) || app.water?.options?.autoCarve === false) return;
+      const tv = terrainFor(cur);
+      // noHist: a nova escavação não entra no histórico (senão apagaria o "refazer" logo após o Ctrl+Z)
+      if (tv && !tv.hasCarveBase?.(cur.id) && !running.has(cur.id)) carve(cur.id, { auto: true, quiet: true, noHist: true });
+    }, 800);
   });
 
   return { carve, autoCarve, whyNot, terrainFor, isCarved };

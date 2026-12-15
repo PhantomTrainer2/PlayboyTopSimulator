@@ -61,7 +61,7 @@ const ITEM_EXT = {
     helmet_tactical: [0.02, 0.03], crown: [0, 0.01], tiara: [0, 0.01], hijab: [0.05, 0.02], turban: [0.03, 0.04], hood_beak: [0.05, 0.02],
     war_helmet: [0.02, 0.02], war_helmet_officer: [0.02, 0.02], panama: [0, 0.04], touca: [0.02, 0.03], led_headband: [0, 0.02],
     chef_hat: [0.12, 0.03], baker_hat: [0.02, 0.03], surgical_cap: [0.01, 0.03], head_bandage: [0, 0.03], kabuto: [0.09, 0.02], jingasa: [0.01, 0.08],
-    hachimaki: [0, 0], vg_helm: [0.02, 0.02], sc_helm: [0.08, 0.02], rn_helm: [0.17, 0.02],
+    hachimaki: [0, 0], vg_helm: [0.04, 0.03], sc_helm: [0.08, 0.02], rn_helm: [0.17, 0.02],
   },
   back: {
     cape: [0, 0], cloak_hood: [0, 0], backpack: [0, 0], quiver: [0, 0], wings: [0, 0.26], wings_demon: [0, 0.26], wings_fairy: [0, 0.18],
@@ -80,7 +80,10 @@ const DEF_EXT = { hair: [0.03, 0.02], hat: [0.08, 0.05], back: [0.06, 0.1], shou
 const itemExt = (slot, id) => (id && id !== 'none' ? (ITEM_EXT[slot][id] || DEF_EXT[slot]) : null);
 
 // ---------------------------------------------------------------- medidas da receita (independem da animação)
-const PAD = { head: 0.58, outline: 0.012, trunk: 0.02 };
+const PAD = { head: 0.68, outline: 0.012, trunk: 0.02 };
+// X9: folgas da calibragem V9 (cabeça/mão/pé/cabelo). As animações de horror (hx_*) pintam outras criaturas (quadro próprio OLD, fora da calibragem) e mantêm as folgas antigas.
+const PAD_OLD = { head: 0.58, headTop: 0.02, hand: 0.01, toe: 0.02, sway: 0 };
+const PAD_CAL = { head: PAD.head, headTop: 0.06, hand: 0.05, toe: 0.03, sway: 1 };
 
 function recipeBulk(P) {
   const r = P.r, D = P.D;
@@ -89,6 +92,8 @@ function recipeBulk(P) {
   let armed = null; // empunhadura da receita (mesma regra de painter.armedKind, sem importá-lo)
   { const w = (r.weapons || []).find(x => x.mount === 'hand'); const k = w && WEAPON_INFO[w.type]?.kind; if (w) armed = k === 'gun' ? (['rifle', 'shotgun', 'smg', 'crossbow', 'heavycrossbow', 'plasma_rifle', 'grenade_launcher', 'fuzil_projeteis', 'plasma_pesado', 'lanca_chamas', 'rifle_longo'].includes(w.type) ? 'gun2' : 'gun') : k === 'bow' ? 'bow' : k === 'pole' ? 'pole' : 'blade'; }
   const hat = itemExt('hat', wid(acc.hat)), hair = itemExt('hair', r.hair?.style);
+  // X9: cabelo que pende/balança (rabo, trança, longo, dreads...) passa do raio medido parado quando a cabeça se inclina (vomitar, levantar, tremer); só na análise, não conta para `plain`
+  const hairSway = /pony|braid|pigtail|dread|hime|long|mullet|wolf/.test(r.hair?.style || '') ? 0.065 : 0.04;
   const head = [hat && hair && hair[0] > 0.04 ? hat[0] + hair[0] : Math.max(hat ? hat[0] : 0, hair ? hair[0] : 0), // V8: crista/penacho alto aparece por cima do capacete
      Math.max(hat ? hat[1] : 0, hair ? hair[1] : 0)]; // [topo, raio]
   const back = itemExt('back', wid(acc.back)), neck = itemExt('neck', wid(acc.neck));
@@ -101,7 +106,8 @@ function recipeBulk(P) {
   const tail = feat.tail && feat.tail !== 'none' && feat.legs !== 'horse';
   return {
     smoke: wid(acc.back) === 'sc_exhaust' ? 0.38 : 0,
-    head, back, neck, shExt, shSize: shDef?.g?.size || 1, shId, loose: armorDef?.g?.loose || 0, weapons, armed, hornUp, tail, ears: feat.ears && feat.ears !== 'none' ? 0.03 : 0,
+    pack: wid(acc.back) === 'vg_pack' || wid(acc.back) === 'sc_exhaust' ? Math.max(0.9, (r.body?.height || 1.76) / 1.76) : 0, packId: wid(acc.back), // X9: mochila-reator / escapamentos (paint/war.js drawFactionBack): escala do corpo
+    head, hairSway, back, neck, shExt, shSize: shDef?.g?.size || 1, shId, loose: armorDef?.g?.loose || 0, weapons, armed, hornUp, tail, ears: feat.ears && feat.ears !== 'none' ? 0.03 : 0,
     horse: feat.legs === 'horse', hm: D.hm,
     // receita comum = nenhum volume extra: o quadro-base é o padrão sem análise
     plain: feat.legs !== 'horse' && !shId && !(back && back[1] > 0.06) && !weapons.some(w => w.kind === 'shield' || w.len > 0.5 || w.mount === 'offhand') && !(armorDef?.g?.loose > 0.5) && D.hm < 2.0 && !hornUp && !tail &&
@@ -130,6 +136,7 @@ export function animExtent(P, name, maxN = 8) {
   if (B.armed) armedList.push(B.armed);
   if (/attack|atk_|gk_|shoot|cast|aim/.test(name)) for (const k of ['blade', 'gun2']) if (!armedList.includes(k)) armedList.push(k);
   const pts = [];
+  const K = name.startsWith('hx_') ? PAD_OLD : PAD_CAL;
   const add = (p, pad) => { pts.push(p[0], p[1], p[2], pad); };
   const o = out;
   const hair = B.head;
@@ -140,11 +147,11 @@ export function animExtent(P, name, maxN = 8) {
       const J = solve(D, fd.pose);
       pts.length = 0;
       // cabeça (chapéu/cabelo/chifres/orelhas) e pescoço
-      add(J.head, Math.max(D.headH, D.headW) * PAD.head + hair[1] + B.ears + PAD.outline);
+      add(J.head, Math.max(D.headH, D.headW) * K.head + hair[1] + B.hairSway * K.sway + B.ears + PAD.outline);
       { // V8: o topo (cabelo/chapéu/chifres) segue o eixo da cabeça (pescoço → cabeça), não a vertical do mundo
         const ax = sub3(J.head, J.neckTop), an = Math.hypot(ax[0], ax[1], ax[2]) || 1, hu = D.headH * 0.5 + Math.max(hair[0], B.hornUp);
-        add([J.head[0] + ax[0] / an * hu, J.head[1] + ax[1] / an * hu, J.head[2] + ax[2] / an * hu], 0.02);
-        add([J.head[0], J.head[1] + hu, J.head[2]], 0.02);
+        add([J.head[0] + ax[0] / an * hu, J.head[1] + ax[1] / an * hu, J.head[2] + ax[2] / an * hu], K.headTop);
+        add([J.head[0], J.head[1] + hu, J.head[2]], K.headTop);
       }
       add(J.neckTop, D.neckW * 0.8);
       for (let i = 0; i < J.levels.length; i++) { const L = J.levels[i]; add(L.c, L.hw + PAD.trunk + PAD.outline + B.loose * 0.012 + (B.back && i >= 2 && i <= 6 ? B.back[1] : 0)); }
@@ -154,19 +161,32 @@ export function animExtent(P, name, maxN = 8) {
         add([L.c[0], L.c[1] + B.back[0], L.c[2]], 0.03);
         if (B.smoke) add([L.c[0] + ax[0] / an * B.back[0], J.neckTop[1] + B.smoke, L.c[2] + ax[2] / an * B.back[0]], 0.04); // fumaça sobe na vertical do mundo
       }
+      if (B.pack) { // X9: peças presas ao nível 3 por trás (paint/war.js drawFactionBack): dobrando o tronco sobem/avançam além do eixo do tronco
+        const L3 = J.levels[3], k = B.pack, c0 = add3(L3.c, app(L3.R, [0, -0.02, -(L3.zb + 0.07 * k)]));
+        for (const sd of [-1, 1]) {
+          if (B.packId === 'vg_pack') { // reator: caixa 0,3×0,34 + dois exaustores esféricos em cima
+            add(add3(c0, app(L3.R, [sd * 0.1 * k, 0.2 * k, -0.01 * k])), 0.06 * k + PAD.outline);
+            add(add3(c0, app(L3.R, [sd * 0.15 * k, -0.17 * k, 0.07 * k])), 0.02 + PAD.outline);
+          } else { // escapamento: boca em (±0,13; 0,24) e fumaça sobe na VERTICAL DO MUNDO (~0,2 acima da boca)
+            const m = add3(c0, app(L3.R, [sd * 0.13 * k, 0.24 * k, -0.03 * k]));
+            add(m, 0.03 * k + PAD.outline);
+            add([m[0], m[1] + 0.2 * k, m[2]], 0.05 * k);
+          }
+        }
+      }
       add(J.P0, D.HW * 1.1 + PAD.trunk);
       if (B.loose > 0.5) add([J.P0[0], J.P0[1] - 0.28, J.P0[2]], D.HW * 1.3 + PAD.trunk); // V8: túnica longa: a barra pende ~0,28 corpo abaixo do quadril (agachado/encolhido passa do chão)
       for (const A of [J.armL, J.armR]) {
-        add(A.S, D.armW * 1.4 + PAD.outline + (B.shId ? Math.max(B.shExt ? B.shExt[1] : 0, D.armW * 1.1 * B.shSize + 0.01 * B.shSize - D.armW * 0.4) : 0));
+        add(A.S, D.armW * 1.4 + PAD.outline + (B.shId ? Math.max(B.shExt ? B.shExt[1] : 0, D.armW * 1.1 * B.shSize + 0.01 * B.shSize - D.armW * 0.4) + 0.04 * B.shSize : 0)); // X9: +0,04·escala (a ombreira passa da calibragem por ~0,06 na vista de frente)
         add(A.E, D.armW * 1.25 + PAD.outline + (B.shId ? D.armW * 0.5 * B.shSize : 0));
         add(A.W, D.foreW * 1.2 + PAD.outline);
-        add(A.T, D.hand * 0.75 + PAD.outline + 0.01);
+        add(A.T, D.hand * 0.75 + PAD.outline + K.hand);
       }
       for (const Lg of [J.legL, J.legR]) {
         add(Lg.H, D.thighW * 0.95);
         add(Lg.K, D.kneeW * 1.3 + PAD.outline);
         add(Lg.A, D.ankleW * 1.4 + PAD.outline);
-        add(Lg.toe, D.footW * 1.1 + 0.02 + PAD.outline);
+        add(Lg.toe, D.footW * 1.1 + K.toe + PAD.outline);
         add(Lg.heel, D.footW + 0.012 + PAD.outline);
       }
       // armas: na mão direita/esquerda (sempre desenhadas), escudo, e as montadas nas costas/cintura
@@ -193,7 +213,7 @@ export function animExtent(P, name, maxN = 8) {
       if (B.horse) { // centauro: corpo equino (barril, patas, cauda) na pose desta animação/fase
         const c = centaurPoints(J, D, fd.pose, fd.name, fd.t);
         for (const p of c.body) add(p, 0.03 + PAD.outline);
-        for (const p of c.xbb) add(p, 0.04);
+        for (const p of c.xbb) add(p, 0.065);
         for (const p of c.tail) add(p, 0.07);
       }
       for (let i = 0; i < pts.length; i += 4) {

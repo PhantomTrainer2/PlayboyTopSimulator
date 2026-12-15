@@ -40,6 +40,8 @@ const SURF_CELL = 8;
 const SURF_KEY = (ix, iz) => (ix + 32768) * 65536 + (iz + 32768);
 // V7 (4): tipos que podem sair do pré-passe de profundidade da água quando estão longe dela
 const WATER_CULL_KINDS = new Set(['prop', 'wall', 'door', 'window', 'model']);
+// assinatura da malha no aquecimento (warmObject): o que, além do material, muda o programa (instâncias, ossos, morph, uv1, tipo)
+const warmSig = o => (o.isInstancedMesh ? 'i' + (o.instanceColor ? 'c' : '') : '') + (o.isSkinnedMesh ? 's' : '') + (o.morphTargetInfluences ? 'm' : '') + (o.geometry?.attributes?.uv1 ? 'u' : '') + (o.isMesh ? '' : o.type);
 
 const GridShader = {
   uniforms: {
@@ -110,8 +112,8 @@ export class SceneManager extends Emitter {
 
     engine.onUpdate((dt, t) => this._tick(dt, t), 10);
     engine.preRender.push((dt, t) => this._preRender(dt, t));
-    // V8 (P5): os passes do g-buffer refeitos (mudança de qualidade) trazem materiais de substituição novos: reaquece as malhas com ossos que já estão na cena
-    if (engine.postfx) engine.postfx.onGbufferBuilt = () => { for (const v of this.views.values()) { let sk = false; v.content?.traverse?.(o => { if (o.isSkinnedMesh) sk = true; }); if (sk) this.warmObject(v.content).catch(() => { }); } };
+    // V8 (P5): os passes do g-buffer refeitos (mudança de qualidade) trazem materiais de substituição novos: reaquece as malhas com ossos (e as sem normais) que já estão na cena
+    if (engine.postfx) engine.postfx.onGbufferBuilt = () => { for (const v of this.views.values()) { const rt = v.content || v.root; let sk = false; rt?.traverse?.(o => { if (o.isSkinnedMesh || (o.isMesh && !o.isBatchedMesh && !o.geometry?.attributes?.normal)) sk = true; }); if (sk) this.warmObject(rt).catch(() => { }); } };
     this._depthRT = null;
   }
 
@@ -713,7 +715,7 @@ export class SceneManager extends Emitter {
   captureProbes(force = false) {
     for (const v of this.views.values()) if (v.e?.kind === 'probe' && (v.dirty || force)) { try { v.capture(this.engine.renderer, this.engine.scene); } catch (err) { logLimited('warn', '[sonda] captura falhou', err); } }
     // reatribui envMaps aos materiais refletivos
-    const ssr = [], changed = new Set(), seen = new Set();
+    const ssr = [], changed = new Set(), seen = new Set(), rl = [];
     const assign = o => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -724,6 +726,7 @@ export class SceneManager extends Emitter {
         const env = this.envFor([p.x, p.y, p.z]);
         if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; changed.add(o); }
       }
+      if (refl) rl.push(o);
       if (refl || o.userData.isWater) ssr.push(o);
     };
     this.engine.scene.traverse(o => { seen.add(o); assign(o); });
@@ -731,6 +734,7 @@ export class SceneManager extends Emitter {
     // sem isto, o espelho que voltava à cena depois da última captura ficava sem envMap (intermitente)
     for (const v of this.views.values()) if (v.content && v.e?.kind === 'prop') v.content.traverse(o => { if (!seen.has(o)) assign(o); });
     this.engine.postfx.setSSRSelects(ssr);
+    this._reflObjs = rl; this._reflCapN = this._reflVisibleCount(); this._reflCapT = performance.now(); // o que a captura acima viu da sala (ver _reflNeedsRecapture)
     // envMap novo muda o programa do material: aquece ANTES de aparecer (o aquecimento já feito é por uuid do material e não o refaria)
     if (changed.size && this._warmed) {
       const uuids = new Set();
@@ -738,6 +742,42 @@ export class SceneManager extends Emitter {
       for (const k of [...this._warmed]) for (const u of uuids) if (k.includes(u)) { this._warmed.delete(k); break; }
     }
     for (const o of changed) this._hideUntilWarm(o);
+  }
+
+  /** V8 (P11): quantos objetos refletivos (colhidos em captureProbes) estão no desenho agora: ligados à cena e sem ancestral escondido. Sem alocar. */
+  _reflVisibleCount() {
+    const L = this._reflObjs, sc = this.engine.scene;
+    let n = 0;
+    const cl = this.engine.camera.layers; // o cityLod esconde andares pela máscara de camada (mods/cityLod.js): a captura do cubo também não os desenha
+    if (L) for (let i = 0; i < L.length; i++) { let a = L[i]; while (a && a !== sc && a.visible) a = a.parent; if (a === sc && L[i].layers.test(cl)) n++; }
+    return n;
+  }
+
+  /**
+   * V8 (P11): o cubemap da sonda é estático e foi capturado com o que estava no desenho naquele instante. Se a sala dos espelhos estava fora da cena
+   * (andar escondido/destacado pelo LOD, ou ainda não construída) o reflexo saía sem a sala, e variava de uma carga para outra. Pede nova captura
+   * quando MAIS espelhos estão no desenho do que na última captura, ou quando um espelho no desenho está sem envMap e há sonda que o alcance.
+   * (no máximo a cada 4 s; ~2 vezes por segundo, só percorre a lista de refletivos)
+   */
+  _reflNeedsRecapture() {
+    const L = this._reflObjs;
+    if (!L || !L.length || performance.now() - (this._reflCapT || 0) < 4000 || !this.viewsOf('probe').length) return false;
+    // a sala volta aos poucos (o LOD religa as vistas em parcelas): espera a contagem parar de subir por 1,5 s antes de capturar
+    const vn = this._reflVisibleCount(), now = performance.now();
+    if (vn > (this._reflCapN || 0)) {
+      if (vn !== this._reflPendN) { this._reflPendN = vn; this._reflPendT = now; } else if (now - this._reflPendT > 1500) return true;
+    } else this._reflPendN = 0;
+    const sc = this.engine.scene, cl = this.engine.camera.layers;
+    for (let i = 0; i < L.length; i++) {
+      const o = L[i];
+      let a = o; while (a && a !== sc && a.visible) a = a.parent;
+      if (a !== sc || !o.layers.test(cl)) continue;
+      const m = o.material;
+      if (!m || Array.isArray(m) || m.envMap || !m.userData?.reflective) continue;
+      const e = o.matrixWorld.elements;
+      if (this.envFor([e[12], e[13], e[14]])) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- picking
@@ -1023,16 +1063,20 @@ export class SceneManager extends Emitter {
     // compileAsync — cada chamada dele varre a cena inteira atrás das luzes, e numa cidade gerada (milhares de
     // objetos com os mesmos materiais) isso virava O(N²): ~13 ms por objeto e minutos para criar/abrir a cena.
     const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${r.shadowMap.enabled ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${this.engine.settings?.maxLights ?? ''}`;
-    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); }
+    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); this._variantTried = null; } // (as variantes já tentadas valem só para a época em que foram aquecidas)
     const done = this._warmed;
     const jobs = [], seen = new Set();
-    const sig = o => (o.isInstancedMesh ? 'i' + (o.instanceColor ? 'c' : '') : '') + (o.isSkinnedMesh ? 's' : '') + (o.morphTargetInfluences ? 'm' : '') + (o.geometry?.attributes?.uv1 ? 'u' : '') + (o.isMesh ? '' : o.type);
+    const sig = warmSig;
     // V8 (P5): malha com ossos (montaria/veículo) no g-buffer (SSR e GTAO): normais e metal com `skinning` são programas próprios; sem este aquecimento
     // nasciam em RENDER no 1º quadro em que uma montaria entrava na tela (kind 4 = material de substituição do g-buffer no lugar do material do objeto)
+    // idem para malha SEM normais (porta/janela/vidro de geometria própria): sem o atributo o programa muda (-vertexNormals) e o passe de metal do SSR
+    // (ultra) usa metalnessOff nela por até 15 quadros, até a classificação pegar o objeto novo — nascia em RENDER (metalnessOn só vai para refletivos)
     const ssrMats = this.engine.postfx?.gbufferOverrideMaterials?.() || null;
+    const ssrMatsNoN = ssrMats && this.engine.postfx.gbufferOverrideMaterials({ noNormals: true });
     obj.traverse(o => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.isBatchedMesh) return;
       if (ssrMats && o.isSkinnedMesh) for (const sm of ssrMats) { const k4 = 'S' + sm.uuid + sig(o); if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
+      else if (ssrMatsNoN && o.isMesh && !o.geometry?.attributes?.normal) for (const sm of ssrMatsNoN) { const k4 = 'S' + sm.uuid + sig(o) + 'n'; if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
       for (const m of [].concat(o.material || [])) {
         if (!m) continue;
         // mesma regra da varredura (_singlePassSweep), já antes de compilar: senão o three desenha em 2 passadas
@@ -1090,6 +1134,27 @@ export class SceneManager extends Emitter {
     }
     await Promise.all(waits);
     if (this._warmEpoch === epoch) for (const j of jobs) done.add(j[4]);
+  }
+
+  /**
+   * V8: o material de substituição `m` (variante da bolha transparente, engine/xray.js) já está compilado para a malha `o`? Se não, pede o
+   * aquecimento (fantasma da malha com `m`, mesma chave de programa: luzes, instâncias, ossos) uma única vez e devolve false: quem chama deixa a
+   * malha com o material atual até o compile terminar, em vez de compilar no quadro (programa RENDER). Sem compileAsync não há o que esperar.
+   */
+  variantReady(o, m) {
+    const r = this.engine.renderer;
+    if (!r.compileAsync) return true;
+    const k = m.uuid + warmSig(o) + (m.transparent ? 't' : '') + m.side;
+    if (this._warmed?.has(k) || this._variantTried?.has(k)) return true;
+    const pend = (this._variantPend ||= new Set());
+    if (pend.has(k)) return false;
+    pend.add(k);
+    const g = new THREE.Group(), p = Object.create(o);
+    p.children = []; p.material = m;
+    g.children.push(p);
+    const tried = (this._variantTried ||= new Set()); // preso à época atual: um aquecimento da época anterior que termina tarde escreve no conjunto descartado
+    this.warmObject(g).catch(() => { }).finally(() => { pend.delete(k); tried.add(k); }); // uma tentativa por época: se falhar não fica tentando para sempre
+    return false;
   }
 
   /**
@@ -1207,6 +1272,7 @@ export class SceneManager extends Emitter {
       this._reverbDirty = false;
       this.audio?.setReverbZones(this.viewsOf('reverb').map(v => v.zone()));
     }
+    if (!this._reflectDirty && (this._rcT = (this._rcT || 0) + dt) > 0.5) { this._rcT = 0; if (this._reflNeedsRecapture()) this._reflectDirty = true; }
     if (this._reflectDirty) {
       this._reflectDirty = false;
       setTimeout(() => this.captureProbes(true), 400);

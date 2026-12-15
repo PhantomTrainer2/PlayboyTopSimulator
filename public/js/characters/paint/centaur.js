@@ -234,6 +234,49 @@ function strand(S, R, i, n, hairC) {
   return pts[pts.length - 1].d;
 }
 
+/** Crina (X9, 4.1b): mechas finas e irregulares só na cernelha — da cintura humana até ~38% do dorso, afinando até sumir (sem borda reta) — na cor do cabelo
+ *  misturada ao pelo (~45%, como a cauda). Raízes na linha do dorso (topAt; mesmas juntas do barril, giram com a pelve); as mechas deitam pelo lado esquerdo e, andando/correndo,
+ *  balançam e são puxadas para trás. Largura, espaçamento, comprimento e tom variam por ruído determinístico do índice (nada de listras paralelas). */
+function maneStrands(S, R, maneC) {
+  const { pr } = S, W = R.W, ctx = S.ctx;
+  const hs = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const zA = -0.03, zB = -0.42, span = 0.38; // fração do dorso coberta
+  const run = clamp(R.speed, 0, 1), sw = S.hairSwing || 0;
+  const tones = [shade(maneC, -0.14), maneC, shade(maneC, 0.1)];
+  let u = 0.02, i = 0;
+  while (u < 0.97 && i < 24) {
+    const taper = 1 - Math.pow(Math.min(1, u), 2.2); // some no fim da faixa
+    const z = lerp(zA, zB, u * span), top = R.topAt(z);
+    const len = (0.032 + 0.05 * hs(i, 1)) * taper + 0.006;
+    const w0 = (0.005 + 0.006 * hs(i, 2)) * (0.5 + 0.5 * taper);
+    const lag = R.t * Math.PI * 2 * (R.moving ? 1 : 0) - u * 1.4 - i * 0.7;
+    const swx = (R.moving ? 0.01 * Math.sin(lag) : 0) + sw * 0.03;
+    const bz = -(0.006 + 0.04 * run) * (0.6 + 0.4 * hs(i, 3)) - (R.moving ? 0.008 * Math.sin(lag + 1) : 0);
+    const off = (hs(i, 4) - 0.5) * 0.012; // a raiz não fica sempre na mesma linha
+    const P = [];
+    for (let j = 0; j < 4; j++) {
+      const t = j / 3;
+      P.push(pr(W((0.035 + 0.02 * hs(i, 5)) * Math.pow(t, 1.2) + swx * t + off * (1 - t), top + 0.004 * Math.sin(Math.PI * Math.min(1, t * 1.4)) - t * len * 0.9, z + bz * t)));
+    }
+    // tira afilada: polígono com a largura caindo de w0 a ~0 na ponta
+    const L = [], Rr = [];
+    for (let j = 0; j < 4; j++) {
+      const a = P[Math.max(0, j - 1)], b = P[Math.min(3, j + 1)];
+      let dx = b.x - a.x, dy = b.y - a.y; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+      const w = w0 * (1 - j / 3 * 0.92);
+      L.push({ x: P[j].x - dy * w, y: P[j].y + dx * w }); Rr.push({ x: P[j].x + dy * w, y: P[j].y - dx * w });
+    }
+    const col = tones[Math.floor(hs(i, 6) * 3) % 3];
+    ctx.beginPath(); ctx.moveTo(L[0].x, L[0].y);
+    for (let j = 1; j < 4; j++) ctx.lineTo(L[j].x, L[j].y);
+    for (let j = 3; j >= 0; j--) ctx.lineTo(Rr[j].x, Rr[j].y);
+    ctx.closePath();
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = rgba(shade(col, -0.5), 0.75); ctx.lineWidth = Math.max(S.px * 0.9, 0.0022); ctx.lineJoin = 'round'; ctx.stroke();
+    u += 0.05 + 0.13 * hs(i, 7); i++;
+  }
+}
+
 /** Corpo de cavalo (centauro). phase: 'behind' (atrás do humano) ou 'front' (na frente, vistas de costas). */
 export function drawHorseBody(S, phase) {
   if (S.r.feat?.legs !== 'horse') return;
@@ -253,6 +296,10 @@ export function drawHorseBody(S, phase) {
   const tailD = pr(R.W(0, 0.05, -0.47)).d;
   const hasTail = S.r.feat.tail === 'horse';
   if (hasTail) items.push({ d: tailD - 0.0001, draw: () => { const n = S.detail > 0 ? 7 : 4; for (let i = 0; i < n; i++) strand(S, R, i, n, hairC); }, tail: true });
+  { // crina: item próprio na profundidade do lado onde as mechas caem (esquerda do personagem), para aparecer só por cima do dorso quando é o lado de longe
+    const mc = mix(S.r.hair.color || coat, coat, 0.45); // cor do cabelo da receita misturada ao pelo (~45%), como a cauda
+    items.push({ d: pr(R.W(0.04, R.topAt(-0.2), -0.2)).d, draw: () => maneStrands(S, R, mc), mane: true });
+  }
   items.sort((a, b) => a.d - b.d);
   // na vista de costas a cauda cobre o barril; de frente o barril cobre a cauda (ordem pela profundidade do centro da cauda)
   for (const it of items) it.draw();
@@ -266,5 +313,6 @@ export function centaurPoints(J, D, pose, animName, animT) {
   for (const l of R.legs) body.push(l.w.hoof, l.w.F, l.w.K);
   // cauda: ponta da mecha mais longa (correndo ela vai para trás e lateral)
   const tail = [R.W(0, -0.28, -0.72 - 0.12 * R.speed), R.W(0.06, -0.2, -0.7), R.W(-0.06, -0.2, -0.7)];
+  for (const z of [-0.03, -0.1, -0.18]) body.push(R.W(0.04, R.topAt(z) + 0.01, z)); // crina (X9)
   return { body, tail, xbb: R.xbb };
 }
