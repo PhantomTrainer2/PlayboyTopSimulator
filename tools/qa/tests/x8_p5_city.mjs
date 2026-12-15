@@ -102,9 +102,12 @@ export default async ({ page, outDir, base, msgs }) => {
       const c1 = P(7.0, A.off);   // (e0 ja esta ~0,25 m antes do topo)
       r.free = p5.walk([e0[0], adY, e0[1]], [c1]);
       return r;`, 120000);
+    const run = len / S.params.steps, vStop = (w.climb.end[0] - foot[0]) * dir[0] + (w.climb.end[2] - foot[1]) * dir[1];   // onde o token parou ao longo da escada
+    res.stopMargin = { fromLastStepStart: +(vStop - (len - run)).toFixed(3), toEnd: +(len - vStop).toFixed(3), run: +run.toFixed(3) };
     res.walk = { climbBlocked: w.climb.blocked, climbEnd: w.climb.end, climbEndY: w.climb.end[1], crossBlocked: w.cross.blocked, crossEndY: w.cross.end[1], outerBlocked: w.outer.blocked, innerBlocked: w.inner.blocked, endBlocked: w.endwall.blocked, endFirst: w.endwall.firstBlock, freeBlocked: w.free.blocked, freeEndY: w.free.end[1] };
     res.pass = mono && res.axis.lastErr <= 0.05 && (topErr !== null && topErr <= 0.02) && Math.abs(w.climb.end[1] - top) <= 0.05 && w.cross.blocked === 0 && Math.abs(w.cross.end[1] - top) <= 0.12
-      && w.outer.blocked > 0 && w.inner.blocked > 0 && w.endwall.blocked > 0 && w.free.blocked === 0;
+      && w.outer.blocked > 0 && w.inner.blocked > 0 && w.endwall.blocked > 0 && w.free.blocked === 0
+      && res.stopMargin.fromLastStepStart >= 0.1 && res.stopMargin.toEnd >= 0.08;   // folga de pelo menos ~0,1 m dos dois lados do degrau onde o token para (antes 0,02)
     out.stairs.push(res);
   }
   out.checks.stairsWalk = out.stairs.length > 0 && out.stairs.every(s => s.pass);
@@ -127,12 +130,12 @@ export default async ({ page, outDir, base, msgs }) => {
     const P = (f, sd, up) => [c.door[0] + c.fx * f + c.sx * sd, c.y + up, c.door[1] + c.fz * f + c.sz * sd];
     out.cathedral = c;
     // a catedral fica a ~15 m do muro do castelo (o muro tapa a vista de frente, de baixo): as fotos sao de cima e de 3/4
-    await shot('cathedral_front_day', P(24, 0, 9), [c.door[0], c.y + 8, c.door[1]]);
-    await shot('cathedral_34_day', P(20, 15, 10), [c.door[0] - c.fx * 2, c.y + 8, c.door[1] - c.fz * 2]);
-    await shot('cathedral_34b_day', P(20, -15, 10), [c.door[0] - c.fx * 2, c.y + 8, c.door[1] - c.fz * 2]);
+    await shot('cathedral_front_day', P(20, 0, 22), [c.door[0], c.y + 7, c.door[1]]);
+    await shot('cathedral_34_day', P(26, 12, 24), [c.door[0], c.y + 7, c.door[1]]);
+    await shot('cathedral_34b_day', P(18, -14, 20), [c.door[0], c.y + 7, c.door[1]]);
     await ev(page, `const M = await import('/js/build/medievalCity.js'); const st = window.vtt.store; await st.updateScene(st.viewSceneId, { environment: M.envPreset('night') }); await __d2.sleep(2500); return 1;`);
-    await shot('cathedral_front_night', P(24, 0, 9), [c.door[0], c.y + 8, c.door[1]]);
-    await shot('cathedral_34_night', P(20, 15, 10), [c.door[0] - c.fx * 2, c.y + 8, c.door[1] - c.fz * 2]);
+    await shot('cathedral_front_night', P(20, 0, 22), [c.door[0], c.y + 7, c.door[1]]);
+    await shot('cathedral_34_night', P(26, 12, 24), [c.door[0], c.y + 7, c.door[1]]);
     await ev(page, `const M = await import('/js/build/medievalCity.js'); const st = window.vtt.store; await st.updateScene(st.viewSceneId, { environment: M.envPreset('day') }); await __d2.sleep(2500); return 1;`);
   }
   for (const [i, S] of info.stairs.slice(0, 2).entries()) {
@@ -160,14 +163,14 @@ export default async ({ page, outDir, base, msgs }) => {
       const r = p5.walk([A[0], p5.surf(A[0], A[1], G.bottom + 3), A[1]], [B]);
       r.crossed = Math.hypot(r.end[0] - B[0], r.end[2] - B[1]) < 0.3; return r;`, 60000);
     const act = async (a) => { await ev(page, `await window.vtt.store.interact('${gi.id}', '${a}'); return 1;`, 30000); await page.waitForTimeout(6500); };
-    const G = { door: { state: gi.state, bottom: gi.bottom, barbicanY: gi.by, grateOff: gi.grate === false, leafYInitial: await leafY() } };
+    const G = { door: { state: gi.state, bottom: gi.bottom, barbicanY: gi.by, height: gi.height, lintelGap: +((gi.by + 5.2) - (gi.bottom + gi.height)).toFixed(3), grateOff: gi.grate === false, leafYInitial: await leafY() } };
     await act('close'); G.closed = { state: (await ev(page, `return window.vtt.store.entity('${gi.id}').state;`)), leafY: await leafY(), walkOut: await cross(true), walkIn: await cross(false) };
     const camG = (up) => [gi.M[0] + gi.n[0] * 9, gi.bottom + up, gi.M[1] + gi.n[1] * 9];
-    await shot('portcullis_closed', camG(3), [gi.M[0], gi.bottom + 3, gi.M[1]]);
+    await shot('portcullis_closed', camG(2.2), [gi.M[0], gi.bottom + 3.6, gi.M[1]]);
     await act('open'); G.open = { state: (await ev(page, `return window.vtt.store.entity('${gi.id}').state;`)), leafY: await leafY(), walkOut: await cross(true), walkIn: await cross(false) };
-    await shot('portcullis_open', camG(3), [gi.M[0], gi.bottom + 3, gi.M[1]]);
+    await shot('portcullis_open', camG(2.2), [gi.M[0], gi.bottom + 3.6, gi.M[1]]);
     for (let k = 0; k < 2; k++) { await act('close'); await act('open'); }   // ciclos extras para o contador de programas
-    G.pass = G.door.grateOff && G.closed.state === 'closed' && G.closed.leafY <= 0.2 && G.closed.walkOut.blocked > 0 && G.closed.walkIn.blocked > 0
+    G.pass = G.door.grateOff && G.door.lintelGap <= 0 && G.door.lintelGap >= -0.25 && G.closed.state === 'closed' && G.closed.leafY <= 0.2 && G.closed.walkOut.blocked > 0 && G.closed.walkIn.blocked > 0
       && G.open.state === 'open' && G.open.leafY >= 3.3 && G.open.walkOut.blocked === 0 && G.open.walkIn.blocked === 0 ;
     out.portcullis = G; out.checks.portcullis = G.pass;
   } else out.checks.portcullis = false;

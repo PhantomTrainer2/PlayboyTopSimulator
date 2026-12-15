@@ -6,6 +6,7 @@ import { mainEval, joinAsGM } from '../lib.mjs';
 import { P_HELPERS } from './v5p_lib.mjs';
 import { settleWarm } from './warm_lib.mjs';
 import { routeSwap } from './v6d_lib.mjs';
+import { routeBefore } from './x8_p17_base_lib.mjs';
 // BASE=1: serve a versão do HEAD dos arquivos do P17 (linha de base: hospital antigo retangular)
 const P17_FILES = ['build/hospital.js', 'engine/generators.js', 'build/rooftops.js', 'engine/architecture.js'];
 
@@ -14,7 +15,7 @@ const SEED = Number(process.env.SEED || 4);
 const TAG = process.env.TAG || 'base';
 
 export default async ({ page, base, outDir, msgs }) => {
-  if (process.env.BASE === '1') await routeSwap(page, {}, P17_FILES);
+  if (process.env.BASE === '1') await routeBefore(page);
   // LIGHT=1: o hospital novo SEM plan.detail = 'full' (andares do meio com detalhe 'light': sem o ar-condicionado split)
   else if (process.env.LIGHT === '1') await routeSwap(page, { 'build/hospital.js': [[", detail: 'full', preFurnish", ', preFurnish']] });
   await joinAsGM(page, base);

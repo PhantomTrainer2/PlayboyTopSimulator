@@ -22,9 +22,11 @@ const DOOR_FAR = 60; // V7 (Z): m no chão; porta de fachada além disso sai do 
 const DOOR_AERIAL_Y = 40; // V7 (Z): m de altura da câmera; acima disso as portas de fachada saem do desenho
 const HIDE = 1 << HIDE_LAYER;
 const SMALL_SKIP = /^(tree|floor|fence|roof|stairs|water:|veh:|mount:|terrain)/;
-// estes saem do grafo da cena (nem percorridos por matriz/sombra/AO); luzes, partículas e tokens só mudam de camada
-// (luz fora da cena mudaria a contagem de luzes do shader; a câmera que segue um token confere root.parent)
-const DETACH = new Set(['prop', 'wall', 'door', 'note']);
+// estes saem do grafo da cena (nem percorridos por matriz/sombra/AO); luzes e partículas só mudam de camada
+// (luz fora da cena mudaria a contagem de luzes do shader). V8 (P17): NPC escondido (g.toks: nunca o seguido/selecionado/de
+// jogador, ver pruneToks) também sai do grafo — no hospital grande, ~240 bonecos escondidos só mudando de camada ainda eram
+// percorridos (projectObject/matriz) em todas as passadas: ~7 ms por quadro. A câmera que segue um token confere root.parent.
+const DETACH = new Set(['prop', 'wall', 'door', 'note', 'token']);
 
 export function install(app) {
   const st = app.store, sm = app.scenes;
@@ -83,6 +85,9 @@ export function install(app) {
     }
     // V7 (Z): prédio que pede corte mais curto (hospital: lodSpan 0 no elevador) mostra só o andar de referência
     for (const e of ents) if (e.lodSpan != null && e.groupId && S.groups.has(e.groupId)) S.groups.get(e.groupId).span = e.lodSpan;
+    // V8 (P17): `lodSlabSpan` = quantos andares de PISO (laje = teto do andar de baixo) ficam além do de referência, separado do
+    // `lodSpan` do conteúdo (móvel, parede, porta, NPC): o conteúdo dos vizinhos sai do desenho, o teto e o chão continuam
+    for (const e of ents) if (e.lodSlabSpan != null && e.groupId && S.groups.has(e.groupId)) S.groups.get(e.groupId).slabSpan = e.lodSlabSpan;
     S.stats.groups = S.groups.size; S.stats.small = S.small.length;
     for (const [gid, og] of oldG) {
       if (!og.hidden) continue;
@@ -163,7 +168,8 @@ export function install(app) {
       const v = sm.view(id);
       if (!v) return;
       const e = ents[id];
-      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(relLevel(e, v, tok, g.y0) - ref) > g.span || farFrom(e, v, tok, cx, cz));
+      const slab = g.slabSpan != null && e?.kind === 'prop' && e.primitive === 'floor'; // V8 (P17): laje com corte próprio
+      const byFloor = show && ref != null && !!e && !FLOOR_KEEP.test(e.name || '') && (Math.abs(relLevel(e, v, tok, g.y0) - ref) > (slab ? g.slabSpan : g.span) || farFrom(e, v, tok, cx, cz));
       if (byFloor) cut++;
       // V8 W2 D7: com o telhado cobrindo (roofLevel), o que está abaixo do nível do telhado sai; a cobertura fica
       const byRoof = roofLevel != null && !!e && relLevel(e, v, tok, g.y0) < roofLevel;

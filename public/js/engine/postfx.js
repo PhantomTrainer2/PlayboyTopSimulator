@@ -638,6 +638,7 @@ export class PostFX {
       this.gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       this.composer.addPass(this.gtaoPass);
     } else this.gtaoPass = null;
+    this.onGbufferBuilt?.();   // V8 (P5): o sceneManager reaquece as malhas com ossos para os materiais de substituição dos passes novos
 
     this.atmosphere = new ShaderPass(AtmosphereShader);
     this.atmosphere.uniforms.resolution.value.set(w, h);
@@ -867,6 +868,16 @@ export class PostFX {
     if (!u) return;
     u.impact.value = v;
     u.impactColor.value.set(...color);
+  }
+
+  /**
+   * V8 (P5): materiais de substituição do g-buffer (normais do SSR e do GTAO, metal desligado/ligado do SSR). O aquecimento de objetos com ossos
+   * (sceneManager.warmObject) compila a variante `skinning` de cada um: sem isso ela nascia em RENDER quando uma montaria entrava na tela.
+   */
+  gbufferOverrideMaterials() {
+    const s = this.ssrPass, a = this.gtaoPass;
+    const list = [s?.normalMaterial, s?.metalnessOffMaterial, s?.metalnessOnMaterial, a?.normalMaterial].filter(Boolean);
+    return list.length ? list : null;
   }
 
   get depthTexture() {

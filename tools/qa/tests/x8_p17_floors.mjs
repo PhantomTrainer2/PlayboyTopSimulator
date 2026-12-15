@@ -11,9 +11,13 @@ import { P_HELPERS } from './v5p_lib.mjs';
 import { settleWarm } from './warm_lib.mjs';
 
 import { routeSwap } from './v6d_lib.mjs';
+import { routeBefore } from './x8_p17_base_lib.mjs';
 const P17_FILES = ['build/hospital.js', 'engine/generators.js', 'build/rooftops.js', 'engine/architecture.js'];
 export default async ({ page, base }) => {
-  if (process.env.BASE === '1') await routeSwap(page, {}, P17_FILES);
+  const HSTYLE = process.env.HSTYLE === 'medieval' ? 'medieval' : 'modern'; // medieval: sem elevador (escada), 2/3/4 andares
+  if (process.env.BASE === '1') await routeBefore(page);
+  else if (process.env.HEADREF === '1') await routeBefore(page, undefined, 'fd4dd77'); // P17 antes da correção da troca de andar
+  else if (process.env.SPAN0 === '1') await routeSwap(page, { 'build/hospital.js': [['ez, Math.PI, { level: L });', 'ez, Math.PI, { level: L, extra: { lodSpan: 0 } });']] });
   else if (process.env.LIGHT === '1') await routeSwap(page, { 'build/hospital.js': [[", detail: 'full', preFurnish", ', preFurnish']] });
   await joinAsGM(page, base);
   await mainEval(page, P_HELPERS);
@@ -22,8 +26,8 @@ export default async ({ page, base }) => {
   const setup = await mainEval(page, `
     const f = window.__f, app = window.vtt, st = app.store;
     await f.clear();
-    await f.gen('hospital', { size: 'large', seed: 4, style: 'modern' });
-    const E0 = await import('/js/build/establishments.js'); const want = E0.generateEstablishment('hospital', { seed: 4, style: 'modern', size: 'large' }).entities.length; for (let i = 0; i < 400 && Object.keys(window.vtt.store.scene.entities).length < want; i++) await new Promise(r => setTimeout(r, 300));
+    await f.gen('hospital', { size: 'large', seed: 4, style: ${JSON.stringify(HSTYLE)} });
+    const E0 = await import('/js/build/establishments.js'); const want = E0.generateEstablishment('hospital', { seed: 4, style: ${JSON.stringify(HSTYLE)}, size: 'large' }).entities.length; for (let i = 0; i < 400 && Object.keys(window.vtt.store.scene.entities).length < want; i++) await new Promise(r => setTimeout(r, 300));
     await f.ready(60000); await f.frames(40);
     await st.updateScene(st.viewSceneId, { 'vision.fogOfWar': false, 'environment.timeOfDay': 15, 'environment.timeSpeed': 0 });
     const ents = Object.values(st.scene.entities);
@@ -64,13 +68,13 @@ export default async ({ page, base }) => {
   `, 60000).then(r => r.r);
   const a = await jump('andar 1 (patamar)', S.s1.x, S.s1.y + 0.02, S.s1.z);
   const b = await jump('andar 2 (piso)', S.s2.x, S.s2.y + 0.02, S.s2.z);
-  const c = await jump('andar 2 (elevador)', S.el2.x + 1, S.el2.y + 0.02, S.el2.z);
+  const c = S.el2 ? await jump('andar 2 (elevador)', S.el2.x + 1, S.el2.y + 0.02, S.el2.z) : null; // medieval: sem elevador
   const back = await jump('volta ao térreo', 0, 0.02, 0);
   // segunda volta (já compilado): se o pior quadro cair, o pico da 1ª visita é compilação de programas, não a troca
   const a2 = await jump('2ª volta: andar 1', S.s1.x, S.s1.y + 0.02, S.s1.z);
   const b2 = await jump('2ª volta: andar 2', S.s2.x, S.s2.y + 0.02, S.s2.z);
-  const rows = [a, b, c, back, a2, b2];
+  const rows = [a, b, c, back, a2, b2].filter(Boolean);
   const stays = r => r.yShown != null && Math.abs(r.yShown - r.yStored) < 0.3;
-  const ok = stays(a) && a.attachedFloorView && stays(b) && b.attachedFloorView && stays(c) && c.attachedFloorView && rows.every(r => r.worst < 100);
-  return { pass: !!ok, wait, setup: S, rows, note: 'teleporte, não caminhada; sem jogador real (token criado pelo mestre)' };
+  const ok = stays(a) && a.attachedFloorView && stays(b) && b.attachedFloorView && (!c || (stays(c) && c.attachedFloorView)) && rows.every(r => r.worst < 100);
+  return { pass: !!ok, style: HSTYLE, newProgramsTotal: rows.reduce((n, r) => n + r.newPrograms, 0), wait, setup: S, rows, note: 'teleporte, não caminhada; sem jogador real (token criado pelo mestre)' };
 };

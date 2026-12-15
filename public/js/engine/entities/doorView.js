@@ -223,7 +223,7 @@ export function buildDoorParts(typeId, { len = 1, h = 2.2, t = 0.08, fd = 0.2, c
       bars.push([L - 0.04, 0.12, 0.09, L / 2, H - 0.06, 0]);
       mesh(p, bx('pcb' + key, bars), iron);
       mesh(p, sharedGeometry('dv|pctips' + key, () => { const gs = []; for (let x = 0.15; x < L - 0.08; x += 0.3) { const c = new THREE.ConeGeometry(0.045, 0.22, 6); c.rotateX(PI); c.translate(x, 0.11, 0); gs.push(c); } const g = mergeGeometries(gs, false); gs.forEach(x => x.dispose()); return g; }), iron);
-      leaves.push({ obj: p, mode: 'raise', dist: Math.max(0.5, H - 1.9) });
+      leaves.push({ obj: p, mode: 'raise', dist: Math.max(0.5, Math.min(3.5, H - 1.9)) });   // sobe no máximo 3,5 m: com a grade até a verga da barbacã (H ~6,4) o topo não passa do alto da barbacã
       break;
     }
     case 'cell': {

@@ -830,9 +830,10 @@ function hospitalPlanModern(o) {
     B.item('bollard-row', r3(xe + 3.4), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
     B.item('bollard-row', r3(xe - 8.6), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
     B.item('bollard-row', r3(x1 + 0.6), 0.006, zE - 3.2, Math.PI / 2, { level: 0, collider: 'none', params: { n: 3, gap: 1.3 } });
-    // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
-    // 1,7–3,8 s de compilação (pior quadro); com o corte ±1 do cityLod (padrão) a troca não trava.
-    for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L });
+    // V8 (P17): lodSpan 0 = só o andar de referência desenha móveis, paredes, portas e NPCs; lodSlabSpan 1 = as lajes (teto e chão)
+    // dos vizinhos continuam. No V7 (Z) o lodSpan 0 custava 1,7–3,8 s de compilação na 1ª visita; hoje o aquecimento de shaders
+    // deixa 0 programas novos na troca e o hospital grande novo (3x as entidades) precisa do corte curto (quadro ~25% menor).
+    for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L, extra: { lodSpan: 0, lodSlabSpan: 1 } });
     B.prop('floor', x1 + 1.3, 0.005, zE, 0, { name: 'Pátio da ambulância', collider: 'none', surface: 'stone', params: { w: 2.8, d: 6, thickness: 0.05, material: 'asphalt' } });
     B.item('hosp-canopy', x1, 0, zE, 0, { level: 0 });
     B.vehicle('van', x1 + 1.3, 0.03, zE, 0, { name: 'Ambulância', color: '#f5f5f5' });
@@ -924,9 +925,10 @@ export function hospitalPlan(o) {
     B.item('bollard-row', r3(xe + 3.4), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
     B.item('bollard-row', r3(xe - 8.6), 0.006, D / 2 + 2.1, 0, { level: 0, collider: 'none', params: { n: 4, gap: 1.3 } });
     B.item('bollard-row', r3(x1 + 0.6), 0.006, zE - 3.2, Math.PI / 2, { level: 0, collider: 'none', params: { n: 3, gap: 1.3 } });
-    // V7 (Z): elevador sem lodSpan. Testado com lodSpan 0 (só o andar de referência): a 1ª visita a cada andar custava
-    // 1,7–3,8 s de compilação (pior quadro); com o corte ±1 do cityLod (padrão) a troca não trava.
-    for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L });
+    // V8 (P17): lodSpan 0 = só o andar de referência desenha móveis, paredes, portas e NPCs; lodSlabSpan 1 = as lajes (teto e chão)
+    // dos vizinhos continuam. No V7 (Z) o lodSpan 0 custava 1,7–3,8 s de compilação na 1ª visita; hoje o aquecimento de shaders
+    // deixa 0 programas novos na troca e o hospital grande novo (3x as entidades) precisa do corte curto (quadro ~25% menor).
+    for (let L = 0; L < nf; L++) B.item('hosp-elevator', ex, L * FLOOR_H + (L === 0 ? 0.02 : 0), ez, Math.PI, { level: L, extra: { lodSpan: 0, lodSlabSpan: 1 } });
     B.prop('floor', x1 + 1.3, 0.005, zE, 0, { name: 'Pátio da ambulância', collider: 'none', surface: 'stone', params: { w: 2.8, d: 6, thickness: 0.05, material: 'asphalt' } });
     B.item('hosp-canopy', x1, 0, zE, 0, { level: 0 });
     B.vehicle('van', x1 + 1.3, 0.03, zE, 0, { name: 'Ambulância', color: '#f5f5f5' });

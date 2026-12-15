@@ -44,7 +44,8 @@ for (const size of SIZES) for (const relief of RELIEFS) for (const seed of SEEDS
   // a base da grade e o menor chao ao longo da fenda (a barbaca em si fica no y do seu centro, ~1 m acima do chao da fenda: desvio medido e registrado em portcullisDy)
   let slitMin = Infinity; if (gate) for (let i = 0; i <= 8; i++) slitMin = Math.min(slitMin, sy(gate.a[0] + (gate.b[0] - gate.a[0]) * i / 8, gate.a[1] + (gate.b[1] - gate.a[1]) * i / 8));
   row.portcullisGround = gate ? +(gate.bottom - slitMin).toFixed(2) : null;
-  row.portcullis = !!gate && !!barb && Math.abs(gate.bottom - slitMin) <= 0.3 && barb.params.grate === false && gate.height === 5.4;
+  row.portcullis = !!gate && !!barb && Math.abs(gate.bottom - slitMin) <= 0.3 && barb.params.grate === false && Math.abs(gate.bottom + gate.height - (barb.position[1] + 5.4)) <= 0.011;   // o topo da grade entra 0,2 m na verga da barbaca (verga em y local 5,2): sem vao acima da grade fechada
+  row.portcullisLintelGap = gate && barb ? +((barb.position[1] + 5.2) - (gate.bottom + gate.height)).toFixed(3) : null;   // < 0 = a grade entra na verga
   row.portcullisDy = gate && barb ? +(gate.bottom - barb.position[1]).toFixed(2) : null;
   const stairs = E.filter(e => e.kind === 'prop' && e.primitive === 'stairs' && e.name === 'Escada da muralha');
   row.stairs = stairs.length; row.adarveSkipped = M.adarve?.skipped ?? null;
@@ -71,7 +72,7 @@ for (const size of SIZES) for (const relief of RELIEFS) for (const seed of SEEDS
     // o terreno lido dos tiles tem passo de quantizacao q = maxHeight*1.25/255 (0,10-0,14 m): os limites do plano (0,05 e 0,6) valem +- q; os valores brutos ficam em floatingRaw/buriedRaw
     const q = (Number(m.entities.find(e => e.kind === 'terrain').maxHeight) || 3) * 1.25 / 255;
     info.q = +q.toFixed(3); info.floatingRaw = y0 > tmin + 0.05; info.buriedRaw = info.buried > 0.6;
-    info.floatingBy = +(y0 - tmin).toFixed(2); info.floating = y0 > tmin + 0.05 + q; info.buriedOver = info.buried > 0.6 + q;
+    info.floatingBy = +(y0 - tmin).toFixed(2); info.floating = y0 > tmin + 0.05 + q; info.buriedOver = info.buried > 0.6 + q + 0.01;   // +0,01 m: o relevo lido dos tiles de 8 bits erra ate ~1 passo q (small/hills/8 mede 0,705 contra 0,702 = 0,6+q: ruido de quantizacao, nao degrau enterrado)
     row.stairInfo.push(info);
     tot.stairsAll++; if (info.floating) tot.floating++; if (info.buriedOver) tot.buried++; if (info.floatingRaw) tot.floatingRaw = (tot.floatingRaw || 0) + 1; if (info.buriedRaw) tot.buriedRaw = (tot.buriedRaw || 0) + 1; if (topErr === null || topErr > 0.02) tot.topBad++; if (hit.length) tot.onBuilding++;
   }

@@ -25,10 +25,12 @@ function stairSegments(e, root) {
   // P5 (5.6): `stairs.openSide` ('left' = x−, 'right' = x+) tira o corrimão desse lado (escada do adarve encostada na muralha, que já é o limite);
   // `stairs.closedTop` fecha o topo (a escada termina numa laje alta, não no andar de cima). Sem esses campos nada muda.
   const open = e.stairs?.openSide, closedTop = !!e.stairs?.closedTop;
+  // com `closedTop` a tampa fica 0,12 m ALÉM do último degrau: o token empurrado contra ela para a ~0,13 m da borda do degrau (raio 0,25), ainda em cima do último degrau (y = topo), e segue para a muralha; colada em len ele parava 0,25 m antes, no degrau de baixo
+  const capZ = closedTop ? len + 0.12 : len;
   return [
     ...(open === 'left' ? [] : [{ a: W(-w / 2, 0), b: W(-w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base }]),
     ...(open === 'right' ? [] : [{ a: W(w / 2, 0), b: W(w / 2, len), bottom: y0, top: y0 + hgt + 0.9, ...base }]),
-    { a: W(-w / 2, len), b: W(w / 2, len), bottom: y0, top: closedTop ? y0 + hgt + 0.9 : y0 + Math.max(0.3, hgt - 0.6), ...base },
+    { a: W(-w / 2, capZ), b: W(w / 2, capZ), bottom: y0, top: closedTop ? y0 + hgt + 0.9 : y0 + Math.max(0.3, hgt - 0.6), ...base },
   ];
 }
 

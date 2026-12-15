@@ -6,6 +6,7 @@ import { P_HELPERS } from './v5p_lib.mjs';
 import { settleWarm } from './warm_lib.mjs';
 import { PD } from './x5_diag_progs_lib.mjs';
 import { routeSwap } from './v6d_lib.mjs';
+import { routeBefore } from './x8_p17_base_lib.mjs';
 // BASE=1: serve o HEAD dos arquivos do P17 (hospital antigo retangular) para comparar o aquecimento de shaders (0 programas RENDER)
 const P17_FILES = ['build/hospital.js', 'engine/generators.js', 'build/rooftops.js', 'engine/architecture.js'];
 
@@ -14,7 +15,7 @@ const SEED = Number(process.env.SEED || 4);
 const SHOTS = process.env.SHOTS ? process.env.SHOTS.split(',') : null;
 
 export default async ({ page, base, outDir, msgs }) => {
-  if (process.env.BASE === '1') await routeSwap(page, {}, P17_FILES);
+  if (process.env.BASE === '1') await routeBefore(page);
   await joinAsGM(page, base);
   await mainEval(page, P_HELPERS);
   const rows = {};

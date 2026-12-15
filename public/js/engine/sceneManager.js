@@ -110,6 +110,8 @@ export class SceneManager extends Emitter {
 
     engine.onUpdate((dt, t) => this._tick(dt, t), 10);
     engine.preRender.push((dt, t) => this._preRender(dt, t));
+    // V8 (P5): os passes do g-buffer refeitos (mudança de qualidade) trazem materiais de substituição novos: reaquece as malhas com ossos que já estão na cena
+    if (engine.postfx) engine.postfx.onGbufferBuilt = () => { for (const v of this.views.values()) { let sk = false; v.content?.traverse?.(o => { if (o.isSkinnedMesh) sk = true; }); if (sk) this.warmObject(v.content).catch(() => { }); } };
     this._depthRT = null;
   }
 
@@ -1025,8 +1027,12 @@ export class SceneManager extends Emitter {
     const done = this._warmed;
     const jobs = [], seen = new Set();
     const sig = o => (o.isInstancedMesh ? 'i' + (o.instanceColor ? 'c' : '') : '') + (o.isSkinnedMesh ? 's' : '') + (o.morphTargetInfluences ? 'm' : '') + (o.geometry?.attributes?.uv1 ? 'u' : '') + (o.isMesh ? '' : o.type);
+    // V8 (P5): malha com ossos (montaria/veículo) no g-buffer (SSR e GTAO): normais e metal com `skinning` são programas próprios; sem este aquecimento
+    // nasciam em RENDER no 1º quadro em que uma montaria entrava na tela (kind 4 = material de substituição do g-buffer no lugar do material do objeto)
+    const ssrMats = this.engine.postfx?.gbufferOverrideMaterials?.() || null;
     obj.traverse(o => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.isBatchedMesh) return;
+      if (ssrMats && o.isSkinnedMesh) for (const sm of ssrMats) { const k4 = 'S' + sm.uuid + sig(o); if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
       for (const m of [].concat(o.material || [])) {
         if (!m) continue;
         // mesma regra da varredura (_singlePassSweep), já antes de compilar: senão o three desenha em 2 passadas
@@ -1068,7 +1074,7 @@ export class SceneManager extends Emitter {
           p.children = [];
           // material de sombra próprio do objeto: o passe de sombra também copia lado/mapa/alphaTest para ele
           if (kind === 3) { this._shadowState(m, src); p.material = m; }
-          else p.material = kind ? this._shadowMirror(m, kind === 2, temps.length) : m;
+          else p.material = kind === 4 ? m : kind ? this._shadowMirror(m, kind === 2, temps.length) : m;
           if (kind === 1 || kind === 2) temps.push(p.material);
           g.children.push(p);
         }
@@ -1274,9 +1280,12 @@ export class SceneManager extends Emitter {
     let rP = 0, rS = 0, rPsh = 0, rSsh = 0;
     for (const l of this.lights) {
       if (!l.visible || !(l.isPointLight || l.isSpotLight)) continue;
-      let on = !!l.parent;
-      for (let p = l.parent; p; p = p.parent) if (!p.visible) { on = false; break; }
-      if (!on) continue;
+      // V8 (P17): só conta a luz que está DENTRO da cena (a cadeia de pais chega a engine.scene): a vista destacada pelo
+      // cityLod (NPC com luz própria escondido) tem pais visíveis mas fica fora do desenho; contá-la tiraria um enchimento e
+      // mudaria o nº de luzes do shader (todos os materiais recompilariam = travada)
+      let on = !!l.parent, top = l;
+      for (let p = l.parent; p; p = p.parent) { top = p; if (!p.visible) { on = false; break; } }
+      if (!on || top !== this.engine.scene) continue;
       if (l.isSpotLight) { rS++; if (l.castShadow && st.shadows) rSsh++; } else { rP++; if (l.castShadow && st.shadows) rPsh++; }
     }
     const pool = (key, n, make) => {

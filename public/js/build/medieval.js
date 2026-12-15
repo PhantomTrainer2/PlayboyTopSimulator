@@ -39,7 +39,7 @@ import { makeRelief, RELIEF_AMP } from './relief.js';
 import { fitMedievalRelief } from './medievalRelief.js';
 import { drawbridgeEntity } from './medievalBridge.js'; // V8 W2-C (1): ponte levadiça no lugar da ponte fixa do fosso
 // V8 (D3b, 5.3): cidade medieval monumental (tipo 'medieval-city' em 3 níveis); `globalThis.__legacyMedCity = true` volta ao gerador antigo (A/B)
-import { monOn, monRadius, plazaDims, makeMacro, MON_AMP, envPreset, padFor, monPlaza, monRows, monSigns, monPort, monBridgeEntity, monUpper, monGateworks, monCitadel, monSlope, monDetails, monWorks, monAdarvePick, monAdarve, PORT, portLen, slopeOf } from './medievalCity.js';
+import { monOn, monRadius, plazaDims, makeMacro, MON_AMP, envPreset, padFor, monPlaza, monRows, monSigns, monPort, monBridgeEntity, monUpper, monGateworks, monCitadel, monSlope, monDetails, monWorks, monAdarvePick, monAdarve, monGateGrade, PORT, portLen, slopeOf } from './medievalCity.js';
 import { buildRowInterior, rowFloorLift } from './rowInteriors.js';
 import './cityAssets.js';
 import './cityBuildings.js';
@@ -1286,6 +1286,7 @@ function genMedievalCity(o, R) {
     if (X.moatPath) rel.addPath(X.moatPath, 1.8, 3, 0);
     fitMedievalRelief({ ents, rel, terr, castleHalf: ch, ...(MON ? { castleY: mac.HC, castleFall: 6 } : {}) });
     if (MON) X.adarve = monAdarve(X.adarveSpots, ents, rel);   // P5 (5.6): escadas de pedra do adarve (y absoluto, depois do relevo)
+    if (MON) monGateGrade(ents);   // P5 (5.7): a grade levadiça fecha a passagem até a verga da barbacã (altura depois do relevo)
   }
   // V8 (D3b, decisão do dono): casas geminadas com interior e moradores (depois do relevo: y absoluto)
   let PS = null;

@@ -421,6 +421,23 @@ export function monAdarvePick(X, segs, WT) {
 }
 
 /**
+ * P5 (5.7): depois do relevo, a grade levadiça fecha a passagem até a verga da barbacã: a base é o chão mais baixo da fenda (colocada pelo relevo) e o topo
+ * entra 0,2 m na verga de pedra (verga = y local 5,2 da barbacã). Sem isso sobrava um vão de ~0,8 m acima da grade fechada, porque o chão da fenda fica
+ * 0,6 a 1,1 m abaixo da origem da barbacã. A barbacã não muda.
+ */
+export function monGateGrade(ents) {
+  const barb = ents.find(e => e.primitive === 'pack:city-barbican');
+  let n = 0;
+  if (!barb) return n;
+  for (const d of ents) {
+    if (d.kind !== 'door' || d.doorType !== 'portcullis') continue;
+    const h = r3(barb.position[1] + 5.2 + 0.2 - d.bottom);
+    if (h >= 4 && h <= 8) { d.height = h; n++; }
+  }
+  return n;
+}
+
+/**
  * Cria as escadas de pedra do adarve DEPOIS do relevo (y absoluto): degraus de ~0,3 m (o token sobe andando), o topo na laje da ameia (batt.y + 0,18) e o pé no
  * menor chão sob a escada (nenhum degrau flutua). Fora da faixa de altura [3, 12,6] m o ponto é pulado (`skipped`). Sem groupId (o validateMap não cobra patamar).
  */

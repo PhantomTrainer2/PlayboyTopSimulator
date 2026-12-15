@@ -266,11 +266,12 @@ def('city-cathedral-deco', {
         for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { k.cyl(0.2, 0.28, 2.2, C.ashlar, cx + dx * (tw / 2 + 0.1), yb + 5.2, cz + dz * (tw / 2 + 0.1), 8); k.cone(0.34, 0.9, C.stone2, cx + dx * (tw / 2 + 0.1), yb + 7.4, cz + dz * (tw / 2 + 0.1), 8); }
       }
       // fachada central: 3 portais em arco ogival, galeria de reis e empena sobre a nave
-      const fz = z1 + 0.1;
+      // V8 (P5): a parede da fachada (entidade wall de 1,0 m, centrada em z1) tem a face externa em z1 + 0,5: portais, galeria, rosácea e aro ficam SOBRE essa face (antes ficavam dentro da parede e sumiam)
+      const fz = z1 + 0.52;
       { // empena da fachada com os 3 vãos dos portais abertos (porta: 3,6 m; verga de pedra a partir de 4,3 m)
         const fx0 = W / 2 - 1.2; let xc = -fx0;
-        for (const [px, pw] of [[-3.6, 2.3], [0, 3.4], [3.6, 2.3]]) { if (px - pw / 2 > xc + 0.02) k.box(px - pw / 2 - xc, wh + 3.4, 0.8, C.ashlar, (xc + px - pw / 2) / 2, 0, z1 - 0.3); k.box(pw, wh + 3.4 - 4.3, 0.8, C.ashlar, px, 4.3, z1 - 0.3); xc = px + pw / 2; }
-        if (fx0 > xc + 0.02) k.box(fx0 - xc, wh + 3.4, 0.8, C.ashlar, (xc + fx0) / 2, 0, z1 - 0.3);
+        for (const [px, pw] of [[-3.6, 2.3], [0, 3.4], [3.6, 2.3]]) { if (px - pw / 2 > xc + 0.02) k.box(px - pw / 2 - xc, wh + 3.4, 0.8, C.ashlar, (xc + px - pw / 2) / 2, 0, z1 + 0.09); k.box(pw, wh + 3.4 - 4.3, 0.8, C.ashlar, px, 4.3, z1 + 0.09); xc = px + pw / 2; }
+        if (fx0 > xc + 0.02) k.box(fx0 - xc, wh + 3.4, 0.8, C.ashlar, (xc + fx0) / 2, 0, z1 + 0.09);
       }
       for (let i = -1; i <= 1; i++) { const px = i * 3.6, pw = i === 0 ? 3.4 : 2.3; for (let r = 0; r < 3; r++) arch(k, pw / 2 + r * 0.28, 0.14, r % 2 ? C.stone2 : C.stone, px, 3.2 + (i === 0 ? 0.6 : 0.0), fz + 0.12 + r * 0.02); k.box(0.3, 3.2 + (i === 0 ? 0.6 : 0), 0.4, C.stone2, px - pw / 2 - 0.15, 0, fz + 0.1); k.box(0.3, 3.2 + (i === 0 ? 0.6 : 0), 0.4, C.stone2, px + pw / 2 + 0.15, 0, fz + 0.1); }
       for (let x = -W / 2 + 2.0; x < W / 2 - 1.6; x += 1.15) { k.box(0.5, 1.4, 0.3, C.ashlar2, x, wh * 0.46, fz + 0.15); k.sph(0.2, C.stone, x, wh * 0.46 + 1.65, fz + 0.15, 1, 1, 1, 6, 5); } // galeria de reis
@@ -302,17 +303,18 @@ def('city-cathedral-deco', {
     }, 0.6, 0.1);
     // rosácea: vitral emissivo (anéis de cores) sobre o portal central
     GLOW(g, key + 'G', (add, k) => {
-      const cz = z1 + 0.16, cy = wh * 0.74, R0 = 2.15;
+      const cz = z1 + 0.53, cy = wh * 0.74, R0 = 2.15;
       const cols = ['#d83a3a', '#2a5ad8', '#e8b030', '#2aa86a', '#9a3ad8', '#e87a2a'];
       for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2, a2 = (i + 1) / 12 * PI * 2; const col = cols[i % 6]; const gg = new THREE.CircleGeometry(R0, 3, a, a2 - a); gg.userData.temp = true; add(gg, col, 0, cy, cz); }
       for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * PI * 2; const gg = new THREE.CircleGeometry(0.42, 10); gg.userData.temp = true; add(gg, cols[(i + 3) % 6], Math.cos(a) * 1.42, cy + Math.sin(a) * 1.42, cz + 0.01); }
       const gg = new THREE.CircleGeometry(0.5, 12); gg.userData.temp = true; add(gg, '#fff0b0', 0, cy, cz + 0.015);
-      for (const s of [-1, 1]) for (const dz of [0, 1]) { const w = new THREE.PlaneGeometry(0.5, 2.0); w.userData.temp = true; add(w, cols[(s + 2 + dz * 2) % 6], s * 3.0 + (dz ? 0 : 0), wh * 0.3, cz + 0.0); }
+      // duas lancetas de vitral ladeando a rosácea (antes: 2 planos sobrepostos por lado, a 3,6 m de altura, dentro do vão dos portais e escondidas na parede)
+      for (const s of [-1, 1]) { const w = new THREE.PlaneGeometry(0.5, 2.0); w.userData.temp = true; add(w, cols[(s + 2) % 6], s * 3.0, cy, cz); }
     }, 2.4);
     SM(g, key + 'F', (add, k) => { // aro de pedra da rosácea e raios
-      const cz = z1 + 0.18, cy = wh * 0.74;
+      const cz = z1 + 0.55, cy = wh * 0.74;
       k.torus(2.25, 0.16, C.stone2, 0, cy, cz, 0, 0); k.torus(1.5, 0.08, C.stone2, 0, cy, cz + 0.02, 0, 0);
-      for (let i = 0; i < 6; i++) { const a = i / 6 * PI; k.box(0.1, 4.3, 0.12, C.stone2, 0, cy, cz + 0.03, 0, 0, a); }
+      for (let i = 0; i < 6; i++) { const a = i / 6 * PI, dx = Math.cos(a) * 2.25, dy = Math.sin(a) * 2.25; k.rod([-dx, cy - dy, cz + 0.03], [dx, cy + dy, cz + 0.03], 0.05, C.stone2, 4); }   // seis raios passando pelo centro, até o aro (antes: caixas de 4,3 m presas no centro que saíam só para um lado, fora do aro)
     }, 'stone');
     return g;
   },

@@ -374,7 +374,8 @@ export class CameraController extends Emitter {
 
   _updateFollow(dt) {
     const v = this.followTarget;
-    if (!v || !v.root.parent) { this.setMode('orbit'); return; }
+    // V8 (P17): NPC escondido pelo cityLod sai do grafo (_lodDetached) e volta no passe seguinte (~0,33 s) por ser o seguido: não larga a câmera
+    if (!v || (!v.root.parent && !v._lodDetached)) { this.setMode('orbit'); return; }
     // V7 (1): câmera de mira (aimCamOn): sobre o ombro, mais perto, pivô na altura do ombro (boneco/PNG: o quadro é
     // 1,25× o corpo), olha para cima/baixo à vontade e segue mais firme (a retícula no centro é a mira de verdade)
     this.aimCam += ((this.aimCamOn ? 1 : 0) - this.aimCam) * Math.min(1, dt * 7);
