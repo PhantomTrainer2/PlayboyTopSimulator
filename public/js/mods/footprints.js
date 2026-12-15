@@ -160,11 +160,14 @@ export function install(app) {
 
   // o núcleo dispara 'token.step' a cada passo (0,8 m); cada pegada usa o próprio ponto do passo
   app.scenes.on('token.step', ({ view, position }) => onStep(view, position));
-  app.scenes.on('loaded', () => { hideAll(); warm(); });
+  // V8 (P5): com addWarmer o aquecimento da malha roda a cada carga E a cada troca de qualidade (programas por contagem de luzes);
+  // sem ele, só no 'loaded' como antes. hideAll() continua em toda carga.
+  app.scenes.on('loaded', () => { hideAll(); if (!app.scenes.addWarmer) warm(); });
   app.engine.onUpdate(() => tick(), 13);
 
   const warm = () => { try { app.scenes.warmObject?.(mesh); } catch { /* aquece depois */ } };
   setTimeout(warm, 1800);
+  app.scenes.addWarmer?.('pegadas', () => app.scenes.warmObject(mesh));
 
   app.footprints = {
     clear: hideAll,

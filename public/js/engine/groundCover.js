@@ -751,6 +751,9 @@ export class GroundCover {
 export function install(app) {
   const gc = new GroundCover(app.engine.scene, app.engine.renderer);
   app.groundCover = gc;
+  // V8 (P5): as 3 malhas (chão molhado, poças, neve) nascem invisíveis e só aparecem quando chove/neva; o 1º quadro visível compilava o
+  // programa em jogo, e depois de uma troca de qualidade (luzes 17/5/2 → 22/6/3) o programa antigo não serve. O aquecedor refaz a cada carga e a cada troca.
+  app.scenes?.addWarmer?.('chao-cobertura', () => app.scenes.warmObject(gc.root));
   const last = new Map();
   // V5 (45): chuva/neve/folhas caindo respeitam telhados (engine/particles.js lê a máscara de cobertura). A
   // máscara é a MESMA da natureza (uma por cena); aqui ela também é atualizada quando cai algo mas não há chão

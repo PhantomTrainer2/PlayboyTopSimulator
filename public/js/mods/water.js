@@ -140,7 +140,10 @@ export function install(app) {
       for (const o of warmTargets()) { try { await app.scenes.warmObject?.(o); } catch { } }
     }, 2500);
   };
-  app.scenes.on('loaded', warmAll);
+  // V8 (P5): o aquecedor refaz a pré-compilação a cada carga de cena E a cada troca de qualidade (as luzes mudam de contagem e os
+  // programas antigos não servem: a 1ª poça/mergulho/pesca depois de alta→ultra compilava em jogo). Sem addWarmer, só no 'loaded'.
+  app.scenes.addWarmer?.('agua', async () => { for (const o of warmTargets()) { try { await app.scenes.warmObject(o); } catch { } } });
+  app.scenes.on('loaded', () => { if (!app.scenes.addWarmer) warmAll(); });
   warmAll();
 
   // por quadro: efeitos + cor do céu/horizonte para a água (o oceano some no horizonte com a cor do céu)

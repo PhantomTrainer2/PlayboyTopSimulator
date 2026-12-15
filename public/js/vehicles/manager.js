@@ -58,7 +58,10 @@ export class VehicleManager {
     const sc = app.scenes;
     sc.on('entity.added', e => { if (isVehicleEntity(e)) this.ids.add(e.id); if (e.kind === 'token') this._ridersDirty = true; });
     sc.on('entity.removed', id => this._removed(id));
-    sc.on('loaded', () => { this._rescan(); this._warmTemplates(); });
+    sc.on('loaded', () => { this._rescan(); if (!sc.addWarmer) this._warmTemplates(); });
+    // V8 (P5): modelos dos carros aquecidos a cada carga E a cada troca de qualidade (contagem de luzes nova = programas novos);
+    // sem addWarmer, só no 'loaded' (com o timer antigo)
+    sc.addWarmer?.('veiculos', () => this._warmTemplatesNow());
     sc.on('entity.changed', (e, changes, msg) => this._changed(e, changes, msg));
     app.socket.on('veh.sync', m => this._onSync(m));
     app.store.on('interact', m => this._onInteract(m));
@@ -242,31 +245,34 @@ export class VehicleManager {
 
   /** Conteúdo novo (reconstrução): luzes, vidros, colisores, malhas. */
   /** Pré-compila (uma vez) os materiais que só aparecem durante o jogo: vidro trincado, carga, laser. */
-  _warmOnce() {
-    if (this._warmed || !this.app.scenes.warmObject) return;
+  _warmOnce(force) {
+    // V8 (P5): force = chamado pelo aquecedor (refaz por época de qualidade); sem force, uma vez só (1º carro)
+    if ((this._warmed && !force) || !this.app.scenes.warmObject) return Promise.resolve();
     this._warmed = true;
     const g = new THREE.Group();
     const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     for (const m of [M.glassBroken(), M.burnt(), M.lamp('head1'), cargoWarmMaterial(), engineWarmMaterial(), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })]) g.add(new THREE.Mesh(box, m));
     g.position.copy(this.app.engine.camera.position);
-    this.app.scenes.warmObject(g).catch?.(() => { });
+    return Promise.resolve(this.app.scenes.warmObject(g)).catch(() => { });
   }
   /** V7 (X2-fix): pré-compila (fora da cena, em segundo plano) o modelo de cada tipo de carro logo que a cena
    * carrega — o 1º carro da sessão não compila os programas dos materiais dele no meio do jogo. */
   _warmTemplates() {
     clearTimeout(this._tplT);
-    this._tplT = setTimeout(async () => {
-      if (!this.app.scenes.warmObject) return;
-      this._warmOnce(); // materiais de vidro/carga/motor/laser: antes só no 1º carro
-      for (const id of TEMPLATE_KINDS) {
-        try {
-          const root = getPrimitive(id)?.build({}, null);
-          if (!root) continue;
-          root.updateMatrixWorld(true);
-          await this.app.scenes.warmObject(root);
-        } catch (err) { logLimited('warn', '[veículos] modelo de aquecimento', err); }
-      }
-    }, 1500);
+    this._tplT = setTimeout(() => this._warmTemplatesNow(), 1500);
+  }
+  /** V8 (P5): o corpo do aquecimento, sem timer (o aquecedor do progressiveWarm roda a cada carga e a cada troca de qualidade). */
+  async _warmTemplatesNow() {
+    if (!this.app.scenes.warmObject) return;
+    await this._warmOnce(true); // materiais de vidro/carga/motor/laser: refeito por época (warmObject deduplica o que já está pronto)
+    for (const id of TEMPLATE_KINDS) {
+      try {
+        const root = getPrimitive(id)?.build({}, null);
+        if (!root) continue;
+        root.updateMatrixWorld(true);
+        await this.app.scenes.warmObject(root);
+      } catch (err) { logLimited('warn', '[veículos] modelo de aquecimento', err); }
+    }
   }
 
   /** V7 (X2-fix): cria UMA vez os spots do pool de faróis (fora do grupo de carros; a cena os registra). */

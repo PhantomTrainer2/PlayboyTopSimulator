@@ -6,6 +6,7 @@
 import { mainEval, joinAsGM } from '../lib.mjs';
 import { T_HELPERS } from './v5t_lib.mjs';
 import { genMap } from './v5l_lib.mjs';
+import { settleWarm } from './warm_lib.mjs';
 
 export default async ({ page, base, outDir, msgs }) => {
   const SEED = +(process.env.SEED || 4), SIZE = process.env.SIZE || 'medium', TYPE = process.env.TYPE || 'japan-feudal-inverno';
@@ -41,6 +42,10 @@ export default async ({ page, base, outDir, msgs }) => {
     app.scenes.on('token.step', ({ view }) => { if (view?.e?.name === 'Pegadas QA') window.__stepN++; });
     return { id: t?.id || null, cx, cz };`, 60000);
   const S = start.r ?? start;
+  // V8 (P5): o aquecimento em segundo plano (fila do progressiveWarm: variantes de bolha dos andares ocultos, aquecedores dos módulos) ainda pode estar
+  // terminando; sem esperar, os programas PRECOMPILE dele entravam na conta da caminhada (+3..+18). A linha de base é tirada depois que assenta.
+  await settleWarm(page, 120000);
+  await mainEval(page, 'window.__progs0 = window.vtt.engine.renderer.info.programs.length; return 1;', 30000);
   // medição (depois de criar o token, que compila o próprio modelo): maior intervalo entre quadros (rAF) durante a caminhada
   const sampler = `window.__ft = { max: 0, last: 0, n: 0, on: true }; const tick = t => { if (window.__ft.last) window.__ft.max = Math.max(window.__ft.max, t - window.__ft.last); window.__ft.last = t; window.__ft.n++; if (window.__ft.on) requestAnimationFrame(tick); }; requestAnimationFrame(tick); return 1;`;
   await mainEval(page, sampler, 60000);
