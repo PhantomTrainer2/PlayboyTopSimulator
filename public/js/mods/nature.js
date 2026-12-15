@@ -410,7 +410,7 @@ export function install(app) {
   app.scenes.on('entity.added', e => markCover(e));
   app.scenes.on('entity.changed', e => { markCover(e); if (isTree(e)) forest._fruitDirty = true; });
   app.scenes.on('entity.removed', (id, kind) => { if (kind !== 'token') cover.dirty = true; });
-  app.scenes.on('loaded', () => { cover.dirty = true; scheduleWarm(); });
+  app.scenes.on('loaded', () => { cover.dirty = true; if (!app.scenes.addWarmer) scheduleWarm(); });
 
   // ---------------------------------------------------------------- pré-compilação (sem travar quem assiste)
   // Programas das árvores (folha, casca, cone, sombras), frutas e folhas do chão compilam em segundo plano
@@ -428,6 +428,16 @@ export function install(app) {
       } catch (err) { console.warn('[natureza] pré-compilação', err); }
     }, 1500);
   }
+
+  // V8 (P5): com o registro de aquecedores, o mesmo aquecimento entra na fila do progressiveWarm a cada carga de cena E a cada
+  // troca de qualidade (antes só no 'loaded': trocando alta→ultra com a cena aberta, a sombra das tochas sobre as árvores
+  // compilava em jogo). O scheduleWarm acima fica para quem não tem addWarmer.
+  app.scenes.addWarmer?.('natureza', async () => {
+    const g = forest.warmupObject();
+    if (!g) return;
+    for (const c of np.root.children) if (c.isMesh) g.children.push(c);
+    try { await app.scenes.warmObject(g); } finally { forest.disposeWarmup(g); }
+  });
 
   // ---------------------------------------------------------------- por quadro
   let nearTrees = [], nearT = 0;

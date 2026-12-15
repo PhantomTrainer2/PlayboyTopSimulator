@@ -57,7 +57,7 @@ export class ProgressiveWarm {
   request(reason, { overlay = true } = {}) {
     this.stats.requests++;
     this.stats.lastRequest = reason;
-    if (!this.enabled) { this.stats.skipped++; this.sm._warmTokenTemplate(); this.sm._warmStatic(); this._publish(); return Promise.resolve(); } // preWarm desligado: caminho antigo
+    if (!this.enabled) { this.stats.skipped++; this.sm._warmTokenTemplate(); this.sm._warmStatic(); for (const fn of this.sm.warmers?.values() || []) Promise.resolve().then(fn).catch(() => { }); this._publish(); return Promise.resolve(); } // preWarm desligado: caminho antigo
     const id = ++this._runId;
     this.collect();
     this.total = this.done + this.q.filter(j => !j.bg).length;
@@ -71,6 +71,7 @@ export class ProgressiveWarm {
     const sm = this.sm;
     this.enqueue('token', () => sm.warmTokenNow?.());
     this.enqueue('auxiliares', () => sm.warmStaticNow?.(), true); // K7: gizmo só ao selecionar: segundo plano
+    for (const [name, fn] of sm.warmers || []) this.enqueue('mod:' + name, fn); // V8 (P5): aquecedores de módulos (sceneManager.addWarmer), refeitos a cada troca de qualidade
     this.scanDetached();
   }
 

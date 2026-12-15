@@ -97,6 +97,7 @@ export class SceneManager extends Emitter {
     this.segments = [];
     this.soundPortals = []; // V8 (1.5c)
     this.lights = new Set();
+    this.warmers = new Map(); // V8 (P5): aquecedores de módulos (addWarmer) — rodam em cada pedido de aquecimento
     this.showHelpers = true;
     this.pickLayer = 'game'; // V8 (1.2c)
     this.sceneData = null;
@@ -235,6 +236,7 @@ export class SceneManager extends Emitter {
     // gráficos mudaram (sombras, qualidade): os programas do token-modelo são outros — pré-compila de novo
     this._gfxSig = gfxProgramSig(this.engine.settings); // a assinatura inicial já existe (o 'graphics' inicial é anterior a este ouvinte)
     this.engine.on?.('graphics', (s) => {
+      this._shKinds = null; if (this._lp) this._lp.t = -1e9; // V8 (P5): lista de luzes/sombras do aquecimento refeita com os enchimentos da qualidade nova
       // K3: com preWarm ligado, token-modelo e auxiliares entram na fila (progressive.request); timers só no modo antigo
       if (!this.progressive?.enabled) { if (this._tokTemplate) this._warmTokenTemplate(); this._warmStatic(); }
       // Pacote K: só troca de preset/qualidade que muda programas pede o overlay (controles como exposição não)
@@ -273,6 +275,13 @@ export class SceneManager extends Emitter {
     if (!this.progressive.enabled) { this._warmTokenTemplate(); this._warmStatic(); }
     this.progressive.request('scene'); // Pacote K: overlay "Preparando gráficos…" (só se demorar >300 ms)
   }
+
+  /**
+   * V8 (P5): aquecedor de um módulo (natureza…), rodado em CADA pedido de aquecimento (progressiveWarm.collect):
+   * ao carregar a cena e ao trocar a qualidade. Antes os módulos só aqueciam no 'loaded'; trocando alta→ultra
+   * com a cena aberta, as variantes de sombra das árvores ficavam com a contagem de luzes antiga e nasciam em jogo.
+   */
+  addWarmer(name, fn) { this.warmers.set(name, fn); }
 
   /**
    * Tokens aparecem na hora (o jogo precisa responder) e não passam pelo warmObject. Sem isto, o 1º token da
@@ -1062,8 +1071,8 @@ export class SceneManager extends Emitter {
     // V5 (T1): pares (material, variante) já compilados neste estado de sombras/luzes não passam de novo pelo
     // compileAsync — cada chamada dele varre a cena inteira atrás das luzes, e numa cidade gerada (milhares de
     // objetos com os mesmos materiais) isso virava O(N²): ~13 ms por objeto e minutos para criar/abrir a cena.
-    const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${r.shadowMap.enabled ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${this.engine.settings?.maxLights ?? ''}`;
-    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); this._variantTried = null; } // (as variantes já tentadas valem só para a época em que foram aquecidas)
+    const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${r.shadowMap.enabled ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${this.engine.settings?.maxLights ?? ''}|${this._shadowBudgets().point}`;
+    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); this._variantTried = null; if (this._lp) this._lp.t = -1e9; } // (as variantes já tentadas valem só para a época em que foram aquecidas)
     const done = this._warmed;
     const jobs = [], seen = new Set();
     const sig = warmSig;
@@ -1073,6 +1082,10 @@ export class SceneManager extends Emitter {
     // (ultra) usa metalnessOff nela por até 15 quadros, até a classificação pegar o objeto novo — nascia em RENDER (metalnessOn só vai para refletivos)
     const ssrMats = this.engine.postfx?.gbufferOverrideMaterials?.() || null;
     const ssrMatsNoN = ssrMats && this.engine.postfx.gbufferOverrideMaterials({ noNormals: true });
+    const ssrP = this.engine.postfx?.ssrPass, alphaOff = ssrP?._alphaOffFor ? x => ssrP._alphaOffFor(x) : null;
+    // V8 (P5): no passe de metal do SSR (postfx.js _classify/_renderMetalness) malha com mapa + alphaTest vira o "metal desligado com alfa"
+    // (_alphaOffFor). O _warmAlpha só o compilava numa cena vazia (0 luzes, sem sombras) — na cena real a chave é outra e o token billboard
+    // compilava no 1º quadro. Aquecido aqui (kind 4, luzes/sombras reais pelo _lightProxy), uma vez por programa (lado, canal do mapa, vídeo).
     obj.traverse(o => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.isBatchedMesh) return;
       if (ssrMats && o.isSkinnedMesh) for (const sm of ssrMats) { const k4 = 'S' + sm.uuid + sig(o); if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
@@ -1084,6 +1097,7 @@ export class SceneManager extends Emitter {
         if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;
         const k = m.uuid + sig(o) + (m.transparent ? 't' : '') + m.side;
         if (!seen.has(k)) { seen.add(k); if (!done.has(k)) jobs.push([o, m, 0, null, k]); }
+        if (alphaOff && o.isMesh && !Array.isArray(o.material) && !o.isInstancedMesh && !o.isSkinnedMesh && !o.userData.noDepth && o.geometry?.attributes?.normal && m.alphaTest > 0 && m.map) { const ka = 'A' + m.side + (m.map.channel || 0) + (m.map.isVideoTexture ? 'v' : '') + sig(o); if (!seen.has(ka)) { seen.add(ka); if (!done.has(ka)) jobs.push([o, alphaOff(m), 4, null, ka]); } }
         if (!o.castShadow || !o.isMesh || !m.visible) continue;
         for (const dist of [false, true]) {
           if (!(dist ? sh.dist : sh.depth)) continue;

@@ -9,6 +9,9 @@ export default async ({ page, outDir, base, msgs }) => {
   const SIZE = process.env.SIZE || 'medium', SEED = Number(process.env.SEED || 1), RELIEF = process.env.RELIEF || 'hills', Q = process.env.Q || 'high';
   const out = { size: SIZE, seed: SEED, relief: RELIEF, quality: Q };
   await joinGMsys(page, base, 'dnd5e');
+  // KEEPSSR=1 (só teste): o vigia de FPS (app.js) desliga o SSR sozinho em rodadas lentas e o postfx.build() refaz as passagens
+  // no meio da medição (programas novos em RENDER que não são das montarias). Com KEEPSSR, essas chamadas são ignoradas e contadas.
+  if (process.env.KEEPSSR === '1') await ev(page, `const E = window.vtt.engine, o = E.applyGraphics; E.applyGraphics = function (g, ...r) { if (g && Object.keys(g).length === 1 && g.ssr === false) { window.__ssrBlocked = (window.__ssrBlocked || 0) + 1; return; } return o.call(this, g, ...r); }; return 1;`);
   await ev(page, T2); await ev(page, D2);
   await ev(page, `await __t2.quality('${Q}'); return 1;`);
   await genMap(page, 'medieval-city', { size: SIZE, seed: SEED, relief: RELIEF });
@@ -26,6 +29,7 @@ export default async ({ page, outDir, base, msgs }) => {
   const rep = await ev(page, `return window.__pd.report('mt', { full: true });`, 30000);
   out.progs = { fresh: rep.fresh?.length ?? 0, byVia: rep.byVia, render: (rep.fresh || []).filter(f => f.via === 'RENDER').map(f => ({ name: f.name, closestDiff: f.closestDiff })) };
   out.progs.renderLog = await ev(page, `return (window.__pdLog || []).filter(x => x.via === 'RENDER').slice(-6).map(x => ({ frame: x.frame, obj: x.obj, mat: x.mat, objMat: x.objMat }));`, 30000);
+  out.ssrBlocked = await ev(page, `return window.__ssrBlocked || 0;`, 10000);
   out.errors = msgs.filter(m => /pageerror|\[error\]/i.test(m)).slice(0, 10);
   out.pass = (rep.byVia?.RENDER || 0) === 0 && out.errors.length === 0 && mounts.length > 0;
   return out;
