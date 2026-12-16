@@ -98,6 +98,7 @@ export class SceneManager extends Emitter {
     this.soundPortals = []; // V8 (1.5c)
     this.lights = new Set();
     this.warmers = new Map(); // V8 (P5): aquecedores de módulos (addWarmer) — rodam em cada pedido de aquecimento
+    this.overrideWarm = new Set(); // V8 (P5): materiais que um módulo usa como scene.overrideMaterial (addOverrideMaterial)
     this.showHelpers = true;
     this.pickLayer = 'game'; // V8 (1.2c)
     this.sceneData = null;
@@ -113,8 +114,9 @@ export class SceneManager extends Emitter {
 
     engine.onUpdate((dt, t) => this._tick(dt, t), 10);
     engine.preRender.push((dt, t) => this._preRender(dt, t));
-    // V8 (P5): os passes do g-buffer refeitos (mudança de qualidade) trazem materiais de substituição novos: reaquece as malhas com ossos (e as sem normais) que já estão na cena
-    if (engine.postfx) engine.postfx.onGbufferBuilt = () => { for (const v of this.views.values()) { const rt = v.content || v.root; let sk = false; rt?.traverse?.(o => { if (o.isSkinnedMesh || (o.isMesh && !o.isBatchedMesh && !o.geometry?.attributes?.normal)) sk = true; }); if (sk) this.warmObject(rt).catch(() => { }); } };
+    // V8 (P5): passes do g-buffer NOVOS (SSR/GTAO ligados com a cena aberta) trazem materiais de substituição novos: reaquece a cena com eles
+    // (um fantasma por tipo de malha, warmGbuffer). Tipo C: devolve a promessa — o postfx só põe o passe no quadro depois dela
+    if (engine.postfx) engine.postfx.onGbufferBuilt = () => this.warmGbuffer();
     this._depthRT = null;
   }
 
@@ -234,15 +236,19 @@ export class SceneManager extends Emitter {
       onModelLoaded: v => this.emit('model.loaded', v),
     };
     // gráficos mudaram (sombras, qualidade): os programas do token-modelo são outros — pré-compila de novo
+    this._gfxPreset = this.engine.settings?.preset;
     this._gfxSig = gfxProgramSig(this.engine.settings); // a assinatura inicial já existe (o 'graphics' inicial é anterior a este ouvinte)
     this.engine.on?.('graphics', (s) => {
       this._shKinds = null; if (this._lp) this._lp.t = -1e9; // V8 (P5): lista de luzes/sombras do aquecimento refeita com os enchimentos da qualidade nova
       // K3: com preWarm ligado, token-modelo e auxiliares entram na fila (progressive.request); timers só no modo antigo
       if (!this.progressive?.enabled) { if (this._tokTemplate) this._warmTokenTemplate(); this._warmStatic(); }
       // Pacote K: só troca de preset/qualidade que muda programas pede o overlay (controles como exposição não)
-      const sig = gfxProgramSig(s);
-      if (this._gfxSig !== undefined && sig !== this._gfxSig) this.progressive.request('graphics');
-      this._gfxSig = sig;
+      // V8 (P5, tipo C): só o SSR desligou (o vigia de FPS de app.js ou o checkbox dos Ajustes, que também vira o preset para 'custom'): os passes
+      // que ficam são os mesmos (postfx.build incremental), nenhum programa novo — sem o overlay "Preparando gráficos…" no meio do jogo.
+      // O preset anterior entra na comparação: 'ultra' → 'custom' com todas as outras chaves iguais não muda programa; qualquer outra chave muda
+      const sig = gfxProgramSig(s), ssrOffOnly = !s.ssr && gfxProgramSig({ ...s, ssr: true, preset: this._gfxPreset }) === this._gfxSig;
+      if (this._gfxSig !== undefined && sig !== this._gfxSig && !ssrOffOnly) this.progressive.request('graphics');
+      this._gfxSig = sig; this._gfxPreset = s.preset;
     });
     this.progressive = new ProgressiveWarm(this); // Pacote K (engine/progressiveWarm.js)
   }
@@ -282,6 +288,13 @@ export class SceneManager extends Emitter {
    * com a cena aberta, as variantes de sombra das árvores ficavam com a contagem de luzes antiga e nasciam em jogo.
    */
   addWarmer(name, fn) { this.warmers.set(name, fn); }
+
+  /**
+   * V8 (P5): registra um material que um módulo põe em `scene.overrideMaterial` num render próprio (ex.: a máscara de cobertura de chuva/neve,
+   * groundCover.CoverMask). O programa dele depende do TIPO da malha (instâncias, ossos, morph), então o warmObject compila uma variante por tipo
+   * (kind 4, chave 'O'+uuid+tipo): objetos novos (carro, prop) entram pelo caminho normal; os já na cena, pelo aquecedor do módulo (warmGbuffer).
+   */
+  addOverrideMaterial(mat) { if (mat) this.overrideWarm.add(mat); }
 
   /**
    * Tokens aparecem na hora (o jogo precisa responder) e não passam pelo warmObject. Sem isto, o 1º token da
@@ -1057,7 +1070,7 @@ export class SceneManager extends Emitter {
    * Compila os shaders de um objeto novo em paralelo (KHR_parallel_shader_compile) ANTES de ele entrar na
    * cena — senão o 1º quadro em que ele aparece compila na hora e trava todos os clientes.
    */
-  async warmObject(obj, { priority = false } = {}) {
+  async warmObject(obj, { priority = false, gbuffer = false } = {}) {
     const r = this.engine.renderer;
     if (!r.compileAsync || !obj) return;
     this._ensurePads(); // K5: a contagem de luzes do programa precisa dos enchimentos (ver _ensurePads)
@@ -1088,17 +1101,25 @@ export class SceneManager extends Emitter {
     // compilava no 1º quadro. Aquecido aqui (kind 4, luzes/sombras reais pelo _lightProxy), uma vez por programa (lado, canal do mapa, vídeo).
     obj.traverse(o => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.isBatchedMesh) return;
-      if (ssrMats && o.isSkinnedMesh) for (const sm of ssrMats) { const k4 = 'S' + sm.uuid + sig(o); if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
+      // tipo C: com `gbuffer` (warmGbuffer) toda malha com normais entra no g-buffer, não só as com ossos
+      // V8 (P5): instanciadas (pneus/aros dos veículos, folhas no chão) também: o programa `instancing` do g-buffer é próprio e nascia em RENDER no 1º carro
+      if (ssrMats && (o.isSkinnedMesh || o.isInstancedMesh || (gbuffer && o.isMesh && o.geometry?.attributes?.normal))) for (const sm of ssrMats) { const k4 = 'S' + sm.uuid + sig(o); if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
       else if (ssrMatsNoN && o.isMesh && !o.geometry?.attributes?.normal) for (const sm of ssrMatsNoN) { const k4 = 'S' + sm.uuid + sig(o) + 'n'; if (!seen.has(k4)) { seen.add(k4); if (!done.has(k4)) jobs.push([o, sm, 4, null, k4]); } }
+      // V8 (P5): materiais de substituição dos módulos (máscara de cobertura): mesma regra do render deles (sem ajudantes, céu, água, sem profundidade)
+      if (this.overrideWarm.size && o.isMesh && !o.userData.helper && !o.userData.isSky && !o.userData.isWater && !o.userData.noCover && !o.userData.noDepth && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) {
+        for (const om of this.overrideWarm) { const ko = 'O' + om.uuid + sig(o) + (o.geometry?.attributes?.normal ? '' : 'n'); if (!seen.has(ko)) { seen.add(ko); if (!done.has(ko)) jobs.push([o, om, 4, null, ko]); } }
+      }
       for (const m of [].concat(o.material || [])) {
         if (!m) continue;
         // mesma regra da varredura (_singlePassSweep), já antes de compilar: senão o three desenha em 2 passadas
         // alternando o lado e compila variantes que só existem até a varredura pegar o material
-        if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;
-        const k = m.uuid + sig(o) + (m.transparent ? 't' : '') + m.side;
-        if (!seen.has(k)) { seen.add(k); if (!done.has(k)) jobs.push([o, m, 0, null, k]); }
+        if (!gbuffer) { // tipo C: no reaquecimento do g-buffer o material próprio e as sombras já estão aquecidos
+          if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) m.forceSinglePass = true;
+          const k = m.uuid + sig(o) + (m.transparent ? 't' : '') + m.side;
+          if (!seen.has(k)) { seen.add(k); if (!done.has(k)) jobs.push([o, m, 0, null, k]); }
+        }
         if (alphaOff && o.isMesh && !Array.isArray(o.material) && !o.isInstancedMesh && !o.isSkinnedMesh && !o.userData.noDepth && o.geometry?.attributes?.normal && m.alphaTest > 0 && m.map) { const ka = 'A' + m.side + (m.map.channel || 0) + (m.map.isVideoTexture ? 'v' : '') + sig(o); if (!seen.has(ka)) { seen.add(ka); if (!done.has(ka)) jobs.push([o, alphaOff(m), 4, null, ka]); } }
-        if (!o.castShadow || !o.isMesh || !m.visible) continue;
+        if (gbuffer || !o.castShadow || !o.isMesh || !m.visible) continue;
         for (const dist of [false, true]) {
           if (!(dist ? sh.dist : sh.depth)) continue;
           const custom = dist ? o.customDistanceMaterial : o.customDepthMaterial;
@@ -1148,6 +1169,30 @@ export class SceneManager extends Emitter {
     }
     await Promise.all(waits);
     if (this._warmEpoch === epoch) for (const j of jobs) done.add(j[4]);
+  }
+
+  /**
+   * V8 (P5, tipo C): passes do g-buffer novos (SSR/GTAO ligados com a cena aberta). O programa de um material de substituição (normais,
+   * metal ligado/desligado) depende só do TIPO da malha (instâncias, ossos, morph, normais) e das luzes da cena — o do metal com alfa
+   * (_alphaOffFor), também do lado e do canal do mapa. Um fantasma por tipo basta: varre a cena e os andares destacados pelo LOD.
+   * Devolve a promessa do fim (o postfx só liga o passe novo depois dela).
+   */
+  warmGbuffer() {
+    const g = new THREE.Group(), seen = new Set();
+    const add = o => {
+      if (!o.isMesh || o.isBatchedMesh || !o.material) return;
+      const m = Array.isArray(o.material) ? null : o.material;
+      const a = m && m.alphaTest > 0 && m.map && !o.isInstancedMesh && !o.isSkinnedMesh ? 'A' + m.side + (m.map.channel || 0) + (m.map.isVideoTexture ? 'v' : '') : '';
+      const k = warmSig(o) + (o.geometry?.attributes?.normal ? '' : 'n') + (o.morphTargetInfluences?.length || '') + a + (o.userData.helper || o.userData.isSky || o.userData.isWater || o.userData.noCover || o.userData.noDepth ? 'x' : '');
+      if (seen.has(k)) return;
+      seen.add(k);
+      const p = Object.create(o); // fantasma (mesma geometria, instâncias, ossos), como warmXray
+      p.children = [];
+      g.children.push(p);
+    };
+    this.engine.scene.traverse(add);
+    for (const v of this.views.values()) if (v._lodDetached) (v.content || v.root)?.traverse?.(add);
+    return g.children.length ? this.warmObject(g, { gbuffer: true }).catch(() => { }) : Promise.resolve();
   }
 
   /**

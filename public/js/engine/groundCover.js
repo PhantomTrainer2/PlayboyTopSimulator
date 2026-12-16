@@ -759,6 +759,10 @@ export function install(app) {
   // máscara é a MESMA da natureza (uma por cena); aqui ela também é atualizada quando cai algo mas não há chão
   // molhado/neve acumulando (mestre desligou, cena "interna" sem céu, camada ambiente de chuva/neve…).
   const cover = new CoverMask(app.engine.renderer, app.engine.scene);
+  // V8 (P5): o render da máscara usa `cover.mat` como overrideMaterial: um programa por tipo de malha (instanciada, com ossos…) que nascia em RENDER na 1ª
+  // chuva/neve (e no 1º carro/prop de um tipo novo). Objetos novos: sceneManager.warmObject; os já na cena: warmGbuffer (um fantasma por tipo), a cada carga/troca
+  app.scenes?.addOverrideMaterial?.(cover.mat);
+  app.scenes?.addWarmer?.('cobertura-mascara', () => app.scenes.warmGbuffer());
   const coverToken = o => { const id = o.userData?.entityId; return !!id && app.store?.entity?.(id)?.kind === 'token'; };
   const markCover = e => { if (e && e.kind !== 'token' && e.kind !== 'template') cover.dirty = true; };
   app.scenes?.on?.('entity.added', markCover);

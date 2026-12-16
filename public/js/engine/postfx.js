@@ -224,7 +224,7 @@ class VTTSSRPass extends SSRPass {
     this._alphaOff = new WeakMap();
     this._skip = []; this._alpha = []; this._hid = [];
     this._ghosts = Object.assign(new THREE.Group(), { matrixWorldAutoUpdate: false });
-    this._warmAlpha(opts.renderer, opts.camera);
+    this._alphaReady = this._warmAlpha(opts.renderer, opts.camera);
   }
   /** Metal "desligado" com o recorte por alfa do material original (cópia por material, mesmo programa). */
   _alphaOffFor(src) {
@@ -234,8 +234,9 @@ class VTTSSRPass extends SSRPass {
     a.alphaTest = src.alphaTest;
     return a;
   }
-  /** Compila já (no alvo certo) as variantes novas: normais com alfa e metal com alfa — sem travada no 1º reflexo. */
+  /** Compila já (no alvo certo, em paralelo) as variantes novas: normais com alfa e metal com alfa — sem travada no 1º reflexo. */
   _warmAlpha(renderer, camera) {
+    const ps = [];
     try {
       const s = new THREE.Scene(), g = new THREE.PlaneGeometry(1, 1);
       const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); tex.needsUpdate = true;
@@ -244,10 +245,11 @@ class VTTSSRPass extends SSRPass {
       s.add(a, b);
       const prev = renderer.getRenderTarget();
       try {
-        renderer.setRenderTarget(this.normalRenderTarget); s.remove(b); renderer.compile(s, camera);
-        renderer.setRenderTarget(this.metalnessRenderTarget); s.remove(a); s.add(b); renderer.compile(s, camera);
+        renderer.setRenderTarget(this.normalRenderTarget); s.remove(b); ps.push(renderer.compileAsync(s, camera));
+        renderer.setRenderTarget(this.metalnessRenderTarget); s.remove(a); s.add(b); ps.push(renderer.compileAsync(s, camera));
       } finally { renderer.setRenderTarget(prev); }
     } catch (e) { console.warn('[ssr] pré-compilação', e); }
+    return Promise.all(ps).catch(() => { });
   }
   _renderOverride(renderer, overrideMaterial, renderTarget, clearColor, clearAlpha) {
     // fora do passe de normais: partículas/efeitos (sem normais; com o material de substituição viravam um quadrado
@@ -602,73 +604,135 @@ export class PostFX {
     this.settings = settings;
     this.composer = null;
     this.ssrSelects = [];
+    // V8 (P5): chave de programa da hora da montagem; se o app remendar Material.prototype depois (mods/nature.js), os
+    // passes pré-compilados agora são preparados de novo (_refreshPrecompiled)
+    this._keyFn = THREE.Material.prototype.customProgramCacheKey; this._obcFn = THREE.Material.prototype.onBeforeCompile;
     this.build();
   }
 
+  /**
+   * Monta a cadeia de passes. V8 (P5, tipo C): só a 1ª chamada cria tudo; depois a troca é INCREMENTAL — o que não mudou (cena, GTAO,
+   * atmosfera, bloom, gradação, extras) fica com os mesmos materiais e programas, só sai o passe desligado e só entra o ligado. Antes
+   * build() descartava tudo e refazia: os programas liberados nasciam de novo em RENDER (o vigia de FPS de app.js desligando o SSR no
+   * meio do jogo = ~15 programas). Passe que entra com o jogo rodando fica fora do quadro até os programas dele estarem prontos
+   * (_gatePass); o SSR que sai continua desenhando até a cena comum estar pronta para assumir.
+   */
   build() {
     const { renderer, scene, camera, settings } = this;
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const w = Math.max(1, size.x), h = Math.max(1, size.y);
-    if (this.composer) this.dispose();
-
-    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
-    this.composer = new EffectComposer(renderer, rt);
-    this.composer.setPixelRatio(1);
-    this.composer.setSize(w, h);
-
-    if (settings.ssr) {
-      this.ssrPass = new VTTSSRPass({ renderer, scene, camera, width: w, height: h, selects: this.ssrSelects, groundReflector: null });
-      this.ssrPass.thickness = 0.02;
-      this.ssrPass.infiniteThick = false;
-      this.ssrPass.maxDistance = 12;
-      this.ssrPass.opacity = 0.6;
-      this.ssrPass.blur = true;
-      this.composer.addPass(this.ssrPass);
-      // reserva: sem nada refletivo/água na tela, o SSR (3 desenhos da cena) dá lugar a 1 desenho comum
-      this.scenePass = new ScenePass(scene, camera, settings.msaa ?? 4);
-      this.scenePass.setSize(w, h);
-      this.scenePass.enabled = false;
-      this.composer.addPass(this.scenePass);
-    } else {
+    const first = !this.composer;
+    if (first) {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const w = Math.max(1, size.x), h = Math.max(1, size.y);
+      const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
+      this.composer = new EffectComposer(renderer, rt);
+      this.composer.setPixelRatio(1);
+      this.composer.setSize(w, h);
+      this._size = [w, h];
+      this.ssrPass = this.gtaoPass = this.bloomPass = null;
+      // cena comum: sempre existe — com SSR é a reserva (sem nada refletivo/água na tela, 1 desenho comum no lugar dos 3 do SSR)
       this.scenePass = new ScenePass(scene, camera, settings.msaa ?? 4);
       this.scenePass.setSize(w, h);
       this.composer.addPass(this.scenePass);
-      this.ssrPass = null;
-    }
-
-    if (settings.ssao) {
-      this.gtaoPass = new VTTGTAOPass(scene, camera, w, h);
-      this.gtaoPass.blendIntensity = settings.ssaoIntensity ?? 1;
-      this.gtaoPass.updateGtaoMaterial({ radius: 0.85, distanceExponent: 1.4, thickness: 1.2, scale: 1.15, samples: 12 });
-      this.gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-      this.composer.addPass(this.gtaoPass);
-    } else this.gtaoPass = null;
-    this.onGbufferBuilt?.();   // V8 (P5): o sceneManager reaquece as malhas com ossos para os materiais de substituição dos passes novos
-
-    this.atmosphere = new ShaderPass(AtmosphereShader);
-    this.atmosphere.uniforms.resolution.value.set(w, h);
-    this.composer.addPass(this.atmosphere);
-    this._size = [w, h];
-
-    if (settings.bloom) {
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), settings.bloomStrength ?? 0.32, 0.4, settings.bloomThreshold ?? 2.4);
-      this.composer.addPass(this.bloomPass);
-    } else this.bloomPass = null;
-
-    // gradação final (tone mapping + filtros + vinheta + impact frame) → sRGB
-    this.gradePass = new ShaderPass(GradeShader);
-    // o shader faz o próprio tone mapping (ACES/AgX/neutro): sem o prefixo do three (evita redefinições)
-    this.gradePass.material.toneMapped = false;
-    const gu = this.gradePass.uniforms;
-    gu.resolution.value = new THREE.Vector2(w, h);
-    gu.shadowsTint.value = new THREE.Vector3(1, 1, 1);
-    gu.highlightsTint.value = new THREE.Vector3(1, 1, 1);
-    gu.colorize.value = new THREE.Vector3(1, 1, 1);
-    gu.impactColor.value = new THREE.Vector3(1, 1, 1);
-    this.composer.addPass(this.gradePass);
+      this.atmosphere = new ShaderPass(AtmosphereShader);
+      this.atmosphere.uniforms.resolution.value.set(w, h);
+      this.composer.addPass(this.atmosphere);
+      // gradação final (tone mapping + filtros + vinheta + impact frame) → sRGB
+      this.gradePass = new ShaderPass(GradeShader);
+      // o shader faz o próprio tone mapping (ACES/AgX/neutro): sem o prefixo do three (evita redefinições)
+      this.gradePass.material.toneMapped = false;
+      const gu = this.gradePass.uniforms;
+      gu.resolution.value = new THREE.Vector2(w, h);
+      gu.shadowsTint.value = new THREE.Vector3(1, 1, 1);
+      gu.highlightsTint.value = new THREE.Vector3(1, 1, 1);
+      gu.colorize.value = new THREE.Vector3(1, 1, 1);
+      gu.impactColor.value = new THREE.Vector3(1, 1, 1);
+      this.composer.addPass(this.gradePass);
+      this.volPass = null; this.dofPass = null; this.peepPass = null; this.fowBlurPass = null;
+    } else if (this.scenePass.rt.samples !== (settings.msaa ?? 4)) this.scenePass.setSamples(settings.msaa ?? 4); // MSAA: só o alvo muda
+    const c = this.composer, [w, h] = this._size, gate = [];
+    if (settings.ssr && this._ssrRetiring) this._ssrRetiring = null; // religado enquanto saía: fica
+    if (settings.ssr && !this.ssrPass) {
+      const p = this.ssrPass = new VTTSSRPass({ renderer, scene, camera, width: w, height: h, selects: this.ssrSelects, groundReflector: null });
+      p.thickness = 0.02;
+      p.infiniteThick = false;
+      p.maxDistance = 12;
+      p.opacity = 0.6;
+      p.blur = true;
+      c.insertPass(p, 0);
+      if (!first) gate.push([p, [p.ssrMaterial, p.blurMaterial, p.blurMaterial2, p.copyMaterial], p._alphaReady, true]);
+    } else if (!settings.ssr && this.ssrPass && !this._ssrRetiring) this._retireSSR();
+    if (settings.ssao && !this.gtaoPass) {
+      const g = this.gtaoPass = new VTTGTAOPass(scene, camera, w, h);
+      g.updateGtaoMaterial({ radius: 0.85, distanceExponent: 1.4, thickness: 1.2, scale: 1.15, samples: 12 });
+      g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      c.insertPass(g, c.passes.indexOf(this.scenePass) + 1);
+      if (!first) gate.push([g, [g.gtaoMaterial, g.pdMaterial, g.copyMaterial, g.blendMaterial], null, true]);
+    } else if (!settings.ssao && this.gtaoPass) { this._drop(this.gtaoPass); this.gtaoPass = null; }
+    if (this.gtaoPass) this.gtaoPass.blendIntensity = settings.ssaoIntensity ?? 1;
+    if (settings.bloom && !this.bloomPass) {
+      const b = this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), settings.bloomStrength ?? 0.32, 0.4, settings.bloomThreshold ?? 2.4);
+      c.insertPass(b, c.passes.indexOf(this.gradePass));
+      if (!first) gate.push([b, [b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, b.blendMaterial], null, false]);
+    } else if (!settings.bloom && this.bloomPass) { this._drop(this.bloomPass); this.bloomPass = null; }
+    else if (this.bloomPass) this.bloomPass.threshold = settings.bloomThreshold ?? 2.4;
+    // V8 (P5): passes do g-buffer novos trazem materiais de substituição novos (normais/metal): o sceneManager reaquece a cena com eles
+    // (onGbufferBuilt devolve a promessa) e o passe só entra no quadro depois. Numa microtarefa: o 'graphics' (luzes/enchimentos da
+    // qualidade nova, sceneManager) roda antes, no mesmo applyGraphics.
+    const gw = gate.some(x => x[3]) && this.onGbufferBuilt ? Promise.resolve().then(() => this.onGbufferBuilt()) : null;
+    for (const [p, mats, extra, gb] of gate) this._gatePass(p, mats, extra, gb ? gw : null);
     this.setGrade(this._grade || {});
-    this.volPass = null; this.dofPass = null; this.peepPass = null; this.fowBlurPass = null;
     this.applyExtras();
+  }
+
+  /**
+   * V8 (P5, tipo C): passe que entra com o jogo rodando fica fora do quadro (`_live` falso) até os programas dele estarem prontos: os
+   * materiais de tela cheia compilados em paralelo (_compileFsq) e, nos passes do g-buffer, o reaquecimento da cena com os materiais
+   * de substituição novos. Antes o 1º quadro compilava tudo de uma vez (RENDER) e travava.
+   */
+  _gatePass(pass, mats, ...extra) {
+    pass._live = false;
+    pass.enabled = false; // o SSR é ligado/desligado a cada quadro em render(), olhando _live
+    const ready = Promise.all([this._compileFsq(mats), ...extra.filter(Boolean)]).catch(() => { });
+    pass._ready = ready;
+    ready.then(() => {
+      pass._live = true;
+      if (pass === this.gtaoPass || pass === this.bloomPass) pass.enabled = true;
+    });
+  }
+
+  /**
+   * V8 (P5, tipo C): o SSR sai e a cena comum assume — mas só depois que o programa da cópia dela está pronto (compilado em paralelo; quase
+   * sempre já existe, e aí a troca acontece antes do próximo quadro). Até lá o SSR continua desenhando: o vigia de FPS (app.js) não pode
+   * trocar uma queda de FPS por uma travada de compilação. Religado antes de terminar: fica.
+   */
+  _retireSSR() {
+    const old = this.ssrPass, tok = this._ssrRetiring = {};
+    this._compileFsq([this.scenePass.copy.material]).then(() => {
+      if (this._ssrRetiring !== tok) return;
+      this._ssrRetiring = null;
+      if (this.ssrPass !== old) return;
+      this.ssrPass = null;
+      this._drop(old);
+      this.scenePass.enabled = true;
+    });
+  }
+
+  /**
+   * Compila em paralelo (compileAsync) materiais de passes de tela cheia — mesma geometria (triângulo sem normais) e câmera do
+   * FullScreenQuad, num alvo interno 2×2 (a chave do programa só depende de desenhar num alvo ou na tela). Resolve quando prontos.
+   */
+  _compileFsq(mats) {
+    const list = mats.filter(m => m?.isMaterial);
+    if (!list.length) return Promise.resolve();
+    const r = this.renderer, prev = r.getRenderTarget(), g = new THREE.Group(), geo = this.scenePass.copy._mesh.geometry;
+    for (const m of list) { const q = new THREE.Mesh(geo, m); q.frustumCulled = false; g.add(q); }
+    let p;
+    try {
+      r.setRenderTarget(this._fsqRT ||= new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
+      p = r.compileAsync(g, this._fsqCam ||= new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+    } catch (e) { console.warn('[pós] pré-compilação', e); }
+    finally { r.setRenderTarget(prev); }
+    return Promise.resolve(p).catch(() => { });
   }
 
   /**
@@ -806,8 +870,26 @@ export class PostFX {
    */
   _prepPass(pass) {
     pass.enabled = false;
-    const on = () => { if (pass === this.volPass || pass === this.dofPass) pass.enabled = true; };
+    const tok = pass._prepTok = {}; // só a preparação mais recente religa o passe
+    const on = () => { if (pass._prepTok === tok && (pass === this.volPass || pass === this.dofPass)) pass.enabled = true; };
     Promise.resolve(pass.prepare?.()).then(on, on);
+  }
+  /**
+   * V8 (P5): o motor monta os passes no construtor, ANTES de o app remendar Material.prototype (mods/nature.js troca
+   * onBeforeCompile e customProgramCacheKey). O que foi pré-compilado nessa hora ficou com a chave velha, e o 1º quadro de
+   * verdade (luz volumétrica acesa, DoF...) recalcularia a chave e compilaria em RENDER. Ao ver o remendo (render(): só
+   * comparação de identidade), prepara de novo; volumétrica/DoF ficam desligados até o programa novo ficar pronto.
+   */
+  _refreshPrecompiled() {
+    const MP = THREE.Material.prototype, r = this.renderer;
+    this._keyFn = MP.customProgramCacheKey; this._obcFn = MP.onBeforeCompile;
+    const cc = r.getClearColor(this._ccRefresh ||= new THREE.Color()), ca = r.getClearAlpha(); // DoFPass.prepare limpa em (0,0,0,0)
+    try {
+      for (const p of [this.volPass, this.dofPass]) if (p?._warmed) { p._warmed = false; this._prepPass(p); }
+      if (this.peepPass?._ready) { this.peepPass._ready = false; this.precompilePeephole(); }
+      if (this.fowBlurPass?._ready) { this.fowBlurPass._ready = false; this.precompileFowBlur(); }
+      if (this.ssrPass?._warmAlpha) this.ssrPass._alphaReady = this.ssrPass._warmAlpha(r, this.camera);
+    } finally { r.setClearColor(cc, ca); }
   }
 
   /** V7-P2: tira o passe da cadeia já; o dispose espera a compilação dele (senão o compileAsync consulta programa apagado). */
@@ -935,6 +1017,8 @@ export class PostFX {
   }
 
   render(dt, elapsed) {
+    const MP = THREE.Material.prototype;
+    if (MP.customProgramCacheKey !== this._keyFn || MP.onBeforeCompile !== this._obcFn) this._refreshPrecompiled();
     const u = this.atmosphere.uniforms;
     u.tDepth.value = this.depthTexture;
     u.projInv.value.copy(this.camera.projectionMatrixInverse);
@@ -949,9 +1033,9 @@ export class PostFX {
     }
     this.renderer.shadowMap.needsUpdate = true; // consumido pelo 1º passe da cena (ScenePass/SSR)
     if (this.ssrPass) {
-      const on = this._ssrVisible();
+      const on = this.ssrPass._live !== false && this._ssrVisible(); // V8 (P5, tipo C): SSR novo só desenha com os programas prontos
       this.ssrPass.enabled = on;
-      if (this.scenePass) this.scenePass.enabled = !on;
+      this.scenePass.enabled = !on;
       u.tDepth.value = this.depthTexture;
     }
     this.gtaoPass?.setSceneDepth?.(this.depthTexture, !!this.ssrPass?.enabled);
@@ -966,5 +1050,6 @@ export class PostFX {
     for (const p of this.composer.passes) p.dispose?.();
     this.composer.renderTarget1.dispose();
     this.composer.renderTarget2.dispose();
+    this._fsqRT?.dispose(); // V8 (P5): alvo 2×2 do aquecimento dos passes de tela cheia (_compileFsq)
   }
 }

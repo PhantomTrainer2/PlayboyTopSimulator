@@ -11,7 +11,6 @@ import { joinGMsys, T2, D2, ev } from './x5_d2_lib.mjs';
 import { settleWarm } from './warm_lib.mjs';
 import { PD } from './x5_diag_progs_lib.mjs';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -23,17 +22,7 @@ export default async ({ page, base, msgs }) => {
       await page.route(new RegExp('/js/' + rel.replace(/[.]/g, '\\.') + '(\\?.*)?$'), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body }));
     }
   }
-  // SMPATCH=1: serve (sem editar o arquivo) o sceneManager.js com a correção PROPOSTA para pneus/aros: o warmObject também aquece os materiais de
-  // substituição do g-buffer (SSR/GTAO) para InstancedMesh, não só para malha com ossos. Prova que a causa é essa e que a mudança resolve.
-  if (process.env.SMPATCH === '1') {
-    const rel = 'engine/sceneManager.js';
-    let body = readFileSync(path.join(ROOT, 'public/js', rel), 'utf8');
-    const a = 'if (ssrMats && o.isSkinnedMesh) for';
-    if (!body.includes(a)) throw new Error('SMPATCH: trecho não encontrado em sceneManager.js');
-    body = body.replace(a, 'if (ssrMats && (o.isSkinnedMesh || o.isInstancedMesh)) for');
-    await page.route(new RegExp('/js/' + rel.replace(/[.]/g, '\\.') + '(\\?.*)?$'), r => r.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body }));
-  }
-  const out = { ctrl: process.env.CTRL === '1', smpatch: process.env.SMPATCH === '1' };
+  const out = { ctrl: process.env.CTRL === '1' };
   await joinGMsys(page, base, 'dnd5e');
   await ev(page, T2); await ev(page, D2);
   out.w0 = await settleWarm(page, 120000);
