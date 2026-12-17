@@ -1600,7 +1600,7 @@ function treeMaterial(part, opts) {
 }
 
 // ---------------------------------------------------------------- floresta (instâncias)
-const LOD_NEAR = 42;
+const LOD_NEAR = 60; // V9 (1.1c): era 42; a troca árvore completa → billboard sai mais longe (medido: até +0,17 M triângulos na vila)
 const _m4 = new THREE.Matrix4(), _s4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _sc = new THREE.Vector3();
 
 class Forest {

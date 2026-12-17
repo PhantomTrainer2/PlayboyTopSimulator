@@ -429,6 +429,8 @@ export function register(api) {
     const it = dev.interact || {};
     const heater = it.device === 'heater';
     const ch = {};
+    // V9 (1.5d): sem energia no quadro/disjuntor/gerador o aparelho não liga (o servidor decide; o controle remoto também passa por aqui)
+    if (msg.on && it.state !== 'on' && api.climatePowered && !api.climatePowered(sc, dev)) throw new Error(`⚡ Sem energia: ${heater ? 'o aquecedor' : 'o ar-condicionado'} não liga. Religue o disjuntor, o quadro ou o gerador.`);
     if ('on' in msg) ch['interact.state'] = msg.on ? 'on' : 'off';
     if (msg.set != null) ch['interact.set'] = Math.round(clampN(msg.set, DEVICE_SET.min, DEVICE_SET.max, DEVICE_SET[heater ? 'heater' : 'ac']) * 2) / 2;
     if (msg.mode && !heater) { if (!['cool', 'heat', 'fan'].includes(msg.mode)) throw new Error('Modo inválido'); ch['interact.mode'] = msg.mode; }
@@ -452,6 +454,8 @@ export function register(api) {
     if (!gm && room && sc) canOperate(ctx.client, room, ctx.sceneId, sc, actingToken(ctx.client, room, sc, e, null), e);
     const on = action === 'on' ? true : action === 'off' ? false : e.interact?.state !== 'on';
     if ((e.interact?.state === 'on') === on) return { changes: null, result: on ? 'on' : 'off' };
+    // V9 (1.5d): ligar sem energia é recusado (mensagem em pt-BR; o cliente mostra como aviso)
+    if (on && room && sc && api.climatePowered && !api.climatePowered(sc, e)) throw new Error(`⚡ Sem energia: ${e.interact?.device === 'heater' ? 'o aquecedor' : 'o ar-condicionado'} não liga. Religue o disjuntor, o quadro ou o gerador.`);
     return { changes: { 'interact.state': on ? 'on' : 'off' }, result: on ? 'on' : 'off' };
   };
 

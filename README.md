@@ -2679,11 +2679,20 @@ agrupamento; a causa ficou em aberto.
 
 #### Desempenho, quarta etapa (cyberpunk: interiores e portas de fachada)
 
-- **Interiores de prédio já saíam do desenho longe da câmera; continuam saindo.** Medido de novo: com a câmera de fora e
-  a mais de 26 m, nenhuma parede, porta ou piso interno de prédio aparece desenhado. Na vista de meia altura, o que
-  ainda é desenhado é fachada (paredes externas), porta de entrada e rua. Dentro do prédio os interiores voltam.
-- **Portas de entrada (fachada) somem na vista aérea (câmera acima de 40 m) e longe (mais de 60 m no chão).** Voltam ao
-  descer ou aproximar. Fachadas, telhados e tokens não mudam.
+- **Interiores de prédio saem do desenho longe da câmera, mas parede e piso nunca somem (V9, 1.1a).** O que sai com a
+  câmera de fora e a mais de 26 m (24 m, mais 10% de folga na saída) é só o recheio: móveis, portas internas, NPCs e
+  luzes. Parede (externa, interna e casca do prédio), piso e escada nunca saem com a câmera dentro; de fora, parede
+  interna só sai a mais de 80 vezes o lado da maior janela do prédio (cerca de 96 m) e piso/escada a mais de 25 vezes.
+  Dentro do prédio os interiores voltam.
+- **Portas de entrada (fachada) saem pela distância real, não pela altura da câmera (V9, 1.1b).** O alcance vai de 80 m
+  (baixa) a 150 m (ultra); a altura da câmera não esconde mais nenhuma. Fachadas, telhados e tokens não mudam.
+- **Sem pisca no limite (V9, 1.1c).** Tudo o que tem alcance (recheio, portas, objetos de rua, carros) volta na
+  distância D e só sai a D × 1,1, e as trocas entram em parcelas de 60 por passada, sem quadro longo. Alcance dos objetos
+  pequenos: 110 m (baixa) a 200 m (ultra), proporcional ao tamanho. Grama: 50, 85, 110 e 130 m (baixa a ultra);
+  árvores só trocam para o detalhe simples a 60 m (eram 42 m). Carros parados continuam saindo a cerca de 150 m.
+- **Câmera de 3ª pessoa nunca fica dentro da espessura de uma parede.** Ela continua atravessando paredes (a bolha do
+  raio-X abre a parede), mas sai para o lado de cá ou de lá. Ajustes → "Câmera para nas paredes (3ª pessoa)" (desligada
+  por padrão) faz a câmera parar antes da parede.
 - **Lote de construções (Ajustes → Gráficos → "Agrupar construções", ainda desligado por padrão):** ao ligar, o lote
   desenhava de novo paredes de interior que o corte de andar tinha escondido. Corrigido: só entra no lote parede
   presente na cena e não escondida. Com o lote ligado, a cena cyberpunk cai cerca de 22% no topo e na meia altura.
@@ -3556,8 +3565,9 @@ gerados antes desta versão não têm fosso nem caverna.
   poço da laje fica aberto só sobre o lance). Pelo elevador, a cabine da cobertura aparece como "Ir à cobertura
   (estacionamento)". Um carro que desce ao chão volta ao andar térreo.
 - **Mais leve dentro do prédio.** Quando você está dentro de um shopping (ou de outro prédio de vários andares), só o
-  andar em que você está e os vizinhos de cima e de baixo são desenhados. Além disso, no mesmo andar, o que está a
-  mais de 24 m de você também some. Os demais andares somem até você sair do prédio.
+  andar em que você está e os vizinhos de cima e de baixo têm o recheio desenhado. Além disso, no mesmo andar, o recheio
+  (móveis, NPCs) a mais de 24 a 36 m de você (conforme a Qualidade) também some. Paredes e pisos nunca somem (V9, 1.1a).
+  O recheio dos demais andares some até você sair do prédio.
 
 - **Pessoas no shopping.** Dois seguranças de pé no corredor da frente (1º e último andar), um faxineiro com carrinho de limpeza na praça de alimentação do térreo e uma fila de 5 a 8 pessoas na bilheteria do cinema.
 

@@ -60,6 +60,8 @@ export class CameraController extends Emitter {
     this.lookSens = 1;
     this.groundProbe = null; // V8 (1.6b): (x, z, fromY, ignoreId) → altura do piso (app.js liga ao SceneManager)
     this._gpT = 0; this._gpY = 0;
+    this.wallFix = null;  // V9 (1.1a): (ox, oy, oz, dx, dy, dz, len, parar) → distância corrigida (app.js liga à grade de segmentos)
+    this.wallStop = false; // Ajustes "Câmera para nas paredes": false = atravessa (bolha do raio-X abre a parede), mas nunca fica dentro da espessura
     this.aimCamOn = false;   // V7 (1): câmera de mira (Y) — sobre o ombro, pivô no ombro, olha para cima/baixo
     this.aimCam = 0;         // 0..1 (transição suave)
     this.shoulder = 1;       // 1 = ombro direito, -1 = esquerdo
@@ -412,6 +414,10 @@ export class CameraController extends Emitter {
     if (ac) desired.y = Math.max(desired.y, v.displayPos.y + 0.3);
     else if (desired.y < floorY + 0.2) desired.y = floorY + 0.2;
     this.camera.position.lerp(desired, Math.min(1, dt * (8 + 10 * ac)));
+    if (this.wallFix) { // V9 (1.1a): depois da interpolação, para nenhum quadro ficar dentro da parede
+      const p = this.camera.position, dx = p.x - head.x, dy = p.y - head.y, dz = p.z - head.z, len = Math.hypot(dx, dy, dz);
+      if (len > 0.3) { const t = this.wallFix(head.x, head.y, head.z, dx / len, dy / len, dz / len, len, this.wallStop); if (t !== len) p.set(head.x + dx / len * t, head.y + dy / len * t, head.z + dz / len * t); }
+    }
     const look = head.clone().add(side).addScaledVector(back, -2);
     this.controls.target.lerp(look, Math.min(1, dt * (10 + 14 * ac)));
     this.camera.lookAt(this.controls.target);

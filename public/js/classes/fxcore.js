@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { ParticlePool, SHAPE, glyph, getSigilTexture, getEmojiTexture } from './pool.js';
 import { playClassSound } from './sound.js';
+import { snowLift } from '../engine/groundCover.js';
 
 export { SHAPE, glyph };
 const UP = new THREE.Vector3(0, 1, 0);
@@ -383,7 +384,7 @@ export class ClassFX {
   ring(pos, color, radius, dur = 0.5, { delay = 0, y = 0.05, thin = false, opacity = 1, from = 0.05 } = {}) {
     const m = this.mesh(thin ? this.geo.thin : this.geo.ring, this._basic(color, { opacity }), 12);
     const mat = m.userData.mat;
-    m.position.set(pos.x, pos.y + y, pos.z);
+    m.position.set(pos.x, pos.y + y + snowLift(pos.x, pos.z, pos.y + y, radius), pos.z); // V9 (1.4c): acima da neve acumulada
     m.visible = false;
     this.task(age => {
       const t = (age - delay) / dur;
@@ -398,7 +399,7 @@ export class ClassFX {
   /** Círculo mágico no chão (gira, aparece e some). */
   sigil(kind, pos, color, size, dur = 1.5, { y = 0.04, spin = 0.8, delay = 0, vertical = null, grow = 0.25 } = {}) {
     const m = this.sigilMesh(kind, color, size);
-    m.position.set(pos.x, pos.y + y, pos.z);
+    m.position.set(pos.x, pos.y + y + (vertical ? 0 : snowLift(pos.x, pos.z, pos.y + y, size)), pos.z); // V9 (1.4c): acima da neve acumulada
     if (vertical) { m.geometry = this.geo.plane; m.lookAt(vertical); }
     m.visible = false;
     const mat = m.userData.mat, base = mat.color.clone();

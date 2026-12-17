@@ -51,7 +51,7 @@ export function renderSettingsPanel(app, el) {
       app.applyGraphics(g);
       if (path === 'preset') draw(); else gform.refresh();
     });
-    const user = { name: st.user.name, color: st.user.color, diceTheme: st.user.diceTheme || 'classic', dice3d: app.settings.dice3d !== false, showHelpers: app.scenes.showHelpers, showFps: !!app.settings.showFps };
+    const user = { name: st.user.name, color: st.user.color, diceTheme: st.user.diceTheme || 'classic', dice3d: app.settings.dice3d !== false, showHelpers: app.scenes.showHelpers, showFps: !!app.settings.showFps, camWallStop: !!app.settings.camWallStop };
     const uform = buildForm(user, [
       { path: 'name', label: 'Seu nome' },
       { path: 'color', label: 'Sua cor', type: 'color' },
@@ -59,12 +59,14 @@ export function renderSettingsPanel(app, el) {
       { path: 'dice3d', label: 'Dados 3D com física', type: 'checkbox' },
       ...(st.isGM ? [{ path: 'showHelpers', label: 'Mostrar ícones do mestre (luzes, sons, zonas)', type: 'checkbox' }] : []),
       { path: 'showFps', label: 'Mostrar FPS', type: 'checkbox' },
+      { path: 'camWallStop', label: 'Câmera para nas paredes (3ª pessoa)', type: 'checkbox' }, // V9 (1.1a)
     ], (path, value) => {
       if (['name', 'color', 'diceTheme'].includes(path)) app.socket.request('user.update', { changes: { [path]: value } });
       if (path === 'diceTheme') app.dice?.play && app.previewDice(value);
       if (path === 'dice3d') { app.settings.dice3d = value; app.saveSettings(); }
       if (path === 'showHelpers') app.scenes.setHelpersVisible(value);
       if (path === 'showFps') { app.settings.showFps = value; app.saveSettings(); document.body.classList.toggle('show-fps', value); }
+      if (path === 'camWallStop') { app.settings.camWallStop = value; app.saveSettings(); app.cameras.wallStop = !!value; } // V9 (1.1a)
     });
     el.append(h('div.form-section', '👤 Você'), uform, h('div.form-section', '🖥️ Gráficos'), gform);
     // atalhos configuráveis (pular, agachar, interagir, veículos...) e seções de módulos

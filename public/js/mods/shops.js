@@ -37,6 +37,48 @@ export function install(app) {
     if (f?.kind === 'token' && (!actorId || f.actorId === actorId)) return f;
     return Object.values(st.scene?.entities || {}).find(e => e.kind === 'token' && actorId && e.actorId === actorId && st.ownsEntity(e)) || st.myTokens()[0] || null;
   };
+  // V9 (1.5b): quem compra é o PERSONAGEM QUE AGE (token selecionado/seguido), como no furto: fichas minhas, tokens meus
+  // (inclusive de ficha que não é minha) e token sem ficha (a mochila do token). Cada opção = { key, actorId, tokenId, label }.
+  const actingToken = () => {
+    const sel = app.interaction.selectedEntities().find(e => e.kind === 'token' && st.ownsEntity(e));
+    if (sel) return sel;
+    const f = app.cameras.followTarget?.e;
+    return f?.kind === 'token' && st.ownsEntity(f) ? f : null;
+  };
+  /** Token (meu) da ficha, na cena que estou vendo: o selecionado/seguido primeiro. */
+  const ownTokenOfActor = actorId => {
+    const a = actingToken();
+    if (a && a.actorId === actorId) return a;
+    return Object.values(st.scene?.entities || {}).find(e => e.kind === 'token' && e.actorId === actorId && st.ownsEntity(e)) || null;
+  };
+  function buyerList() {
+    const list = [], seen = new Set();
+    const add = (actorId, tok, label) => { const key = actorId || 'tok:' + tok.id; if (seen.has(key)) return; seen.add(key); list.push({ key, actorId: actorId || null, tokenId: tok?.id || null, label }); };
+    for (const a of myActors()) add(a.id, ownTokenOfActor(a.id), a.name);
+    const act = actingToken();
+    if (act) add(act.actorId || null, act, act.name + (act.actorId ? '' : ' (sem ficha)'));
+    for (const t of st.isGM ? [] : st.myTokens()) add(t.actorId || null, t, t.name + (t.actorId ? '' : ' (sem ficha)'));
+    return list;
+  }
+  const actorOnly = () => ({ actorId: null, tokenId: null });
+  /** Padrão: o token selecionado/seguido; senão o meu token mais perto de quem vende (é quem foi até a loja); senão o primeiro. */
+  const preferredBuyer = (list, vend = null) => {
+    const act = actingToken();
+    const hit = act && list.find(b => (act.actorId ? b.actorId === act.actorId : b.tokenId === act.id));
+    if (hit) return hit.key;
+    if (vend?.position) {
+      let best = null;
+      for (const b of list) {
+        const t = b.tokenId ? st.entity(b.tokenId) : null;
+        if (!t) continue;
+        const d = Math.hypot(t.position[0] - vend.position[0], t.position[2] - vend.position[2]) + Math.abs((t.position[1] || 0) - (vend.position[1] || 0)) * 2;
+        if (!best || d < best.d) best = { d, key: b.key };
+      }
+      if (best) return best.key;
+    }
+    const pa = preferredActor();
+    return (list.find(b => b.actorId && b.actorId === pa) || list[0])?.key || null;
+  };
   const inventoryOf = (actor, path) => { let c = actor?.data; for (const p of path.split('.')) c = c?.[p]; return Array.isArray(c) ? c : []; };
 
   // ---------------------------------------------------------------- móveis
@@ -96,7 +138,7 @@ export function install(app) {
           h('div.panel-toolbar', h('button.mini', { onclick: () => app.interaction.interactWith(e, e.interact.locked ? 'unlock' : 'lock') }, e.interact.locked ? '🔓 Destrancar' : '🔒 Trancar'), h('button.mini', { onclick: () => app.openLinks(entityId) }, `🔗 Vínculos (${e.interact.links?.length || 0})`)));
       }
     };
-    const take = (it, qtd) => app.socket.request('storage.take', { sceneId: st.viewSceneId, entityId, itemId: it.id, actorId, qtd, path: inventoryPath(app, st.actor(actorId)) }).then(() => app.audio?.playOneShot('pickup', { volume: 0.6 })).catch(err => app.toast(err.message, 'error'));
+    const take = (it, qtd) => app.socket.request('storage.take', { sceneId: st.viewSceneId, entityId, itemId: it.id, actorId, tokenId: ownTokenOfActor(actorId)?.id || null, qtd, path: inventoryPath(app, st.actor(actorId)) }).then(() => app.audio?.playOneShot('pickup', { volume: 0.6 })).catch(err => app.toast(err.message, 'error'));
     if (isWindowOpen(wid)) { render(); return; }
     const e0 = st.entity(entityId);
     const onE = (sid, e) => { if (e?.id === entityId) render(); };
@@ -125,21 +167,22 @@ export function install(app) {
   });
 
   // ---------------------------------------------------------------- moeda
-  function currencyOf(actor, shop) {
+  function currencyOf(actor, shop, tok = null) {
     const sys = actor?.systemId || st.state.settings?.defaultSystem;
+    if (!actor && tok && app.economy?.walletText?.(null, tok)) return { unit: shop?.currency || (shop?.style === 'medieval' ? 'po' : 'R$'), ok: true }; // V9: token sem ficha com dinheiro na mochila
     if (shop?.moneyPath) return { unit: shop.currency || '$', ok: true };
     if (MONEY[sys]) return { unit: MONEY[sys].unit, ok: true };
     if (actor && MONEY_KEYS.some(k => typeof actor.data?.[k] === 'number')) return { unit: shop?.currency || '$', ok: true };
     if (actor && app.economy?.walletText?.(actor)) return { unit: shop?.currency || (shop?.style === 'medieval' ? 'po' : 'R$'), ok: true }; // V5: dinheiro no inventário
     return { unit: shop?.currency || (shop?.style === 'medieval' ? 'moedas' : 'R$'), ok: false };
   }
-  function walletText(actor) {
+  function walletText(actor, tok = null) {
     const sys = actor?.systemId || st.state.settings?.defaultSystem;
     const m = MONEY[sys], d = actor?.data || {};
     if (m?.coins) return Object.keys(m.coins).map(k => `${Number(d[m.base]?.[k]) || 0} ${k}`).join(' · ');
     if (m?.path) return `${Number(d[m.path]) || 0} ${m.unit}`;
     const k = MONEY_KEYS.find(x => typeof d[x] === 'number');
-    return k ? `${d[k]} (${k})` : (app.economy?.walletText?.(actor) || 'sem campo de dinheiro — o mestre aprova');
+    return k ? `${d[k]} (${k})` : (app.economy?.walletText?.(actor, tok) || 'sem campo de dinheiro — o mestre aprova');
   }
 
   // ---------------------------------------------------------------- visual (cabelo/roupa)
@@ -188,36 +231,47 @@ export function install(app) {
     return [+(t.position[0] + (Math.random() - 0.5) * 0.4).toFixed(3), +((t.position[1] || 0) + top).toFixed(3), +(t.position[2] + (Math.random() - 0.5) * 0.3).toFixed(3)];
   }
 
-  async function buy(entityId, item, actorId, qtd = 1) {
+  /** `who` = { actorId, tokenId } (buyerList) ou só o id da ficha (chamadas antigas). `takeaway`: prato → mochila (true) ou mesa (false). */
+  async function buy(entityId, item, who, qtd = 1, { takeaway = null } = {}) {
     const e = st.entity(entityId);
-    const actor = st.actor(actorId);
-    const token = tokenOfActor(actorId);
+    const b = typeof who === 'object' && who ? who : { actorId: who || null, tokenId: null };
+    const actor = st.actor(b.actorId);
+    const token = (b.tokenId && st.entity(b.tokenId)) || tokenOfActor(b.actorId);
     try {
-      const r = await app.socket.request('shop.buy', { sceneId: st.viewSceneId, entityId, itemId: item.id, actorId, qtd, path: actor ? inventoryPath(app, actor) : null, at: item.spawn ? serveSpot(e, token) : null });
+      const r = await app.socket.request('shop.buy', { sceneId: st.viewSceneId, entityId, itemId: item.id, actorId: b.actorId, tokenId: b.tokenId || null, qtd, takeaway, path: actor ? inventoryPath(app, actor) : null, at: item.spawn ? serveSpot(e, token) : null });
       if (r?.pending) { app.toast('🧾 Pedido enviado ao mestre (este sistema não tem dinheiro na ficha).', 'info', 6000); return r; }
       app.audio?.playOneShot('pickup', { volume: 0.6 });
+      // V9 (1.5b): confirmação que o jogador vê (antes só tocava um som): onde o item foi parar e quanto custou
+      const paid = r?.paid ? ` (−${r.paid} ${r.unit})` : '';
+      if (r?.delivered === 'bag') app.toast(`🎒 ${r.label || item.name} entrou na mochila${r.to ? ' de ' + r.to : ''}${paid}.`, 'ok', 4000);
+      else if (r?.delivered === 'table') app.toast(`🍽️ ${r.label || item.name} foi servido na mesa${paid}. Quer levar na mochila? Use "🎒 Levar".`, 'ok', 5000);
+      else if (r?.paid) app.toast(`🛍️ ${r.label || item.name} pago${paid}.`, 'ok', 3000);
       const look = lookOf(item);
       if (look && (item.service || item.outfit || item.clothes)) await applyLook(token, look);
       return r;
-    } catch (err) { app.toast(err.message, 'error'); return null; }
+    } catch (err) { app.toast(err.message, 'error', 6000); return null; }
   }
 
   function openShop(entityId) {
     const wid = 'shop-' + entityId;
     const body = h('div.chest-win');
-    let actorId = preferredActor(), cat = '', editing = false;
+    let buyerKey = null, cat = '', editing = false; // V9 (1.5b): buyerKey = opção de buyerList() (ficha e/ou token que age)
     const render = () => {
       const e = st.entity(entityId);
       const shop = shopOf(e);
       if (!shop) { closeWindow(wid); return; }
       clear(body);
-      const actor = st.actor(actorId);
-      const cur = currencyOf(actor, shop);
-      const actors = myActors();
-      body.append(h('div.form-row', h('span.form-label', 'Ficha'), actors.length ? h('select', { onchange: ev => { actorId = ev.target.value; render(); } }, actors.map(a => h('option', { value: a.id, selected: a.id === actorId }, a.name))) : h('span.hint', 'Sem ficha')),
-        ...(actor ? [h('div.hint', `💰 ${walletText(actor)}`)] : [])); // append(null) escreveria "null"
+      const buyers = buyerList();
+      if (!buyers.some(b => b.key === buyerKey)) buyerKey = preferredBuyer(buyers, e);
+      const buyer = buyers.find(b => b.key === buyerKey) || null;
+      const actor = st.actor(buyer?.actorId);
+      const btok = buyer?.tokenId ? st.entity(buyer.tokenId) : null;
+      const cur = currencyOf(actor, shop, btok);
+      body.append(h('div.form-row', h('span.form-label', 'Quem compra'), buyers.length ? h('select', { onchange: ev => { buyerKey = ev.target.value; render(); } }, buyers.map(b => h('option', { value: b.key, selected: b.key === buyerKey }, b.label))) : h('span.hint', 'Você não tem personagem — peça ao mestre.')),
+        ...(buyer ? [h('div.hint', `💰 ${actor ? walletText(actor, btok) : (app.economy?.walletText?.(null, btok) || 'dinheiro da mochila')}`)] : [])); // append(null) escreveria "null"
       if (app.economy?.openSell) body.append(h('div.panel-toolbar', h('button.mini', { title: 'Vender itens da sua mochila para esta loja (V5)', onclick: () => app.economy.openSell(entityId) }, '💰 Vender itens aqui')));
       if (!cur.ok && !shop.free) body.append(h('p.hint', '🧾 Este sistema não tem campo de dinheiro: a compra vai para o mestre aprovar.'));
+      const dine = shop.kind === 'restaurant'; // V9 (1.5b): restaurante serve na mesa; lanchonete/padaria/loja entrega na mochila
       if (shop.kind === 'barber') body.append(h('div.panel-toolbar', h('button.primary', { onclick: () => { const list = (shop.items || []).filter(x => x.service === 'hair' || x.service === 'dye'); const pick = list[Math.floor(Math.random() * list.length)]; if (pick) { app.toast(`💈 ${e.name || 'O cabeleireiro'} escolheu: ${pick.name}!`, 'ok'); buy(entityId, pick, actorId); } } }, '🎲 Deixar o(a) cabeleireiro(a) escolher')));
       const items = shop.items || [];
       const cats = [...new Set(items.map(x => x.cat || 'Itens'))];
@@ -230,8 +284,10 @@ export function install(app) {
           body.append(h('div.chest-item', h('span.chest-icon', it.icon || '📦'), h('div.chest-info', h('b', it.name)), price, stock, h('button.mini.danger', { onclick: () => saveAll(items.filter(x => x.id !== it.id)) }, '🗑')));
         } else {
           body.append(h('div.chest-item', h('span.chest-icon', it.icon || '📦'),
-            h('div.chest-info', h('b', it.name), h('div.hint', `${it.price ? `${it.price} ${cur.unit}` : 'grátis'}${typeof it.stock === 'number' && it.stock >= 0 ? ` · estoque ${it.stock}` : ''}${it.spawn ? ' · servido na mesa' : it.service ? ' · serviço' : ''}`)),
-            h('button.mini' + (out ? '' : '.primary'), { disabled: out, onclick: () => buy(entityId, it, actorId) }, out ? 'Esgotado' : it.service ? (it.service === 'room' ? 'Alugar' : 'Fazer') : 'Comprar')));
+            h('div.chest-info', h('b', it.name), h('div.hint', `${it.price ? `${it.price} ${cur.unit}` : 'grátis'}${typeof it.stock === 'number' && it.stock >= 0 ? ` · estoque ${it.stock}` : ''}${it.spawn ? (dine ? ' · servido na mesa' : ' · vai para a mochila') : it.service ? ' · serviço' : ''}`)),
+            h('button.mini' + (out ? '' : '.primary'), { disabled: out, onclick: () => buy(entityId, it, buyer || actorOnly(), 1, {}) }, out ? 'Esgotado' : it.service ? (it.service === 'room' ? 'Alugar' : 'Fazer') : it.spawn && dine ? 'Pedir' : 'Comprar'),
+            // prato: a outra forma de receber (restaurante → levar na mochila; lanchonete → servir na mesa)
+            it.spawn && !out ? h('button.mini', { title: dine ? 'Embrulha para viagem: vai para a mochila' : 'Serve na mesa em vez de ir para a mochila', onclick: () => buy(entityId, it, buyer || actorOnly(), 1, { takeaway: dine }) }, dine ? '🎒 Levar' : '🍽️ Na mesa') : null));
         }
       }
       if (st.isGM) {
@@ -256,7 +312,7 @@ export function install(app) {
     const e0 = st.entity(entityId);
     const s0 = shopOf(e0);
     const onE = (sid, e) => { if (e?.id === entityId) render(); };
-    const onA = a => { if (a?.id === actorId) render(); };
+    const onA = a => { const b = buyerList().find(x => x.key === buyerKey); if (a?.id && a.id === b?.actorId) render(); };
     openWindow(wid, { title: `${SHOPS[s0?.kind]?.icon || '🛒'} ${s0?.name || e0?.name || 'Loja'}`, content: body, width: 420, onClose: () => { st.off('entity.updated', onE); st.off('actor.updated', onA); } });
     st.on('entity.updated', onE); st.on('actor.updated', onA);
     render();
@@ -288,7 +344,7 @@ export function install(app) {
       .then(ok => app.socket.request('shop.decide', { requestId: r.id, approve: !!ok })).catch(err => app.toast(err.message, 'error'));
   });
   app.socket.on('shop.result', async m => {
-    app.toast(m.approved ? `✅ Compra aprovada: ${m.request?.label}` : `❌ O mestre recusou: ${m.request?.label}`, m.approved ? 'ok' : 'info');
+    app.toast(m.approved ? `✅ Compra aprovada: ${m.request?.label}${m.delivered === 'bag' ? ' — entrou na mochila' + (m.to ? ' de ' + m.to : '') : m.delivered === 'table' ? ' — servido na mesa' : ''}` : `❌ ${m.note ? 'Compra não concluída' : 'O mestre recusou'}: ${m.request?.label}${m.note ? ' — ' + m.note : ''}`, m.approved ? 'ok' : 'info', m.note ? 7000 : 3500);
     if (m.approved && m.service) { const look = lookOf(m.service); if (look) await applyLook(tokenOfActor(m.request?.actorId), look); }
   });
 

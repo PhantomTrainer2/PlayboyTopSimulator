@@ -8,7 +8,7 @@ import { h, clear, openWindow, closeWindow, isWindowOpen, tabs, confirm } from '
 import { normalize } from '../characters/catalog.js';
 import { FRAME, armedKind } from '../characters/painter.js';
 import { ANIMS, resolveAnim } from '../characters/anims.js';
-import { DIR_THETA, FrameService } from '../characters/frames.js';
+import { DIR_THETA, FrameService, blitFrame } from '../characters/frames.js';
 import { service } from '../characters/dollMedia.js';
 import { horrorAnimFor } from '../characters/horrorAnims.js';
 import { GAME_SOUNDS } from '../sounds/catalog.js';
@@ -116,7 +116,7 @@ export function openHorrorCreator(app, opts = {}) {
       const g = ctx.createRadialGradient(canvas.width / 2, gy, 0, canvas.width / 2, gy, canvas.width * 0.35);
       g.addColorStop(0, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.save(); ctx.translate(canvas.width / 2, gy); ctx.scale(1, 0.22); ctx.translate(-canvas.width / 2, -gy); ctx.fillStyle = g; ctx.fillRect(0, gy - canvas.width * 0.4, canvas.width, canvas.width * 0.8); ctx.restore();
-      ctx.drawImage(e.img, 0, 0, canvas.width, canvas.height);
+      blitFrame(ctx, e, canvas.width, canvas.height); // V9 (1.3): o quadro do cache pode vir recortado
       drawn = dk;
       tag.textContent = `${DIRS[dir]} · ${an}`;
     }

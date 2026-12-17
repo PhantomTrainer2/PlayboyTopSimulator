@@ -247,6 +247,32 @@ export function patchSurfaceShader(shader, material) {
  * Telhados, pisos superiores e copas de árvore protegem da chuva/neve. Refeita quando o foco anda
  * ou a cena muda (barato: ~1 render de profundidade de vez em quando).
  */
+let _gc = null, _scenes = null; // V9 (1.4c): usados por snowLift (efeitos de área, anéis, sigilos, decals)
+
+/**
+ * V9 (1.4c): elevação (m) que um indicador/decal/anel de chão em (x, z) precisa para não ficar enterrado na neve acumulada.
+ * y = altura do ponto (opcional): só ao rés do chão (em cima de objeto/andar de cima não há neve) e ao ar livre (a neve some sob
+ * telhado). r = raio da marca (olha a borda: encosta e neve mais alta). Barato; quem chama a cada quadro deve limitar a frequência.
+ */
+export function snowLift(x, z, y = null, r = 0) {
+  const gc = _gc;
+  if (!gc || gc.snowAmount < 0.01) return 0;
+  // cache curto (0,4 s) por célula de 0,25 m: pré-visualizações que pedem a mesma altura todo quadro não repetem a conta nem o raio
+  const now = performance.now(), key = Math.round(x * 4) + ',' + Math.round(z * 4) + ',' + Math.round(r * 2) + ',' + (y == null ? 'n' : Math.round(y * 4));
+  const hit = _liftCache.get(key);
+  if (hit && now - hit.t < 400) return hit.v;
+  let lift = gc.liftAt(x, z, r);
+  if (lift > 0 && y != null) {
+    const maxH = gc.snow.maxHeight || gc._lastMaxH || 0.25;
+    if (y - gc.groundAt(x, z) > maxH + 0.45) lift = 0; // no alto / outro andar
+    else { try { if ((_scenes?.surfaceHeightAt?.(x, z, y + 8) ?? -9) > y + 1.2) lift = 0; } catch { /* sem consulta: assume ar livre */ } } // sob telhado a neve não existe
+  }
+  if (_liftCache.size > 300) _liftCache.clear();
+  _liftCache.set(key, { t: now, v: lift });
+  return lift;
+}
+const _liftCache = new Map();
+
 const _masks = new WeakMap(); // V5 (45): UMA máscara por cena (natureza, clima e partículas usam a mesma)
 export class CoverMask {
   constructor(renderer, scene) {
@@ -663,6 +689,28 @@ export class GroundCover {
     return h * smooth(0, EDGE, e);
   }
 
+  /**
+   * V9 (1.4c): quanto (m) elevar uma marca plana no chão em (x, z) para ficar ACIMA da malha de neve (que escreve profundidade e
+   * sobe com a neve acumulada). Com raio r olha também a borda da marca: neve mais alta ali e, com terreno, a subida da encosta
+   * (limitada) — senão o lado de cima da marca afundava. 0 = sem neve. Inclui margem (viés de profundidade da neve cresce com a distância).
+   */
+  liftAt(x, z, r = 0) {
+    if (this.snowAmount < 0.01 || !this.area) return 0;
+    let m = this.heightAt(x, z);
+    if (r > 0.25) {
+      const q = Math.min(r, 3) * 0.7, g0 = this.groundAt(x, z);
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2 + 0.4, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q;
+        const h = this.heightAt(px, pz) + Math.min(0.3, Math.max(0, this.groundAt(px, pz) - g0));
+        if (h > m) m = h;
+      }
+    }
+    if (m <= 0.0005) return 0;
+    const cam = this._cam;
+    const dist = cam ? Math.hypot(cam.position.x - x, cam.position.z - z) : 20;
+    return m * 1.05 + 0.012 + Math.min(0.04, dist * 0.0004);
+  }
+
   /** Poça em (x, z): 0..1 (espelho do shader; ignora o relevo). */
   puddleAt(x, z) {
     if (this.wetAmount < 0.15) return 0;
@@ -683,6 +731,7 @@ export class GroundCover {
   // ------------------------------------------------------------------ quadro
   update(dt, elapsed, serverNow = Date.now(), camera = null) {
     dt = Math.min(dt || 0, 0.1);
+    if (camera) this._cam = camera;
     this._clock += dt;
     const now = serverNow;
 
@@ -751,6 +800,7 @@ export class GroundCover {
 export function install(app) {
   const gc = new GroundCover(app.engine.scene, app.engine.renderer);
   app.groundCover = gc;
+  _gc = gc; _scenes = app.scenes;
   // V8 (P5): as 3 malhas (chão molhado, poças, neve) nascem invisíveis e só aparecem quando chove/neva; o 1º quadro visível compilava o
   // programa em jogo, e depois de uma troca de qualidade (luzes 17/5/2 → 22/6/3) o programa antigo não serve. O aquecedor refaz a cada carga e a cada troca.
   app.scenes?.addWarmer?.('chao-cobertura', () => app.scenes.warmObject(gc.root));

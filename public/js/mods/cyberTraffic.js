@@ -186,7 +186,8 @@ export function install(app) {
       mesh.rotation.set(0, p.yaw + dyaw * a, 0);
       if (cull && cam) {
         _p.set(x - cam.x, 0, z - cam.z);
-        mesh.visible = _p.lengthSq() < SHOW_DIST * SHOW_DIST;
+        const R = SHOW_DIST * (mesh.visible ? 1.1 : 1); // V9 (1.1c): folga na saída (não pisca no limite)
+        mesh.visible = _p.lengthSq() < R * R;
       }
       if (mesh.visible) shown++;
     }

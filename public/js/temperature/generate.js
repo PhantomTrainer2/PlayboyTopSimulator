@@ -27,6 +27,9 @@ export function acForRoom(ctx) {
       const [x, z, rot] = side === 'back' ? [t, i.z0 + d, 0] : side === 'front' ? [t, i.z1 - d, Math.PI] : side === 'left' ? [i.x0 + d, t, Math.PI / 2] : [i.x1 - d, t, -Math.PI / 2];
       const e = F.deco('ac-split', x, z, rot, { name: 'Ar-condicionado', extra: { interact: { type: 'climate', device: 'ac', state: 'off', mode: 'cool', set: 22, remote: true } } });
       e.id = uid('eac'); // id fixo: o controle remoto aponta para ele (o servidor mantém ids válidos)
+      // V9 (1.5d): o aparelho entra no circuito do cômodo (ac-split não está em POWERED, então Builder.item não o ligava): sem energia no quadro,
+      // disjuntor ou gerador o servidor o desliga (server/mods/power.js). O interruptor de luz NÃO o corta (lá só os quadros contam).
+      if (ctx.circuit) { e.circuit = ctx.circuit; e.powered = true; }
       // controle remoto numa gaveta/armário do cômodo
       const box = F.items.find(it => it.ents?.[0]?.inventory && Array.isArray(it.ents[0].inventory.items) && it.ents[0].inventory.items.length < (it.ents[0].inventory.slots || 8));
       if (box) box.ents[0].inventory.items.push({ id: uid('it'), kind: 'remote', name: 'Controle do ar-condicionado', icon: '🎛️', qty: 1, weight: 0.1, data: { deviceIds: [e.id] } });

@@ -6,8 +6,22 @@ import { makeCanvas, hashStr } from './paint/util.js';
 import { normalize } from './catalog.js';
 import { frameSpec, PP } from './framing.js'; // V8 (4.1a): quadro por receita/animação
 
-/** Alturas (px) dos níveis de detalhe; largura = altura × FRAME.aspect. */
-export const LODS = [128, 256, 448, 768];
+/** Alturas (px) dos níveis de detalhe; largura = altura × FRAME.aspect. V9 (1.3): 1152 só para os poucos bonecos bem perto (dollMedia.js). */
+export const LODS = [128, 256, 448, 768, 1152];
+/**
+ * V9 (1.3) — nitidez dos bonecos; interruptores para medição A/B (globalThis.__y9off = 'PCT' desliga por letra):
+ * R receitas sem órfãos · P fila por prioridade na tela · F quadro substituto mais nítido · C quadro recortado na memória · T 1152 px de perto · H entrada só com o desenho pronto
+ */
+const off = String(globalThis.__y9off || '');
+export const SHARP = { recipes: !off.includes('R'), prio: !off.includes('P'), fallback: !off.includes('F'), crop: !off.includes('C'), near: !off.includes('T'), hold: !off.includes('H') };
+const MAX_RECIPES = SHARP.recipes ? 1000 : 200;
+/** V9 (1.3): desenha um quadro do cache (que pode estar recortado) ocupando W×H do destino. */
+export function blitFrame(ctx, e, W, H) {
+  if (e.bw == null) { ctx.drawImage(e.img, 0, 0, W, H); return; }
+  if (!e.bw) return;
+  const kx = W / e.w, ky = H / e.h;
+  ctx.drawImage(e.img, 0, 0, e.bw, e.bh, e.x * kx, e.y * ky, e.bw * kx, e.bh * ky);
+}
 /** V8 (4.1a): `aspect` = largura/altura do quadro da receita (framing.js); sem ele, o quadro padrão. */
 export const lodSize = (H, aspect = FRAME.aspect) => ({ W: Math.round(H * aspect), H });
 /** Ângulo θ de cada uma das 8 direções (0 = frente, 2 = lado esquerdo do personagem, 4 = costas). */
@@ -56,7 +70,7 @@ export class FrameService {
     const rk = 'r' + hashStr(json).toString(36) + json.length.toString(36);
     if (!this.recipes.has(rk)) {
       this.recipes.set(rk, json);
-      if (this.recipes.size > 200) { const old = this.recipes.keys().next().value; this.recipes.delete(old); for (const W of this.workers) { W.known.delete(old); W.w.postMessage({ t: 'forget', rk: old }); } }
+      if (this.recipes.size > MAX_RECIPES) { const old = this.recipes.keys().next().value; this.recipes.delete(old); for (const W of this.workers) { W.known.delete(old); W.w.postMessage({ t: 'forget', rk: old }); } }
     }
     return rk;
   }
@@ -82,9 +96,12 @@ export class FrameService {
    */
   request(job, prio = 0) {
     if (this.cache.has(job.key)) return;
-    const p = this.pending.get(job.key);
-    if (p) { if (prio < p.prio) p.prio = prio; p.t = performance.now(); return; }
-    job.prio = prio; job.t = performance.now(); job.id = ++this._seq;
+    const p = this.pending.get(job.key), now = performance.now();
+    if (p) { // V9 (1.3): a prioridade acompanha quem pede (saiu da tela → desce); no mesmo quadro vale a maior
+      if (prio < p.prio || (SHARP.prio && now - p.tp > 60)) { p.prio = prio; p.tp = now; }
+      p.t = now; p.ttl = job.ttl; return;
+    }
+    job.prio = prio; job.t = job.tp = now; job.id = ++this._seq;
     this.pending.set(job.key, job);
     this.queue.push(job);
     if (this.queue.length > 400) {
@@ -99,7 +116,8 @@ export class FrameService {
     if (!this.queue.length) return;
     const now = performance.now();
     // pré-carregamentos velhos perdem a vez
-    this.queue = this.queue.filter(j => { if (j.prio > 0 && now - j.t > 2500) { this.pending.delete(j.key); return false; } return true; });
+    // V9 (1.3): pedido de boneco (ttl) que ninguém renovou — a animação já passou daquele quadro — sai logo da fila
+    this.queue = this.queue.filter(j => { if (j.ttl ? now - j.t > j.ttl : (j.prio > 0 && now - j.t > 2500)) { this.pending.delete(j.key); return false; } return true; });
     this.queue.sort((a, b) => a.prio - b.prio || b.t - a.t);
     if (this.workers.length) {
       for (const W of this.workers) this._dispatch(W);
@@ -113,17 +131,18 @@ export class FrameService {
   }
 
   _dispatch(W) {
-    while (W.ok && W.busy < 2 && this.queue.length) this._send(W, this.queue.shift());
+    // V9 (1.3): quem está fora da tela (prio >= 3) só usa worker parado — não segura a 2ª vaga, e o próximo da tela entra sem esperar
+    while (W.ok && W.busy < 2 && this.queue.length && (!SHARP.prio || W.busy === 0 || this.queue[0].prio < 3)) this._send(W, this.queue.shift());
   }
 
   _send(W, job) {
     const json = this.recipes.get(job.rk);
     if (!json) { this.pending.delete(job.key); return; }
     if (!W.known.has(job.rk)) { W.w.postMessage({ t: 'recipe', rk: job.rk, recipe: json }); W.known.add(job.rk); }
-    const { W: w, H: h } = lodSize(job.lod, this.aspectOf(job));
+    const { W: w, H: h } = lodSize(job.lod, job.aspect || this.aspectOf(job)); // V9 (1.3): `aspect` do boneco evita preparar a receita de novo na thread principal
     W.busy++;
     job.worker = W;
-    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '', shadow: PP.tokenShadow });
+    W.w.postMessage({ t: 'frame', id: job.id, rk: job.rk, theta: job.theta, anim: job.anim, frame: job.frame, expr: job.expr, W: w, H: h, armed: job.armed, noWeapons: job.noWeapons, limbs: job.limbs || '', flash: job.flash || '', aim: job.aim || '', held: job.held || '', shadow: PP.tokenShadow, crop: SHARP.crop });
   }
 
   _onMsg(W, m) {
@@ -133,7 +152,7 @@ export class FrameService {
     if (m.t === 'frame') {
       this.stats.painted++; this.stats.paintMs += m.ms || 0;
       if (!job) { m.bmp.close?.(); return; }
-      this._store(job.key, m.bmp, m.bmp.width, m.bmp.height);
+      this._store(job.key, m.bmp, m.W || m.bmp.width, m.H || m.bmp.height, m.box);
     } else if (m.t === 'miss' && job) {
       W.known.delete(job.rk);
       this.request(job, job.prio);
@@ -156,10 +175,11 @@ export class FrameService {
     this._store(job.key, cv, W, H);
   }
 
-  _store(key, img, w, h) {
+  /** V9 (1.3): `box` = [x, y, bw, bh] quando o worker mandou só o retângulo pintado (w × h continuam sendo o quadro inteiro). */
+  _store(key, img, w, h, box = null) {
     const old = this.cache.get(key);
     if (old) { this.bytes -= old.bytes; old.img.close?.(); }
-    const e = { img, w, h, bytes: w * h * 4 };
+    const e = box ? { img, w, h, x: box[0], y: box[1], bw: box[2], bh: box[3], bytes: Math.max(4, box[2] * box[3] * 4) } : { img, w, h, bytes: w * h * 4 };
     this.cache.set(key, e);
     this.bytes += e.bytes;
     this._evict();

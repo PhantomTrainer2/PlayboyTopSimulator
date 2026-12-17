@@ -4,6 +4,7 @@
 // criado no construtor (evita recompilar shaders quando o número de luzes muda).
 import * as THREE from 'three';
 import { getCloudTexture, PARTICLE_GLSL_COMMON } from './particles.js';
+import { snowLift } from './groundCover.js';
 
 // anchor: 'ground' = position é a base (pé do token/chão); 'point' = position é o ponto exato do impacto/cano.
 export const VFX_TYPES = [
@@ -498,9 +499,11 @@ export class VFXSystem {
   _ring(fx, { color, radius = 3, duration = 0.5, delay = 0, y = 0.05, opacity = 1 }) {
     const mat = new THREE.MeshBasicMaterial({
       color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity,
+      forceSinglePass: true, // V9 (1.2a): mesmo programa do aquecedor 'vfx-anel' (app.js); em 2 passes nascia a variante BackSide no 1º disparo
     });
     const mesh = new THREE.Mesh(this._ringGeo, mat);
     mesh.position.copy(fx.position).add(new THREE.Vector3(0, y, 0));
+    mesh.position.y += snowLift(mesh.position.x, mesh.position.z, mesh.position.y, radius * fx.scale); // V9 (1.4c): acima da neve acumulada
     mesh.renderOrder = 12;
     mesh.visible = false;
     mesh.userData.noPick = true;
@@ -617,7 +620,7 @@ export class VFXSystem {
     });
     const mesh = new THREE.Mesh(this._decalGeo, mat);
     const p = at || fx.position;
-    mesh.position.set(p.x, p.y + 0.015, p.z);
+    mesh.position.set(p.x, p.y + 0.015 + snowLift(p.x, p.z, p.y, radius * fx.scale), p.z); // V9 (1.4c): acima da neve acumulada
     mesh.rotation.y = Math.random() * Math.PI * 2;
     mesh.renderOrder = 3;
     mesh.userData.noPick = true;
@@ -626,11 +629,14 @@ export class VFXSystem {
     const start = this.time;
     const r = radius * fx.scale;
     const entry = { forceDone: false };
+    let liftT = 0;
     const comp = {
       update: () => {
         const age = this.time - start;
         const grow = Math.min(1, age / 0.15);
         mesh.scale.setScalar(r * (0.6 + 0.4 * grow));
+        // V9 (1.4c): o decal dura até 60 s e a neve acumula/derrete nesse tempo: reconfere a altura a cada ~0,5 s
+        if (age - liftT > 0.5) { liftT = age; mesh.position.y = p.y + 0.015 + snowLift(p.x, p.z, p.y, r); }
         const fadeOut = 1 - Math.max(0, Math.min(1, (age - (duration - 8)) / 8));
         mat.uniforms.uFade.value = Math.min(grow, fadeOut);
       },

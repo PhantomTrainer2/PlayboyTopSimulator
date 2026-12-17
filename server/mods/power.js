@@ -33,18 +33,61 @@ export function register(api) {
     return swOn && brOn;
   }
 
+  /** V9 (1.5d): só os quadros alimentam o ar-condicionado (geral + cilindros + disjuntor do circuito) — o interruptor de luz do cômodo não o corta. */
+  function breakerPowered(scene, cid, ov = {}) {
+    return breakersOf(scene, cid).every(b => running(b, ov) && (ov[b.id + ':' + cid] ?? b.interact.circuits[cid].on) !== false);
+  }
+  const isClimate = e => e.kind === 'prop' && e.interact?.type === 'climate';
+  /** V9 (1.5d): a climatização tem energia agora? (circuito → quadros do circuito; sem circuito mas da construção → quadros do groupId; senão a marca `powered`.) Usado por server/mods/temperature.js para recusar "ligar sem energia". */
+  api.climatePowered = (scene, e) => {
+    if (e.circuit) return breakerPowered(scene, e.circuit);
+    if (e.groupId) {
+      const bs = Object.values(scene.entities).filter(b => b.kind === 'prop' && b.interact?.type === 'breaker' && b.groupId === e.groupId);
+      if (bs.length) return bs.every(b => running(b));
+    }
+    return e.powered !== false;
+  };
+  /**
+   * V9 (1.5d): aparelho de climatização com energia cortada → `powered:false` E `interact.state:'off'` (som, vento e visual param).
+   * Ao religar a energia só `powered:true`: o aparelho continua DESLIGADO até alguém ligá-lo.
+   */
+  function applyClimate(client, room, sceneId, e, on) {
+    const ch = {};
+    if ((e.powered ?? true) !== on) ch.powered = on;
+    if (!on && e.interact?.state === 'on') ch['interact.state'] = 'off';
+    if (!Object.keys(ch).length) return 0;
+    applyEntityChanges(client, room, sceneId, e, ch);
+    return 1;
+  }
+
   /** Aplica o estado de energia nos aparelhos dos circuitos (e nos geradores dos quadros). */
   function recompute(client, room, sceneId, cids, ov = {}) {
     const scene = room.state.scenes[sceneId];
     if (!scene) return 0;
     let n = 0;
+    const brs = new Set();
     for (const cid of new Set(cids)) {
       if (!cid) continue;
+      for (const b of breakersOf(scene, cid)) brs.add(b);
       const on = powered(scene, cid, ov);
       for (const e of Object.values(scene.entities)) {
         if (e.circuit !== cid || e.interact?.type === 'switch') continue;
+        if (isClimate(e)) { n += applyClimate(client, room, sceneId, e, breakerPowered(scene, cid, ov)); continue; }
         if (e.kind === 'light' || e.kind === 'emitter') { if (!!e.off === on) { applyEntityChanges(client, room, sceneId, e, { off: !on }); n++; } }
         else if (e.kind === 'prop' && (e.powered ?? true) !== on) { applyEntityChanges(client, room, sceneId, e, { powered: on }); n++; }
+      }
+    }
+    // V9 (1.5d): cenas já salvas — climatização gerada SEM `circuit` (mas da mesma construção, `groupId`, de um quadro envolvido): segue
+    // o geral/cilindros dos quadros da construção (não dá para saber o cômodo; nenhuma migração dos dados). Portátil solto (sem groupId) não é tocado.
+    if (brs.size) {
+      const groups = new Set([...brs].map(b => b.groupId).filter(Boolean));
+      if (groups.size) {
+        const all = Object.values(scene.entities), grpOn = new Map();
+        for (const g of groups) grpOn.set(g, all.filter(b => b.kind === 'prop' && b.interact?.type === 'breaker' && b.groupId === g).every(b => running(b, ov)));
+        for (const e of all) {
+          if (!e.groupId || e.circuit || !isClimate(e) || !grpOn.has(e.groupId)) continue;
+          n += applyClimate(client, room, sceneId, e, grpOn.get(e.groupId));
+        }
       }
     }
     // geradores ligados aos quadros

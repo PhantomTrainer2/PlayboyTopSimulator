@@ -11,6 +11,7 @@ import { woundUV } from './wounds.js';
 import { playSplat, playPool } from './sounds.js';
 import { killTarget } from '../engine/actionMode.js';
 import { cutDirection, planCut } from '../gore/spray.js';
+import { footContact } from '../engine/footContact.js';
 
 const G = 9.8;
 const _tint = new THREE.Color(); // V8-W2 F: tom por gota (viscosidade): gota espessa escura, fina mais viva
@@ -422,7 +423,10 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
       if (!last) continue;
       const mx = p.x - last.x, mz = p.z - last.z, l = Math.hypot(mx, mz) || 1;
       const px = -mz / l * side * 0.12, pz = mx / l * side * 0.12;
-      marks.add(p.x + px, ground(p.x, p.z, p.y + 0.5, e.id) + 0.013, p.z + pz, 0.13, Math.atan2(mx, mz), 'foot', 40);
+      // V9 (1.4d): nada no ar (pulo, queda, flip, montado, voando, escalando) e o Y vem da superfície sob o pé (+ neve) + 0,015
+      const ct = footContact(app, v, p.x + px, p.y, p.z + pz, { tilt: false });
+      if (!ct) continue;
+      marks.add(p.x + px, ct.y, p.z + pz, 0.13, Math.atan2(mx, mz), 'foot', 25); // V9 (1.4e): 25 s (antes 40 s)
     }
   });
 
@@ -446,7 +450,8 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
       trailAt.set(e.id, [p.x, p.y, p.z]);
       if (!last) continue;
       const y = ground(p.x, p.z, p.y + 0.5, e.id);
-      items.push([p.x + rnd(-0.15, 0.15), y + 0.012, p.z + rnd(-0.15, 0.15), rnd(0.18, 0.34) * (lost ? 1.5 : 1), Math.random() * 6.28, lost ? DECAL.SPLAT : DECAL.DROPS, Math.round(now()), Math.floor(Math.random() * 1000), 0]);
+      // V9 (1.4e): flag 2 = rastro de quem anda ferido: some sozinho com fade (TRAIL_LIFE_MS, decals.js); poças de morte e respingos de golpe não mudam
+      items.push([p.x + rnd(-0.15, 0.15), y + 0.012, p.z + rnd(-0.15, 0.15), rnd(0.18, 0.34) * (lost ? 1.5 : 1), Math.random() * 6.28, lost ? DECAL.SPLAT : DECAL.DROPS, Math.round(now()), Math.floor(Math.random() * 1000), 2]);
     }
     if (items.length) req('gore.add', { items: items.slice(0, 8) });
   });

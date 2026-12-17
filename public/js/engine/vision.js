@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { hasLineOfSight, pointInPolygon } from '../shared/geometry.js';
 import { SegGrid, visibilityPolygonGrid, polyBox } from '../shared/segGrid.js';
+import { levelOf } from './levels.js';
 
 // V7 (4, 5): quanto a fonte precisa andar (m) para o polígono dela ser refeito — a borda da névoa é suave (0,75 m)
 const SOURCE_STEP = 0.08;
@@ -121,6 +122,9 @@ export class VisionSystem {
 
     // V7: paredes mudaram → a grade é refeita e só os polígonos perto do que mudou são recalculados (_syncGrids)
     scenes.on('segments', () => { this._segsChanged = true; });
+    // V9 (1.4b): caixas das construções de vários andares (o corte por altura da visão só vale dentro delas) — refeitas quando a cena muda
+    const dropStoreys = (_sid, e) => { if (e?.kind !== 'token') this._storeys = null; }; // token andando não muda construção (evita varrer a cena a cada passo)
+    for (const ev of ['entity.created', 'entity.deleted', 'entity.updated', 'view.scene', 'load']) store.on(ev, dropStoreys);
     scenes.on('loaded', () => { this.dirty = true; this._loadExplored(); });
     store.on('fog.reset', sid => { if (sid === store.viewSceneId) this.clearExplored(); });
     engine.on('graphics', g => { if ((g.fowRes || 1024) !== this.res) { this.res = g.fowRes || 1024; this._makeTargets(); this.dirty = true; this._loadExplored(); } });
@@ -195,6 +199,15 @@ export class VisionSystem {
     // transmissão sem tokens do grupo na cena: mostra tudo (evita tela preta no OBS)
     if (this.store.isSpectator && !this.sources().length) return false;
     return true;
+  }
+
+  /**
+   * V9 (1.4a): este cliente é um JOGADOR (não mestre nem transmissão) com a câmera em 3ª pessoa (`app.cameras.mode === 'follow'`)?
+   * Só então a sobreposição da névoa fica de fora; a pré-visualização do mestre não muda.
+   */
+  _thirdPerson() {
+    const st = this.store;
+    return !st.isGM && !st.isSpectator && this.cameras?.mode === 'follow';
   }
 
   /** Tokens que fornecem visão para este cliente. */
@@ -305,7 +318,11 @@ export class VisionSystem {
     const atm = this.engine.postfx.atmosphere?.uniforms;
     if (!atm) return;
     const active = this.active;
-    atm.fowEnabled.value = active ? 1 : 0;
+    // V9 (1.4a): 3ª pessoa de um jogador = sem névoa na tela (escurecimento) nem tokens escondidos por ela. `active` NÃO muda
+    // (canSee etc. dependem dele) e os polígonos/área explorada seguem atualizando por baixo — a volta à câmera tática não vem preta.
+    const tp = active && this._thirdPerson();
+    this._tp = tp;
+    atm.fowEnabled.value = active && !tp ? 1 : 0;
     atm.fowGM.value = this.store.isGM ? 1 : 0;
     // V8 (3.2): estilo/cor/densidade/brilho/borda/raio global da cena — só uniforms (sem trocar variante de shader)
     const cfg = this.fowCfg();
@@ -321,8 +338,8 @@ export class VisionSystem {
       return;
     }
     // estilo 3 (desfoque): o passe dedicado só liga depois de pré-compilado; antes disso vale o tático
-    const blurOn = cfg.style === 2 && P.setFowBlur?.(cfg.density);
-    if (cfg.style !== 2) P.setFowBlur?.(0);
+    const blurOn = cfg.style === 2 && !tp && P.setFowBlur?.(cfg.density);
+    if (cfg.style !== 2 || tp) P.setFowBlur?.(0); // V9 (1.4a): em 3ª pessoa o passe de desfoque também fica desligado
     atm.fowStyle.value = cfg.style === 2 && !blurOn ? 0 : cfg.style;
     if (cfg.edge !== this._edge) { this._edge = cfg.edge; this._forceRender = true; }
     const b = this.bounds;
@@ -356,7 +373,7 @@ export class VisionSystem {
     atm.boundsMin.value.set(b.minX, b.minZ);
     atm.boundsSize.value = b.size;
     atm.globalLight.value = gl;
-    const thermal = this.sourcePolys.some(s => s.thermal > 0);
+    const thermal = !tp && this.sourcePolys.some(s => s.thermal > 0);
     atm.heatEnabled.value = thermal ? 1 : 0;
     if (thermal) { this._renderHeat(); atm.tHeat.value = this.heatRT.texture; }
     this._updateTokenVisibility(sources, lights, gl);
@@ -572,6 +589,8 @@ export class VisionSystem {
       const e = v.e;
       v.superAura.visible = false;
       if (own.has(e.id) || (!st.isGM && st.ownsEntityStrict(e))) { v.root.visible = true; continue; }
+      // V9 (1.4a): 3ª pessoa de jogador — a névoa não esconde ninguém (token oculto pelo mestre continua oculto; o servidor nem o envia)
+      if (this._tp) { v.root.visible = !e.hidden; v._fowVis = null; continue; }
       const x = v.displayPos.x, z = v.displayPos.z, y = v.displayPos.y;
       const c = v._fowVis;
       if (c && c.ver === ver && Math.abs(c.x - x) < 0.02 && Math.abs(c.z - z) < 0.02 && Math.abs(c.y - y) < 0.05 && c.sup === !!e.supernatural) {
@@ -581,7 +600,9 @@ export class VisionSystem {
       }
       let visible = false, detected = false;
       for (const s of this.sourcePolys) {
-        if (s.oy != null && Math.abs(y - s.oy) > 2.4) continue; // outro andar
+        // V9 (1.4b): "outro andar" só vale com uma construção de vários andares no meio — ladeira/colina ao ar livre (ou criatura
+        // voando) 3 m acima do jogador estava sendo cortada como se fosse outro piso e o token sumia dentro do campo de visão
+        if (s.oy != null && Math.abs(y - s.oy) > 2.4 && this._otherStorey(s.ox, s.oz, x, z)) continue;
         const d = Math.hypot(x - s.ox, z - s.oz);
         if (d <= s.range && (!s.box || inBox(s.box, x, z)) && pointInPolygon(x, z, s.poly) && this.isLit(x, z, gl)) { visible = true; break; }
         if (s.dark && d <= s.dark && s.darkPoly && pointInPolygon(x, z, s.darkPoly)) { visible = true; break; }
@@ -595,6 +616,37 @@ export class VisionSystem {
       if (st.isGM) v.root.visible = true; // mestre sempre vê (a pré-visualização só escurece o cenário)
       v.superAura.visible = detected || (visible && e.supernatural && anyDetect);
     }
+  }
+
+  /**
+   * V9 (1.4b): caixas (x/z) das construções com mais de um andar (grupo com alguma peça fora do térreo, menos o telhado) e lajes altas soltas.
+   * Cache refeito quando entidades mudam. Sem alocação por quadro depois de montado.
+   */
+  _storeyBoxes() {
+    if (this._storeys) return this._storeys;
+    const map = new Map(), loose = [];
+    for (const e of Object.values(this.store.scene?.entities || {})) {
+      const g = e.groupId;
+      if (!g) { // piso alto montado à mão (laje solta, sem grupo): a própria laje conta como outro andar
+        const sc = e.kind === 'prop' && !e.roof && e.scale;
+        if (sc && sc[0] * sc[2] >= 4 && levelOf(e) !== 0) { const q = Math.max(sc[0], sc[2]) / 2; loose.push([e.position[0] - q, e.position[2] - q, e.position[0] + q, e.position[2] + q]); }
+        continue;
+      }
+      let f = map.get(g);
+      if (!f) map.set(g, f = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity, fixed: false, multi: false });
+      if (!e.roof && levelOf(e) !== 0) f.multi = true; // porão (nível negativo) também é outro andar
+      if (e.footprint && !f.fixed) Object.assign(f, { minX: e.footprint.minX, minZ: e.footprint.minZ, maxX: e.footprint.maxX, maxZ: e.footprint.maxZ, fixed: true });
+      else if (!f.fixed && e.kind === 'wall') for (const p of [e.a, e.b]) { f.minX = Math.min(f.minX, p[0]); f.maxX = Math.max(f.maxX, p[0]); f.minZ = Math.min(f.minZ, p[1]); f.maxZ = Math.max(f.maxZ, p[1]); }
+    }
+    const out = loose;
+    for (const f of map.values()) if (f.multi && isFinite(f.minX)) out.push([f.minX - 0.3, f.minZ - 0.3, f.maxX + 0.3, f.maxZ + 0.3]);
+    return (this._storeys = out);
+  }
+
+  /** V9 (1.4b): há outro andar entre os dois pontos? (algum deles dentro de uma construção de vários andares) */
+  _otherStorey(ax, az, bx, bz) {
+    for (const b of this._storeyBoxes()) if (inBox(b, ax, az) || inBox(b, bx, bz)) return true;
+    return false;
   }
 
   /** Teste de visibilidade usado por macros/áudio: algum token meu vê o ponto? */

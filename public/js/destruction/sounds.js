@@ -169,9 +169,52 @@ function crackleBuf(ctx) {
 // origem do mundo (0,0,0) e o fogo "vinha" sempre do centro do mapa (lado trocado/errado no fone) — e o
 // TypeError ainda interrompia o resto do quadro do módulo. Agora a posição é a do incêndio e o som passa
 // pela cadeia do motor (HRTF + paredes + reverb da sala) no sub-barramento "fire".
+//
+// V9 (1.5c): o crepitar é LOCAL. Antes: referência 2,5 m e alcance 60 m (3D até a CÂMERA), e fogueiras (mods/fires.js) + incêndios
+// (destruction/fire.js) tinham 3 vozes CADA (+ a prévia) → fogo "estourado" pelo mapa. Agora:
+//   - alcance por tamanho do fogo (fogueira/lareira ≈ 14 m, braseiro/lareira pequena ≈ 8–11 m, incêndio grande até 36 m), medido do "ouvido"
+//     (foco da câmera/token) OU da câmera, o que estiver mais perto, com penalidade de andar (diferença de altura pesa o dobro);
+//   - silêncio total além do alcance (o ganho cai a 0 e a voz é parada: não gasta fonte nem CPU);
+//   - orçamento COMPARTILHADO entre todas as FireSounds: no máx. MAX_FIRE_VOICES vozes (as mais próximas) e soma de ganhos ≤ TOTAL_FIRE_GAIN.
+export const MAX_FIRE_VOICES = 4;
+export const TOTAL_FIRE_GAIN = 0.9;
+const _fireReg = new Map(); // FireSounds → { t, c: [{ id, d, v }] } (candidatos de cada instância, ver _budget)
+/** Alcance do crepitar (m) pelo tamanho do fogo: 8…14 m para fogos de cena, mais para incêndio grande (muitas árvores/prédio). */
+export function fireRange(f) {
+  if (f?.range > 0) return f.range;
+  const s = f?.size || 1;
+  return s <= 2.5 ? Math.min(14, Math.max(8, 7 + s * 5)) : Math.min(36, 14 + (s - 2.5) * 5);
+}
+/** Distância "de ouvido" até o fogo: mais perto entre o ouvido e a câmera; andares pesam o dobro (nada de ouvir o fogo do andar de baixo). */
+export function earDist(audio, p) {
+  const e = audio.earPosition || audio._listenerPos, l = audio._listenerPos || e;
+  const one = q => { const dx = q[0] - p[0], dz = q[2] - p[2], dy = Math.max(0, Math.abs(q[1] - p[1]) - 1); return Math.hypot(dx, dz, dy * 2); };
+  return Math.min(one(e), one(l));
+}
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
 export class FireSounds {
   constructor(app, max = 3) { this.app = app; this.max = max; this.slots = new Map(); }
-  /** fires: [{ id, pos:[x,y,z] (ou position), size }] já ordenados por proximidade. */
+  /**
+   * V9 (1.5c): escolhe, entre TODAS as instâncias, as MAX_FIRE_VOICES vozes mais próximas e o fator que limita a soma dos ganhos.
+   * → { allow: Set(ids desta instância), k }.
+   */
+  _budget(cand) {
+    const now = performance.now();
+    _fireReg.set(this, { t: now, c: cand });
+    const all = [];
+    for (const [inst, r] of _fireReg) {
+      if (now - r.t > 2500) { _fireReg.delete(inst); continue; }
+      for (const c of r.c) all.push({ inst, c });
+    }
+    all.sort((a, b) => a.c.d - b.c.d);
+    const top = all.slice(0, MAX_FIRE_VOICES);
+    const allow = new Set();
+    let sum = 0;
+    for (const { inst, c } of top) { sum += c.v; if (inst === this) allow.add(c.id); }
+    return { allow, k: sum > TOTAL_FIRE_GAIN ? TOTAL_FIRE_GAIN / sum : 1 };
+  }
+  /** fires: [{ id, pos:[x,y,z] (ou position), size, range? }] já ordenados por proximidade. */
   sync(fires) {
     const audio = this.app.audio, ctx = audio?.context;
     if (!ctx || ctx.state !== 'running') return;
@@ -186,10 +229,24 @@ export class FireSounds {
       if (this.app.gunSounds?.load) { if (!this._loading) { this._loading = true; this.app.gunSounds.load('fire-crackle', {}).then(b => { this._buf = b || crackleBuf(ctx); }); } return; }
       this._buf = crackleBuf(ctx);
     }
+    // V9 (1.5c): candidatos = fogos dentro do alcance (ganho de alcance > 0); só os mais próximos (orçamento compartilhado) tocam
+    const cand = [], by = new Map();
+    for (const f of fires) {
+      const p = f && (f.pos || f.position);
+      if (!p) continue;
+      const d = earDist(audio, p), range = fireRange(f);
+      const rg = 1 - smooth(range * 0.55, range, d);
+      if (rg < 0.01) continue;
+      const base = Math.min(1, 0.35 + (f.size || 1) * 0.25) * (rec ? rec.volume : 1);
+      cand.push({ id: f.id, d, v: base * rg });
+      by.set(f.id, { f, rg, range });
+    }
+    cand.sort((a, b) => a.d - b.d);
+    const { allow, k } = this._budget(cand);
     const want = new Map();
-    for (const f of fires) { if (want.size >= this.max) break; if (f && (f.pos || f.position)) want.set(f.id, f); }
+    for (const c of cand) { if (want.size >= this.max) break; if (allow.has(c.id)) want.set(c.id, by.get(c.id)); }
     for (const [id, s] of this.slots) if (!want.has(id)) { this._stop(s); this.slots.delete(id); }
-    for (const [id, f] of want) {
+    for (const [id, { f, rg, range }] of want) {
       const p = f.pos || f.position;
       let s = this.slots.get(id);
       if (!s) {
@@ -197,11 +254,14 @@ export class FireSounds {
         if (rec) src.playbackRate.value = rec.rate;
         const g = ctx.createGain(); g.gain.value = 0.0001;
         src.connect(g);
-        const out = audio.spatialSource?.('fire', { refDistance: 2.5, maxDistance: 60, rolloff: 1 });
+        // V9 (1.5c): a cadeia espacial cuida da direção/oclusão/reverb; o ALCANCE vem do ganho por distância de ouvido (abaixo).
+        // maxDistance folgado (câmera alta no modo tático): o fade de alcance da cadeia só entra bem depois do corte local.
+        const maxD = Math.min(90, Math.max(30, range * 2.2));
+        const out = audio.spatialSource?.('fire', { refDistance: 2, maxDistance: maxD, rolloff: 1 });
         let pan = null;
         if (out) g.connect(out.input);
         else { // motor antigo: panner simples
-          pan = ctx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = 2.5; pan.maxDistance = 60;
+          pan = ctx.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = 2; pan.maxDistance = maxD;
           g.connect(pan); pan.connect(audio.buses?.fire || audio.buses?.effects || ctx.destination);
         }
         src.start(ctx.currentTime, Math.random() * 3);
@@ -216,8 +276,9 @@ export class FireSounds {
         if (s.out) s.out.setPosition([p[0], y, p[2]]);
         else if (s.pan.positionX) { s.pan.positionX.value = p[0]; s.pan.positionY.value = y; s.pan.positionZ.value = p[2]; }
       }
-      const v = Math.min(1, 0.35 + (f.size || 1) * 0.25) * (rec ? rec.volume : 1);
-      s.g.gain.setTargetAtTime(v, ctx.currentTime, 0.4);
+      // V9 (1.5c): volume do fogo × ganho de alcance (0 fora do alcance) × limite da soma entre todos os fogos
+      const v = Math.min(1, 0.35 + (f.size || 1) * 0.25) * (rec ? rec.volume : 1) * rg * k;
+      s.g.gain.setTargetAtTime(Math.max(0.0001, v), ctx.currentTime, 0.4);
     }
   }
   _stop(s) {
@@ -227,5 +288,5 @@ export class FireSounds {
       setTimeout(() => { try { s.src.stop(); s.g.disconnect(); s.pan?.disconnect(); s.out?.dispose(); } catch { /* ignora */ } }, 1200);
     } catch { /* ignora */ }
   }
-  clear() { for (const s of this.slots.values()) this._stop(s); this.slots.clear(); }
+  clear() { for (const s of this.slots.values()) this._stop(s); this.slots.clear(); _fireReg.delete(this); }
 }

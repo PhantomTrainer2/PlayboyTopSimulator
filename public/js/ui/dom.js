@@ -51,25 +51,89 @@ const windows = new Map();
 // V5 (9): posição das janelas lembrada por id (ui/layout.js liga em app.settings): { get(id) → [x,y]|null, set(id, [x,y]) }
 let winMemory = null;
 export function setWindowMemory(m) { winMemory = m; }
-const clampWin = (el, x, y) => [Math.max(-el.offsetWidth + 80, Math.min(innerWidth - 80, x)), Math.max(0, Math.min(innerHeight - 40, y))];
+// V9 (1.5a): nenhuma janela se perde fora da tela. Regra (lenient, durante o arraste): 0 <= top <= innerHeight-48 e pelo
+// menos 120 px da barra de título visíveis na horizontal. Regra (settle, em todo o resto): se a janela cabe na tela,
+// ela volta INTEIRA para dentro; se não cabe, fica no canto (a altura/largura já são limitadas à tela pelo CSS, com
+// rolagem interna no corpo). O tamanho "visível" vem do getBoundingClientRect (considera a escala de ui/layout.js).
+const WIN_BAR = 48, WIN_VIS = 120;
+const winSize = el => { const r = el.getBoundingClientRect(); return [r.width || el.offsetWidth || 0, r.height || el.offsetHeight || 0]; };
+const clampWin = (el, x, y, settle = false) => {
+  const [w, hh] = winSize(el);
+  const keep = Math.min(WIN_VIS, w);
+  let minX = keep - w, maxX = innerWidth - keep, maxY = Math.max(0, innerHeight - WIN_BAR);
+  if (settle) {
+    if (w <= innerWidth) { minX = 0; maxX = innerWidth - w; } else { minX = maxX = 0; }
+    if (hh <= innerHeight) maxY = innerHeight - hh; else maxY = 0;
+  }
+  return [Math.round(Math.max(minX, Math.min(maxX, x))), Math.round(Math.max(0, Math.min(maxY, y)))];
+};
+/** Põe a janela dentro das regras acima (settle = traz inteira quando cabe). Devolve true se mexeu. */
+function placeWin(el, settle = true) {
+  const [nx, ny] = clampWin(el, el.offsetLeft, el.offsetTop, settle);
+  if (nx === el.offsetLeft && ny === el.offsetTop) return false;
+  el.style.left = nx + 'px'; el.style.top = ny + 'px';
+  return true;
+}
+// UM ouvinte de resize para todas as janelas (debounce por quadro): redimensionar o navegador, tela cheia e zoom (o zoom do
+// navegador dispara resize; o pinch dispara visualViewport) → traz a janela INTEIRA para dentro quando cabe; mudança do
+// tamanho da própria janela (ResizeObserver) → só a regra leve. Janela sendo arrastada / com a alça de tamanho em uso: ignorada.
+let fitQueued = false, fitSettle = false, sizingNow = false;
+function queueFit(settle = true) {
+  if (settle === true) fitSettle = true; // o ResizeObserver chama com a lista de entradas (≠ true)
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    const s = fitSettle; fitSettle = false;
+    for (const w of windows.values()) if (!w.dragging && !w.sizing) placeWin(w.el, s);
+  });
+}
+const winRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => queueFit(false)) : null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => queueFit(true));
+  document.addEventListener('fullscreenchange', () => queueFit(true));
+  window.visualViewport?.addEventListener('resize', () => queueFit(true));
+  const endSizing = () => { if (!sizingNow) return; sizingNow = false; for (const w of windows.values()) if (w.sizing) w.sizing = false; queueFit(false); };
+  for (const ev of ['pointerup', 'pointercancel', 'mouseup']) window.addEventListener(ev, endSizing, true);
+}
 /** Volta todas as janelas abertas para a posição padrão (a memória é limpa por quem chama). */
 export function resetWindowPositions() {
-  for (const w of windows.values()) if (w.home) { w.el.style.left = w.home[0] + 'px'; w.el.style.top = w.home[1] + 'px'; }
+  for (const w of windows.values()) if (w.home) { w.el.style.left = w.home[0] + 'px'; w.el.style.top = w.home[1] + 'px'; placeWin(w.el, true); }
 }
-export function openWindow(id, { title, content, width = 420, height = null, x = null, y = null, onClose, className = '', resizable = true } = {}) {
+/** V9 (1.5a): centraliza a janela na tela, traz para a frente e guarda a nova posição (memória de ui/layout.js). */
+export function centerWindow(id, { remember = true } = {}) {
+  const w = windows.get(id);
+  if (!w) return false;
+  w.el.classList.remove('min');
+  w.el.style.zIndex = ++zTop;
+  const [bw, bh] = winSize(w.el);
+  const [nx, ny] = clampWin(w.el, (innerWidth - bw) / 2, (innerHeight - bh) / 2, true);
+  w.el.style.left = nx + 'px'; w.el.style.top = ny + 'px';
+  if (remember) try { winMemory?.set(id, [nx, ny]); } catch { }
+  return true;
+}
+/** V9 (1.5a): centraliza todas as janelas abertas cujo id começa com `prefix` (ex.: 'sheet-'). Devolve quantas. */
+export function centerWindows(prefix = '') {
+  let n = 0;
+  for (const id of [...windows.keys()]) if (id.startsWith(prefix) && centerWindow(id)) n++;
+  return n;
+}
+export function openWindow(id, { title, content, width = 420, height = null, x = null, y = null, onClose, className = '', resizable = true, center = false } = {}) {
   if (windows.has(id)) {
     const w = windows.get(id);
     w.el.style.zIndex = ++zTop;
     if (content) { clear(w.body); append(w.body, [content]); }
     if (title) w.titleEl.textContent = title;
     w.el.classList.remove('min');
+    placeWin(w.el, true); // V9 (1.5a): reabrir traz de volta uma janela que ficou fora da tela
     return w;
   }
   const titleEl = h('span.win-title', title || '');
   const body = h('div.win-body');
-  const btnMin = h('button.win-btn', { title: 'Minimizar', onclick: () => el.classList.toggle('min') }, '–');
+  const btnMin = h('button.win-btn', { title: 'Minimizar', onclick: () => { el.classList.toggle('min'); placeWin(el, true); } }, '–'); // V9 (1.5a): restaurar traz de volta para dentro
   const btnClose = h('button.win-btn', { title: 'Fechar', onclick: () => closeWindow(id) }, '✕');
-  const head = h('div.win-head', titleEl, h('div.win-actions', btnMin, btnClose));
+  const btnCenter = center ? h('button.win-btn.win-center', { title: 'Centralizar na tela', onclick: () => centerWindow(id) }, '⌖') : null; // V9 (1.5a)
+  const head = h('div.win-head', titleEl, h('div.win-actions', btnCenter, btnMin, btnClose));
   const el = h('div.window' + (className ? '.' + className.split(' ').join('.') : ''), head, body);
   el.style.width = width + 'px';
   if (height) el.style.height = height + 'px';
@@ -84,18 +148,20 @@ export function openWindow(id, { title, content, width = 420, height = null, x =
   // posição salva (o jogador arrastou esta janela antes)
   const saved = x == null && y == null ? winMemory?.get(id) : null;
   if (saved) {
-    let [sx, sy] = clampWin(el, saved[0], saved[1]);
+    let [sx, sy] = clampWin(el, saved[0], saved[1], true);
     // outra janela da mesma família já está ali (duas fichas): escadinha
     for (let k = 0; k < 6 && [...windows.values()].some(o => o.el.offsetLeft === Math.round(sx) && o.el.offsetTop === Math.round(sy)); k++) { sx += 26; sy += 26; }
     el.style.left = sx + 'px'; el.style.top = sy + 'px';
   }
-  el.addEventListener('pointerdown', () => { el.style.zIndex = ++zTop; });
+  // V9 (1.5a): arrastar a alça de tamanho (o alvo é a própria janela) → só a regra leve até soltar
+  el.addEventListener('pointerdown', ev => { el.style.zIndex = ++zTop; if (ev.target === el) { sizingNow = true; const w0 = windows.get(id); if (w0) w0.sizing = true; } });
   // arrastar pela barra de título
   head.addEventListener('pointerdown', ev => {
     if (ev.target.closest('button')) return;
     const sx = ev.clientX, sy = ev.clientY, ox = el.offsetLeft, oy = el.offsetTop;
     head.setPointerCapture(ev.pointerId);
     let moved = false;
+    const wd = windows.get(id); if (wd) wd.dragging = true;
     const move = e => {
       const [nx, ny] = clampWin(el, ox + e.clientX - sx, oy + e.clientY - sy);
       el.style.left = nx + 'px';
@@ -103,20 +169,25 @@ export function openWindow(id, { title, content, width = 420, height = null, x =
       moved = true;
     };
     const up = () => {
-      head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up);
+      head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up);
+      if (wd) wd.dragging = false;
       if (moved) try { winMemory?.set(id, [el.offsetLeft, el.offsetTop]); } catch { }
     };
     head.addEventListener('pointermove', move);
     head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
   });
   const w = { id, el, body, titleEl, onClose, home };
   windows.set(id, w);
+  placeWin(el, true); // V9 (1.5a): abertura (x/y explícitos, posição padrão ou salva) já dentro da tela
+  winRO?.observe(el);
   return w;
 }
 export function closeWindow(id) {
   const w = windows.get(id);
   if (!w) return;
   windows.delete(id);
+  winRO?.unobserve(w.el);
   try { w.onClose?.(); } catch (e) { console.error(e); }
   w.el.remove();
 }

@@ -109,6 +109,48 @@ export class SegGrid {
     return best;
   }
 
+  /**
+   * V9 (1.1a): corrige a distância `len` da câmera ao ponto o (direção unitária d, 3D) para ela nunca ficar DENTRO da espessura de uma parede
+   * (as faces viradas para fora somem e a parede some da tela). Cada segmento vira uma caixa com folga `pad`.
+   * stop = true: para antes da 1ª parede, se sobrarem ao menos `min` m. Senão só sai da espessura: para o lado de cá se couber (≥ min), senão para o de lá.
+   */
+  camFix(ox, oy, oz, dx, dy, dz, len, pad = 0.15, min = 0.9, stop = false) {
+    const far = len + 1.2, ex = ox + dx * far, ez = oz + dz * far, r = this.maxThick / 2 + pad; // + 1,2 m: ao sair para o lado de lá pode haver outra parede
+    const idx = this.query(Math.min(ox, ex) - r, Math.min(oz, ez) - r, Math.max(ox, ex) + r, Math.max(oz, ez) + r, this._qk || (this._qk = []));
+    const T = this._ct || (this._ct = []); // intervalos [entrada, saída] das caixas que o raio cruza (reaproveitado)
+    T.length = 0;
+    let first = len;
+    for (let j = 0; j < idx.length; j++) {
+      const i = idx[j], ax = this.ax[i], az = this.az[i];
+      let ux = this.bx[i] - ax, uz = this.bz[i] - az;
+      const L = Math.hypot(ux, uz);
+      if (L < 1e-4) continue;
+      ux /= L; uz /= L;
+      const half = (this.segs[i].thickness || 0.06) / 2 + pad, rx = ox - ax, rz = oz - az;
+      let t0 = -Infinity, t1 = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const o = k === 0 ? rx * ux + rz * uz : k === 1 ? rz * ux - rx * uz : oy, d = k === 0 ? dx * ux + dz * uz : k === 1 ? dz * ux - dx * uz : dy;
+        const lo = k === 0 ? -pad : k === 1 ? -half : this.bot[i] - pad, hi = k === 0 ? L + pad : k === 1 ? half : this.top[i] + pad;
+        if (Math.abs(d) < 1e-9) { if (o <= lo || o >= hi) t0 = Infinity; continue; }
+        const a = (lo - o) / d, b = (hi - o) / d;
+        if (Math.min(a, b) > t0) t0 = Math.min(a, b);
+        if (Math.max(a, b) < t1) t1 = Math.max(a, b);
+      }
+      if (t0 >= t1 || t1 <= 0 || t0 >= far) continue;
+      T.push(t0, t1);
+      if (t0 > 0 && t0 < first) first = t0;
+    }
+    if (stop && first < len && first >= min) return first;
+    let L = len;
+    for (let it = 0; it < 6; it++) {
+      let hit = -1;
+      for (let j = 0; j < T.length; j += 2) if (L > T[j] + 1e-4 && L < T[j + 1] - 1e-4) { hit = j; break; }
+      if (hit < 0) break;
+      L = it < 2 && T[hit] >= min ? T[hit] : T[hit + 1];
+    }
+    return L;
+  }
+
   /** Nº de segmentos com a flag `key` que cruzam a linha (oclusão do som), só olhando as células da linha. */
   countCrossings(ax0, az0, bx0, bz0, key = 'sound') {
     const idx = this.query(ax0, az0, bx0, bz0, this._qc || (this._qc = []));

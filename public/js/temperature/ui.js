@@ -11,6 +11,7 @@ import {
 import { scanStructure, airSegments, AirGrid, levelOfY } from './space.js';
 import { isClimate, isOn } from './devices.js';
 import { SFX, playDevice, loopUrl, sfxPreviews } from './sounds.js';
+import { earDist } from '../destruction/sounds.js'; // V9 (1.5c): distância "de ouvido" (ouvido/câmera, andares em dobro)
 import { itemNutrition } from '../needs/nutrition.js';
 import { thermalBuff } from '../needs/thermal.js';
 
@@ -557,31 +558,44 @@ export function installTemperatureUI(app) {
     else playDevice(app, SFX.beep, soundPos(e), 0.7);
   });
   app.registerFx?.('temp.remote', () => { }); // o bipe sai do próprio aparelho (mudança de estado)
-  const spots = new Set();
+  const spots = new Set(), acVol = new Map();
+  const AC_RANGE = 10, AC_MAX = 4; // V9 (1.5c)
+  const smoothAc = (x0, x1, x) => { const t = Math.max(0, Math.min(1, (x - x0) / (x1 - x0))); return t * t * (3 - 2 * t); };
   let lt = 0;
   app.frameHooks.push(dt => {
     if ((lt += dt) < 0.5) return;
     lt = 0;
     const a = app.audio;
     if (!a?.ctx || a.ctx.state !== 'running') return;
-    const L = a._listenerPos || [app.engine.camera.position.x, app.engine.camera.position.y, app.engine.camera.position.z];
-    const want = new Set();
+    // V9 (1.5c): som LOCAL — alcance de ~10 m a partir do ouvido/câmera (o mais perto), com o andar contando em dobro (antes só olhava x/z, 22 m:
+    // dezenas de aparelhos de prédios e andares vizinhos tocavam juntos); só os AC_MAX mais perto tocam e o volume cai a zero na borda.
+    const cand = [];
     for (const id of prevState.keys()) {
       const e = st.entity(id);
       if (!e || !isOn(e) || (e.hidden && !st.isGM)) continue;
       const p = soundPos(e);
-      if (Math.hypot(p[0] - L[0], p[2] - L[2]) > 22) continue;
       const sid = 'tmploop-' + id;
+      const d = earDist(a, p);
+      if (d > AC_RANGE + (spots.has(sid) ? 1.5 : 0)) continue; // histerese: quem já toca não pisca na borda
+      cand.push({ id, sid, e, p, d });
+    }
+    cand.sort((x, y) => x.d - y.d);
+    const want = new Set();
+    for (let i = 0; i < cand.length && i < AC_MAX; i++) {
+      const { sid, e, p, d } = cand[i];
       want.add(sid);
       const heater = isClimateHeater(e);
+      const rg = 1 - smoothAc(AC_RANGE * 0.55, AC_RANGE, d);
+      const base = heater ? 0.22 : String(e.primitive).includes('portable') ? 0.5 : 0.3;
+      const vol = base * rg;
       if (!spots.has(sid) || !a._spotStates?.has?.(sid)) {
-        a.addSpot(sid, { url: loopUrl(heater ? 'heater' : 'ac'), sid: heater ? SFX.heatLoop : SFX.acLoop, position: p, loop: true, playing: true, volume: heater ? 0.22 : String(e.primitive).includes('portable') ? 0.5 : 0.3, refDistance: 1.2, maxDistance: 16, rolloff: 1.4 });
-        spots.add(sid);
-      }
+        a.addSpot(sid, { url: loopUrl(heater ? 'heater' : 'ac'), sid: heater ? SFX.heatLoop : SFX.acLoop, position: p, loop: true, playing: true, volume: vol, refDistance: 1.2, maxDistance: 30, rolloff: 1.4 });
+        spots.add(sid); acVol.set(sid, vol);
+      } else if (Math.abs((acVol.get(sid) ?? -1) - vol) > 0.015) { a.updateSpot(sid, { volume: vol }); acVol.set(sid, vol); }
     }
-    for (const sid of [...spots]) if (!want.has(sid)) { a.removeSpot(sid); spots.delete(sid); }
+    for (const sid of [...spots]) if (!want.has(sid)) { a.removeSpot(sid); spots.delete(sid); acVol.delete(sid); }
   });
-  st.on('view.scene', () => { for (const id of spots) app.audio?.removeSpot(id); spots.clear(); });
+  st.on('view.scene', () => { for (const id of spots) app.audio?.removeSpot(id); spots.clear(); acVol.clear(); });
   app.sfxPreviews = { ...(app.sfxPreviews || {}), ...sfxPreviews(app) };
 
   return { sceneDialog, clothesDialog, sourcesDialog, tokenDialog, clothesOf, devicePanel, deviceConfig, sourceDialog, showRange, hideRange, get cfg() { return cfg; } };

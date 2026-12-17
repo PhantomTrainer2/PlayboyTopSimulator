@@ -4,7 +4,7 @@
 // (auras/override), nível de detalhe pela distância e atualiza a CanvasTexture só quando o quadro muda.
 import * as THREE from 'three';
 import { FRAME, armedKind, limbsKey, flashKey, gripTwoHand } from './painter.js';
-import { FrameService, LODS, lodSize, DIR_THETA } from './frames.js';
+import { FrameService, LODS, lodSize, DIR_THETA, SHARP, blitFrame } from './frames.js';
 import { frameSpec, BASE_SPEC } from './framing.js'; // V8 (4.1a): quadro por receita/animação
 import { ANIMS, resolveAnim, frameData, sitAnimFor, styledGait, floorSitAnim } from './anims.js';
 import { solve } from './rig.js';
@@ -32,11 +32,14 @@ const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thr
 /** Animações de locomoção/estado que o próprio boneco escolhe (não são "de uma vez"). */
 const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
 const _v = new THREE.Vector3();
+// V9 (1.3): nível extra (1152 px) — no máximo NEAR_MAX bonecos de cada vez; HOLD_S = espera máxima pelo 1º quadro nítido de quem já está na tela
+const LOD_NEAR = LODS[LODS.length - 1], NEAR_MAX = 4, _near = new Set(), HOLD_S = 1.2, KEEP_S = 0.4;
+const _v2 = new THREE.Vector3();
 const FLASH_LOCO = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'talk', 'hold', 'carry_back', 'fall', 'land', 'jump']); // = LOCO do painter.js
 
 /** Preferências locais (qualidade/memória) — por navegador. */
 export const prefs = (() => {
-  let p = { quality: 'high', budgetMB: 256 };
+  let p = { quality: 'high', budgetMB: 384 }; // V9 (1.3): memória RAM dos quadros recortados (era 256 com quadros inteiros); cabe o nível de 1152 px no ultra sem repintar sem parar
   try { p = { ...p, ...JSON.parse(localStorage.getItem('vtt:dolls') || '{}') }; } catch { }
   return p;
 })();
@@ -151,7 +154,7 @@ export class DollController {
         tex.needsUpdate = true;
       } catch { }
     }
-    this.drawnKey = ''; this.fbKey = null;
+    this.drawnKey = ''; this.fbKey = null; this.shown = null; // V9 (1.3): textura nova → o quadro pode ser redesenhado mesmo se for o mesmo
     const mesh = this.view.mesh;
     if (mesh && old) {
       const mat = mesh.material;
@@ -400,28 +403,41 @@ export class DollController {
     // nível de detalhe pela altura na tela
     const lod = this._chooseLod(view, camera, dt);
     if (lod !== this.lod || specChanged) this._makeTexture(lod, this.spec, specChanged ? specOld : null);
+    // V9 (1.3): na tela = disputa a fila com prioridade; fora dela, um quadro parado no LOD certo basta (já fica nítido ao virar a câmera).
+    // Quem anda perto (< 15 m) continua animando: a sombra dele pode estar à vista.
+    const on = !SHARP.prio || this._onScreen(view, camera);
+    const still = !on && def.loop && !(this.speed > 0.25 && _v.distanceToSquared(p) < 225);
+    if (still) frame = 0;
+    if (this.fadeT > 0) this._tickFade(mesh, dt);
     // quadro
     // quadro atual (V5, 32: a arma fica na mão pintada — handLocal)
     const HF = this._hf || (this._hf = { anim: '', frame: 0, dir: 0, flip: false, aim: '' });
     HF.anim = this.curAnim; HF.frame = frame; HF.dir = dir; HF.flip = flip; HF.aim = aimC; HF.held = heldId;
     const key = FrameService.key(this.rk, dir, this.curAnim, frame, expr, this.lod, flags);
-    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId };
+    const job = { key, rk: this.rk, theta: DIR_THETA[dir], anim: this.curAnim, frame, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId, aspect: this.spec.aspect, ttl: SHARP.prio ? (on ? 500 : 2500) : 0 };
     const fullKey = key + (flip ? '|f' : '');
+    if (SHARP.recipes && !this.svc.recipes.has(this.rk)) this.svc.register(this.recipe); // V9 (1.3): receita expulsa do registro → o worker nunca mais pintava este boneco
+    // V9 (1.3): ordem da fila — 0,x na tela sem nitidez · 1,x na tela já nítido (só o próximo passo da animação) · 2,x adiantados · 3 fora da tela; dentro da faixa, o maior na tela primeiro
+    const big = SHARP.prio ? 0.9 * (1 - Math.min(1, this.px / 1600)) : 0;
+    const prio = !SHARP.prio ? 0 : !on ? 3 : (this.srcH >= this.lod && this.srcFam === this._fam(dir, expr, flags) ? 1 : 0) + big;
     if (fullKey !== this.drawnKey) {
       let e = this.svc.get(key);
       if (!e) {
-        this.svc.request(job, 0);
-        // primeiríssimo quadro: pinta já em baixa resolução (o token nunca nasce invisível)
-        if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], flags) }; e = this.svc.paintNow(small); }
+        this.svc.request(job, prio);
+        // primeiríssimo quadro: espera o desenho pronto no LOD certo (a textura vazia não aparece: alphaTest) por até HOLD_S na tela;
+        // passou disso (fila cheia, sem worker), pinta já em até 448 px
+        if (!this.everDrawn) this.bornT = (this.bornT || 0) + (on ? Math.min(dt, 0.05) : 0);
+        const late = !SHARP.hold || (this.bornT > (this.svc.workers.length ? HOLD_S : 0) && this.svc.syncT !== t); // no máximo 1 pintura síncrona por quadro
+        if (!this.everDrawn && late) { this.svc.syncT = t; const L0 = SHARP.hold ? Math.min(this.lod, LODS[2]) : LODS[0]; const small = { ...job, lod: L0, key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, L0, flags) }; e = this.svc.paintNow(small); }
       }
-      if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey = e.w === lodSize(this.lod, this.spec.aspect).W ? null : e; this.drawnKey = e.w === lodSize(this.lod, this.spec.aspect).W ? fullKey : ''; this.everDrawn = true; }
-      else this._fallback(dir, frame, expr, flip, flags);
+      if (e) { if (this.fbKey !== e) { this._draw(e, flip); this.srcFam = this._fam(dir, expr, flags); this.keepT = 0; if (!this.everDrawn) this._fadeIn(on); } this.fbKey = e.w === lodSize(this.lod, this.spec.aspect).W ? null : e; this.drawnKey = e.w === lodSize(this.lod, this.spec.aspect).W ? fullKey : ''; this.everDrawn = true; }
+      else this._fallback(dir, frame, expr, flip, flags, dt, on);
     }
     // pré-carrega os próximos quadros
-    if (def.frames > 1) for (let k = 1; k <= 2; k++) {
+    if (def.frames > 1 && !still) for (let k = 1; k <= 2; k++) {
       const nf = def.loop ? (frame + k) % def.frames : Math.min(def.frames - 1, frame + k);
       const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, flags);
-      if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, k);
+      if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, !SHARP.prio ? k : (on ? 2 : 3) + k * 0.05 + big * 0.5);
     }
     if (this.armed && !def.lying) this._prewarmAttacks(dir, expr, flags);
     if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
@@ -432,7 +448,8 @@ export class DollController {
    * para que o quadro mostrado no impacto já seja o de contato (cache frio mostrava o quadro vizinho). Fatias de ~2 ms; não trava o quadro.
    */
   _prewarmAttacks(dir, expr, flags) {
-    const pk = this.rk + '|' + flags + '|' + this.weaponCat + '|' + this.lod;
+    const lod = Math.min(this.lod, 768); // V9 (1.3): o nível extra não pré-pinta golpes (o de 768 serve de substituto no mesmo instante)
+    const pk = this.rk + '|' + flags + '|' + this.weaponCat + '|' + lod;
     if (this._pwKey !== pk) { this._pwKey = pk; this._pwDirs = new Set(); }
     if (this._pwDirs.has(dir)) return;
     this._pwDirs.add(dir);
@@ -450,8 +467,8 @@ export class DollController {
       const t0 = performance.now();
       while (todo.length && performance.now() - t0 < 2 && (!dl?.timeRemaining || dl.timeRemaining() > 1)) {
         const { d, name, fr } = todo.shift();
-        const key = FrameService.key(this.rk, d, name, fr, expr, this.lod, flags);
-        if (!this.svc.has(key)) this.svc.request({ key, rk: this.rk, theta: DIR_THETA[d], anim: name, frame: fr, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: '', held: '' }, 3);
+        const key = FrameService.key(this.rk, d, name, fr, expr, lod, flags);
+        if (!this.svc.has(key)) this.svc.request({ key, rk: this.rk, theta: DIR_THETA[d], anim: name, frame: fr, expr, lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: '', held: '' }, SHARP.prio ? 4 : 3);
       }
       if (todo.length) (typeof requestIdleCallback === 'function' ? requestIdleCallback(tick, { timeout: 300 }) : setTimeout(tick, 80));
     };
@@ -489,17 +506,49 @@ export class DollController {
     return handLocalFromJoints(J.W, J.T, J.Rw, DIR_THETA[H.dir], H.flip, FRAME.units, this.spec.g, this._hl || (this._hl = {}), J.blade); // V8 (4.1a): folga do pé do quadro atual
   }
 
-  _fallback(dir, frame, expr, flip, flags = this.flags) {
+  /** V9 (1.3): família do quadro (receita, lado, animação, expressão, itens) — sem o número do quadro nem o LOD. */
+  _fam(dir, expr, flags) { return this.rk + '|' + dir + '|' + this.curAnim + '|' + expr + '|' + flags; }
+
+  /** V9 (1.3): entrada suave (0,25 s) no 1º desenho de quem está na tela — pontilhado do uniform tokGhost, sem trocar a variante do material. */
+  _fadeIn(on) { if (SHARP.hold && on && this.base?.horror == null && this.view.mesh) { this.fadeT = 0.25; this._tickFade(this.view.mesh, 0); } }
+  _tickFade(mesh, dt) {
+    const g = mesh.material?.userData?.tokGhost;
+    this.fadeT = Math.max(0, this.fadeT - dt);
+    if (g && (g.value === 0 || g.value === this._fadeV)) g.value = this._fadeV = this.fadeT * 3.6; // outro dono do pontilhado (carregado, oculto) vence
+  }
+
+  /** V9 (1.3): o boneco aparece na câmera agora? (cone da câmera com folga de um corpo; sem alocar) */
+  _onScreen(view, camera) {
+    if (!view.root.visible || !camera.isPerspectiveCamera) return view.root.visible;
+    const h = view.e.size?.[1] || 2.2, r = Math.max(1, h * 0.75), p = view.displayPos;
+    _v2.set(p.x, p.y + h / 2, p.z).applyMatrix4(camera.matrixWorldInverse);
+    const z = -_v2.z;
+    if (z < -r) return false;
+    const tv = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1), th = tv * camera.aspect;
+    return Math.abs(_v2.x) <= Math.max(0, z) * th + r * Math.sqrt(1 + th * th) && Math.abs(_v2.y) <= Math.max(0, z) * tv + r * Math.sqrt(1 + tv * tv);
+  }
+
+  _fallback(dir, frame, expr, flip, flags = this.flags, dt = 0, on = true) {
     // enquanto o quadro certo não chega: o vizinho mais próximo da mesma animação, depois outro nível de detalhe
     const def = ANIMS[this.curAnim];
     const n = def.frames;
     const tries = [];
     for (const d of [-1, -2, 1, -3, 2, -4]) { const f = def.loop ? ((frame + d) % n + n) % n : frame + d; if (f >= 0 && f < n) tries.push([f, this.lod]); }
-    for (const L of LODS) if (L !== this.lod) tries.push([frame, L]);
+    if (!SHARP.fallback) { for (const L of LODS) if (L !== this.lod) tries.push([frame, L]); }
+    else {
+      // V9 (1.3): depois, qualquer quadro do ciclo no LOD certo; os LODs maiores (nítidos); por fim os menores, do maior para o menor
+      if (def.loop) for (let d = 3; d <= n >> 1; d++) { tries.push([(frame + d) % n, this.lod]); tries.push([(frame - d + n) % n, this.lod]); }
+      for (const L of LODS) if (L > this.lod) tries.push([frame, L]);
+      for (let i = LODS.length - 1; i >= 0; i--) if (LODS[i] < this.lod) tries.push([frame, LODS[i]]);
+      this.keepT = (this.keepT || 0) + dt;
+    }
     for (const [f, L] of tries) {
+      // V9 (1.3): não troca a imagem nítida que já está na tela por uma borrada enquanto o quadro certo está a caminho
+      // (animação de uma vez — golpe, pulo — não espera: o movimento vale mais), nem nasce com uma borrada (HOLD_S)
+      if (L < this.lod && (this.everDrawn ? SHARP.fallback && def.loop && this.srcH > L && this.keepT < KEEP_S : SHARP.hold && this.bornT <= HOLD_S)) return;
       const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, flags);
       const e = this.svc.cache.get(k);
-      if (e) { if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; if (this._hf) this._hf.frame = f; /* W4 (44): a arma 3D acompanha o quadro realmente mostrado */ return; }
+      if (e) { this.srcFam = this._fam(dir, expr, flags); if (L >= this.lod) this.keepT = 0; if (!this.everDrawn) this._fadeIn(on); if (this.fbKey !== k + flip) { this._draw(e, flip); this.fbKey = k + flip; } this.drawnKey = ''; this.everDrawn = true; if (this._hf) this._hf.frame = f; /* W4 (44): a arma 3D acompanha o quadro realmente mostrado */ return; }
     }
   }
 
@@ -508,8 +557,9 @@ export class DollController {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, W, H);
     if (flip) { c.translate(W, 0); c.scale(-1, 1); }
-    c.drawImage(e.img, 0, 0, W, H);
+    blitFrame(c, e, W, H);
     c.setTransform(1, 0, 0, 1, 0, 0);
+    this.srcH = e.h; // V9 (1.3): resolução do desenho que está na textura
     this.tex.needsUpdate = true;
   }
 
@@ -522,10 +572,13 @@ export class DollController {
       const d = Math.max(0.3, camera.position.distanceTo(view.displayPos));
       px = h / (2 * d * Math.tan(camera.fov * Math.PI / 360)) * vh;
     } else px = h * (camera.zoom || 1) * vh / Math.max(0.01, (camera.top - camera.bottom));
+    this.px = px;
     const cap = QUALITY_MAX[prefs.quality] || 768;
     let want = LODS[LODS.length - 1];
     for (const L of LODS) if (L >= px * 1.05) { want = L; break; }
-    want = Math.min(want, cap);
+    // V9 (1.3): mais de 768 px na tela (ultra, tela com escala, 3ª pessoa): nível extra só na qualidade alta e para até NEAR_MAX bonecos
+    if (want === LOD_NEAR && cap >= 768 && SHARP.near && (_near.has(this) || _near.size < NEAR_MAX) && this._onScreen(view, camera)) _near.add(this);
+    else { _near.delete(this); want = Math.min(want, cap); }
     if (want > this.lod) return want; // sobe na hora
     if (want < this.lod) {
       if (this.lodWant !== want) { this.lodWant = want; this.lodT = 0; }
@@ -579,7 +632,7 @@ export class DollController {
     view.plate.scale.set(s, s * 0.375, 1);
   }
 
-  dispose() { this.disposed = true; this.tex?.dispose(); this.tex = null; this.canvas = null; }
+  dispose() { this.disposed = true; _near.delete(this); this.tex?.dispose(); this.tex = null; this.canvas = null; }
 }
 
 /** Tamanho do token (m) para uma receita: [largura, altura] do quadro. */

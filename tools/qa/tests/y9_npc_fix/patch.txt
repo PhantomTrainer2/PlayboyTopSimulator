@@ -1,0 +1,332 @@
+# V9 (1.3) — correção proposta dos NPCs borrados, em trocas exatas (texto antigo → texto novo). Lida por y9_npc_lib.mjs (loadPatch) e servida ao navegador
+# do teste sem tocar em public/. Cada "antigo" aparece UMA vez no arquivo.
+=== characters/frames.js
+<<<<
+/** Alturas (px) dos níveis de detalhe; largura = altura × FRAME.aspect. */
+export const LODS = [128, 256, 448, 768];
+====
+/** Alturas (px) dos níveis de detalhe; largura = altura × FRAME.aspect. V9 (1.3): 1152 só para os poucos bonecos bem perto (dollMedia.js). */
+export const LODS = [128, 256, 448, 768, 1152];
+/**
+ * V9 (1.3) — nitidez dos bonecos; interruptores para medição A/B (globalThis.__y9off = 'PCT' desliga por letra):
+ * R receitas sem órfãos · P fila por prioridade na tela · F quadro substituto mais nítido · C quadro recortado na memória · T 1152 px de perto · H entrada só com o desenho pronto
+ */
+const off = String(globalThis.__y9off || '');
+export const SHARP = { recipes: !off.includes('R'), prio: !off.includes('P'), fallback: !off.includes('F'), crop: !off.includes('C'), near: !off.includes('T'), hold: !off.includes('H') };
+const MAX_RECIPES = SHARP.recipes ? 1000 : 200;
+/** V9 (1.3): desenha um quadro do cache (que pode estar recortado) ocupando W×H do destino. */
+export function blitFrame(ctx, e, W, H) {
+  if (e.bw == null) { ctx.drawImage(e.img, 0, 0, W, H); return; }
+  if (!e.bw) return;
+  const kx = W / e.w, ky = H / e.h;
+  ctx.drawImage(e.img, 0, 0, e.bw, e.bh, e.x * kx, e.y * ky, e.bw * kx, e.bh * ky);
+}
+>>>>
+<<<<
+      if (this.recipes.size > 200) { const old
+====
+      if (this.recipes.size > MAX_RECIPES) { const old
+>>>>
+<<<<
+    const p = this.pending.get(job.key);
+    if (p) { if (prio < p.prio) p.prio = prio; p.t = performance.now(); return; }
+    job.prio = prio; job.t = performance.now(); job.id = ++this._seq;
+====
+    const p = this.pending.get(job.key), now = performance.now();
+    if (p) { // V9 (1.3): a prioridade acompanha quem pede (saiu da tela → desce); no mesmo quadro vale a maior
+      if (prio < p.prio || (SHARP.prio && now - p.tp > 60)) { p.prio = prio; p.tp = now; }
+      p.t = now; p.ttl = job.ttl; return;
+    }
+    job.prio = prio; job.t = job.tp = now; job.id = ++this._seq;
+>>>>
+<<<<
+    this.queue = this.queue.filter(j => { if (j.prio > 0 && now - j.t > 2500) { this.pending.delete(j.key); return false; } return true; });
+====
+    // V9 (1.3): pedido de boneco (ttl) que ninguém renovou — a animação já passou daquele quadro — sai logo da fila
+    this.queue = this.queue.filter(j => { if (j.ttl ? now - j.t > j.ttl : (j.prio > 0 && now - j.t > 2500)) { this.pending.delete(j.key); return false; } return true; });
+>>>>
+<<<<
+    while (W.ok && W.busy < 2 && this.queue.length) this._send(W, this.queue.shift());
+====
+    // V9 (1.3): quem está fora da tela (prio >= 3) só usa worker parado — não segura a 2ª vaga, e o próximo da tela entra sem esperar
+    while (W.ok && W.busy < 2 && this.queue.length && (!SHARP.prio || W.busy === 0 || this.queue[0].prio < 3)) this._send(W, this.queue.shift());
+>>>>
+<<<<
+    const { W: w, H: h } = lodSize(job.lod, this.aspectOf(job));
+====
+    const { W: w, H: h } = lodSize(job.lod, job.aspect || this.aspectOf(job)); // V9 (1.3): `aspect` do boneco evita preparar a receita de novo na thread principal
+>>>>
+<<<<
+held: job.held || '', shadow: PP.tokenShadow });
+  }
+====
+held: job.held || '', shadow: PP.tokenShadow, crop: SHARP.crop });
+  }
+>>>>
+<<<<
+      this._store(job.key, m.bmp, m.bmp.width, m.bmp.height);
+====
+      this._store(job.key, m.bmp, m.W || m.bmp.width, m.H || m.bmp.height, m.box);
+>>>>
+<<<<
+  _store(key, img, w, h) {
+    const old = this.cache.get(key);
+    if (old) { this.bytes -= old.bytes; old.img.close?.(); }
+    const e = { img, w, h, bytes: w * h * 4 };
+====
+  /** V9 (1.3): `box` = [x, y, bw, bh] quando o worker mandou só o retângulo pintado (w × h continuam sendo o quadro inteiro). */
+  _store(key, img, w, h, box = null) {
+    const old = this.cache.get(key);
+    if (old) { this.bytes -= old.bytes; old.img.close?.(); }
+    const e = box ? { img, w, h, x: box[0], y: box[1], bw: box[2], bh: box[3], bytes: Math.max(4, box[2] * box[3] * 4) } : { img, w, h, bytes: w * h * 4 };
+>>>>
+=== characters/worker.js
+<<<<
+const canvases = new Map();
+
+function canvasFor
+====
+const canvases = new Map();
+const cut = new OffscreenCanvas(1, 1), cutCtx = cut.getContext('2d', { willReadFrequently: true });
+
+/** V9 (1.3): retângulo pintado do quadro [x, y, w, h] (folga de 1 px), ou null se vazio. O boneco ocupa ~1/4 do quadro: o resto é transparente. */
+function paintedBox(ctx, W, H) {
+  const px = new Uint32Array(ctx.getImageData(0, 0, W, H).data.buffer);
+  let y0 = 0, y1 = H - 1, x0 = W, x1 = -1;
+  const empty = y => { for (let i = y * W, n = i + W; i < n; i++) if (px[i]) return false; return true; };
+  while (y0 < H && empty(y0)) y0++;
+  if (y0 >= H) return null;
+  while (y1 > y0 && empty(y1)) y1--;
+  for (let y = y0; y <= y1; y++) {
+    const r = y * W;
+    for (let x = 0; x < x0; x++) if (px[r + x]) { x0 = x; break; }
+    for (let x = W - 1; x > x1; x--) if (px[r + x]) { x1 = x; break; }
+  }
+  x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(H - 1, y1 + 1);
+  return [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
+
+function canvasFor
+>>>>
+<<<<
+      if (recipes.size > 48) recipes.delete(recipes.keys().next().value);
+====
+      if (recipes.size > 400) recipes.delete(recipes.keys().next().value); // V9 (1.3): era 48 (cidade tem ~230 receitas: pedia de novo e repreparava)
+>>>>
+<<<<
+      const bmp = cv.transferToImageBitmap();
+====
+      const box = m.crop ? paintedBox(ctx, m.W, m.H) : null; // V9 (1.3): só o retângulo pintado vai para o cache (mesmos pixels, ~4× menos memória)
+      if (box) {
+        cut.width = box[2]; cut.height = box[3];
+        cutCtx.drawImage(cv, -box[0], -box[1]);
+        const bmp = cut.transferToImageBitmap();
+        self.postMessage({ t: 'frame', id: m.id, bmp, box, W: m.W, H: m.H, ms: performance.now() - t0 }, [bmp]);
+        return;
+      }
+      const bmp = cv.transferToImageBitmap();
+>>>>
+=== characters/dollMedia.js
+<<<<
+import { FrameService, LODS, lodSize, DIR_THETA } from './frames.js';
+====
+import { FrameService, LODS, lodSize, DIR_THETA, SHARP, blitFrame } from './frames.js';
+>>>>
+<<<<
+  let p = { quality: 'high', budgetMB: 256 };
+====
+  let p = { quality: 'high', budgetMB: 384 }; // V9 (1.3): memória RAM dos quadros recortados (era 256 com quadros inteiros); cabe o nível de 1152 px no ultra sem repintar sem parar
+>>>>
+<<<<
+const _v = new THREE.Vector3();
+const FLASH_LOCO
+====
+const _v = new THREE.Vector3();
+// V9 (1.3): nível extra (1152 px) — no máximo NEAR_MAX bonecos de cada vez; HOLD_S = espera máxima pelo 1º quadro nítido de quem já está na tela
+const LOD_NEAR = LODS[LODS.length - 1], NEAR_MAX = 4, _near = new Set(), HOLD_S = 1.2, KEEP_S = 0.4;
+const FLASH_LOCO
+>>>>
+<<<<
+    this.drawnKey = ''; this.fbKey = null;
+    const mesh = this.view.mesh;
+====
+    this.drawnKey = ''; this.fbKey = null; this.shown = null; // V9 (1.3): textura nova → o quadro pode ser redesenhado mesmo se for o mesmo
+    const mesh = this.view.mesh;
+>>>>
+<<<<
+    const lod = this._chooseLod(view, camera, dt);
+    if (lod !== this.lod || specChanged) this._makeTexture(lod, this.spec, specChanged ? specOld : null);
+====
+    const lod = this._chooseLod(view, camera, dt);
+    if (lod !== this.lod || specChanged) this._makeTexture(lod, this.spec, specChanged ? specOld : null);
+    // V9 (1.3): na tela = disputa a fila com prioridade; fora dela, um quadro parado no LOD certo basta (já fica nítido ao virar a câmera).
+    // Quem anda perto (< 15 m) continua animando: a sombra dele pode estar à vista.
+    const on = !SHARP.prio || this._onScreen(view, camera);
+    const still = !on && def.loop && !(this.speed > 0.25 && _v.distanceToSquared(p) < 225);
+    if (still) frame = 0;
+    if (this.fadeT > 0) this._tickFade(mesh, dt);
+>>>>
+<<<<
+expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId };
+    const fullKey = key + (flip ? '|f' : '');
+    if (fullKey !== this.drawnKey) {
+      let e = this.svc.get(key);
+      if (!e) {
+        this.svc.request(job, 0);
+        // primeiríssimo quadro: pinta já em baixa resolução (o token nunca nasce invisível)
+        if (!this.everDrawn) { const small = { ...job, lod: LODS[0], key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, LODS[0], flags) }; e = this.svc.paintNow(small); }
+====
+expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: aimC, held: heldId, aspect: this.spec.aspect, ttl: SHARP.prio ? (on ? 500 : 2500) : 0 };
+    const fullKey = key + (flip ? '|f' : '');
+    if (SHARP.recipes && !this.svc.recipes.has(this.rk)) this.svc.register(this.recipe); // V9 (1.3): receita expulsa do registro → o worker nunca mais pintava este boneco
+    // V9 (1.3): ordem da fila — 0,x na tela sem nitidez · 1,x na tela já nítido (só o próximo passo da animação) · 2,x adiantados · 3 fora da tela; dentro da faixa, o maior na tela primeiro
+    const big = SHARP.prio ? 0.9 * (1 - Math.min(1, this.px / 1600)) : 0;
+    const prio = !SHARP.prio ? 0 : !on ? 3 : (this.srcH >= this.lod && this.srcFam === this._fam(dir, expr, flags) ? 1 : 0) + big;
+    if (fullKey !== this.drawnKey) {
+      let e = this.svc.get(key);
+      if (!e) {
+        this.svc.request(job, prio);
+        // primeiríssimo quadro: espera o desenho pronto no LOD certo (a textura vazia não aparece: alphaTest) por até HOLD_S na tela;
+        // passou disso (fila cheia, sem worker), pinta já em até 448 px
+        if (!this.everDrawn) this.bornT = (this.bornT || 0) + (on ? Math.min(dt, 0.05) : 0);
+        const late = !SHARP.hold || (this.bornT > (this.svc.workers.length ? HOLD_S : 0) && this.svc.syncT !== t); // no máximo 1 pintura síncrona por quadro
+        if (!this.everDrawn && late) { this.svc.syncT = t; const L0 = SHARP.hold ? Math.min(this.lod, LODS[2]) : LODS[0]; const small = { ...job, lod: L0, key: FrameService.key(this.rk, dir, this.curAnim, frame, expr, L0, flags) }; e = this.svc.paintNow(small); }
+>>>>
+<<<<
+      if (e) { if (this.fbKey !== e) { this._draw(e, flip); } this.fbKey
+====
+      if (e) { if (this.fbKey !== e) { this._draw(e, flip); this.srcFam = this._fam(dir, expr, flags); this.keepT = 0; if (!this.everDrawn) this._fadeIn(on); } this.fbKey
+>>>>
+<<<<
+      else this._fallback(dir, frame, expr, flip, flags);
+    }
+    // pré-carrega os próximos quadros
+    if (def.frames > 1) for
+====
+      else this._fallback(dir, frame, expr, flip, flags, dt, on);
+    }
+    // pré-carrega os próximos quadros
+    if (def.frames > 1 && !still) for
+>>>>
+<<<<
+      if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, k);
+    }
+    if (this.armed
+====
+      if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, !SHARP.prio ? k : (on ? 2 : 3) + k * 0.05 + big * 0.5);
+    }
+    if (this.armed
+>>>>
+<<<<
+    const pk = this.rk + '|' + flags + '|' + this.weaponCat + '|' + this.lod;
+====
+    const lod = Math.min(this.lod, 768); // V9 (1.3): o nível extra não pré-pinta golpes (o de 768 serve de substituto no mesmo instante)
+    const pk = this.rk + '|' + flags + '|' + this.weaponCat + '|' + lod;
+>>>>
+<<<<
+        const key = FrameService.key(this.rk, d, name, fr, expr, this.lod, flags);
+        if (!this.svc.has(key)) this.svc.request({ key, rk: this.rk, theta: DIR_THETA[d], anim: name, frame: fr, expr, lod: this.lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: '', held: '' }, 3);
+====
+        const key = FrameService.key(this.rk, d, name, fr, expr, lod, flags);
+        if (!this.svc.has(key)) this.svc.request({ key, rk: this.rk, theta: DIR_THETA[d], anim: name, frame: fr, expr, lod, armed: this.armedJob, noWeapons: this.noWeapons, limbs: this.limbs, flash: this.flash, aim: '', held: '' }, SHARP.prio ? 4 : 3);
+>>>>
+<<<<
+  _fallback(dir, frame, expr, flip, flags = this.flags) {
+====
+  /** V9 (1.3): família do quadro (receita, lado, animação, expressão, itens) — sem o número do quadro nem o LOD. */
+  _fam(dir, expr, flags) { return this.rk + '|' + dir + '|' + this.curAnim + '|' + expr + '|' + flags; }
+
+  /** V9 (1.3): entrada suave (0,25 s) no 1º desenho de quem está na tela — pontilhado do uniform tokGhost, sem trocar a variante do material. */
+  _fadeIn(on) { if (SHARP.hold && on && this.base?.horror == null && this.view.mesh) { this.fadeT = 0.25; this._tickFade(this.view.mesh, 0); } }
+  _tickFade(mesh, dt) {
+    const g = mesh.material?.userData?.tokGhost;
+    this.fadeT = Math.max(0, this.fadeT - dt);
+    if (g && (g.value === 0 || g.value === this._fadeV)) g.value = this._fadeV = this.fadeT * 3.6; // outro dono do pontilhado (carregado, oculto) vence
+  }
+
+  /** V9 (1.3): o boneco aparece na câmera agora? (cone da câmera com folga de um corpo; sem alocar) */
+  _onScreen(view, camera) {
+    if (!view.root.visible || !camera.isPerspectiveCamera) return view.root.visible;
+    const h = view.e.size?.[1] || 2.2, r = Math.max(1, h * 0.75), p = view.displayPos;
+    _v2.set(p.x, p.y + h / 2, p.z).applyMatrix4(camera.matrixWorldInverse);
+    const z = -_v2.z;
+    if (z < -r) return false;
+    const tv = Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1), th = tv * camera.aspect;
+    return Math.abs(_v2.x) <= Math.max(0, z) * th + r * Math.sqrt(1 + th * th) && Math.abs(_v2.y) <= Math.max(0, z) * tv + r * Math.sqrt(1 + tv * tv);
+  }
+
+  _fallback(dir, frame, expr, flip, flags = this.flags, dt = 0, on = true) {
+>>>>
+<<<<
+    for (const L of LODS) if (L !== this.lod) tries.push([frame, L]);
+    for (const [f, L] of tries) {
+      const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, flags);
+      const e = this.svc.cache.get(k);
+      if (e) {
+====
+    if (!SHARP.fallback) { for (const L of LODS) if (L !== this.lod) tries.push([frame, L]); }
+    else {
+      // V9 (1.3): depois, qualquer quadro do ciclo no LOD certo; os LODs maiores (nítidos); por fim os menores, do maior para o menor
+      if (def.loop) for (let d = 3; d <= n >> 1; d++) { tries.push([(frame + d) % n, this.lod]); tries.push([(frame - d + n) % n, this.lod]); }
+      for (const L of LODS) if (L > this.lod) tries.push([frame, L]);
+      for (let i = LODS.length - 1; i >= 0; i--) if (LODS[i] < this.lod) tries.push([frame, LODS[i]]);
+      this.keepT = (this.keepT || 0) + dt;
+    }
+    for (const [f, L] of tries) {
+      // V9 (1.3): não troca a imagem nítida que já está na tela por uma borrada enquanto o quadro certo está a caminho
+      // (animação de uma vez — golpe, pulo — não espera: o movimento vale mais), nem nasce com uma borrada (HOLD_S)
+      if (L < this.lod && (this.everDrawn ? SHARP.fallback && def.loop && this.srcH > L && this.keepT < KEEP_S : SHARP.hold && this.bornT <= HOLD_S)) return;
+      const k = FrameService.key(this.rk, dir, this.curAnim, f, expr, L, flags);
+      const e = this.svc.cache.get(k);
+      if (e) { this.srcFam = this._fam(dir, expr, flags); if (L >= this.lod) this.keepT = 0; if (!this.everDrawn) this._fadeIn(on);
+>>>>
+<<<<
+    c.drawImage(e.img, 0, 0, W, H);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.tex.needsUpdate = true;
+  }
+====
+    blitFrame(c, e, W, H);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.srcH = e.h; // V9 (1.3): resolução do desenho que está na textura
+    this.tex.needsUpdate = true;
+  }
+>>>>
+<<<<
+    const cap = QUALITY_MAX[prefs.quality] || 768;
+    let want = LODS[LODS.length - 1];
+    for (const L of LODS) if (L >= px * 1.05) { want = L; break; }
+    want = Math.min(want, cap);
+====
+    this.px = px;
+    const cap = QUALITY_MAX[prefs.quality] || 768;
+    let want = LODS[LODS.length - 1];
+    for (const L of LODS) if (L >= px * 1.05) { want = L; break; }
+    // V9 (1.3): mais de 768 px na tela (ultra, tela com escala, 3ª pessoa): nível extra só na qualidade alta e para até NEAR_MAX bonecos
+    if (want === LOD_NEAR && cap >= 768 && SHARP.near && (_near.has(this) || _near.size < NEAR_MAX) && this._onScreen(view, camera)) _near.add(this);
+    else { _near.delete(this); want = Math.min(want, cap); }
+>>>>
+<<<<
+  dispose() { this.disposed = true; this.tex?.dispose();
+====
+  dispose() { this.disposed = true; _near.delete(this); this.tex?.dispose();
+>>>>
+<<<<
+const FLASH_LOCO = new Set(
+====
+const _v2 = new THREE.Vector3();
+const FLASH_LOCO = new Set(
+>>>>
+=== horror/creator.js
+<<<<
+import { DIR_THETA, FrameService } from '../characters/frames.js';
+====
+import { DIR_THETA, FrameService, blitFrame } from '../characters/frames.js';
+>>>>
+<<<<
+      ctx.drawImage(e.img, 0, 0, canvas.width, canvas.height);
+      drawn = dk;
+====
+      blitFrame(ctx, e, canvas.width, canvas.height); // V9 (1.3): o quadro do cache pode vir recortado
+      drawn = dk;
+>>>>

@@ -50,16 +50,20 @@ export default async ({ page, base, outDir, msgs }) => {
     const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
     for (const w of ew) for (const p of [w.a, w.b]) { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.z0 = Math.min(box.z0, p[1]); box.z1 = Math.max(box.z1, p[1]); }
     // interior = parede interna e móvel/prop; portas de fachada (entrada) e paredes externas ficam de fora da conta
-    let intHid = 0, intShown = 0, extShown = 0, extHid = 0;
+    let intHid = 0, intShown = 0, extShown = 0, extHid = 0; const cnt = [];
+    const roofY = Math.max(-Infinity, ...Object.values(E).filter(e => e.groupId === gid && e.roof && e.position).map(e => e.position[1])); // V9: base mais alta dos telhados do prédio
     for (const id of ids) {
       const e = E[id], v = app.scenes.view(id); if (!v) continue;
       const ext = e.name === 'Parede externa';
       if (ext) { if (v._lodHidden) extHid++; else extShown++; continue; }
       if (e.kind === 'door' || e.kind === 'window') continue; // portas e janelas de fachada ficam na fachada
+      // V9 (1.1a): paredes, piso, escada, cascas (_lodShell, pack:bld-fakeint) e itens na altura do telhado nunca saem do desenho (regra do dono): fora da conta de interior
+      if (e.kind === 'wall' || (e.kind === 'prop' && (e.primitive === 'floor' || e.primitive === 'stairs' || e.stairs || /^pack:bld-fakeint/.test(e.primitive || '') || (e.position && e.position[1] >= roofY - 0.1)))) continue;
+      if (v._lodShell) continue;
       // props do grupo fora da pegada (toldo, letreiro, varanda) são exterior: fora da conta de interior
       // a regra do cityLod usa a caixa das paredes externas (não a do telhado, que tem beiral)
       if (e.kind === 'prop' && e.position && !(e.position[0] > box.x0 + 0.05 && e.position[0] < box.x1 - 0.05 && e.position[2] > box.z0 + 0.05 && e.position[2] < box.z1 - 0.05)) continue;
-      if (v._lodHidden) intHid++; else intShown++;
+      if (v._lodHidden) intHid++; else { intShown++; if (cnt.length < 8) cnt.push([e.kind, e.primitive || '', (e.name || '').slice(0, 30), e.position ? e.position.map(v => +v.toFixed(1)) : null, e.lodKeep ? 'lodKeep' : '']); } // V9: quais contam como interior visível (diagnóstico)
     }
     const rv = app.scenes.view(rid);
     // o cityLod nunca esconde telhado (só roofHidden/andares): o telhado é "visível para o corte" se não estiver oculto
@@ -67,7 +71,7 @@ export default async ({ page, base, outDir, msgs }) => {
     // amostra do que conta como interior visível (nome, tipo, posição) e estado do telhado (diagnóstico)
     const shownNames = ids.map(id => E[id]).filter(e => e && e.kind !== 'door' && e.name !== 'Parede externa' && !(app.scenes.view(e.id)?._lodHidden)).slice(0, 8).map(e => [e.kind, e.primitive || '', (e.name || '').slice(0, 30), e.position ? e.position.map(v => +v.toFixed(1)) : (e.a ? e.a.map(v => +v.toFixed(1)) : null)]);
     const roofInfo = { has: !!rv, rootVisible: rv?.root?.visible ?? null, parent: !!rv?.root?.parent, lodHidden: rv?._lodHidden ?? null, roofHidden: !!E[rid]?.roofHidden, levelHidden: !!app.levels?.hidden?.has?.(rid) };
-    return { intHid, intShown, extShown, extHid, roofShown, roofInfo, shownNames, cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(1)), stats: app.cityLod?.stats || null };
+    return { intHid, intShown, extShown, extHid, roofShown, roofInfo, shownNames, cnt, cam: [cam.position.x, cam.position.y, cam.position.z].map(v => +v.toFixed(1)), stats: app.cityLod?.stats || null };
   `, 120000);
   const cases = {
     A_aerea: [cx, 60, cz + 30, cx, 0, cz],

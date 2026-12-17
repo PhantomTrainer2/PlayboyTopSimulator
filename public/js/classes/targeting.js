@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { h } from '../ui/dom.js';
 import { hdr } from './fxcore.js';
+import { snowLift } from '../engine/groundCover.js';
 
 let active = null;
 export const isTargeting = () => !!active;
@@ -109,10 +110,11 @@ export function pickTargets(app, S, opts) {
     const tmp = new THREE.Vector3();
     const tick = (dt, t) => {
       const c = caster();
-      if (rangeRing) { rangeRing.position.set(c.x, c.y + 0.06, c.z); rangeRing.scale.setScalar(opts.range); }
+      // V9 (1.4c): anéis/áreas de pré-visualização acima da neve acumulada (snowLift tem cache curto; é barato por quadro)
+      if (rangeRing) { rangeRing.position.set(c.x, c.y + 0.06 + snowLift(c.x, c.z, c.y, Math.min(opts.range, 3)), c.z); rangeRing.scale.setScalar(opts.range); }
       if (opts.mode === 'point' && hover) {
         clampRange(tmp.copy(hover));
-        areaMesh.position.set(tmp.x, tmp.y + 0.05, tmp.z); areaMesh.scale.setScalar(opts.area || 1);
+        areaMesh.position.set(tmp.x, tmp.y + 0.05 + snowLift(tmp.x, tmp.z, tmp.y, opts.area || 1), tmp.z); areaMesh.scale.setScalar(opts.area || 1);
         areaRing.position.copy(areaMesh.position); areaRing.scale.setScalar(opts.area || 1);
         areaRing.userData.mat.opacity = 0.6 + 0.3 * Math.sin(t * 6);
       } else if (opts.mode === 'dir' && hover) {
@@ -123,14 +125,14 @@ export function pickTargets(app, S, opts) {
           areaMesh.lookAt(c.x + dx, c.y + 0.3, c.z + dz);
           areaMesh.scale.set(L * 0.5, 0.05, L);
         } else {
-          areaMesh.position.set(c.x + dx / d * L / 2, c.y + 0.05, c.z + dz / d * L / 2);
+          areaMesh.position.set(c.x + dx / d * L / 2, c.y + 0.05 + snowLift(c.x + dx / d * L / 2, c.z + dz / d * L / 2, c.y, 1.5), c.z + dz / d * L / 2);
           areaMesh.rotation.set(0, Math.atan2(dx, dz), 0);
           areaMesh.scale.set(1.5, 1, L);
         }
       }
       for (const [id, m] of marks) {
         const p = S.base(id, st.entity(id)?.position);
-        m.position.set(p.x, p.y + 0.06, p.z);
+        m.position.set(p.x, p.y + 0.06 + snowLift(p.x, p.z, p.y, 0.6), p.z);
         m.scale.setScalar(0.6 + 0.08 * (m.userData.n || 1) + 0.05 * Math.sin(t * 8));
         m.rotation.y = t;
       }

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { registerTokenAddon } from '../engine/entities/tokenView.js';
 import { SHAPE, glyph, hdr, col } from './fxcore.js';
 import { getSigilTexture } from './pool.js';
+import { snowLift } from '../engine/groundCover.js';
 
 const WHITE = new THREE.Color(1, 1, 1);
 const DARK = new THREE.Color(0.04, 0.03, 0.05);
@@ -137,6 +138,8 @@ class TokenAura {
     if (this.sigil) {
       const s = (L.sigilSize || 1) * 2 * sz;
       this.sigil.scale.set(s, 1, s);
+      // V9 (1.4c): o sigilo no chão segue a altura da neve acumulada (derrete/acumula); consulta a cada ~0,5 s
+      if ((this._liftT = (this._liftT ?? 9) + dt) > 0.5) { this._liftT = 0; this.sigil.position.y = 0.035 + snowLift(p.x, p.z, p.y, s * 0.5); }
       this.sigil.rotation.y += dt * 0.4;
       this.sigilMat.color.copy(this.color).multiplyScalar(1.3 * f * (0.8 + 0.2 * Math.sin(this.t * 2)));
     }
@@ -321,6 +324,13 @@ class ZoneFx {
     if (this.ending && this.fade <= 0) return false;
     const f = this.fade, p = this.pos, r = this.r;
     this.mat.uniforms.uTime.value = this.t; this.mat.uniforms.uFade.value = f;
+    // V9 (1.4c): disco/sigilo da área acima da neve acumulada (acompanha enquanto acumula ou derrete)
+    if ((this._liftT = (this._liftT ?? 9) + dt) > 0.5) {
+      this._liftT = 0;
+      const lf = snowLift(p.x, p.z, p.y, r);
+      this.disc.position.y = p.y + 0.03 + lf;
+      if (this.sigil) this.sigil.position.y = p.y + 0.05 + lf;
+    }
     if (this.sigil) { this.sigil.rotation.y += dt * 0.5; this.sigilMat.color.copy(this.color).multiplyScalar(1.6 * f); }
     if (this.laser) { this.la.set(p.x, p.y + 0.12, p.z); const a = this.t * 0.8; this.lb.set(p.x + Math.cos(a) * r, p.y + 0.12, p.z + Math.sin(a) * r); S.setBeam(this.laser, this.la, this.lb, 0.006); this.laserMat.uniforms.uFade.value = 0.8 * f; }
     const q = S.quality * (this.rec.particles ?? 1);

@@ -39,7 +39,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
     return { tok: E('Espiã'), dark: E('Gato do Escuro'), sid: st.viewSceneId, active: st.state.activeSceneId };`);
   const I = out.setup;
   ck('cena em edição é a ativa (jogadores recebem scene.updated)', I.sid === I.active, I);
-  await pl(`const v = app.scenes.view('${I.tok}'); app.cameras.setMode('follow', { view: v }); await wait(1500); return 1;`);
+  // V9 (1.4a): em 3ª pessoa o jogador não tem névoa (nem o passe de desfoque); os checks de estilo valem no modo TÁTICO (iso)
+  await pl(`const v = app.scenes.view('${I.tok}'); app.cameras.setMode('iso'); await wait(1500); return 1;`);
 
   // ---- botão do topo (só mestre) e painel
   out.btn = { gm: await gm(`return !!document.querySelector('.fow-edit-btn');`), pl: await pl(`return !!document.querySelector('.fow-edit-btn');`) };
@@ -104,6 +105,8 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   ck('passe de desfoque pré-compilado no ócio', out.ready === true, out.ready);
   await pl(`await wait(1500); return 1;`);
   const clickStyle = id => gm(`win().querySelector('[data-style="${id}"]').click(); await wait(1500); return 1;`);
+  // V9: espera o aquecimento de shaders assentar; senão os programas que ainda estão sendo aquecidos entram na conta da troca de estilo
+  out.settle = await pl(`const p = app.scenes?.progressive; return p ? await p.settle(60000) : null;`, 90000);
   out.p0 = await pl(`return progs();`);
   out.cycle = [];
   for (let k = 0; k < 3; k++) {
@@ -118,7 +121,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
 
   // capturas: tático, volumétrico, desfoque (jogador)
   await P.page.evaluate(() => { document.body.dataset.qa = ''; });
-  await pl(`const v = app.scenes.view('${I.tok}'); app.cameras.setMode('iso'); await wait(500); app.cameras.setMode('follow', { view: v }); await wait(1500); return 1;`);
+  await pl(`const v = app.scenes.view('${I.tok}'); app.cameras.setMode('iso'); await wait(1500); return 1;`);
   await P.page.screenshot({ path: `${outDir}/x5f-style-tatico.png` });
   await clickStyle('volumetric'); await P.page.waitForTimeout(1500);
   await P.page.screenshot({ path: `${outDir}/x5f-style-volumetrico.png` });

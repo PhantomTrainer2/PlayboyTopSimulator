@@ -6,6 +6,7 @@ import { createThreeLight, configureLight, animateLight } from './lightUtil.js';
 import { WaterSurface, waterShape, shoreOf, waterFlow, waterInfo, waterTime, bedLook } from '../water.js';
 import { WaterBasin, WB_STATE, holeOn, isCarved } from '../../water/basin.js';
 import { WaterBody } from '../../water/body.js';
+import { snowLift } from '../groundCover.js';
 
 const iconCache = new Map();
 export function iconTexture(emoji, bg = null) {
@@ -235,6 +236,7 @@ export class TemplateView extends BaseView {
   update(e) {
     this.e = e;
     this.root.position.set(...e.position);
+    this._liftKey = ''; this._lift = 0; this._liftT = 0;
     disposeTree(this.root);
     for (const c of [...this.root.children]) if (c !== this.helper) this.root.remove(c);
     const color = new THREE.Color(e.color || '#ff5050');
@@ -284,13 +286,35 @@ export class TemplateView extends BaseView {
     // marca no chão
     if (e.shape === 'sphere' || e.shape === 'cylinder' || !e.shape) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(L - 0.05, L, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.9, depthWrite: false }));
-      ring.position.y = 0.03 - (e.position[1] || 0);
+      // V9 (1.4c): o anel acompanha a superfície sob o centro (antes ficava em y = 0,03 absoluto: enterrado em colina) e a neve (root sobe junto)
+      let gy = 0;
+      try { gy = this.ctx.surfaceHeightAt?.(e.position[0], e.position[2], (e.position[1] || 0) + 0.6) ?? 0; } catch { gy = 0; }
+      ring.position.y = gy + 0.03 - (e.position[1] || 0);
       holder.add(ring);
     }
     holder.traverse(o => { o.userData.noAO = true; o.userData.entityId = e.id; });
     this.holder = holder;
     this.root.add(holder);
     this._dir = dir;
+    this._applyLift(true);
+  }
+  /**
+   * V9 (1.4c): sobe o indicador pela altura da neve acumulada (mais margem) para não ficar enterrado — a malha de neve escreve profundidade.
+   * Segue a neve enquanto acumula/derrete (tick a cada ~0,4 s). depthTest continua ligado: parede segue escondendo.
+   */
+  _applyLift(force = false) {
+    const e = this.e, p = e.position;
+    const round = e.shape === 'cone' || e.shape === 'line' ? 0 : Math.max(0.1, e.length || 6);
+    const lift = snowLift(p[0], p[2], p[1] || 0, round);
+    const key = lift.toFixed(3);
+    if (!force && key === this._liftKey) return;
+    this._liftKey = key; this._lift = lift;
+    this.root.position.y = (p[1] || 0) + lift;
+  }
+  tick(dt) {
+    if ((this._liftT += dt) < 0.4) return;
+    this._liftT = 0;
+    this._applyLift();
   }
   /** Ponto (mundo) está dentro do volume? */
   contains(p) {

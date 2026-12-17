@@ -1005,6 +1005,8 @@ export class AudioEngine {
     this._sfxVer = 0;
     this._sfxListeners = new Set();
     this._synthVars = new Map();    // nome → Promise<AudioBuffer[]> (síntese renderizada, para mudar o tom)
+    this._thunderBufs = new Map();  // V9 (1.2b): 'thunder' | 'thunder-far' → AudioBuffer[] já renderizados (toca sem montar o grafo de ~7 s na hora)
+    this._thunderWant = false; this._thunderWarm = false;
     this.sfxFallback = null;        // fn(nome, opts): toca um som "do jogo" que o motor não sintetiza (classes)
   }
 
@@ -1264,6 +1266,32 @@ export class AudioEngine {
     this._syncPadLoops();
     for (const id of this._spotStates.keys()) this._syncSpot(id);
     for (const id of this._voiceStreams.keys()) this._syncVoice(id);
+    if (this._thunderWant && !this._thunderWarm) this.prewarmThunder(); // V9 (1.2b): a cena de tempestade pediu antes de o áudio existir
+  }
+
+  /**
+   * V9 (1.2b): pré-renderiza o trovão (perto e longe) em AudioBuffer, de forma assíncrona e em tempo ocioso. A síntese ao vivo montava um grafo
+   * de ~7 s (ruído + filtros + 9 pulsos) no instante do raio. Reaproveita o cache de playRendered/_playSynthAt (chave 'sfx:<nome>').
+   * Sem buffer pronto, playOneShot mantém o caminho antigo (síntese na hora). Idempotente.
+   */
+  prewarmThunder() {
+    this._thunderWant = true;
+    if (!this.ctx || this._thunderWarm) return;
+    this._thunderWarm = true;
+    const idle = fn => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 200));
+    const one = name => this._renderVariants('sfx:' + name, (c, d, t) => synthesize(c, name, d, t)).then(l => { if (l.length) this._thunderBufs.set(name, l); else this._thunderWarm = false; /* falhou: tenta de novo no próximo raio */ });
+    idle(() => { one('thunder').then(() => idle(() => one('thunder-far'))).catch(() => { this._thunderWarm = false; }); });
+  }
+
+  /** V9 (1.2b): trovão pronto para tocar? (testes) */
+  get thunderReady() { return this._thunderBufs.has('thunder') && this._thunderBufs.has('thunder-far'); }
+
+  /** V9 (1.2b): toca o trovão pré-renderizado (mesma saída: posição/volume, abafado dentro de casa). false = ainda não está pronto. */
+  _playThunderBuf(name, opts) {
+    const list = this._thunderBufs.get(name);
+    if (!list?.length) { this.prewarmThunder(); return false; }
+    this._bufferOneShot(list[Math.floor(Math.random() * list.length)], opts, 1, true);
+    return true;
   }
 
   // ------------------------------------------------ automação de parâmetros
@@ -1794,6 +1822,7 @@ export class AudioEngine {
       if (synth) {
         const r = +opts.rate || 1;
         if (Math.abs(r - 1) > 0.01) this._playSynthAt(nameOrUrl, opts, r); // tom/velocidade: síntese renderizada
+        else if (nameOrUrl.startsWith('thunder') && this._playThunderBuf(nameOrUrl, opts)) { /* V9 (1.2b): buffer pré-renderizado */ }
         else this._playSynth(nameOrUrl, opts);
         return;
       }

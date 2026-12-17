@@ -36,8 +36,10 @@ export class Environment {
     scene.add(this.moon, this.moon.target);
 
     // clarão dos relâmpagos (sem sombra para não custar caro)
+    // V9 (1.2a): SEMPRE visível (intensidade 0 sem raio). Alternar `visible` por raio mudava o nº de DirectionalLights e o three
+    // recompilava todos os materiais iluminados no 1º quadro do raio (a mesa travava a cada trovão). Como sol e lua, a contagem é fixa.
     this.flashLight = new THREE.DirectionalLight(0xc8d4ff, 0);
-    this.flashLight.visible = false;
+    this.flashLight.visible = true;
     scene.add(this.flashLight, this.flashLight.target);
 
     this.hemi = new THREE.HemisphereLight(0xbfd6ff, 0x3a3020, 0.8);
@@ -219,10 +221,11 @@ export class Environment {
 
     // clarão
     const az = this.sky.uniforms.boltDir.value;
-    this.flashLight.position.copy(this.focus).add(new THREE.Vector3(az.x * 40, 70, az.z * 40));
+    // V9 (1.2a): só posição/intensidade (sem alocar Vector3 por quadro e sem mexer em `visible`: ver o construtor)
+    this.flashLight.position.set(az.x * 40, 70, az.z * 40).add(this.focus);
     this.flashLight.target.position.copy(this.focus);
     this.flashLight.intensity = flash * 3.2;
-    this.flashLight.visible = flash > 0.01;
+    this.flashLight.visible = true;
 
     // luz ambiente (céu encoberto = mais difusa e acinzentada)
     const amb = env.ambient ?? 1;
@@ -239,9 +242,11 @@ export class Environment {
     // tingimento da luz pelo preset (céu vermelho, lua de sangue, arcano…)
     if (p.lightTint) {
       const [tr, tg, tb] = p.lightTint;
-      this.sun.color.multiply(new THREE.Color(tr, tg, tb));
-      this.hemi.color.multiply(new THREE.Color(tr, tg, tb));
-      this.moon.color.multiply(new THREE.Color(tr, tg, tb));
+      const tint = this._tintCol || (this._tintCol = new THREE.Color()); // V9: cor reaproveitada (nada alocado por quadro)
+      tint.setRGB(tr, tg, tb);
+      this.sun.color.multiply(tint);
+      this.hemi.color.multiply(tint);
+      this.moon.color.multiply(tint);
     }
 
     // céu

@@ -6,6 +6,10 @@
 //     (D&D: moedas com troco; Tormenta20: tibares; senão um campo de dinheiro; sem dinheiro → o mestre aprova)
 //     shop.decide { requestId, approve } (mestre) · os mestres recebem { t:'shop.request', … }
 //   - comida: food.consume { sceneId, entityId, amount } (porções) · food.refill (mestre)
+//   V9 (1.5b): comprar e pegar do móvel entram no inventário PELO MESMO caminho do furto (api.inventory.put: mochila do token,
+//   que grava a ficha, ou 'actor:<id>' sem token), com transação: 1) espaço (sonda sem gravar) 2) dinheiro 3) entrega
+//   4) cobrança 5) estoque/caixa — se algo falha antes da entrega nada é cobrado nem sai do estoque. shop.buy aceita
+//   { tokenId } (o personagem que age: o dono do token compra mesmo sem ser dono da ficha) e { takeaway } (prato: mesa ou mochila).
 import { MONEY, MONEY_KEYS } from '../../public/js/build/catalog.js';
 import { isAutoDoor, AUTO_RADIUS } from '../../public/js/build/doorTypes.js';
 
@@ -43,6 +47,66 @@ export function register(api) {
     scheduleSave(room);
     sendActorChange(room, beforeA, actor, { [dataPath]: arr });
   }
+  // ---------------------------------------------------------------- V9 (1.5b): comprador, entrega e transação
+  const sceneOf = (room, id) => { const sc = room.state.scenes[id]; if (!sc) throw new Error('Cena não encontrada'); return sc; };
+  /**
+   * Quem recebe: { tok, actor, ref, name }. `ref` = id do token (mochila; com ficha ela espelha a ficha) ou 'actor:<id>'.
+   * O dono do TOKEN age mesmo sem ser dono da ficha (igual ao furto e ao money.pay, que são por token); só com { actorId }
+   * (cliente antigo) vale a posse da ficha, e o token dela na cena vira o destino quando existe.
+   */
+  function buyerOf(client, room, msg) {
+    const sc = sceneOf(room, msg.sceneId);
+    let tok = null, actor = null;
+    if (msg.tokenId) {
+      const t = sc.entities[msg.tokenId];
+      if (t?.kind === 'token' && (isGM(client) || ownsEntity(client, room, t))) tok = t;
+      else if (!msg.actorId) throw new Error('Esse personagem não é seu.');
+    }
+    if (msg.actorId) {
+      const a = room.state.actors[msg.actorId];
+      if (!a) throw new Error('Ficha não encontrada.');
+      const viaTok = !!tok && tok.actorId === a.id;
+      if (!viaTok && !isGM(client) && !ownsActor(client, a)) throw new Error('Essa ficha não é sua.');
+      actor = a;
+      if (!viaTok) tok = null;
+    } else if (tok?.actorId) actor = room.state.actors[tok.actorId] || null;
+    if (!tok && actor && api.invLink?.tokensOf) {
+      const mine = api.invLink.tokensOf(room, actor.id).find(([sid, t]) => sid === msg.sceneId && (isGM(client) || ownsEntity(client, room, t)));
+      tok = mine ? mine[1] : null;
+    }
+    if (tok && !isGM(client) && api.isDeadToken?.(room, tok)) throw new Error('Personagem morto não compra nada.');
+    return { tok, actor, ref: tok ? tok.id : actor ? 'actor:' + actor.id : null, name: tok?.name || actor?.name || null };
+  }
+  /** O que o comprador leva para a mochila: item da loja → Item do inventário (comida para levar vira comida/bebida). */
+  function giftOf(item, qtd) {
+    if (item.item && typeof item.item === 'object') { const { slot, id, ...rest } = clone(item.item); return { ...rest, name: item.name, qty: qtd }; } // usado que um jogador vendeu (V5)
+    const g = { name: item.name, icon: item.icon, qty: qtd, ...(item.desc ? { desc: item.desc } : {}) };
+    const data = {};
+    if (item.outfit) data.outfit = clone(item.outfit);
+    if (item.spawn) {
+      g.kind = (item.drink ?? /coffee|tea|wine|beer|water|milkshake|cocktail/.test(item.spawn)) ? 'drink' : 'food';
+      data.prop = { primitive: 'pack:' + item.spawn };
+      const fx = foodExtra(item);
+      if (fx.nutri) data.nutri = fx.nutri;
+      if (fx.tags) data.tags = fx.tags;
+      if (fx.alcohol) data.alcohol = typeof item.alcohol === 'number' ? item.alcohol : 0.05;
+    }
+    if (Object.keys(data).length) g.data = data;
+    return g;
+  }
+  /** Sonda (sem gravar): cabe? Lança mensagem clara em pt-BR; nada foi alterado. */
+  function probeSpace(client, room, sceneId, buyer, gift, label) {
+    const c = api.inventory.resolve(room, sceneId, buyer.ref);
+    try { api.inventory.put(client, room, c, gift, { commit: false, allowPartial: false }); }
+    catch (err) { throw new Error(`Sem espaço na mochila${buyer.name ? ' de ' + buyer.name : ''} para ${label}${/Pesado/i.test(err.message) ? ' (peso demais)' : ''} — libere espaço e tente de novo. Nada foi cobrado.`); }
+  }
+  /** Entrega de verdade (o mesmo `put` do furto). Devolve { id, ref } para desfazer se a cobrança falhar. */
+  function putGift(client, room, sceneId, buyer, gift) {
+    const c = api.inventory.resolve(room, sceneId, buyer.ref);
+    const r = api.inventory.put(client, room, c, gift, { allowPartial: false });
+    return { id: r.id, ref: buyer.ref, qty: gift.qty };
+  }
+  const undoGift = (room, sceneId, placed) => { try { api.inventory.remove(room, sceneId, placed.ref, placed.id, placed.qty); } catch (err) { console.warn('[loja] não consegui desfazer a entrega', err?.message || err); } };
   const storageOf = (room, msg) => {
     const e = room.state.scenes[msg.sceneId]?.entities[msg.entityId];
     if (!e || e.kind !== 'prop' || !(e.interact?.type === 'storage' || e.inventory)) throw new Error('Móvel não encontrado');
@@ -54,16 +118,38 @@ export function register(api) {
   handlers['storage.take'] = (client, room, msg) => {
     const e = storageOf(room, msg);
     if (!isGM(client) && (e.hidden || e.interact.state !== 'open')) throw new Error('Está fechado');
-    const actor = room.state.actors[msg.actorId];
-    if (!actor) throw new Error('Escolha uma ficha para receber o item');
-    if (!isGM(client) && !ownsActor(client, actor)) throw new Error('Essa ficha não é sua');
-    const beforeE = clone(e);
     const { arr: items, path: ipath } = boxItems(e);
     const i = items.findIndex(x => x.id === msg.itemId);
     if (i < 0) throw new Error('O item já não está aí');
     const have = qtyOf(items[i]);
     const qtd = Math.max(1, Math.min(have, Number(msg.qtd) || have));
     const item = clone(items[i]);
+    // V9 (1.5b): o mesmo caminho do furto (inventário único): sonda o espaço ANTES de tirar do móvel; se não cabe, nada muda
+    if (api.inventory) {
+      const buyer = buyerOf(client, room, msg);
+      if (!buyer.ref) throw new Error('Escolha o personagem que vai receber o item.');
+      const { id: _id, qtd: _q, qty: _y, slot: _s, ...rest } = item;
+      const gift = { ...rest, qty: qtd };
+      const label = `${qtd > 1 ? qtd + '× ' : ''}${item.icon ? item.icon + ' ' : ''}${item.name || 'o item'}`;
+      probeSpace(client, room, msg.sceneId, buyer, gift, label);
+      const beforeE = clone(e);
+      const prev = clone(items[i]);
+      if (have > qtd) { items[i].qty = have - qtd; delete items[i].qtd; } else items.splice(i, 1);
+      let placed = null;
+      try { placed = putGift(client, room, msg.sceneId, buyer, gift); }
+      catch (err) { // não deveria acontecer (a sonda passou): desfaz a retirada do móvel
+        if (have > qtd) items[i] = prev; else items.splice(i, 0, prev);
+        throw err;
+      }
+      scheduleSave(room);
+      sendEntityUpdate(room, msg.sceneId, beforeE, e, { [ipath]: items }, { by: client.user.id });
+      postSystem(room, `🧺 ${buyer.name || 'Alguém'} pegou ${label} (${e.name || 'móvel'}).`, client.user.id);
+      return { ok: true, to: buyer.name };
+    }
+    const actor = room.state.actors[msg.actorId];
+    if (!actor) throw new Error('Escolha uma ficha para receber o item');
+    if (!isGM(client) && !ownsActor(client, actor)) throw new Error('Essa ficha não é sua');
+    const beforeE = clone(e);
     if (have > qtd) { items[i].qty = have - qtd; delete items[i].qtd; } else items.splice(i, 1);
     scheduleSave(room);
     sendEntityUpdate(room, msg.sceneId, beforeE, e, { [ipath]: items }, { by: client.user.id });
@@ -198,11 +284,15 @@ export function register(api) {
 
   /** V5 (113): sem dinheiro na ficha → notas/moedas no inventário do token (api.economy, server/mods/itemlib.js). */
   function itemWallet(room, sceneId, actor, shop, client) {
-    const eco = api.economy;
     const sc = room.state.scenes[sceneId];
-    if (!eco || !sc) return null;
+    if (!api.economy || !sc) return null;
     const tok = Object.values(sc.entities).find(t => t.kind === 'token' && t.actorId === actor.id && (isGM(client) || ownsEntity(client, room, t)));
-    if (!tok) return null;
+    return tok ? itemWalletTok(room, sceneId, tok, shop) : null;
+  }
+  /** V9 (1.5b): carteira de um token (com ou SEM ficha): notas/moedas da mochila dele. */
+  function itemWalletTok(room, sceneId, tok, shop) {
+    const eco = api.economy;
+    if (!eco || !tok) return null;
     const w = eco.tokenWallet(room, sceneId, tok);
     if (!w.pay || !(w.total() > 0)) return null;
     const per = shop?.style === 'medieval' ? 100 : 1; // preço da loja: po (medieval) ou R$ → canônico (pc ≈ R$ 1)
@@ -257,68 +347,91 @@ export function register(api) {
     ...(Array.isArray(item.tags) ? { tags: item.tags.filter(t => typeof t === 'string').slice(0, 6) } : {}),
     ...(item.alcohol ? { alcohol: true } : {}),
   });
-  /** Entrega: item na ficha, comida servida na mesa ou serviço (cabelo/roupa aplicados pelo cliente). */
-  function deliver(client, room, msg, e, shop, item, actor, qtd) {
+  /** V9 (1.5b): comida servida na mesa (o prato aparece na frente de quem comprou ou no balcão). */
+  function serveOnTable(client, room, msg, e, item, actor, qtd) {
     const scene = room.state.scenes[msg.sceneId];
+    const at = Array.isArray(msg.at) && msg.at.length === 3 && msg.at.every(Number.isFinite) ? msg.at : [e.position[0], (e.position[1] || 0) + 1.0, e.position[2]];
+    for (let k = 0; k < Math.min(qtd, 4); k++) {
+      const f = createEntity('prop', { name: item.name, primitive: 'pack:' + item.spawn, position: [at[0] + k * 0.3, at[1], at[2]], rotation: [0, Math.random() * 6.28, 0], collider: 'none', noCompanions: true, level: e.level, food: { edible: true, portions: item.portions || 4, max: item.portions || 4, drink: item.drink ?? /coffee|tea|wine|beer|water|milkshake|cocktail/.test(item.spawn), ...foodExtra(item) }, servedTo: actor?.id || null });
+      f.id = newId('e');
+      scene.entities[f.id] = f;
+      broadcast(room, null, c => ((isGM(c) || msg.sceneId === room.state.activeSceneId) && canSeeEntity(c, f) ? { t: 'entity.created', sceneId: msg.sceneId, entity: f, by: client.user.id } : null));
+    }
+    scheduleSave(room);
+  }
+  /** Estoque: só depois que a entrega deu certo. */
+  function takeStock(client, room, msg, e, shop, item, qtd) {
+    if (!(typeof item.stock === 'number' && item.stock >= 0)) return;
     const beforeE = clone(e);
     const base = e.kind === 'token' ? 'shop' : 'interact.shop';
-    if (typeof item.stock === 'number' && item.stock >= 0) {
-      item.stock = Math.max(0, item.stock - qtd);
-      sendEntityUpdate(room, msg.sceneId, beforeE, e, { [`${base}.items`]: shop.items }, { by: client.user.id });
-    }
-    if (item.spawn) {
-      // prato servido: aparece na frente de quem comprou (ou no balcão)
-      const at = Array.isArray(msg.at) && msg.at.length === 3 && msg.at.every(Number.isFinite) ? msg.at : [e.position[0], (e.position[1] || 0) + 1.0, e.position[2]];
-      for (let k = 0; k < Math.min(qtd, 4); k++) {
-        const f = createEntity('prop', { name: item.name, primitive: 'pack:' + item.spawn, position: [at[0] + k * 0.3, at[1], at[2]], rotation: [0, Math.random() * 6.28, 0], collider: 'none', noCompanions: true, level: e.level, food: { edible: true, portions: item.portions || 4, max: item.portions || 4, drink: item.drink ?? /coffee|tea|wine|beer|water|milkshake|cocktail/.test(item.spawn), ...foodExtra(item) }, servedTo: actor?.id || null });
-        f.id = newId('e');
-        scene.entities[f.id] = f;
-        broadcast(room, null, c => ((isGM(c) || msg.sceneId === room.state.activeSceneId) && canSeeEntity(c, f) ? { t: 'entity.created', sceneId: msg.sceneId, entity: f, by: client.user.id } : null));
-      }
-      scheduleSave(room);
-    } else if (!item.service && actor) addToInventory(room, actor, msg.path, item.item && typeof item.item === 'object' ? { ...item.item, name: item.name } : { name: item.name, icon: item.icon, description: item.desc || '', ...(item.outfit ? { outfit: item.outfit } : {}) }, qtd); // item.item: usado que um jogador vendeu (V5)
+    item.stock = Math.max(0, item.stock - qtd);
+    scheduleSave(room);
+    sendEntityUpdate(room, msg.sceneId, beforeE, e, { [`${base}.items`]: shop.items }, { by: client.user.id });
   }
-
-  handlers['shop.buy'] = (client, room, msg) => {
+  /**
+   * V9 (1.5b): transação de compra. `payer` = false quando o mestre já aprovou (sem cobrança, sistemas sem dinheiro).
+   * Ordem: valida (espaço, dinheiro) → entrega → cobra → estoque/caixa/mesa. Qualquer erro antes da entrega: nada muda.
+   */
+  function buyCore(client, room, msg, { approved = false } = {}) {
     const { e, shop } = shopOf(room, msg);
     if (!isGM(client) && e.hidden) throw new Error('Loja não encontrada');
     const item = (shop.items || []).find(x => x.id === msg.itemId);
     if (!item) throw new Error('Item indisponível');
     const qtd = Math.max(1, Math.min(99, Math.round(Number(msg.qtd) || 1)));
-    if (typeof item.stock === 'number' && item.stock >= 0 && item.stock < qtd) throw new Error('Esgotado');
-    const actor = msg.actorId ? room.state.actors[msg.actorId] : null;
-    if (!actor && !item.service && !item.spawn) throw new Error('Escolha a ficha que vai receber o item');
-    if (actor && !isGM(client) && !ownsActor(client, actor)) throw new Error('Essa ficha não é sua');
+    if (typeof item.stock === 'number' && item.stock >= 0 && item.stock < qtd) throw new Error(item.stock > 0 ? `Só restam ${item.stock} em estoque.` : 'Esgotado');
+    const buyer = buyerOf(client, room, msg);
+    const actor = buyer.actor;
+    const toBag = !item.service && (!item.spawn || (msg.takeaway != null ? !!msg.takeaway : shop.kind !== 'restaurant')); // prato: restaurante serve na mesa, o resto vai na mochila
+    const toTable = !!item.spawn && !toBag;
+    const sendsToBag = toBag && !!api.inventory;
+    if (toBag && !buyer.ref) throw new Error(msg.tokenId || msg.actorId ? 'Esse personagem não tem ficha nem mochila — peça ao mestre para ligar uma ficha ao token.' : 'Escolha o personagem que vai receber o item.');
     const price = Math.max(0, Number(item.price) || 0) * qtd;
     const label = `${qtd > 1 ? qtd + '× ' : ''}${item.icon ? item.icon + ' ' : ''}${item.name}`;
-    const who = actor?.name || client.user.name;
-    if (price > 0 && !shop.free) {
+    const who = buyer.name || client.user.name;
+    const gift = toBag ? giftOf(item, qtd) : null;
+    // 1) espaço
+    if (sendsToBag) probeSpace(client, room, msg.sceneId, buyer, gift, label);
+    // 2) dinheiro
+    let w = null;
+    if (price > 0 && !shop.free && !approved) {
       // V7 (9): sem campo de dinheiro na ficha → o dinheiro do inventário único da ficha (não precisa do token na cena)
-      const w = buyerWallet(room, msg.sceneId, actor, shop, client); // V8 (1.3e): uma carteira só
+      w = buyer.actor ? buyerWallet(room, msg.sceneId, buyer.actor, shop, client) : buyer.tok ? itemWalletTok(room, msg.sceneId, buyer.tok, shop) : null; // V8 (1.3e): uma carteira só
       if (!w) {
         // sem campo de dinheiro no sistema: pede ao mestre
-        const req = { id: newId('rq'), sceneId: msg.sceneId, entityId: e.id, itemId: item.id, actorId: actor?.id || null, qtd, path: msg.path, at: msg.at, userId: client.user.id, label, who, price, shopName: shop.name || e.name };
+        const req = { id: newId('rq'), roomId: room.state.id, sceneId: msg.sceneId, entityId: e.id, itemId: item.id, actorId: actor?.id || null, tokenId: buyer.tok?.id || null, qtd, path: msg.path, at: msg.at, takeaway: msg.takeaway ?? null, userId: client.user.id, label, who, price, shopName: shop.name || e.name };
         pending.set(req.id, req);
         let gms = 0;
         broadcast(room, null, c => (isGM(c) ? (gms++, { t: 'shop.request', request: req }) : null));
         if (!gms) throw new Error('Nenhum mestre conectado para aprovar a compra');
         return { pending: true, requestId: req.id };
       }
-      const before = clone(actor);
-      if (!w.pay(price)) throw new Error(`Dinheiro insuficiente (${price} ${w.unit}; você tem ${Math.round(w.total() * 100) / 100} ${w.unit}).`);
-      scheduleSave(room);
-      const changes = {};
-      for (const p of w.paths) changes['data.' + p] = p.split('.').reduce((o, k) => o?.[k], actor.data);
-      if (w.paths.length) sendActorChange(room, before, actor, changes);
-      try { api.economy?.credit?.(room, msg.sceneId, e, w.per ? price * w.per : canonOf(room, actor, shop, price)); } catch { } // o caixa do vendedor recebe
-      deliver(client, room, msg, e, shop, item, actor, qtd);
-      postSystem(room, `🛍️ ${who} comprou ${label} por ${price} ${w.unit} em ${shop.name || e.name || 'loja'}.`, client.user.id);
-      return { ok: true, service: item.service ? item : null, paid: price, unit: w.unit };
+      const have = Math.round(w.total() * 100) / 100;
+      if (w.total() + 1e-9 < price) throw new Error(`Dinheiro insuficiente: custa ${price} ${w.unit} e você tem ${have} ${w.unit}. Nada foi cobrado.`);
     }
-    deliver(client, room, msg, e, shop, item, actor, qtd);
-    postSystem(room, `🛍️ ${who} pegou ${label} em ${shop.name || e.name || 'loja'}.`, client.user.id);
-    return { ok: true, service: item.service ? item : null };
-  };
+    // 3) entrega — nada foi cobrado nem saiu do estoque até aqui
+    let placed = null;
+    if (sendsToBag) placed = putGift(client, room, msg.sceneId, buyer, gift);
+    else if (toBag && actor) addToInventory(room, actor, msg.path, item.item && typeof item.item === 'object' ? { ...item.item, name: item.name } : { name: item.name, icon: item.icon, description: item.desc || '', ...(item.outfit ? { outfit: item.outfit } : {}) }, qtd); // sem o pacote de inventário (mods desligados)
+    // 4) cobrança (se falhar, desfaz a entrega)
+    if (w) {
+      const before = actor ? clone(actor) : null;
+      if (!w.pay(price)) { if (placed) undoGift(room, msg.sceneId, placed); throw new Error(`Dinheiro insuficiente: custa ${price} ${w.unit}. Nada foi cobrado.`); }
+      scheduleSave(room);
+      if (actor && w.paths?.length) { const changes = {}; for (const p of w.paths) changes['data.' + p] = p.split('.').reduce((o, k) => o?.[k], actor.data); sendActorChange(room, before, actor, changes); }
+      try { api.economy?.credit?.(room, msg.sceneId, e, w.per ? price * w.per : canonOf(room, actor, shop, price)); } catch { } // o caixa do vendedor recebe
+    }
+    // 5) estoque e prato na mesa
+    takeStock(client, room, msg, e, shop, item, qtd);
+    if (toTable) serveOnTable(client, room, msg, e, item, actor, qtd);
+    const where = toBag ? ' → mochila' : toTable ? ' → mesa' : '';
+    const shopName = shop.name || e.name || 'loja';
+    if (w) postSystem(room, `🛍️ ${who} comprou ${label} por ${price} ${w.unit} em ${shopName}${where}.`, client.user.id);
+    else if (approved) postSystem(room, `🛍️ ${who} comprou ${label} em ${shopName}${where} (aprovado pelo mestre).`);
+    else postSystem(room, `🛍️ ${who} pegou ${label} em ${shopName}${where}.`, client.user.id);
+    return { ok: true, service: item.service ? item : null, ...(w ? { paid: price, unit: w.unit } : {}), delivered: toBag ? 'bag' : toTable ? 'table' : 'service', to: buyer.name || null, label, ...(w ? { money: Math.round(w.total() * 100) / 100 } : {}) };
+  }
+
+  handlers['shop.buy'] = (client, room, msg) => buyCore(client, room, msg);
 
   handlers['shop.decide'] = (client, room, msg) => {
     if (!isGM(client)) throw new Error('Apenas o mestre pode aprovar');
@@ -337,13 +450,14 @@ export function register(api) {
       postSystem(room, `🛍️ O mestre recusou a compra de ${req.label} por ${req.who}.`);
       return { ok: true };
     }
-    const { e, shop } = shopOf(room, req);
-    const item = (shop.items || []).find(x => x.id === req.itemId);
-    if (!item) throw new Error('Item indisponível');
-    const actor = req.actorId ? room.state.actors[req.actorId] : null;
-    deliver(client, room, req, e, shop, item, actor, req.qtd);
-    for (const c of buyer) send(c, { t: 'shop.result', request: req, approved: true, service: item.service ? item : null });
-    postSystem(room, `🛍️ ${req.who} comprou ${req.label} em ${req.shopName || 'loja'} (aprovado pelo mestre).`);
+    // V9 (1.5b): mesma transação da compra (espaço → entrega → estoque); sem cobrança — o sistema não tem dinheiro
+    let r;
+    try { r = buyCore(client, room, { ...req, tokenId: req.tokenId, qtd: req.qtd }, { approved: true }); }
+    catch (err) {
+      for (const c of buyer) send(c, { t: 'shop.result', request: req, approved: false, note: err.message });
+      throw err;
+    }
+    for (const c of buyer) send(c, { t: 'shop.result', request: req, approved: true, service: r.service, delivered: r.delivered, to: r.to });
     return { ok: true };
   };
 

@@ -107,6 +107,10 @@ export class App {
     this.vfx = new VFXSystem(this.engine.scene);
     if (this.vfx.root) { this.vfx.root.userData.noAO = true; this.vfx.root.userData.noDepth = true; }
     this.scenes = new SceneManager({ engine: this.engine, store: this.store, assets: this.assets, audio: this.audio, weather: this.weather, vfx: this.vfx, environment: this.environment, notify: this.toast });
+    // V9 (1.2a): o anel das magias (vfx._ring: transparente + DoubleSide) é material novo por disparo e o programa dele nascia no 1º uso (~26 ms);
+    // uma malha que nunca é descartada mantém o programa vivo, aquecido a cada carga de cena e troca de qualidade
+    const ringWarm = new THREE.Mesh(this.vfx._ringGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    this.scenes.addWarmer('vfx-anel', () => this.scenes.warmObject(ringWarm));
     this.cameras = new CameraController(this.engine, this.engine.canvas);
     this.scenes.focus = this.cameras.target;
     this.physics = new TokenPhysics(this.scenes, this.store);
@@ -114,6 +118,7 @@ export class App {
     this.interaction = new Interaction({ engine: this.engine, scenes: this.scenes, store: this.store, socket: this.socket, rtc: this.rtc, physics: this.physics, cameras: this.cameras, audio: this.audio, vfx: this.vfx, dom: this.engine.canvas });
     this.interaction.toolAllowed = id => this.toolAllowed(id); // jogador: só o que o mestre liberou (V5)
     this.vision = new VisionSystem({ engine: this.engine, scenes: this.scenes, store: this.store });
+    this.vision.cameras = this.cameras; // V9 (1.4a): a névoa de guerra não aparece na 3ª pessoa do jogador
     this.dice = new Dice3D(document.body);
     this.scripts = new ScriptHost(this);
     this.combat = new CombatTracker(this);
@@ -133,6 +138,14 @@ export class App {
     this.interaction.defaultActionFor = (e, ev) => { for (const fn of this.defaultActions) { try { const a = fn(e, { ev, mode: this.cameras.mode }); if (a) return a; } catch (err) { console.warn('[ação padrão]', err); } } return null; };
     this.cameras.bindings = this.keys;
     this.cameras.groundProbe = (x, z, fromY, id) => this.scenes.surfaceHeightAt(x, z, fromY, id); // V8 (1.6b)
+    const camGrids = new WeakMap(); // V9 (1.1a): só paredes (têm espessura); porta, janela e objeto não seguram a câmera de 3ª pessoa
+    this.cameras.wallFix = (ox, oy, oz, dx, dy, dz, len, stop) => {
+      const segs = this.scenes.segments;
+      let g = camGrids.get(segs);
+      if (!g) camGrids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.thickness > 0 && this.store.entity(s.id)?.render !== false }));
+      return g.camFix(ox, oy, oz, dx, dy, dz, len, 0.15, 0.9, stop);
+    };
+    this.cameras.wallStop = !!this.settings.camWallStop; // V9 (1.1a): Ajustes "Câmera para nas paredes (3ª pessoa)"
     this.interaction.bindKeys(this.keys); // V8 (1.4): ferramentas, alvo, gizmo, desfazer, copiar/colar pelo registro único de teclas
     this.keys.setReserved(this.settings.pttKey && this.settings.pttKey !== 'Backquote' ? this.settings.pttKey : null, 'Falar no microfone (push-to-talk)');
     // botão direito: só o menu do jogo (o do navegador fica para campos de texto)
@@ -258,11 +271,13 @@ export class App {
     const it = this.interaction;
     st.on('fx', m => { if (m.sceneId === st.viewSceneId) this._playFxLocal(m.fx, { local: false, by: m.by }); });
     // trovões sincronizados com os relâmpagos do céu de tempestade
-    this.engine.on('lightning', ({ near, delay }) => setTimeout(() => this.audio.playOneShot(near ? 'thunder' : 'thunder-far', { volume: near ? 0.9 : 0.6 }), delay * 1000));
+    // V9 (1.2b): o trovão é pré-renderizado (AudioBuffer) em tempo ocioso ao entrar na cena de tempestade; o 1º raio também garante isso
+    this.engine.on('lightning', ({ near, delay }) => { this.audio.prewarmThunder?.(); setTimeout(() => this.audio.playOneShot(near ? 'thunder' : 'thunder-far', { volume: near ? 0.9 : 0.6 }), delay * 1000); });
     // som procedural de chuva/vento acompanha o clima da cena
     this.scenes.on('scene.settings', sc => {
       const w = sc.weather || {};
       const preset = sc.environment?.skyPreset;
+      if (preset === 'storm') this.audio.prewarmThunder?.(); // V9 (1.2b)
       const windAmt = Math.min(1, Math.hypot(...(w.wind || [0, 0])) * 0.45) + (preset === 'storm' ? 0.35 : 0);
       const rainAmt = Math.max(w.type === 'rain' ? (w.intensity ?? 0.5) : 0, ...(w.layers || []).filter(l => l.type === 'rain').map(l => l.intensity ?? 0.5));
       this.audio.setWeatherSound({ rain: rainAmt, wind: w.type === 'none' && preset !== 'storm' ? windAmt * 0.3 : windAmt });
@@ -763,7 +778,7 @@ export class App {
     const off = st.on('actor.updated', x => { if (x.id === actorId) sheet.update(x, st.system(x.systemId)); });
     const off2 = st.on('actor.deleted', x => { if (x === actorId) closeWindow(id); });
     const off3 = st.on('systems', () => { const x = st.actor(actorId); if (x) sheet.update(x, st.system(x.systemId)); });
-    openWindow(id, { title: a.name, content: h('div', toolbar, box), width: Math.min(920, innerWidth - 40), height: Math.min(760, innerHeight - 100), className: 'sheet-win', onClose: () => { off(); off2(); off3(); sheet.destroy(); } });
+    openWindow(id, { title: a.name, content: h('div', toolbar, box), width: Math.min(920, innerWidth - 40), height: Math.min(760, innerHeight - 100), className: 'sheet-win', center: true /* V9 (1.5a): ⌖ Centralizar na barra de título */, onClose: () => { off(); off2(); off3(); sheet.destroy(); } });
   }
 
   /** Retrato 3D ao vivo da cabeça do modelo do token (se o token for um modelo 3D). */

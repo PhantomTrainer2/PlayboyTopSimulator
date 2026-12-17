@@ -1,0 +1,56 @@
+Pedidos numerados do "Caludio V6.txt" (rodada V9, iniciada 2026-12-16).
+ATENÇÃO: o documento do dono se chama "V6", mas a pasta tools/qa/v6 e os comentários "V6" do código são de uma rodada antiga.
+Esta rodada é a V9 (comentários "V9", testes com prefixo y9_). Fonte: "Caludio V6.txt" na raiz. Status: tools/qa/v9/status.md.
+O dono pediu: UMA fase completa por vez, parar no fim de cada fase e esperar "Continue".
+
+FASE 1 - renderização, trovão, NPCs borrados, névoa, pegadas, ficha, compra, áudio
+1.1a  Paredes somem conforme o ângulo da câmera (internas/externas, todos os mapas): bounds, DoubleSide, cutaway nunca tira parede do campo de visão
+1.1b  Distância de renderização bem maior: paredes, construções, itens, grama
+1.1c  Sem pop-in: transição suave por distância
+1.2a  Trovão não trava a mesa: luz pré-alocada, geometria do raio pronta, nada de shader/malha na hora
+1.2b  Som do trovão decodificado/preparado antes
+1.3   NPCs nascem borrados: resolução, filtragem, marcar textura só com o desenho pronto
+1.4a  Sem névoa de guerra na 3ª pessoa dos jogadores
+1.4b  Névoa no tático não some com objetos/tokens dentro do campo de visão
+1.4c  Efeitos de área sempre acima da neve
+1.4d  Pegadas: nenhuma no ar/pulando; sempre coladas no chão (altura + 0,015)
+1.4e  Pegadas de sangue: vermelho-escuro fosco, sem brilho, com tempo de vida + fade e máximo de passos após a poça
+1.5a  Ficha (e janelas) nunca fora da tela: limite contínuo, 0 <= top <= innerHeight-48; botão "Centralizar Ficha"
+1.5b  Compra em loja entra no inventário (o mesmo do furto), desconta de uma vez, UI na hora
+1.5c  Fogo e ar-condicionado com áudio 3D local, sem som estourado no mapa todo
+1.5d  Sem energia no estabelecimento: ar-condicionado desliga (som, vento, visual)
+
+FASE 2 - colisão, escalada, morte, RPG
+2.1a  Parede invisível nas bordas de todos os mapas   2.1b  y nunca abaixo do terreno (players, tokens, NPCs) + volta à última posição válida
+2.1c  Ladeiras/escadas/vãos sem entrar na terra (rampas contínuas)   2.1d  Roubar/interagir (braseiro) não empurra para baixo do chão
+2.1e  Colisão contínua (não atravessa parede)   2.1f  Encostar o pé na parede: margem segura + prompt confiável
+2.1g  Ataque bloqueado por parede (linha de visão)   2.1h  Sentar nunca prende na parede
+2.2a  Escalar só com botão explícito   2.2b  Objetos baixos (fonte, mesa, mureta, carro) com Espaço   2.2c  Sem teto fantasma; hitbox das casas
+2.2d  Dano de queda progressivo   2.2e  Flip falho/queda em ladeira: rola morro abaixo com dano   2.2f  Sair da água com pulo na margem
+2.3a  Morto não se move   2.3b  Morrer escalando limpa o estado   2.3c  Morrer montado solta da montaria (player e NPC)
+2.3d  NPC morto: sem conversa/venda/negociação; cadáver transponível   2.3e  Interagir em 3ª pessoa/Y desarmado
+2.3f  Teste de Força para levantar/empurrar móvel e achar item escondido   2.3g  Pesca: tensão zero = peixe escapa na hora   2.3h  "Peixe Bota" -> "Peixe Bosta"
+
+FASE 3 - IA, trânsito, veículos, metrô, monstros
+3.1a  Reações sorteadas do NPC agredido   3.1b  NPC desvia de objetos + animação contínua   3.1c  Pacientes só dentro do hospital
+3.1d  Um NPC por assento   3.1e  Pratos/copos sobre a mesa   3.1f  Soldados medievais no chão
+3.2a  Fogo preso ao veículo   3.2b  Veículo danificado só fumaça; fogo só crítico   3.2c  Sair antes da explosão desvincula; dano só no raio
+3.2d  Jato do hidrante sincronizado com o hidrante   3.2e  Semáforos funcionais   3.2f  Carros reais com motoristas NPC no trânsito   3.2g  Metrôs entráveis em todas as cidades
+3.3   TODOS os monstros com 4+ lados + animação parada viva
+
+FASE 4 - vegetação
+4.1a  Nenhuma vegetação em forma primitiva   4.1b  Flower Field no sistema global (maior, mesclado)   4.1c  Mais balanço na grama, menos nas flores, copas iguais   4.1d  Mais distância de grama
+4.2a  Painel do mestre: cores da grama por zonas   4.2b  Tipos/cores de flores (coletânea)
+4.3a  Milharais/plantações detalhados e variados em todos os mapas   4.3b  Espantalhos assustadores
+
+FASE 5 - medieval
+5.1a  Telhados triangulares/flutuantes + janelas maiores   5.1b  Texturas com relevo   5.1c  TODAS as casas entráveis, mobiliadas, com moradores   5.1d  Moinho
+5.1e  Torre do sino com escada   5.1f  Torre medieval e torres da muralha com escada e ameias   5.1g  Portão do castelo no lugar da rampa   5.1h  Pontes ancoradas   5.1i  Navios na superfície + velas de pano
+5.2a  Vendinhas sem parede na frente; mercado vivo   5.2b  Barraca de pescaria   5.2c  Lojas: armas, armaduras, gerais, poções, armadilhas   5.2d  Fogueiras para cozinhar
+5.3a  Masmorra com pedra em relevo   5.3b  Masmorras/cavernas cheias
+
+FASE 6 - Japão
+6a Castelo monumental entrável   6b Pagodas + casinhas   6c Acampamento de bandidos longe da vila   6d Estrada para o vazio fechada   6e Fazendas com trabalhadores   6f Grama dos campos floridos mesclada   6g Lojas + fogueiras
+
+FASE 7 - Cyberpunk
+7a Sem barracas medievais   7b Sem stick-man   7c Sem quadrados coloridos voando   7d Sem carros geométricos atravessáveis   7e Carro voador pilotável   7f Paredes faltando + boate   7g Prédios entráveis   7h Ruas iluminadas   7i Sem vãos vazios

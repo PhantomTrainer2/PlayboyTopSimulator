@@ -437,7 +437,8 @@ export class SceneManager extends Emitter {
     const HIDE = 1 << 29, list = [];
     root.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.layers.mask !== HIDE) { list.push(o, o.layers.mask); o.layers.mask = HIDE; } });
     if (!list.length) return;
-    const show = () => { for (let i = 0; i < list.length; i += 2) if (list[i].layers.mask === HIDE) list[i].layers.mask = list[i + 1]; };
+    // V9 (1.1a): se o cityLod escondeu o objeto enquanto aquecia, a máscara guardada por ele era a do aquecimento: ao reaparecer ficava invisível para sempre
+    const show = () => { for (let i = 0; i < list.length; i += 2) { const o = list[i]; if (o.layers.mask === HIDE) o.layers.mask = list[i + 1]; else if (o.userData._lodMask === HIDE) o.userData._lodMask = list[i + 1]; } };
     // passa na frente dos objetos na fila de compilação; no máximo ~2,5 s escondido (aparece mesmo se não aquecer)
     Promise.race([this.warmObject(root, { priority: true }), new Promise(r => setTimeout(r, 2500))]).then(show, show);
   }

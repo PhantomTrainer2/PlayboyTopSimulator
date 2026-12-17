@@ -6,6 +6,12 @@ import * as THREE from 'three';
 import { DECAL, DECAL_MAX, levelOf, rng, isBloodDecal } from './rules.js';
 import { moldMaterial, addTexture } from './warm.js';
 
+/**
+ * V9 (1.4e): rastro de quem anda muito ferido (blood.js, 'gore.add') é gravado com flag 2 e some sozinho: vive TRAIL_LIFE_MS e
+ * desaparece com fade nos últimos TRAIL_FADE_MS. Poças de morte, respingos de golpe e o que o mestre controla (flag 0/1) NÃO mudam.
+ */
+export const TRAIL_LIFE_MS = 90000;
+export const TRAIL_FADE_MS = 30000;
 let _atlas = null;
 /** Atlas 4×4 (células de 256 px): 0-3 respingos, 4-5 gotas, 6 poça, 7 escorrido, 8-9 queimado, 10-11 vidro, 12 cinzas, 13 lascas,
  *  14 rastro direcional (jato em alta velocidade, +x = sentido do golpe), 15 respingo com pedaços (explosão/desmembramento). */
@@ -169,16 +175,19 @@ varying vec2 vDUv; varying float vDry; varying float vFade; varying float vKind;
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 float dAge = uNow - aInfo.y;
 float dKind = aInfo.z;
+float dCell = mod(aInfo.x, 16.0);                // V9 (1.4e): +16 = rastro de quem anda ferido (some sozinho)
+float dTrail = step(15.5, aInfo.x);
 float grow = dKind > 1.5 && dKind < 2.5 ? 0.12 + 0.88 * (1.0 - exp(-max(dAge, 0.0) / 13.0)) : (dKind > 8.5 ? 0.5 + 0.5 * (1.0 - exp(-max(dAge, 0.0) / 1.2)) : smoothstep(0.0, 0.12, dAge) * (0.8 + 0.2 * smoothstep(0.0, 0.6, dAge)));
 if (dAge < 0.0) grow = 0.0;
 transformed *= grow;
 bool dBlood = dKind < 3.5 || dKind > 7.5;
 vDry = dBlood ? clamp(dAge / uDryT, 0.0, 1.0) : 1.0;
 vFade = uVanish > 0.5 ? 1.0 - smoothstep(uVanishT * 0.75, uVanishT, dAge) : 1.0;
+vFade *= 1.0 - dTrail * smoothstep(${((TRAIL_LIFE_MS - TRAIL_FADE_MS) / 1000).toFixed(1)}, ${(TRAIL_LIFE_MS / 1000).toFixed(1)}, dAge);
 vKind = dKind;
 vLUv = uv;
 vDrip = 0.3 + 0.7 * smoothstep(0.0, 22.0, max(dAge, 0.0)) * (0.75 + 0.25 * fract(aInfo.w * 7.0));
-vDUv = vec2((mod(aInfo.x, 4.0) + uv.x) / 4.0, (3.0 - floor(aInfo.x / 4.0) + uv.y) / 4.0);`);
+vDUv = vec2((mod(dCell, 4.0) + uv.x) / 4.0, (3.0 - floor(dCell / 4.0) + uv.y) / 4.0);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uAtlas;
@@ -200,7 +209,7 @@ if (vKind > 2.5 && vKind < 3.5) diffuseColor.a *= smoothstep(1.0 - vDrip - 0.05,
 if (diffuseColor.a < 0.01) discard;`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = (vKind < 3.5 || vKind > 7.5) ? mix(0.06, 0.85, vDry) : (vKind > 4.5 && vKind < 5.5 ? 0.06 : 0.96);`);
   };
-  m.customProgramCacheKey = () => 'vtt-decals-2';
+  m.customProgramCacheKey = () => 'vtt-decals-3';
   return m;
 }
 
@@ -295,7 +304,7 @@ export function makeDecalView(app) {
       _s.set(type === DECAL.STREAK ? s * 1.9 : type === DECAL.SPLAT && !(flags & 1) ? s * 1.25 : s, 1, s * (type === DECAL.SMEAR ? 1.6 : type === DECAL.STREAK ? 0.75 : 1));
       _m.compose(_p, _q, _s);
       this.mesh.setMatrixAt(n, _m);
-      arr[n * 4] = cellFor(type, seed);
+      arr[n * 4] = cellFor(type, seed) + (flags & 2 ? 16 : 0);
       arr[n * 4 + 1] = (t0 - base) / 1000;
       arr[n * 4 + 2] = type;
       arr[n * 4 + 3] = seed / 1000;

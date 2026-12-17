@@ -5,10 +5,10 @@ import { logLimited } from '../core/util.js';
 import { PostFX } from './postfx.js';
 
 export const QUALITY_PRESETS = {
-  baixa: { pixelRatio: 0.75, shadows: false, shadowRes: 1024, grassDensity: 0.35, grassRadius: 40, ssao: false, ssr: false, bloom: false, vignette: true, msaa: 0, particles: 0.5, fowRes: 512, maxLights: 6, maxShadowLights: 0, dof: false, volumetric: false, lightBeams: false, inkTrails: false, staticLots: false, instancing: false },
-  media: { pixelRatio: 1, shadows: true, shadowRes: 2048, grassDensity: 0.6, grassRadius: 60, ssao: false, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 0.8, fowRes: 1024, maxLights: 8, maxShadowLights: 1, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
-  alta: { pixelRatio: 1, shadows: true, shadowRes: 4096, grassDensity: 1, grassRadius: 80, ssao: true, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 1024, maxLights: 12, maxShadowLights: 2, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
-  ultra: { pixelRatio: 1.5, shadows: true, shadowRes: 4096, grassDensity: 1.6, grassRadius: 100, ssao: true, ssr: true, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 2048, maxLights: 16, maxShadowLights: 3, dof: true, volumetric: true, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
+  baixa: { pixelRatio: 0.75, shadows: false, shadowRes: 1024, grassDensity: 0.35, grassRadius: 50, ssao: false, ssr: false, bloom: false, vignette: true, msaa: 0, particles: 0.5, fowRes: 512, maxLights: 6, maxShadowLights: 0, dof: false, volumetric: false, lightBeams: false, inkTrails: false, staticLots: false, instancing: false },
+  media: { pixelRatio: 1, shadows: true, shadowRes: 2048, grassDensity: 0.6, grassRadius: 85, ssao: false, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 0.8, fowRes: 1024, maxLights: 8, maxShadowLights: 1, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
+  alta: { pixelRatio: 1, shadows: true, shadowRes: 4096, grassDensity: 1, grassRadius: 110, ssao: true, ssr: false, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 1024, maxLights: 12, maxShadowLights: 2, dof: false, volumetric: false, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
+  ultra: { pixelRatio: 1.5, shadows: true, shadowRes: 4096, grassDensity: 1.6, grassRadius: 130, ssao: true, ssr: true, bloom: true, vignette: true, msaa: 4, particles: 1, fowRes: 2048, maxLights: 16, maxShadowLights: 3, dof: true, volumetric: true, lightBeams: true, inkTrails: true, staticLots: false, instancing: false },
 };
 /** V5 (1, 41): efeitos novos (por cliente). DoF e luz volumétrica só no "ultra" (em "alta" custavam ~1–2 ms: ficam
  *  opcionais em Ajustes); fachos só custam com lanterna/farol aceso na tela; nada no "baixa". Quem já tinha ajustes
@@ -22,7 +22,7 @@ export function fillFxDefaults(s) {
   for (const k of FX_KEYS) if (typeof s[k] !== 'boolean') s[k] = p[k];
   for (const k of FX_NUM_KEYS) if (typeof s[k] !== 'number') s[k] = p[k];
   // a resolução da sombra não tem campo em Ajustes: com preset conhecido ela é a do preset (ajustes salvos antes traziam 1024/2048)
-  if (QUALITY_PRESETS[s.preset]) s.shadowRes = QUALITY_PRESETS[s.preset].shadowRes;
+  if (QUALITY_PRESETS[s.preset]) { s.shadowRes = QUALITY_PRESETS[s.preset].shadowRes; s.grassRadius = QUALITY_PRESETS[s.preset].grassRadius; } // V9 (1.1b): o alcance da grama também segue o preset (ajustes salvos tinham o antigo)
   else if (typeof s.shadowRes !== 'number') s.shadowRes = p.shadowRes;
   return s;
 }

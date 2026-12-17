@@ -26,7 +26,7 @@ const BERRY_C = ['#b3202a', '#2a3f7a', '#6a2a7a'], BUSHFLOWER_C = ['#f5f1e8', '#
 const SCATTER = [SPECIES_INDEX.dandelion, SPECIES_INDEX.dandelionSeeds, SPECIES_INDEX.wildwhite, SPECIES_INDEX.forgetmenot];
 /** P2: níveis do controle próprio de densidade da vegetação (Ajustes > Gráficos > floraDensity). 'auto' = segue o preset de Qualidade.
  *  Mesmos valores de grassDensity/grassRadius de QUALITY_PRESETS (engine/renderer.js). */
-export const FLORA_LEVELS = { baixa: { d: 0.35, r: 40 }, media: { d: 0.6, r: 60 }, alta: { d: 1, r: 80 }, ultra: { d: 1.6, r: 100 } };
+export const FLORA_LEVELS = { baixa: { d: 0.35, r: 50 }, media: { d: 0.6, r: 85 }, alta: { d: 1, r: 110 }, ultra: { d: 1.6, r: 130 } }; // V9 (1.1b): alcance maior (grama: só uniform, 0 chamadas a mais)
 const COVER_VAR = { clover: 0, moss: 1, leaf: 2, petal: 3 };   // variante (aTint.a) de cada tipo na malha 'cover'
 const _col = new THREE.Color();
 const rgbOf = hex => { _col.set(hex); return [_col.r, _col.g, _col.b]; };
