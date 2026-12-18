@@ -1,0 +1,193 @@
+# MASTER PROMPT — ATUALIZAÇÃO E CORREÇÃO TOTAL DO TABULEIRO 3D (VERSÃO V6)
+
+Atue como um **Engenheiro Gráfico Sênior (Three.js / WebGL / Física 3D / Web Audio)** e **Diretor de Arte Técnica para VTTs**. Execute esta atualização resolvendo **100% dos bugs listados** e reconstruindo os sistemas e biomas críticos (Medieval, Japão e Cyberpunk) com acabamento de nível AAA.
+
+## REGRAS OBRIGATÓRIAS DE EXECUÇÃO
+1. **Preservação Total:** Mantenha intactas todas as mecânicas funcionais já existentes que não estejam marcadas para correção.
+2. **Protocolo Anti-Truncamento (7 Fases):** Esta versão contém correções profundas. **NÃO resuma código, NÃO omita itens e NÃO deixe placeholders.** Liste brevemente as 7 fases e execute **uma fase completa por vez**, parando ao final de cada fase e aguardando meu comando `"Continue"`.
+3. **Regra Zero de Geometria Primitiva:** PROIBIDO usar esferas/círculos para flores e moitas, cilindros para velas de navio, formas geométricas ambulantes para carros, stick-mans para NPCs ou caixas sólidas vazias para torres, castelos e casas entráveis.
+
+---
+
+# FASE 1 — RENDERIZAÇÃO, OTIMIZAÇÃO, FOG OF WAR, UI E ÁUDIO 3D
+
+## 1.1. Paredes Desaparecendo, Distância de Renderização e Pop-Ins
+* **Fim das Paredes Invisíveis (Internas e Externas em Todos os Mapas):**
+  * Corrija o desaparecimento aleatório de paredes conforme o ângulo da câmera: desative `frustumCulled` indevido em malhas compostas/instanciadas (ou recalcule `computeBoundingBox()`/`computeBoundingSphere()` após toda transformação), aplique `THREE.DoubleSide` onde planos finos sofrem *backface culling* e revise a lógica de ocultação de paredes/tetos (*cutaway*) para nunca ocultar paredes do campo de visão real.
+  * **Aumente significativamente a distância de renderização** de paredes, construções, itens e **grama** (`camera.far`, distâncias de LOD e raio de chunk/culling).
+  * **Otimização sem Pop-In Visível:** Substitua aparições bruscas por transições suaves (*dithered fade* / *alpha fade* progressivo por distância + `InstancedMesh` + geometrias mescladas em construções estáticas).
+
+## 1.2. Otimização Crítica do Trovão (Zero Travamento)
+* O efeito de trovão atualmente **trava completamente a mesa**. Refatore-o para custo quase zero na *main thread*:
+  * Pré-aloque um pool fixo para a luz de relâmpago (`DirectionalLight`/flash ambiente) e pré-gere a geometria do raio (nunca compile shaders ou aloque malhas novas na hora do trovão).
+  * Pré-carregue e decodifique o buffer de áudio do trovão de forma assíncrona na inicialização.
+
+## 1.3. NPCs Borrados (Correção Global de Nitidez)
+* Corrija o bug generalizado em que inúmeros NPCs nascem com aparência borrada:
+  * Aumente e padronize a resolução do `CanvasTexture` / sprite dos NPCs (ex.: mínimo `512×512` respeitando `devicePixelRatio`), aguarde a finalização completa do desenho antes de marcar `texture.needsUpdate = true`, ative filtragem nítida (`anisotropy = renderer.capabilities.getMaxAnisotropy()`, sem compressão ou downscale destrutivo) e impeça mipmaps borrados em sprites 2.5D.
+
+## 1.4. Fog of War, Efeitos na Neve e Pegadas
+* **Fog of War Corrigido + Desativado na 3ª Pessoa:**
+  * **Remova completamente o Fog of War na câmera em 3ª pessoa** dos jogadores (nessa perspectiva o jogador vê naturalmente o que está à sua frente).
+  * No modo tático/topo, corrija o bug em que o Fog of War desrenderiza objetos que deveriam estar visíveis dentro do campo de visão do jogador (separe visibilidade de névoa visual de `mesh.visible` destrutivo).
+* **Efeitos de Área (AoE) Acima da Neve:** Eleve o offset vertical dos indicadores/decals de habilidades em relação à altura da camada de neve e ajuste `polygonOffset` / `renderOrder` para que **nunca fiquem escondidos embaixo da neve**.
+* **Correção Completa das Pegadas:**
+  * **Zero pegadas no ar / pulando:** Só gere pegadas quando `isGrounded === true` e projete exatamente sobre `getGroundHeight(x, z) + 0.015`.
+  * **Pegadas de Sangue Realistas e Temporárias:** Remova o brilho excessivo/emissive (use vermelho-escuro fosco/úmido coerente com a luz da cena) e implemente **tempo de vida (TTL com fade-out suave)** + limite máximo de passos de sangue após pisar na poça, para que nunca durem para sempre.
+
+## 1.5. UI da Ficha, Economia/Compra e Áudio 3D (Fogo & Ar-Condicionado)
+* **Ficha Nunca Mais se Perde Fora da Tela:** Aplique *clamping* contínuo nas coordenadas (`top`, `left`) de todas as janelas arrastáveis (especialmente a ficha), garantindo que a barra de título permaneça sempre dentro da viewport (`0 <= top <= innerHeight - 48`), além de um botão rápido `"Centralizar Ficha"`.
+* **Bug de Compra de Itens:** Corrija a função de compra em lojas — atualmente itens comprados não entram no inventário do jogador (enquanto itens roubados entram). Garanta que `buyItem()` adicione o item ao mesmo inventário unificado, deduza o valor atomicamente e atualize a UI em tempo real.
+* **Áudio 3D Real para Fogo e Ar-Condicionado + Energia:**
+  * Converta o som do **fogo** e do **ar-condicionado** para áudio espacial 3D (`THREE.PositionalAudio` com `refDistance` curta, `maxDistance` local e volume balanceado), acabando com o som estourado audível no mapa inteiro.
+  * **Vínculo com Energia Elétrica:** Quando a energia de um estabelecimento for desligada, **desligue automaticamente todos os aparelhos de ar-condicionado** daquele local (parando som, ventilação e efeito visual).
+
+---
+
+# FASE 2 — COLISÃO ANTI-QUEDA, LADEIRAS, ESCALADA INTELIGENTE, MORTE E MECÂNICAS DE RPG
+
+## 2.1. Blindagem Absoluta Contra Cair ou Entrar Debaixo do Mapa e Atravessar Paredes
+* **Barreira Perimetral e Piso de Segurança:** Coloque **paredes invisíveis nas extremidades de todos os mapas** para impedir cair fora do mundo. Adicione uma trava física contínua em todos os players, tokens e NPCs (`y = Math.max(y, getTerrainHeight(x, z))`) + teleporte de emergência para a última posição válida caso alguma entidade jamais caia abaixo do terreno.
+* **Fim de Entrar na Terra em Ladeiras, Escadas e Gaps:**
+  * Suavize a inclinação máxima caminhável nas ladeiras e corrija a projeção de altura em **todos os gaps entre escadas, degraus e relevos**, fechando frestas de colisão com rampas invisíveis contínuas.
+  * Corrija o bug onde roubar/interagir com objetos (como um **braseiro**) empurra o jogador para baixo do chão.
+* **Fim de Atravessar Paredes e Atacar Através Delas:**
+  * Substitua detecção pontual por colisão contínua (cápsula/esfera com *sliding response*) para eliminar atravessamentos aleatórios de paredes.
+  * **Botão de Encostar o Pé na Parede:** Corrija o posicionamento da animação para parar a uma margem segura da normal da parede (`+radius`), **nunca atravessando a parede**, e corrija a inconsistência do **prompt de encostar** para aparecer sempre de forma confiável quando próximo a uma superfície válida.
+  * **Combate Respeitando Paredes (Line of Sight):** Antes de confirmar qualquer ataque corpo a corpo ou à distância, dispare um raycast contra a camada de paredes/estruturas sólidas — se houver parede no caminho, **bloqueie o ataque** (parede é obstáculo real).
+  * **Sentar em Cadeiras:** Calcule o ponto de assento afastado da parede atrás da cadeira (usando raycast traseiro) para que jogadores nunca fiquem presos dentro da parede ao sentar.
+
+## 2.2. Reformulação da Escalada, Pulo, Queda e Água
+* **Escalada Opcional por Botão (Fim da Escalada Involuntária):**
+  * Jogadores não devem escalar tudo automaticamente ao encostar. **Vincule a escalada a um botão/tecla explícita** (ex.: segurar/apertar botão de Escalar exibido no prompt quando diante de uma parede escalável).
+  * **Objetos Baixos São Puláveis:** Fontes, mesas, muretas baixas e carros devem ser **pulados em cima com Espaço**, nunca disparando escalada.
+  * **Correção do Teto Fantasma e Hitboxes de Casas:** Remova colisores invisíveis/triggers do raycast de teto da escalada (eliminando o bug de "parecer ter teto onde não há") e corrija as hitboxes das casas para não dispararem escalada do nada.
+* **Dano de Queda Escalável + Rolamento em Ladeiras e Front Flip:**
+  * Implemente **dano de queda progressivo proporcional à altura da queda** (acima de um limite seguro, aumentando conforme os metros caídos).
+  * Se o jogador falhar um **Front Flip** ou sofrer queda em uma **ladeira**, aplique animação/física de **sair rolando morro abaixo** tomando dano acumulado conforme o impacto/rolamento.
+* **Sair da Água Facilmente:** Sempre permita ao jogador **pular para fora da água** ao chegar perto das margens/bordas (boost vertical de saída), eliminando o bug de ficar preso dentro de rios e lagos.
+
+## 2.3. Estados de Morte, Montaria, Interação em 3ª Pessoa, Força e Pesca
+* **Morte Rígida e Reset Limpo ao Renascer:**
+  * **Impeça totalmente** que jogadores mortos consigam se mover.
+  * Ao morrer **escalando**, limpe imediatamente o estado de escalada (`isClimbing = false`, `climbSurface = null`, restaure gravidade e animação padrão) para que, ao renascer, o jogador **nunca fique preso na animação de escalada**.
+  * **Morte Montado:** Quando um player ou NPC morre montado em um animal/criatura, **desvincule-o imediatamente da montaria** e faça o corpo cair no chão (nunca preso ao animal).
+  * **Defuntos e NPCs Mortos:** Impeça todas as interações de vivos (conversar, vender itens, negociar) com NPCs mortos; remova a colisão rígida de "parede dura" dos cadáveres (transformando-os em obstáculo transponível/lombada física).
+* **Interação em 3ª Pessoa / Tecla `Y` Sem Arma:** Corrija o bloqueio que impede jogadores de interagir com objetos do cenário ao mirar desarmados na 3ª pessoa ou ao apertar `Y` — o raycast de interação deve funcionar normalmente com ou sem arma equipada.
+* **Teste de Força para Levantar Objetos (Nova Mecânica de Players):** Permita ao jogador tentar **levantar ou empurrar móveis/objetos pesados** (mesas, caixotes, pedras, estantes) mediante um **teste de Força** da ficha para procurar e revelar itens escondidos embaixo deles (com animação/inclinação do objeto).
+* **Ajustes de Pesca:**
+  * Quando a **tensão da linha zerar**, o peixe deve **escapar instantaneamente** (sem atraso).
+  * Renomeie o item **"Peixe Bota"** para **"Peixe Bosta"**.
+
+---
+
+# FASE 3 — IA DE NPCs, TRÂNSITO VIVO, VEÍCULOS, METRÔS E MONSTROS 4 LADOS
+
+## 3.1. Comportamento, Física e Spawn Correto de NPCs
+* **Reações Dinâmicas de NPCs:** Quando um NPC receber um tapa, empurrão ou agressão, dispare **reações aleatórias baseadas em perfil/sorteio**: fugir correndo para longe, manter distância assustado, perseguir o player gritando ou contra-atacar o player.
+* **Navegação e Animação de NPCs:** Faça NPCs caminhantes respeitarem/desviarem de objetos com física (nunca atravessando mesas, caixas ou carros) e reproduzirem **animação contínua de caminhada** sincronizada à velocidade.
+* **Correção de Spawns Bugados:**
+  * **Hospital:** Garanta que pacientes spawnem exclusivamente **dentro** dos quartos/recepção do hospital (validando bounding box interna), nunca na rua/fora.
+  * **Bancos da Cidade:** Controle ocupação (`seat.occupied = true`) para impedir múltiplos NPCs nascendo sentados na mesma cadeira/banco.
+  * **Restaurantes:** Calcule a altura exata do tampo da mesa (`tableTopY`) para que pratos e copos sempre fiquem apoiados **sobre** a mesa, nunca dentro dela.
+  * **Soldados Medievais:** Faça *ground snap* obrigatório no spawn para nenhum soldado nascer flutuando.
+
+## 3.2. Veículos, Fogo, Trânsito Funcional e Metrôs Entráveis
+* **Fogo no Veículo Corrigido:**
+  * Anexe o emissor de fogo/fumaça como **filho (`vehicle.add(fireEmitter)`)** do veículo para que o fogo **siga o veículo** para onde ele for (nunca ficando parado no ponto da batida).
+  * **Sem Espalhar Fogo à Toa:** Veículos apenas danificados soltam fumaça leve do capô — **nunca espalham fogo pelo mapa inteiro**; fogo só surge em dano crítico/incêndio real.
+* **Desvinculação na Explosão do Veículo:** Corrija definitivamente o bug persistente: ao sair de um veículo prestes a explodir, remova o player da lista de passageiros e do vínculo com o veículo; na detonação, aplique dano **apenas** a quem estiver dentro do raio real de distância da explosão naquele instante.
+* **Hidrante Sincronizado:** Vincule a animação/jato d'água diretamente à entidade do hidrante (se o hidrante for roubado/removido, substitua pelo cano quebrado sincronizado no chão ou interrompa o efeito órfão, sem modelo aberto flutuando desalinhado).
+* **Trânsito Vivo e Semáforos Funcionais:**
+  * Torne os **semáforos totalmente funcionais** (ciclo Verde → Amarelo → Vermelho sincronizado nos cruzamentos).
+  * Coloque os **veículos reais já existentes no tabuleiro** circulando pelas ruas com **motoristas NPCs dentro**, parando no sinal vermelho, respeitando outros carros e pedestres.
+* **Metrôs Entráveis em Todas as Cidades:** Torne os metrôs **totalmente entráveis** (portas que abrem nas estações, interior com bancos/barras, colisão interna que move o player junto com o vagão) percorrendo toda a cidade e permitindo que os players embarquem e desembarquem livremente.
+
+## 3.3. Reformulação Completa de TODOS os Monstros (4 Lados + Animação Idle)
+* Elimine monstros estáticos de 1 lado só (como **Troll da Ponte**, **Dragões** e todos os demais monstros gerados).
+* Refatore **TODOS os monstros do tabuleiro** para possuírem:
+  * **Mínimo de 4 direções reais** (Frente, Costas, Esquerda e Direita — ou 8 direções quando compatível), com silhuetas detalhadas e coerentes.
+  * **Animação IDLE viva** (respiração, balanço de asas/cauda/braços, olhos/efeitos) além de andar e atacar.
+
+---
+
+# FASE 4 — VEGETAÇÃO ANIMADA, PLANTAÇÕES REAIS, ESPANTALHOS E EDITOR DE GRAMA/FLORES
+
+## 4.1. Zero Formas Geométricas + Física Unificada de Vento Natural
+* **NENHUMA vegetação em forma geométrica primitiva** (proibido flores redondas, moitas esféricas ou arbustos em cubos/cones). Toda flor, folha, moita, arbusto e árvore precisa ter modelo botânico próprio e animado.
+* **Vento Bonito e Sincronizado (Grama + Flores + Árvores + Flower Fields):**
+  * **Unifique a física do `Flower Field`** com o sistema global de vegetação (permitindo ao Mestre colocar Flower Fields bem maiores e totalmente integrados/mesclados ao terreno, sem discrepância visual nem grama clara estranha embaixo nos mapas japoneses).
+  * Corrija o descompasso atual: **aumente o balanço da grama** e **suavize o exagero das flores**, usando ondas naturais de vento com curvatura suave no topo — **sem dobrar a textura até o chão** — e aplique o mesmo movimento orgânico natural às copas das árvores.
+  * Aumente a **distância de renderização da grama**.
+
+## 4.2. Editor de Grama e Coletânea de Flores para o Mestre
+* Crie um painel de customização de flora para o Mestre permitindo:
+  * **Trocar, mesclar e dividir cores da grama em zonas/partes** (ex.: verde-irlandês, pradaria dourada, outono, relva sombria).
+  * **Escolher tipos e cores de flores** misturadas à grama (campo monocromático de 1 cor só, mix colorido ou espécies específicas) usando uma **coletânea rica de flores e folhas diferentes** com formatos botânicos reais (papoulas, margaridas, lavandas, lírios, trevos, samambaias, ervas silvestres).
+
+## 4.3. Plantações, Milharais e Espantalhos Assustadores
+* **Milharais e Plantações em Todos os Mapas:** Substitua os milharais feios e plantações simples por modelos detalhados com **texturas reais** de caules, folhas longas arqueadas, espigas visíveis e sulcos de terra arada; varie culturas aleatórias nas fazendas (milho, trigo, repolho, abóbora, cenoura, nabo, arroz/hortaliças no Japão).
+* **Espantalhos Assustadores:** Remodele os espantalhos com silhueta sinistra de terror rural — estaca de madeira torta em cruz, cabeça de saco de estopa costurado com olhos/boca rasgados, chapéu rasgado caído, palha saindo pelas mangas/gola, roupas esfarrapadas balançando ao vento e corvos pousados.
+
+---
+
+# FASE 5 — REFORMAS MEDIEVAIS (INTERIORES EM TODAS AS CASAS, TORRES, PONTES, NAVIOS E MASMORRAS)
+
+## 5.1. Estruturas Entráveis e Correções Arquitetônicas (Zero Modelos Ocos/Flutuantes)
+* **Telhados e Janelas:** Corrija todos os **telhados triangulares que estão com modelo quadrado**, elimine **telhados flutuando** nas casas medievais e **aumente o tamanho das janelas** das casas que estão pequenas demais.
+* **Texturas com Relevo Real:** Substitua as superfícies lisas de casas e telhados por materiais PBR texturizados (telhas, palha, madeira, reboco e pedra com normal/bump real).
+* **TODAS as Casas Medievais Entráveis e Vivas:** Acabe com casas vazias ou seladas. Toda casa medieval deve possuir **porta funcional, interior mobiliado com itens e NPCs/moradores**, com transição limpa de visualização ao entrar.
+* **Moinho da Vila:** Adicione porta funcional, interior estruturado (mó, engrenagens de madeira, sacos de farinha, escada) e acesso aos andares.
+* **Torre do Sino:** Adicione **escada interna/acesso funcional** para subir até o campanário.
+* **Torre Medieval e Torres das Muralhas:** Transforme a Torre Medieval (atualmente um bloco preenchido) e **todas as torres dos muros da cidade medieval** em estruturas reais entráveis com porta, **escada interna até o topo** e parapeito/ameias utilizáveis para arqueiros defenderem a muralha.
+* **Portão/Paredes do Castelo:** Corrija o bug onde há uma **rampa no lugar da porta** nas paredes do castelo, substituindo por um portão funcional real.
+* **Pontes Medievais Reais:** Corrija as pontes que estão flutuando (dando para entrar por baixo delas) e sem modelo próprio (gerando paredes invisíveis escaláveis). Modele pontes sólidas ancoradas nas margens com pilares entrando no leito do rio, arco estrutural e guarda-corpos normais (não escaláveis).
+* **Navios e Barcos na Cidade Grande Medieval:** Corrija a altura `Y` para flutuarem **na superfície da água** (nunca nascendo submersos dentro da água) e substitua as velas em formato de cilindro por **velas de tecido abertas e enfunadas com física/ondulação de vento**.
+
+## 5.2. Centros de Vila, Vendinhas Estilo *Baldur's Gate* / *Divinity*, Fogueiras e Lojas
+* **Rework Total das Vendinhas de Comida e Mercados Centrais:**
+  * Remova imediatamente a **parede de madeira** que hoje fica bloqueando a frente entre o vendedor e o comprador.
+  * Transforme o centro das vilas em um **mercado vibrante estilo *Baldur's Gate 3* / *Divinity: Original Sin*** (opções de feira organizada ou festival agitado/bagunçado): bancas abertas cheias de comidas, frutas, pães, queijos, barris, tecidos, toldos coloridos, lanternas e vendedores acessíveis.
+* **Diversidade de Lojas e Barraca de Pescaria:**
+  * Adicione **barracas de pescaria** nas vilas vendendo **varas de pesca, iscas e peixes** (para os players poderem comprar equipamento de pesca).
+  * Amplie a diversidade de lojas nas vilas medievais e no Japão: **Loja de Armas, Armaduras, Itens Gerais, Consumíveis/Poções e Armadilhas**.
+* **Fogueiras nas Vilas:** Distribua fogueiras acesas nas vilas/acampamentos onde os players possam interagir para **cozinhar**.
+
+## 5.3. Masmorras e Cavernas (Texturas de Pedra e Preenchimento Denso)
+* **Texturas de Pedra Reais:** Substitua paredes e pisos lisos das masmorras por blocos de pedra talhada úmida com relevo profundo (`normalMap`/`bumpMap`, juntas escuras, rachaduras e musgo).
+* **Fim das Masmorras e Cavernas Vazias:** Preencha corredores e salões com estalactites/estalagmites, raízes, poças refletivas, correntes, tochas/braseiros, ossadas, barris, caixotes, gaiolas, grades, pilhas de entulho, altares e itens ambientais.
+
+---
+
+# FASE 6 — REFORMA TOTAL DOS MAPAS DO JAPÃO (CASTELO ENTRÁVEL, PAGODAS, FAZENDAS E BANDIDOS)
+
+* **Castelo Japonês Monumental e Entrável:** Reconstrua o castelo em escala imponente e proporcional sobre base *ishigaki*, com **múltiplos cômodos internos mobiliados** (salão do daimyō, tatames, biombos, portas *shoji* deslizantes, escadas entre andares, arsenal e **soldados/samurais patrulhando**).
+* **Pagodas e Arquitetura:** Adicione **Pagodas tradicionais** de múltiplos andares curvos nos mapas japoneses e enriqueça as casinhas simples com varandas (*engawa*), portas de correr, lanternas e detalhes de madeira.
+* **Acampamento de Bandidos Fora da Vila:** Corrija o spawn para que o acampamento nasça **longe da vila** (em área de floresta/estrada isolada), com tamanho proporcional, **cabanas entráveis**, fogueira, saque e bandidos reais.
+* **Caminho pro "Além" Corrigido:** Feche/redirecione a estrada/mapa japonês que atualmente leva para o vazio/lugar nenhum, conectando-a a uma área fechada natural (portão de montanha, ponte bloqueada ou floresta densa com barreira invisível).
+* **Fazendas Japonesas Vivas:** Melhore os campos agrícolas com plantações variadas e aleatórias (arrozais, vegetais, hortaliças) e **trabalhadores animados trabalhando de verdade** (usando enxadas, se curvando na lavoura, com partículas sutis de suor/poeira).
+* **Mesclagem de Grama nos Campos Floridos:** Corrija a discrepância em que a grama sob os campos floridos fica mais clara que o entorno, mesclando perfeitamente cor e textura com o terreno adjacente.
+* **Lojas e Barracas no Japão:** Inclua lojas variadas (armas/katanas, armaduras, consumíveis, armadilhas, pesca) e fogueiras utilizáveis para cozinhar.
+
+---
+
+# FASE 7 — REVAMP COMPLETO DO MAPA CYBERPUNK (ESTILO *NIGHT CITY*)
+
+Reconstrói o mapa Cyberpunk do zero onde estiver quebrado, mirando a densidade suja, vertical e viva de **Night City (*Cyberpunk 2077*)**:
+* **Limpeza de Assets Errados:**
+  * **Remova todas as barracas medievais** perdidas no mapa Cyberpunk.
+  * **Remova todos os NPCs "Stick Man"** e substitua exclusivamente por **Tokens/NPCs reais do sistema** com visual cyberpunk (implantes, jaquetas tech, visores).
+  * **Remova as partículas de quadrados coloridos voando** sem sentido (substitua por chuva fina, vapor saindo de bueiros/dutos e fumaça atmosférica).
+  * **Remova veículos geométricos falsos e atravessáveis** — use **carros reais do tabuleiro** com colisão sólida e motoristas NPCs reais circulando nas vias.
+* **Carros Voadores (*Spinners / AVs*) Pilotáveis:** Crie um **modelo real e detalhado de carro voador** que os players possam **entrar, usar e dirigir voando livremente** (com controle de altitude subir/descer, propulsores iluminados e colisão real).
+* **Correção de Paredes, Boate e Prédios Entráveis:**
+  * Corrija todos os lugares sem paredes e remova a **parede invisível/bloqueio que impede entrar na boate**.
+  * Torne os **prédios de Cyberpunk entráveis** (halls, apartamentos, clínicas ripperdoc, lojas de cibernética, bares, boate, estações de metrô) com interiores detalhados.
+* **Iluminação das Ruas e Densidade Urbana (Zero Vazios):**
+  * **Ilumine adequadamente as ruas** (postes urbanos, vitrines acesas, outdoors holográficos legíveis, faixas de pedestres e faróis) — hoje está escuro demais para jogar.
+  * Preencha **todos os vãos e espaços vazios** com becos sujos, caçambas, sacos de lixo, fios/cabos aéreos, máquinas de venda (*vending machines*), quiosques de lámen futuristas, passarelas elevadas, vapor, poças molhadas e sinalização neon coerente (sem confete colorido estourado).
+
+---
+
+### INSTRUÇÃO FINAL DE INÍCIO
+Confirme o recebimento listando brevemente as **7 Fases da V6** e comece imediatamente pela **FASE 1 (Renderização, Trovão, NPCs Borrados, Fog of War, Pegadas, Ficha, Compra e Áudio 3D)** com código completo e pronto para uso, parando ao final para meu `"Continue"`.
