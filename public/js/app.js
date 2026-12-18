@@ -107,6 +107,7 @@ export class App {
     this.vfx = new VFXSystem(this.engine.scene);
     if (this.vfx.root) { this.vfx.root.userData.noAO = true; this.vfx.root.userData.noDepth = true; }
     this.scenes = new SceneManager({ engine: this.engine, store: this.store, assets: this.assets, audio: this.audio, weather: this.weather, vfx: this.vfx, environment: this.environment, notify: this.toast });
+    this.occlusion = this.scenes.occlusion; // V9: QA e console (app.occlusion.off = true desliga na sessão)
     // V9 (1.2a): o anel das magias (vfx._ring: transparente + DoubleSide) é material novo por disparo e o programa dele nascia no 1º uso (~26 ms);
     // uma malha que nunca é descartada mantém o programa vivo, aquecido a cada carga de cena e troca de qualidade
     const ringWarm = new THREE.Mesh(this.vfx._ringGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));

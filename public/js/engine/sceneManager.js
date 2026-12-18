@@ -13,6 +13,7 @@ import { TerrainView } from './terrain.js';
 import { InstanceBatcher } from './batcher.js';
 import { StaticLots } from './staticLots.js';
 import { Instancing } from './instancing.js'; // V7 (P5)
+import { Occlusion } from './occlusion.js'; // V9: recorte por oclusão em software
 import { ProgressiveWarm } from './progressiveWarm.js'; // Pacote K: aquecimento progressivo
 /** Pacote K: o que muda o nº/variante de programas (troca de preset, sombras, pós-processamento, luzes). */
 const gfxProgramSig = s => ['preset', 'shadows', 'shadowType', 'ssao', 'ssr', 'bloom', 'msaa', 'maxLights', 'maxShadowLights', 'dof', 'volumetric', 'lightBeams']
@@ -114,6 +115,7 @@ export class SceneManager extends Emitter {
 
     engine.onUpdate((dt, t) => this._tick(dt, t), 10);
     engine.preRender.push((dt, t) => this._preRender(dt, t));
+    this.occlusion = new Occlusion(engine, this, this.store); // V9: não desenha o que está atrás de paredes, pisos e telhados (Ajustes → Gráficos)
     // V8 (P5): passes do g-buffer NOVOS (SSR/GTAO ligados com a cena aberta) trazem materiais de substituição novos: reaquece a cena com eles
     // (um fantasma por tipo de malha, warmGbuffer). Tipo C: devolve a promessa — o postfx só põe o passe no quadro depois dela
     if (engine.postfx) engine.postfx.onGbufferBuilt = () => this.warmGbuffer();

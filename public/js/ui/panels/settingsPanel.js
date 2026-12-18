@@ -18,6 +18,7 @@ const GFX_FIELDS = [
   // V7 (P5): props idênticos (cercas, árvores, veículos parados...) viram um desenho por grupo (engine/instancing.js)
   { path: 'instancing', label: 'Agrupar objetos repetidos', type: 'checkbox', hint: 'Junta objetos iguais (cercas, árvores, postes, caixotes...) num desenho só. Não muda a aparência; quem está selecionado ou sendo editado sai do grupo' },
   { path: 'staticLots', label: 'Agrupar construções (experimental)', type: 'checkbox', hint:'Junta paredes de cada quadra num desenho só (~10% menos desenhos em cidade). Experimental: pode pesar ao acender a lanterna pela 1ª vez' },
+  { path: 'occlusion', label: 'Não desenhar o que está atrás de paredes', type: 'checkbox', hint: 'Objetos tapados por paredes, pisos e telhados não são desenhados. Não muda a imagem; desligue só se notar algo errado' },
   { path: 'bloom', label: 'Bloom cinematográfico', type: 'checkbox' },
   { path: 'bloomStrength', label: 'Força do bloom', type: 'range', min: 0, max: 2, show: g => g.bloom },
   { path: 'bloomThreshold', label: 'Limiar do bloom', type: 'range', min: 0.5, max: 4, show: g => g.bloom },
@@ -46,7 +47,7 @@ export function renderSettingsPanel(app, el) {
     const g = { ...app.engine.settings };
     const gform = buildForm(g, GFX_FIELDS, (path, value) => {
       if (path === 'preset' && QUALITY_PRESETS[value]) Object.assign(g, QUALITY_PRESETS[value], { preset: value });
-      else if (path === 'preWarm' || path === 'floraDensity') g[path] = value; // Pacote K / P2: preferência própria, não muda a Qualidade
+      else if (path === 'preWarm' || path === 'floraDensity' || path === 'occlusion') g[path] = value; // Pacote K / P2 / V9: preferência própria, não muda a Qualidade
       else { g[path] = value; g.preset = 'custom'; }
       app.applyGraphics(g);
       if (path === 'preset') draw(); else gform.refresh();
