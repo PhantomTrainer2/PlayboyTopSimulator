@@ -18,7 +18,8 @@ import { installDeath, kill, revive } from '../actions/death.js';
 import { installAuras, AURAS, auraDialog, setAura } from '../actions/auras.js';
 import { installFootsteps, footsteps, classify, demo as stepDemo, playFoot } from '../actions/footsteps.js';
 import { installGait, setGait, gaitOf, gaitMenu, GAITS } from '../actions/gait.js';
-import { installClimb, climbValue, climbFrom, climbDialog, staminaDialog, fallDialog, findClimbable, staminaOf, letGo, startClimb } from '../actions/climb.js';
+import { installClimb, climbValue, climbFrom, climbDialog, staminaDialog, fallDialog, findClimbable, ceilingAt, climbTarget, climbDecision, nearerAction, staminaOf, letGo, startClimb } from '../actions/climb.js';
+import { installRoll } from '../actions/roll.js';
 import { installWindows, windowMenu, jumpWindow, windowNear } from '../actions/windows.js';
 import { installDrunk, trip } from '../actions/drunk.js';
 import { installExits, exitMenu, exitsFor, unstuck, exitCurrent } from '../actions/exits.js';
@@ -288,6 +289,7 @@ export function install(app) {
   installFootsteps(app);
   installGait(app);
   installClimb(app);
+  installRoll(app); // V9 (2.2e): rolamento ladeira abaixo (flip que falhou / queda em ladeira ≥ 20°)
   installWindows(app);
   installDrunk(app);
   installExits(app);
@@ -341,6 +343,11 @@ export function install(app) {
     letGo: id => letGo(app, id),
     climbValue: e => climbValue(app, typeof e === 'string' ? app.store.entity(e) : e),
     findClimbable: (pos, opts) => findClimbable(app, pos, opts),
+    // V9 (2.2a): o que o F faria agora (testes): face que escalaria / face antes da regra de prioridade / há outra ação de F mais perto
+    climbDecision: id => { const v = app.scenes.view(id), f = v && climbDecision(app, v); return f ? { kind: f.kind, id: f.id, dist: f.dist } : null; },
+    climbTarget: id => { const v = app.scenes.view(id), f = v && climbTarget(app, v); return f ? { kind: f.kind, id: f.id, dist: f.dist } : null; },
+    nearerAction: (id, face) => { const v = app.scenes.view(id); return !!v && nearerAction(app, v, face); },
+    ceilingAt: (x, z, y, far = 4) => ceilingAt(app, {}, x, z, y, far), // V9 (2.2c): teste y9_f2b_ceiling usa a função real
     stamina: id => staminaOf(app, app.store.entity(id)),
     climbDialog: ids => climbDialog(app, [].concat(ids)),
     visionDialog: ids => visionDialog(app, [].concat(ids)),

@@ -107,8 +107,9 @@ function menu(app, { entity: e, point }) {
     return [{ header: `🌳 ${actor.name || 'Token'} — árvore` }, ...S.LEAN_STYLES.filter(l => l.on === 'tree').map(l => ({ icon: l.icon, label: l.label, action: () => S.lean(app, actor.id, l.id, { targetId: e.id, near: at }) }))];
   }
   if (isWall || e.kind === 'prop') {
-    const spot = S.findWall(app, at || actor.position, { id: e.id, reach: 1.2 });
-    if (!spot || flatDist(actor.position, [spot.x, 0, spot.z]) > 3.5) return [];
+    const live = app.scenes.view(actor.id)?.displayPos?.toArray() || actor.position; // V9 (2.1f): o lado vem da posição VIVA do token, não do clique
+    const spot = S.findWall(app, at || live, { id: e.id, reach: 3.5, from: live });
+    if (!spot || flatDist(live, [spot.x, 0, spot.z]) > 3.5) return [];
     return [{ header: `🧱 ${actor.name || 'Token'} — encostar` }, ...S.LEAN_STYLES.filter(l => l.on === 'wall').map(l => ({ icon: l.icon, label: l.label, action: () => S.lean(app, actor.id, l.id, { targetId: e.id, near: at }) }))];
   }
   return [];

@@ -81,7 +81,7 @@ export function install(app) {
     const hit = pickTarget(A, rider);
     if (!hit) return;
     // 2.1a: alcance (folga porque quem monta está no assento, longe da borda do animal)
-    const far = app.rangeGate(rider.id, hit.id, A.cfg.range + 1.2);
+    const far = app.rangeGate(rider.id, hit.id, A.cfg.range + 1.2) || app.losGate?.(rider.id, hit.id); // V9 (2.1g): nem o animal ataca através de parede
     if (far) { app.toast(far, 'error'); return; }
     let crit = false;
     if (rule === 'roll') {

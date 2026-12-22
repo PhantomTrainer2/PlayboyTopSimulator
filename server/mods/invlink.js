@@ -366,7 +366,7 @@ export function register(api) {
     if (!from || from.kind !== 'token') throw new Error('Escolha o seu personagem');
     if (!to || to.kind !== 'token' || to.id === from.id) throw new Error('Para quem?');
     if (!isGM(client) && !ownsEntity(client, room, from)) throw new Error('Você não controla este token');
-    if (!isGM(client) && (to.hidden || api.isDeadToken?.(room, from))) throw new Error('Não dá agora');
+    if (!isGM(client) && (to.hidden || (api.isDeadTok || api.isDeadToken)?.(room, from) || (api.isDeadTok || api.isDeadToken)?.(room, to))) throw new Error('Não dá agora');
     if (!isGM(client) && dist(from.position, to.position) > 3.5) throw new Error('Chegue mais perto para passar o dinheiro');
     const amount = Math.round(Number(msg.amount) || 0);
     if (!(amount > 0)) throw new Error('Valor inválido');

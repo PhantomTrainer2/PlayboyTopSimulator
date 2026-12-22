@@ -865,11 +865,16 @@ Limitação honesta: continua sendo pintura procedural — lê como ilustração
 - **Passos de verdade:** cerca de 20 sons diferentes por piso (pedra, cerâmica, madeira, metal, carpete, grama, terra, cascalho, areia, neve, água rasa, lama), sem repetir, no ritmo da animação e conforme o calçado (descalço, tênis, bota, salto, armadura). Piso molhado, poça e roupa encharcada são camadas separadas — e os passos furtivos são baixinhos. Em ⚙️ Ajustes → "👣 Passos": volume e prévia de cada piso.
 - **Sempre há uma saída:** o menu do token mostra primeiro como sair da ação atual (levantar, sair do esconderijo, soltar, sair do veículo…). **U** sai da ação mais importante; "Destravar" volta tudo ao normal.
 - **Pular a janela:** aberta ou quebrada — Espaço de frente para ela (3ª pessoa) ou botão direito → "Pular a janela".
-- **Escalada estilo Breath of the Wild:** empurre contra a parede ou aperte Espaço de frente para ela; W/S sobe e desce, A/D anda de lado, Espaço dá impulso, Ctrl solta. Gasta **fôlego** (roda na tela); sem fôlego, cai. Na chuva e na neve escorrega. O mestre define o quanto cada parede/objeto é escalável ("🧗 Escalabilidade…") e o fôlego de cada token ("🫁 Fôlego…").
+- **Escalada:** de frente para a parede, aperte **F** quando aparecer "F — 🧗 Escalar" (andar contra ela ou pular não escala mais); W/S sobe e desce, A/D anda de lado, Espaço dá impulso, Ctrl solta. Gasta **fôlego** (roda na tela); sem fôlego, cai. Na chuva e na neve escorrega. O mestre define o quanto cada parede/objeto é escalável ("🧗 Escalabilidade…") e o fôlego de cada token ("🫁 Fôlego…").
 - **Bebedeira:** quanto mais bêbado, mais o personagem cambaleia, troca os controles de vez em quando e chega a cair.
 - **Dentro de veículos** Espaço e Ctrl não mexem mais no assento.
 
-Limitações: escalada só em faces planas (não contorna quinas); queda não dá dano automático (só avisa no chat).
+- **Objetos baixos:** Espaço de frente para mesa, mureta, carro ou borda de chafariz sobe em cima deles.
+- **Queda:** acima de 3 m dá dano (1d6 a cada 3 m; o mestre muda ou desliga). Em ladeira forte, quem cai ou erra o mortal rola morro abaixo. Água funda não machuca.
+- **Sair da água:** de frente para a margem, ande (até 35 cm) ou aperte Espaço (até 1,3 m).
+- **Levantar móvel (Força):** F ou botão direito num móvel pesado faz o teste e pode revelar algo escondido.
+
+Limitações: escalada só em faces planas (não contorna quinas).
 
 ### 🚗 Veículos e montarias
 

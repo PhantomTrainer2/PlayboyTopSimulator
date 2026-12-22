@@ -51,6 +51,7 @@ export function install(app) {
     if (['door', 'window'].includes(e.kind) || ['chest', 'lever', 'button', 'storage', 'switch', 'breaker', 'shop'].includes(e.interact?.type)) app.interaction.interactWith(e);
     else openMenu(e);
   }
+  app.thirdPerson = { interact: (e, ev) => runDefault(e, ev), labelFor: e => labelFor(e), current: () => cur?.e || null }; // V9 (2.3e): a mira desarmada usa a mesma ação do F
 
   function openMenu(e) {
     const v = app.scenes.view(e.id);
@@ -69,7 +70,7 @@ export function install(app) {
     cur = null;
     const cams = app.cameras;
     const fv = cams.mode === 'follow' && !cams.spectate ? cams.followTarget : null;
-    const stairsShown = document.querySelector('.stairs-hint')?.style.display === '';
+    const stairsShown = document.querySelector('.stairs-hint')?.style.display === '' || document.querySelector('.climb-hint')?.style.display === ''; // V9 (2.2a): o aviso de Escalar (climb.js) só aparece quando o F vai escalar — um aviso só
     // morto (jogador) não interage: sem "E — …" (V5, 80)
     if (!fv || !app.interaction.canControl(fv.e) || stairsShown || fv.e.vehicleId || (!app.store.isGM && app.scenes.isDead?.(fv.e))) { hint.style.display = 'none'; return; }
     pos.copy(fv.displayPos);

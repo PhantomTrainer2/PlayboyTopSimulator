@@ -247,6 +247,7 @@ export function installPoseAddon() {
       if (B.carriers.has(e.id)) w = B.carriers.get(e.id)?.e?.carry?.style === 'grab' ? 'hurt' : 'idle';
       else if ((trip && trip.t < trip.dur) || (e.drunk || 0) >= 0.95) w = 'drunk_fall'; // tombo ou caído de bêbado (V5)
       else if (P.flip && !P.teleport) w = P.flip.ok ? 'flip' : 'flip_fail'; // V8 (2.1f): giro no ar / queda de mau jeito (visível para todos)
+      else if (P.roll && !P.teleport) w = 'flip'; // V9 (2.2e): rolando ladeira abaixo (encolhido)
       else if (e.climbing) w = P.climbMove > 0 ? 'climb' : ((e.stamina ?? 1) < 0.25 ? 'hang' : 'climb_idle');
       else if (P.vault > 0) w = 'vault';
       else if ((P.hop || P.rising || P.falling) && !P.teleport) w = (P.hop ? P.hop.t / P.hop.dur < 0.5 : P.vy > 0) ? 'jump' : 'fall';
@@ -431,6 +432,17 @@ export function installPoseAddon() {
         _v.set(0, h * 0.5 * P.sy, 0); _v2.copy(_v).applyQuaternion(_qs);
         g.position.add(_v).sub(_v2);
         if (F.t >= F.dur + (F.ok ? 0 : 0.35)) { P.flip = null; P.land = 1; }
+      }
+      // V9 (2.2e): rolando ladeira abaixo — gira de ponta a ponta no sentido da descida (eixo = UP × direção do corpo), em torno do centro do corpo. Sem alocação.
+      if (P.roll) {
+        const R = P.roll, rf = e.facing || 0;
+        R.t += dt;
+        _axis.set(Math.sin(rf), 0, -Math.cos(rf));
+        _qs.setFromAxisAngle(_axis, R.rate * Math.min(R.t, R.dur));
+        g.quaternion.premultiply(_qs);
+        _v.set(0, h * 0.5 * P.sy, 0); _v2.copy(_v).applyQuaternion(_qs);
+        g.position.add(_v).sub(_v2);
+        if (R.t >= R.dur) { P.roll = null; P.land = 1; }
       }
       // nome/barras e balões acompanham a altura da pose
       P.top = (P.y + P.lift + h * P.sy) * (1 - P.lie) + (P.lift + 0.32) * P.lie;

@@ -5,7 +5,7 @@
 //   1. Lançar: animação fish_cast (pacote A), a boia voa em arco e cai na água (som + anéis).
 //   2. Esperar: beliscadas falsas; a fisgada de verdade afunda a boia — aperte ESPAÇO/clique em até ~1,4 s.
 //   3. Recolher: segure ESPAÇO ou o botão do mouse para recolher (animação fish_reel); o peixe puxa em arrancadas
-//      e a TENSÃO sobe — solte antes de arrebentar; linha frouxa demais por muito tempo = o peixe escapa.
+//      e a TENSÃO sobe — solte antes de arrebentar; linha frouxa (tensão zerada) = o peixe escapa na hora.
 //   4. Pegou: o peixe (sorteado pelo servidor por tipo de água, hora, chuva e raridade) entra no inventário
 //      como ingrediente (cozinhar no pacote I) e o chat avisa. Esc recolhe a linha a qualquer momento.
 //  Todos veem: personagem com a pose de pesca, linha, boia mexendo, "❗" na fisgada (campo `fishing` do token).
@@ -232,7 +232,7 @@ export function installFishing(app, world, fx) {
     S = {
       tokenId: e.id, tokenName: e.name || '', waterId: tgt.q.e.id, kind: kindOfWater(tgt.q.e), at: [r2(tgt.x), r2(level), r2(tgt.z)],
       state: 'cast', t: 0, from: [p.x, p.y, p.z], biteAt: 0, nibbleAt: 0, fish: null, tension: 0, progress: 0, held: false,
-      phase: 'rest', phaseT: 1, slackT: 0, overT: 0, syncT: 0, syncedP: 0, hookUntil: 0,
+      phase: 'rest', phaseT: 1, overT: 0, syncT: 0, syncedP: 0, hookUntil: 0,
     };
     buildHud();
     // vira para a água, animação de lançar e estado sincronizado
@@ -289,7 +289,8 @@ export function installFishing(app, world, fx) {
   function hook() {
     if (!S || S.state !== 'bite') return;
     showBite(false);
-    S.tension = 0.3; S.progress = 0.04; S.phase = 'run'; S.phaseT = 0.8;
+    S.tension = 0.5; S.progress = 0.04; // V9 (2.3g): começa mais esticada — ~0,7 s até zerar se soltar logo após fisgar
+    S.phase = 'run'; S.phaseT = 0.8;
     setState('reel');
     hud.querySelector('.meters').style.display = '';
     statusText('Segure ESPAÇO ou o mouse para recolher — solte quando a linha ficar vermelha!');
@@ -316,7 +317,7 @@ export function installFishing(app, world, fx) {
       playWaterSound(app, 'catch', p ? [p.x, p.y + 1, p.z] : s.at, 1);
       const R = RARITY[c.rarity] || RARITY.comum;
       const card = h('div.wfish-catch', h('div.ico', c.icon), h('div.nm', { style: { color: R.color } }, c.name),
-        h('div', c.junk ? 'Bom… pelo menos não é um peixe-bota.' : `${fmtKg(c.kg)} · ${R.label}`),
+        h('div', c.junk ? 'Bom… pelo menos não é um peixe-bosta.' : `${fmtKg(c.kg)} · ${R.label}`),
         h('div', { style: { fontSize: '12px', opacity: 0.75, marginTop: '4px' } }, r.placed ? 'Guardado no inventário.' : 'Inventário cheio — ficou no chão ao seu lado.'));
       document.body.appendChild(card);
       setTimeout(() => card.remove(), 3200);
@@ -424,8 +425,8 @@ export function installFishing(app, world, fx) {
     // arrebentou / escapou / pegou
     S.overT = S.tension >= 1 ? S.overT + dt : 0;
     if (S.overT > 0.18) { playWaterSound(app, 'snap', S.at, 0.9); stop('💥 A linha arrebentou! Solte quando a tensão ficar vermelha.', 'error'); return; }
-    S.slackT = S.tension < 0.05 && S.progress > 0.05 ? S.slackT + dt : 0;
-    if (S.slackT > 3.2) { stop('🐟 A linha ficou frouxa e o peixe escapou.', 'info'); return; }
+    // V9 (2.3g): linha frouxa (tensão zerada) = o peixe escapa NA HORA (antes: 3,2 s e só com progresso > 5%, ou seja, quase nunca)
+    if (S.tension <= 0) { stop('🐟 A linha ficou frouxa e o peixe escapou.', 'info'); return; }
     if (S.progress >= 1) { land(); return; }
     // anéis/respingos de briga perto da boia
     if (S.phase === 'run' && Math.random() < dt * 4) {
@@ -438,11 +439,11 @@ export function installFishing(app, world, fx) {
       const tv = hud.querySelector('.bar.tension i'), pv = hud.querySelector('.bar.prog i'), ico = hud.querySelector('.fishico');
       const T = Math.min(1, S.tension);
       tv.style.width = (T * 100).toFixed(1) + '%';
-      tv.style.background = T > 0.86 ? '#ff4d3d' : T > 0.62 ? '#ffc23d' : '#5fd35f';
+      tv.style.background = T > 0.86 ? '#ff4d3d' : T < 0.2 ? '#5ab0ff' : T > 0.62 ? '#ffc23d' : '#5fd35f';
       pv.style.width = (S.progress * 100).toFixed(1) + '%';
       ico.style.left = `calc(${(S.progress * 100).toFixed(1)}% - 8px)`;
       ico.style.transform = S.phase === 'run' ? `translateY(${(Math.random() - 0.5) * 4}px) scaleX(-1)` : 'scaleX(-1)';
-      hud.querySelector('.tv').textContent = T > 0.86 ? 'SOLTE!' : S.phase === 'run' ? 'o peixe está puxando' : 'cansado';
+      hud.querySelector('.tv').textContent = T > 0.86 ? 'SOLTE!' : T < 0.2 ? 'FROUXA — recolha!' : S.phase === 'run' ? 'o peixe está puxando' : 'cansado';
       hud.querySelector('.pv').textContent = Math.round(S.progress * 100) + '%';
     }
     // progresso para os outros verem a boia chegando (≤ 3 Hz, só quando muda)

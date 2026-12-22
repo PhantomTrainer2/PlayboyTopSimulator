@@ -267,7 +267,7 @@ export function createService(app, S) {
     // Mesmos padrões do seletor (alvo: ab.range || 1,5 m; ponto: ab.range || 9 m) e a mesma folga de 0,75 m.
     let farMsg = null;
     if (tgt === 'one' || tgt === 'ally' || tgt === 'multi') {
-      for (const id of picks) { if (id !== tokenId) farMsg ||= app.rangeGate(tokenId, id, ab.range || 1.5, { slack: 0.75 }); }
+      for (const id of picks) { if (id !== tokenId) farMsg ||= app.rangeGate(tokenId, id, ab.range || 1.5, { slack: 0.75 }) || app.losGate?.(tokenId, id, { ranged: (ab.range || 1.5) > 2.4 }); } // V9 (2.1g)
     } else if ((tgt === 'point' || tgt === 'tp') && point) farMsg = app.rangeGate(tokenId, point, ab.range || 9, { slack: 0.75 });
     if (farMsg) { app.toast(farMsg, 'error'); return null; }
     // V8 (2.1b): a habilidade gasta a ação (ou a ação bônus) do turno em combate tático; Reação e Livre não gastam

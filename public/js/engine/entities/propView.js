@@ -379,7 +379,9 @@ export class PropView {
     const e = this.e;
     if (e.wreck?.s === 'toppled') return []; // V8 (2.3a): poste/cerca caído no chão não bloqueia
     // V6: primitiva com contorno próprio (ponte: só os corrimãos bloqueiam, o tabuleiro é chão) — vale com collider 'none'
-    const own = this.content && e.collider !== 'box' && e.collider !== 'markers' ? getPrimitive(e.primitive)?.segments : null;
+    // V9 (2.2b): com `ownBox` o contorno próprio vale justamente para collider 'box' (chafariz: borda baixa + coluna)
+    const P = this.content && e.collider !== 'markers' ? getPrimitive(e.primitive) : null;
+    const own = P && (P.ownBox ? e.collider === 'box' : e.collider !== 'box') ? P.segments : null;
     if (own) { try { return own(e, this.root) || []; } catch (err) { console.warn('[prop] contorno', e.primitive, err); return []; } }
     if (this.content && e.collider === 'markers') { this.root.updateMatrixWorld(true); return markerSegments(this.content, e.id); }
     if (!this.content || e.collider === 'none' || e.material?.preset === 'invisible' && e.collider === 'none') return [];

@@ -17,7 +17,7 @@ import { RTCMesh } from './net/rtc.js';
 import { VoiceRelay } from './net/voiceRelay.js';
 import { ScriptHost } from './scripting/sandbox.js';
 import { rollFormula as evalRoll } from './shared/formula.js';
-import { rangeGate as _rangeGate, rangeOfLine } from './engine/combatRules.js'; // V8 (2.1a)
+import { rangeGate as _rangeGate, rangeOfLine, losGate as _losGate } from './engine/combatRules.js'; // V8 (2.1a) / V9 (2.1g)
 import { countCrossings } from './shared/geometry.js';
 import { SegGrid } from './shared/segGrid.js';
 import { createEntity, cellMeters } from './shared/entities.js';
@@ -1182,6 +1182,7 @@ export class App {
 
   /** V8 (2.1a): "Longe demais para realizar esta ação" se o alvo (id ou ponto) está além do alcance (m); null = pode / alcance desconhecido. */
   rangeGate(attackerId, target, range, opts) { return _rangeGate(this, attackerId, target, range, opts); }
+  losGate(attackerId, targetId, opts) { return _losGate(this, attackerId, targetId, opts); } // V9 (2.1g)
 
   /**
    * V8 (2.1a): portão de distância das rolagens da ficha. Com alvo marcado (T) e token do personagem na cena, deriva o alcance da
@@ -1199,7 +1200,7 @@ export class App {
     if (!me || me === tid || !this.scenes.view(me)) return null;
     const range = rangeOfLine(this, line);
     if (!range) return null;
-    const msg = this.rangeGate(me, tid, range);
+    const msg = this.rangeGate(me, tid, range) || this.losGate(me, tid, { ranged: range > 2.4 }); // V9 (2.1g)
     if (msg) this.toast(msg, 'error');
     return msg;
   }

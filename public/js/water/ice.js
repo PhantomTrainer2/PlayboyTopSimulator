@@ -97,7 +97,8 @@ export function installIce(app, world) {
         if (app.actions?.trip) { app.actions.trip(e.id); ctx.handled = true; return; }
       }
     }
-    if (sp < 0.04) { s.vx = s.vz = 0; if (!ctx.dir) return; ctx.speed = 0.0001; return; }
+    // V9: só zera quem está PARANDO; arrancando, a velocidade acumula (acima de ~109 FPS cada quadro soma < 0,04 e ninguém entrava no gelo)
+    if (sp < 0.04) { if (!ctx.dir) { s.vx = s.vz = 0; return; } ctx.speed = 0.0001; return; }
     _dir.set(s.vx / sp, 0, s.vz / sp);
     ctx.dir = _dir;
     ctx.speed = sp;

@@ -9,7 +9,8 @@
 // material ou shader muda). As reações da conversa ciclam pelo relógio do servidor: todos os clientes veem o mesmo
 // sem mensagens extras. Andar para longe de onde começou encerra (aqui na hora; o servidor limpa ao gravar).
 import * as THREE from 'three';
-import { B, RESTING, flatDist, r3, updateToken, inVehicle } from './util.js';
+import { B, RESTING, flatDist, r3, updateToken, inVehicle, flushMove } from './util.js';
+import { structureBetween } from '../shared/reach.js'; // V9 (2.1f)
 import { showBubble } from './poses.js';
 import { localBox } from './furniture.js';
 import { DANCES, WALK_STYLES, FLOOR_SITS, CLASS_FLOOR_SIT, SEAT_STYLES, LEAN_STYLES, TALK_MOODS, TALK_REACTIONS, REACTION_EMOJI, seatTalkAnim } from '../characters/socialAnims.js';
@@ -140,9 +141,10 @@ function leanDist(app, e, style) {
 }
 
 /** Parede (ou objeto alto de lado reto) mais perto: { kind, id, x, z (ponto na face), nx, nz, dist } ou null. */
-export function findWall(app, pos, { id = null, reach = REACH } = {}) {
+export function findWall(app, pos, { id = null, reach = REACH, from = null } = {}) {
   let best = null;
   const y = pos[1];
+  const P = from || pos; // V9 (2.1f): o lado e a distância são do TOKEN (`from`); o ponto clicado (`pos`) só diz em que trecho da parede
   for (const v of app.scenes.viewsOf('wall')) {
     const e = v.e;
     if (id && e.id !== id) continue;
@@ -152,24 +154,25 @@ export function findWall(app, pos, { id = null, reach = REACH } = {}) {
     if (len < 0.5) continue;
     const ux = dx / len, uz = dz / len;
     const t = (pos[0] - ax) * ux + (pos[2] - az) * uz;
-    if (t < 0.25 || t > len - 0.25) continue;
+    if (t < -0.35 || t > len + 0.35) continue;
+    const tc = Math.max(0.25, Math.min(len - 0.25, t)); // V9 (2.1f): junta de paredes
     const bottom = e.bottom || 0, top = bottom + (e.height ?? 3);
     if (bottom > y + 0.3 || top < y + 1.4) continue; // a parede tem que estar atrás das costas
-    const side = Math.sign((pos[0] - ax) * -uz + (pos[2] - az) * ux) || 1;
+    const side = Math.sign((P[0] - ax) * -uz + (P[2] - az) * ux) || 1;
     const nx = -uz * side, nz = ux * side, th = e.thickness ?? 0.2;
-    const d = (pos[0] - ax) * nx + (pos[2] - az) * nz - th / 2;
+    const d = (P[0] - ax) * nx + (P[2] - az) * nz - th / 2;
     if (d < -0.3 || d > reach) continue;
     const ops = app.scenes.openingsFor?.(e) || [];
-    if (ops.some(o => t > Math.min(o.t0, o.t1) - 0.35 && t < Math.max(o.t0, o.t1) + 0.35 && o.bottom < y + 1.5)) continue; // porta/janela
-    if (!best || d < best.dist) best = { kind: 'wall', id: e.id, x: ax + ux * t + nx * th / 2, z: az + uz * t + nz * th / 2, nx, nz, dist: d };
+    if (ops.some(o => tc > Math.min(o.t0, o.t1) - 0.35 && tc < Math.max(o.t0, o.t1) + 0.35 && o.bottom < y + 1.5)) continue; // porta/janela
+    if (!best || d < best.dist) best = { kind: 'wall', id: e.id, x: ax + ux * tc + nx * th / 2, z: az + uz * tc + nz * th / 2, nx, nz, dist: d };
   }
   // objetos altos de lado reto (estante, armário, contêiner, muro do pacote): face da caixa orientada
   for (const v of app.scenes.viewsOf('prop')) {
     const e = v.e;
     if (id && e.id !== id) continue;
     if (!v.content || !v.root.visible || isTree(e) || /^(veh|mount):/.test(e.primitive || '') || e.collider === 'none' || B.carriers.has(e.id)) continue;
-    if (flatDist(e.position, pos) > 12) continue;
-    const f = propFace(v, pos);
+    if (flatDist(e.position, P) > 12) continue;
+    const f = propFace(v, P);
     if (!f || f.top < y + 1.4 || f.bottom > y + 0.3 || f.len < 0.6 || f.dist < -0.3 || f.dist > reach) continue;
     if (!best || f.dist < best.dist) best = f;
   }
@@ -212,8 +215,8 @@ export function findTree(app, pos, { id = null, reach = REACH } = {}) {
 /** Posição e direção para encostar o token `e` no alvo (parede ou árvore). near = ponto clicado (opcional). */
 export function leanSpot(app, e, style, { targetId = null, near = null } = {}) {
   const st = LEAN_BY[style] || LEAN_BY.wall;
-  const from = near || app.scenes.view(e.id)?.displayPos?.toArray() || e.position;
-  const dist = leanDist(app, e, st.id);
+  const cur = app.scenes.view(e.id)?.displayPos?.toArray() || e.position, from = near || cur;
+  const dist = st.on === 'tree' ? leanDist(app, e, st.id) : Math.max(leanDist(app, e, st.id), (app.physics?.radiusOf?.(e) ?? 0.25) + 0.03); // V9 (2.1f): o centro fica a raio + 3 cm da face
   let x, z, nx, nz, target;
   if (st.on === 'tree') {
     target = findTree(app, from, { id: targetId });
@@ -223,13 +226,14 @@ export function leanSpot(app, e, style, { targetId = null, near = null } = {}) {
     nx = dx / L; nz = dz / L;
     x = target.x + nx * (target.r + dist); z = target.z + nz * (target.r + dist);
   } else {
-    target = findWall(app, from, { id: targetId });
+    target = findWall(app, from, { id: targetId, from: cur });
     if (!target) return null;
     nx = target.nx; nz = target.nz;
     x = target.x + nx * dist; z = target.z + nz * dist;
   }
   if (Math.hypot(x - e.position[0], z - e.position[2]) > 3.9) return null; // longe demais (o servidor limita a 4 m)
   const y = app.scenes.surfaceHeightAt(x, z, (e.position[1] || 0) + 0.6, e.id);
+  if (structureBetween(Object.values(app.store.scene?.entities || {}), [cur[0], (cur[1] || 0) + 1, cur[2]], [x, y + 1, z], new Set([e.id]))) return null; // V9 (2.1f): nunca do outro lado da parede
   return { pos: [r3(x), r3(y), r3(z)], facing: r3(Math.atan2(nz, nx)), target, dist };
 }
 
@@ -260,6 +264,7 @@ export async function dance(app, ids, style = 'groove') {
     if (!usable(app, e)) continue;
     if (B.climbs.has(id)) B.hooks.letGo?.(id);
     if (e.social?.k === 'talk') await leave(app, id);
+    await flushMove(app, id); // V9 (2.1h)
     const ch = standChanges(e);
     const p = ch.position || app.scenes.view(id)?.displayPos?.toArray().map(r3) || e.position;
     ch.social = { k: 'dance', s: style, t: serverNow(app), p };
@@ -271,6 +276,7 @@ export async function dance(app, ids, style = 'groove') {
 export async function lean(app, id, style = 'wall', opts = {}) {
   const e = app.store.entity(id);
   if (!usable(app, e)) return false;
+  await flushMove(app, id); // V9 (2.1h): antes de procurar a parede (o limite de 4 m e o lado dela contam da posição ATUAL)
   const st = LEAN_BY[style] || LEAN_BY.wall;
   const spot = leanSpot(app, e, st.id, opts);
   if (!spot) { app.toast(st.on === 'tree' ? '🌳 Nenhuma árvore perto — chegue mais perto do tronco.' : '🧱 Nenhuma parede perto — chegue mais perto (de costas para ela).', 'info'); return false; }

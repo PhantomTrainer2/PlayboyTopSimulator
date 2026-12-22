@@ -1,6 +1,7 @@
 // Física de tokens: cápsula cinemática que para/desliza nas paredes e pouso por gravidade.
-import { sweepCapsule, resolveCircle } from '../shared/geometry.js';
+import { sweepCircle, resolveCircle } from '../shared/geometry.js'; // V9 (2.1e): varredura contínua
 import { SegGrid } from '../shared/segGrid.js';
+import { boundsRect, walkRect, inRect, clampToRect } from '../shared/mapEdge.js'; // V9 (2.1a)
 
 export class TokenPhysics {
   constructor(scenes, store) {
@@ -27,14 +28,14 @@ export class TokenPhysics {
    * V7 (4): só os segmentos de colisão perto do movimento (grade espacial refeita quando as paredes mudam). Antes,
    * cada passo da cápsula varria TODOS os segmentos da cena (~5 mil numa cidade), várias vezes por quadro.
    */
-  near(cx, cz, reach) {
+  near(cx, cz, reach, out = this._nearOut || (this._nearOut = [])) { // `out`: quem consulta DENTRO de outra consulta (gancho de altura) traz a sua lista
     const segs = this.scenes.segments;
     // por lista (WeakMap): a área travada do mestre (mods/gmAreas.js) troca a lista durante a chamada
     const grids = this._grids || (this._grids = new WeakMap());
     let g = grids.get(segs);
     if (!g) grids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.move }));
     const pad = reach + g.maxThick + 0.6; // folga: o empurrão para fora da parede pode levar além do passo
-    return g.near(cx, cz, cx, cz, pad, this._nearOut || (this._nearOut = []));
+    return g.near(cx, cz, cx, cz, pad, out);
   }
 
   constrain(entity, from, to, bypass = false) {
@@ -46,7 +47,7 @@ export class TokenPhysics {
     const want = Math.hypot(dx, dz);
     // as direções alternativas (quinas) giram o mesmo passo em volta de `from`: o círculo de raio want + r cobre tudo
     const segs = this.near(from[0], from[2], want + r);
-    let res = sweepCapsule(from[0], from[2], to[0], to[2], r, segs, y, y + h);
+    let res = sweepCircle(from[0], from[2], to[0], to[2], r, segs, y, y + h);
     if (res.blocked && want > 0.02) {
       // quinas de portas/corredores: tenta direções levemente giradas e fica com a que mais avança
       const gain = p => ((p.x - from[0]) * dx + (p.z - from[2]) * dz) / want;
@@ -54,13 +55,21 @@ export class TokenPhysics {
       for (const a of [0.35, -0.35, 0.7, -0.7]) {
         const c = Math.cos(a), s = Math.sin(a);
         const tx = from[0] + dx * c - dz * s, tz = from[2] + dx * s + dz * c;
-        const alt = sweepCapsule(from[0], from[2], tx, tz, r, segs, y, y + h);
+        const alt = sweepCircle(from[0], from[2], tx, tz, r, segs, y, y + h);
         const g = gain(alt) * 0.98;
         if (g > bestGain + 0.005) { best = alt; bestGain = g; }
       }
       res = best;
     }
-    return { pos: [res.x, to[1], res.z], blocked: res.blocked };
+    const out = [res.x, to[1], res.z], e2 = this.edge(entity, from, out); // V9 (2.1a)
+    return { pos: e2 === out ? out : e2.slice(), blocked: res.blocked || e2 !== out };
+  }
+
+  /** V9 (2.1a): borda do mapa (mesma regra do servidor, server/mods/posGuard.js). Veículo/montaria: o próprio controle decide. Quem já está fora só pode voltar/deslizar. */
+  edge(entity, from, pos) {
+    const sc = this.store.scene;
+    if (!sc || entity.vehicleId || entity.mountId || inRect(boundsRect(sc), pos[0], pos[2])) return pos;
+    return clampToRect(walkRect(sc, (this.scenes.viewsOf?.('terrain') || []).map(v => v.e)), from, pos);
   }
 
   /** Empurra para fora de paredes (ao soltar/teletransportar). */

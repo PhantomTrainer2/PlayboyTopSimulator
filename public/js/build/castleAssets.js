@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { registerPrimitive } from '../engine/primitives.js';
 import { surfaceMaterial } from '../engine/proceduralTextures.js';
 import { registerFootprints } from '../engine/generators.js';
-import { PI, mat, M, grp, colored, vcol, rng, part } from './kit3d.js';
+import { PI, mat, M, grp, colored, vcol, rng, part, basinSegments } from './kit3d.js';
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
@@ -458,6 +458,7 @@ def('market-tent', {
 // ======================== CHAFARIZ DE PEDRA
 def('garden-fountain', {
   label: 'Chafariz de pedra', category: 'Cidade medieval', icon: '⛲', collider: 'box', surface: 'stone',
+  ownBox: true, segments: (e, root) => basinSegments(e, root, { rimR: 1.41, rimTop: 0.6, rimT: 0.18, colR: 0.65, colTop: 2.52, n: 8 }), // V9 (2.2b)
   defaults: {},
   build: () => {
     const g = grp();

@@ -175,7 +175,7 @@ export function register(api) {
     if (!isGM(client) && api.isDeadToken?.(room, tok)) throw new Error('Personagem morto não negocia');
     const npc = sc.entities[msg.targetId];
     if (!npc || npc.id === tok.id || !isTrader(room, npc) || (!isGM(client) && !approved && !canSeeEntity(client, npc))) throw new Error('Ninguém para negociar');
-    if (npc.kind === 'token' && api.isDeadToken?.(room, npc)) throw new Error(`${npc.name || 'O NPC'} não pode negociar agora`);
+    if (npc.kind === 'token' && (api.isDeadTok || api.isDeadToken)?.(room, npc)) throw new Error(`${npc.name || 'O NPC'} não pode negociar agora`);
     if (!isGM(client) && !approved && npc.kind === 'token' && npc.disposition === 'hostile') throw new Error(`${npc.name || 'O NPC'} não quer negociar com você`);
     if (!isGM(client) && !approved && dist(tok.position, npc.position) > (npc.kind === 'prop' ? 4.5 : 3.5)) throw new Error('Chegue mais perto para negociar');
     // de onde sai o item: mochila do token (padrão) ou a ficha dele

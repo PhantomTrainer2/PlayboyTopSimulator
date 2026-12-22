@@ -2,14 +2,18 @@
 //  - Tabuleiro (mouse): quem soltou/moveu o token corrige a altura (boia ou afunda até o leito ao
 //    vadear) e a pose; o anfitrião do mestre corrige tokens parados (água criada/apagada embaixo deles).
 //  - 3ª pessoa (followHooks, primeiro da fila): velocidade de nado, correnteza arrasta, não anda no
-//    fundo; Ctrl/agachar mergulha, Espaço/pular sobe; sai da água subindo margens de até ~1,7 m.
+//    fundo; Ctrl/agachar mergulha, Espaço/pular sobe. V9 (2.2f): sai da água andando em margens de até 0,35 m acima da água e
+//    PULANDO (Espaço, de frente para ela) até 1,3 m; margem mais alta/parede: não sai ali (aviso) — nunca vai por baixo do mapa.
 //  - Visual (todos os clientes, local): balanço com as ondas, anéis na superfície, respingo ao cair.
 import { registerTokenAddon } from '../engine/entities/tokenView.js';
 import { WaterWorld, GROUND_Y } from './world.js';
 import { swimSkill, swimSpeedMul, sinkRate } from './breath.js';
+import { B } from '../actions/util.js';
+import { runScript, place } from '../actions/movement.js';
 
 const r3 = n => Math.round(n * 1000) / 1000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const EXIT_AUTO = 0.35, EXIT_MAX = 1.3; // V9 (2.2f): margem até 0,35 m acima da água = sai andando; até 1,3 m = sai pulando (Espaço)
 const seedOf = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h / 9973 * 6.283; };
 
 export function installSwim(app, world, fx) {
@@ -87,10 +91,85 @@ export function installSwim(app, world, fx) {
     }
   });
 
+  // ---- V9 (2.2f): sair da água pela margem
+  // A regra antiga media a margem relativa aos PÉS de quem boia (nível − 0,74·altura) e por BAIXO da borda: margem de 0,4 m "alta demais" e,
+  // com borda alta, o raio achava o leito e o nadador saía a −5 m, andando por baixo do mapa. Agora tudo é relativo ao NÍVEL da água, com raio de CIMA.
+  let highT = 0;
+  const toastHigh = () => { const now = app.engine.elapsed; if (now - highT > 5) { highT = now; app.toast?.('🏊 Margem alta demais — procure um lugar mais baixo.', 'info', 2500); } };
+  /** Margem à frente (0,25–1,05 m): { x, z, land } | { high: true } (alta demais) | null (só água, parede/árvore na borda ou vão grande). */
+  function bankAhead(e, p, dx, dz, level) {
+    for (const k of [0.25, 0.45, 0.65, 0.85, 1.05]) {
+      const x = p.x + dx * k, z = p.z + dz * k;
+      if (world.tokenWater(e, x, z, p.y)?.depth > 0.35) continue;                       // ainda fundo
+      const land = app.scenes.surfaceHeightAt(x, z, level + EXIT_MAX + 0.3, e.id);        // raio de CIMA
+      if (land < level - 1.0) continue;                                                   // vão: leito escavado fora do polígono da água
+      if (land - level > EXIT_MAX) return { high: true };
+      const body = { ...e, collider: { ...(e.collider || {}), height: 0.5 } };            // corpo curto: parede/árvore na borda barra
+      if (app.physics.constrain(body, [p.x, land + 0.05, p.z], [x, land + 0.05, z]).blocked) return null;
+      return { x, z, land };
+    }
+    return null;
+  }
+  /** Sobe na margem: movimento roteirizado (como pular a janela) — arco até 0,25 m acima da margem e assenta; solta o nado ao terminar. */
+  function startExit(v, b) {
+    const e = v.e, id = e.id, p = v.displayPos;
+    if (B.scripts.has(id) || B.jumps.has(id)) return false;
+    const sx = p.x, sy = p.y, sz = p.z, dx = b.x - sx, dz = b.z - sz, L = Math.hypot(dx, dz) || 1;
+    const ex = b.x + dx / L * 0.3, ez = b.z + dz / L * 0.3;                              // 0,3 m para dentro da terra
+    const ey = app.scenes.surfaceHeightAt(ex, ez, b.land + 0.6, id);
+    const T = Math.min(1.0, 0.45 + Math.max(0, ey - sy) * 0.18), f = Math.atan2(dz, dx), apex = ey + 0.25;
+    const ease = k => k * k * (3 - 2 * k);
+    runScript(app, id, {
+      update(view, t) {
+        const k = Math.min(1, t / T), m = ease(k);
+        const y = k < 0.6 ? sy + (apex - sy) * ease(k / 0.6) : apex + (ey - apex) * ease((k - 0.6) / 0.4);
+        place(app, view, sx + (ex - sx) * m, y, sz + (ez - sz) * m, f);
+        if (view.act) view.act.vault = 0.15;
+        return k >= 1;
+      },
+      end(view) { const s = view._wst; if (s) { s.fSwim = false; s.dive = 0; } },
+      extra: { pose: null, dive: null },
+    });
+    return true;
+  }
+  /** Espaço na água (movement.js jump): de frente para uma margem alcançável, sai pulando. true = tratou a tecla. */
+  // V9: morto, Caído (jogador) ou quem não pode se mover agora (fora do turno etc.) não sai da água
+  const mayExit = e => !app.scenes.isDead?.(e) && !(!st.isGM && app.scenes.isDown?.(e)) && app.interaction.moveGate?.(e)?.ok !== false;
+  B.hooks.waterExit = v => {
+    const e = v.e, p = v.displayPos;
+    if (!mayExit(e)) return false;
+    if (busy(e) || B.scripts.has(e.id) || B.jumps.has(e.id) || (v._wst?.dive || 0) >= 0.15) return false;   // mergulhado, o Espaço continua sendo subir
+    const tw = world.tokenWater(e, p.x, p.z, p.y);
+    if (!tw || !(tw.depth > 0.35)) return false;
+    const f = e.facing || 0, b = bankAhead(e, p, Math.cos(f), Math.sin(f), tw.level);
+    if (!b) return false;
+    if (b.high) { toastHigh(); return e.pose === 'swim'; }
+    return startExit(v, b);
+  };
+  // aviso "Espaço — 🏊 Sair da água" (estilo .tp-hint): só quando a margem alcançável NÃO sai andando
+  const swimHint = document.createElement('div'); swimHint.className = 'tp-hint swim-hint'; swimHint.style.display = 'none'; swimHint.style.bottom = '160px';
+  (app.viewport || document.body).append(swimHint);
+  let hAcc = 0;
+  app.frameHooks.push(dt => {
+    if ((hAcc += dt) < 0.2) return; hAcc = 0;
+    const c = app.cameras, v = c.mode === 'follow' && !c.spectate ? c.followTarget : null;
+    let show = false;
+    if (v && app.interaction.canControl(v.e) && mayExit(v.e) && !busy(v.e) && !B.scripts.has(v.e.id) && !B.jumps.has(v.e.id)) {
+      const e = v.e, p = v.displayPos, tw = world.tokenWater(e, p.x, p.z, p.y);
+      if (tw && tw.depth > 0.35 && (v._wst?.dive || 0) < 0.15) {
+        const f = e.facing || 0, b = bankAhead(e, p, Math.cos(f), Math.sin(f), tw.level);
+        show = !!b && !b.high && b.land - tw.level > EXIT_AUTO;
+      }
+    }
+    if (show) swimHint.textContent = `${app.keys?.label('move.jump') || 'Espaço'} — 🏊 Sair da água`;
+    swimHint.style.display = show ? '' : 'none';
+  });
+
   // ---- 3ª pessoa: nado (primeiro gancho: assume o controle quando está fundo)
   const followHook = ctx => {
     const v = ctx.view, e = v.e;
     if (busy(e)) return;
+    if (B.scripts.has(e.id)) return; // V9 (2.2f): saindo da água (roteiro): o gancho de ações assume
     // V7-Q: os ganchos rodam para o último token seguido mesmo com a câmera orbital — aí quem mexe nele é o tabuleiro
     // (arrasto/movimento animado): o nado da 3ª pessoa não assume (antes, um token levado de uma margem à outra passava
     // "por baixo" da ponte na animação e o gancho o jogava na água no meio do caminho)
@@ -111,9 +190,14 @@ export function installSwim(app, world, fx) {
         // vadeando: mais lento e com os pés no leito
         ctx.speed *= tw.depth > tw.h * 0.3 ? 0.6 : 0.85;
         const dir = ctx.dir, sp = ctx.speed, dt = ctx.dt;
+        const wx = p.x + dir.x * sp * dt, wz = p.z + dir.z * sp * dt;
+        // V9 (2.2f): saindo da água a pé: margem medida de CIMA; mais alta que um degrau = não anda por baixo da borda (o aviso pede Espaço)
+        const leaving = !B.jumps.has(e.id) && !world.query(wx, wz, p.y);
+        const land = leaving ? app.scenes.surfaceHeightAt(wx, wz, tw.level + EXIT_MAX + 0.3, e.id) : 0;
+        if (leaving && land - p.y > 0.6) { ctx.handled = true; return; }
         ctx.yFn = y => {
-          const tx = p.x + dir.x * sp * dt, tz = p.z + dir.z * sp * dt;
-          const q = world.query(tx, tz, y);
+          if (leaving) return land;
+          const q = world.query(wx, wz, y);
           return q ? world.floorAt(y, q.info) : y;
         };
       }
@@ -144,9 +228,11 @@ export function installSwim(app, world, fx) {
     if (tx !== p.x || tz !== p.z) {
       const tw2 = world.tokenWater(e, tx, tz, p.y);
       if (!tw2) {
-        // terra/margem: sobe se não for alto demais
-        const land = app.scenes.surfaceHeightAt(tx, tz, p.y + 1.9, e.id);
-        if (land - p.y > 1.75) { tx = p.x; tz = p.z; } else ty = land;
+        // terra/margem (V9 2.2f): margem até 0,35 m acima da água = sai andando (suave, sem passar pelo vão); mais alta: fica boiando (Espaço pula)
+        const b = dir ? bankAhead(e, p, dir.x, dir.z, tw.level) : null;
+        if (b && !b.high && b.land - tw.level <= EXIT_AUTO) { startExit(v, b); return; }
+        if (b?.high) toastHigh();
+        tx = p.x; tz = p.z;
       } else if (!tw2.swim) ty = tw2.floorY;
       else ty = tw2.floatY - Math.min(s.dive, maxDiveOf(tw2));
       const { pos } = app.physics.constrain(e, [p.x, p.y, p.z], [tx, ty, tz]);

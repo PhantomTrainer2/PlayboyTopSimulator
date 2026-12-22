@@ -62,11 +62,19 @@ const T = {
   crate: { any: [TOOLBOX, WRENCH, gen('Ferramentas', '🔧', 2), gen('Corda', '🪢', 1), gen('Pregos', '📌', 0.3, [10, 40]), gen('Pé de cabra', '🪛', 1.5), gen('Lona', '🧻', 1), gen('Tábuas de madeira', '🪵', 1.5, [1, 3], { plank: true })] }, // V8 (2.4c): tábuas para barricar
   oven: { modern: [food('Frango assado', '🍗', 1.2), food('Lasanha', '🍝', 1), gen('Assadeira', '🍳', 1)], medieval: [food('Pão quente', '🍞', 0.4, null, [1, 3]), food('Torta de carne', '🥧', 0.8)] },
   microwave: { any: [food('Pipoca', '🍿', 0.1), food('Marmita requentada', '🍱', 0.5), drink('Café frio', '☕', 0, 0.3)] },
+  // V9 (2.3f): o que se acha embaixo de um móvel pesado levantado (lift.try escolhe 1)
+  under: {
+    modern: [gen('Moeda perdida', '🪙', 0.01), I('key', 'Chave pequena', '🗝️', 0.05), gen('Bilhete dobrado', '📄', 0.02), gen('Brinco', '💍', 0.01), gen('Isqueiro', '🔥', 0.05), I('battery', 'Pilha', '🔋', 0.1), gen('Foto antiga', '📷', 0.02)],
+    medieval: [gen('Moedas de cobre', '🪙', 0.05, [2, 9]), I('key', 'Chave enferrujada', '🗝️', 0.05), gen('Anel de latão', '💍', 0.02), gen('Dado de osso', '🎲', 0.02), gen('Pergaminho dobrado', '📜', 0.02)],
+    horror: [gen('Dente', '🦷', 0.01), I('key', 'Chave pequena', '🗝️', 0.05), gen('Foto rasgada', '📷', 0.02), gen('Bilhete manchado', '📄', 0.02), gen('Boneca sem olhos', '🪆', 0.3)],
+    japan: [gen('Moeda mon', '🪙', 0.02), gen('Amuleto omamori', '🧧', 0.02), gen('Grampo de cabelo', '📎', 0.01)],
+    cyber: [gen('Chip de memória', '💾', 0.01), gen('Créditos escondidos', '💳', 0.01, null, { money: 20 }), gen('Cartão de acesso', '💳', 0.01)],
+  },
   washer: { any: [gen('Roupas molhadas', '👕', 1.5, [1, 3]), gen('Meia sem par', '🧦', 0.05), gen('Moeda esquecida', '🪙', 0.01)] },
 };
 /** Tabelas (só leitura) — a biblioteca de itens do mestre lista tudo o que os móveis podem ter (V5, 18). */
 export const LOOT_TABLES = T;
-const SLOTS = { fridge: 16, freezer: 16, cabinet: 12, wardrobe: 20, drawer: 8, locker: 10, coffin: 6, chest: 12, safe: 6, bin: 6, crate: 12, oven: 4, microwave: 2, washer: 4, documents: 10, medical: 10 };
+const SLOTS = { fridge: 16, freezer: 16, cabinet: 12, wardrobe: 20, drawer: 8, locker: 10, coffin: 6, chest: 12, safe: 6, bin: 6, crate: 12, oven: 4, microwave: 2, washer: 4, documents: 10, medical: 10, under: 4 };
 export const slotsFor = kind => SLOTS[kind] || 12;
 
 function rng(seed) {

@@ -104,6 +104,7 @@ export const ALIASES = {
   'veh.fire': 'animal.attack',        // laser do elefante psíquico = ataque do animal
   'camera.free.up': 'move.jump',      // câmera livre: sobe
   'camera.free.down': 'move.crouch',  // câmera livre: desce
+  'act.climb': 'interact',            // V9 (2.2a): Escalar = Interagir (F), só de frente para parede/objeto escalável (o aviso mostra)
 };
 
 /** Teclas FIXAS da mesa: não são regraváveis e nenhuma ação pode usá-las. */

@@ -65,6 +65,7 @@ export class Interaction extends Emitter {
   get scene() { return this.store.scene; }
   get cell() { return cellMeters(this.scene); }
   ndc(ev) {
+    if (document.pointerLockElement === this.dom) return this.pointer.set(0, 0).clone(); // V9 (2.3e): câmera pelo mouse/mira — vale o centro (a retícula)
     const r = this.dom.getBoundingClientRect();
     return this.pointer.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1).clone();
   }
@@ -375,7 +376,8 @@ export class Interaction extends Emitter {
   }
 
   _downSelect(ev, ndc) {
-    const hit = this.scenes.pick(ndc);
+    const fid = !this.store.isGM && this.cameras.mode === 'follow' ? this.cameras.followTarget?.e?.id : null; // V9 (2.3e): 3ª pessoa clica "através" do próprio personagem
+    const hit = this.scenes.pick(ndc, fid ? (x => x.id !== fid) : null);
     if (!hit) {
       if (!ev.shiftKey) this.clearSelection();
       // arrastar no vazio com Shift = seleção em caixa

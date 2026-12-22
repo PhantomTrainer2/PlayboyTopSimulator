@@ -147,3 +147,20 @@ export function openAnimator(ctx, apply, speed = 5) {
 export function finishStatic(root) { mergeStatic(root); return root; }
 /** Marca um grupo como peça animada (não é fundida nem congelada). */
 export function part(g) { g.userData.part = true; return g; }
+/**
+ * V9 (2.2b): colisão de chafariz no lugar da caixa inteira (primitiva com `ownBox`): anel baixo na borda (o Espaço pula em cima; dá para
+ * ficar em pé nela e na bacia) + coluna central sólida. rimR = raio do meio da borda, rimT = espessura, colR/colTop = coluna.
+ */
+export function basinSegments(e, root, { rimR, rimTop, rimT = 0.15, colR, colTop, n = 16 }) {
+  if (e.interact?.type === 'destructible' && e.interact.state === 'destroyed') return [];
+  root.updateMatrixWorld(true);
+  const m = root.matrixWorld.elements, sx = Math.hypot(m[0], m[1], m[2]) || 1, sy = Math.hypot(m[4], m[5], m[6]) || 1;
+  const out = [], v = !!e.blocksVision;
+  const ring = (r, sides, top, thickness) => {
+    const P = i => { const a = (i % sides) / sides * PI * 2, x = Math.sin(a) * r, z = Math.cos(a) * r; return [m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14]]; };
+    for (let i = 0; i < sides; i++) out.push({ id: e.id, a: P(i), b: P(i + 1), bottom: m[13], top: m[13] + top * sy, thickness: thickness * sx, move: true, vision: v, light: v, sound: false });
+  };
+  ring(rimR, n, rimTop, rimT);
+  ring(colR, 8, colTop, 0);   // sem espessura e fechado, como o contorno de caixa: quem já está dentro consegue sair
+  return out;
+}

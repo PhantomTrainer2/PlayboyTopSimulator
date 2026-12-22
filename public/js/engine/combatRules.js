@@ -4,6 +4,7 @@
 //  - Modo de Ação Livre: `freeRule` decide (bloquear / rolar d20 / nada) e `rollToHit` faz o d20 + bônus de ataque contra a CA.
 import { templateList, normalizeWeapon } from './weapons.js';
 import { keyMod, profBonus, defenseOf } from '../classes/rules.js';
+import { structureBetween } from '../shared/reach.js';
 
 export const FAR_MSG = 'Longe demais para realizar esta ação';
 export const FREE_OFF_MSG = 'Modo de Ação Livre desligado pelo mestre';
@@ -55,6 +56,24 @@ export function rangeGate(app, attackerId, target, range, { slack = SLACK } = {}
   const d = distanceTo(app, attackerId, target);
   if (d === null) return null;
   return d > r + slack ? FAR_MSG : null;
+}
+
+// V9 (2.1g): linha de visão do ataque — parede, porta fechada (e janela fechada no corpo a corpo) entre o peito do atacante e o
+// alvo bloqueia ANTES de qualquer dado. Tiro passa pela janela (o vidro quebra: actionMode.castRay). Alvo que é a própria
+// estrutura (parede/porta/janela) não passa por aqui. → mensagem | null
+export const LOS_MSG = { wall: '🧱 Tem uma parede no caminho.', door: '🚪 A porta está fechada no caminho.', window: '🪟 A janela está fechada no caminho.' };
+export function losGate(app, attackerId, targetId, { ranged = false } = {}) {
+  if (!attackerId || !targetId || attackerId === targetId || typeof targetId !== 'string') return null;
+  const t = app.store.entity(targetId);
+  if (!t || (t.a && t.b)) return null;
+  const a = posOf(app, attackerId), b = posOf(app, targetId);
+  if (!a || !b) return null;
+  const all = Object.values(app.store.scene?.entities || {}), skip = new Set([attackerId, targetId]);
+  // tiro: janela fechada não bloqueia — vai no `skip` (NÃO tirar da lista: a janela continua sendo o vão que dispensa a parede
+  // em volta, shared/reach.js `inOpening`; sem ela na lista a parede bloquearia o tiro pela janela)
+  if (ranged) for (const e of all) if (e.kind === 'window') skip.add(e.id);
+  const hit = structureBetween(all, [a[0], a[1] + 1.2, a[2]], [b[0], b[1] + (t.kind === 'token' ? 1.0 : 0.5), b[2]], skip);
+  return hit ? (LOS_MSG[hit.kind] || LOS_MSG.wall) : null;
 }
 
 // ---------------------------------------------------------------- alcance de uma linha da ficha

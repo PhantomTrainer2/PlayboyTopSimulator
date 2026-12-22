@@ -8,6 +8,7 @@
 import { B, r3, synth } from '../actions/util.js';
 import { showBubble } from '../actions/poses.js';
 import { commitNow } from '../actions/movement.js';
+import { deepWaterAt } from '../actions/climb.js';
 
 const MIN_HOLD = 0.35, MAX_HOLD = 3.2, BOOST = 4.0, DUR_OK = 0.7, DUR_FAIL = 0.6;
 
@@ -48,12 +49,13 @@ export function install(app) {
   });
 
   // pouso do flip que falhou: grava a posição + "deitado" + o dano fixo (servidor)
-  B.hooks.flipLanded = (v, { at }) => {
+  B.hooks.flipLanded = (v, { at, drop }) => { // V9 (2.2e): `drop` = decolagem → pouso (flip falho de um lugar alto machuca como a queda)
     const e = v.e;
     if (!app.interaction.canControl(e) || e.vehicleId || e.mountId) return false;
+    if (deepWaterAt(app, e, at || v.displayPos.toArray())) return true; // V9: água funda: sem os 2 de dano e sem "caiu de X m"
     clearTimeout(app.interaction._followCommit); clearTimeout(v._actCommit);
     B.suppressStand.add(e.id);
-    app.socket.request('climb.fall', { sceneId: st.viewSceneId, id: e.id, height: 1, position: (at || v.displayPos.toArray()).map(r3), facing: r3(e.facing || 0), cause: 'flip' })
+    app.socket.request('climb.fall', { sceneId: st.viewSceneId, id: e.id, height: r3(Math.max(1, drop || 0)), position: (at || v.displayPos.toArray()).map(r3), facing: r3(e.facing || 0), cause: 'flip' })
       .then(res => {
         v.dragging = false;
         if (!res?.ok) { commitNow(app, v); return; }

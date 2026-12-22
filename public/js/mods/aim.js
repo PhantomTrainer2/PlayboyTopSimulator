@@ -153,15 +153,31 @@ export function install(app) {
     cam.getWorldPosition(_o); cam.getWorldDirection(_d);
     try { return castRay(app, _o, _d, 200, v.e.id).point; } catch { return _o.clone().addScaledVector(_d, 30); }
   }
+  // V9 (2.3e): o que está na retícula (centro da tela), até 2,6 m do corpo e sem parede no meio — a mesma ação do F
+  const _ctr = new THREE.Vector2(0, 0);
+  function interactAtReticle(v) {
+    const hit = app.scenes.pick(_ctr, e => e.id !== v.e.id);
+    const e = hit?.entity, T = app.thirdPerson;
+    if (!e || !T || !['door', 'window', 'prop', 'token'].includes(e.kind) || /^(veh|mount):/.test(e.primitive || '')) return; // veículo: o F cuida
+    // só o que o F faria (rótulo do F): parede, chão, decoração e token sem ação padrão NÃO abrem menu nenhum
+    if (e.kind === 'token' ? !app.interaction.defaultActionFor?.(e, null) : !T.labelFor(e)) return;
+    const p = v.displayPos;
+    if (Math.hypot(hit.point.x - p.x, hit.point.z - p.z) > 2.6 || Math.abs(hit.point.y - p.y) > 2.6) return;
+    if (app.reach?.blocked?.(v.e, e)) return;
+    T.interact(e);
+  }
   function fire() {
     const v = app.scenes.view(myId);
     if (!v || !engaged || actOn) return;
     const def = weaponOf(v);
-    if (!def) return;
+    if (!def) { interactAtReticle(v); return; } // V9 (2.3e): desarmado, o clique esquerdo na mira INTERAGE
     app.arms?.action?.attackWith?.(v.e.id, shotPoint(v), { aimed: rmb })?.catch?.(() => { });
   }
   const swallow = ev => { if (engaged && !actOn && locked()) { ev.stopPropagation(); if (ev.cancelable) ev.preventDefault(); return true; } return false; };
-  window.addEventListener('pointerdown', ev => { swallow(ev); }, true);
+  // V9 (2.3e): o pointerdown só para a propagação, SEM preventDefault: cancelar o pointerdown faz o navegador suprimir o
+  // mousedown/mouseup (o botão nunca chegava com o ponteiro travado) e, com um botão já apertado, o 2º botão nem gera pointerdown
+  // (segurar o direito e clicar o esquerdo não atirava). O mousedown/mouseup chega por botão e é ele que dispara e solta.
+  window.addEventListener('pointerdown', ev => { if (engaged && !actOn && locked()) ev.stopPropagation(); }, true);
   window.addEventListener('mousedown', ev => {
     if (!swallow(ev)) return;
     if (ev.button === 0) { lmb = true; fire(); }

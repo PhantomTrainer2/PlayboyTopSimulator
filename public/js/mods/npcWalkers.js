@@ -98,8 +98,8 @@ export function install(app) {
       const p = view.targetPos, c = camera.position;
       const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
       if (dx * dx + dy * dy + dz * dz > NEAR2) { if (view._walk) { view._walk.walking = false; if (view._walk.turned) resetTurn(view); } return; }
-      // NPC sentado, carregado, caído, arrastado ou em veículo não anda
-      if (view.dragging || view.fall || e.pose === 'sit' || e.pose === 'sit_floor' || e.pose === 'lie' || e.pose === 'sleep' || e.furniture || e.carry || e.vehicleId || e.mountId || e.climbing || e.social) { if (view._walk) view._walk.walking = false; return; }
+      // NPC sentado, carregado, caído, arrastado ou em veículo não anda (V9 2.3a: nem morto)
+      if (view.dragging || view.fall || e.pose === 'sit' || e.pose === 'sit_floor' || e.pose === 'lie' || e.pose === 'sleep' || e.furniture || e.carry || e.vehicleId || e.mountId || e.climbing || e.social || app.scenes.isDead?.(e)) { if (view._walk) view._walk.walking = false; return; }
       // rota calculada uma vez por posição do balcão (se o servidor mover o NPC, recalcula)
       const w = view._walk || (view._walk = { key: '', r: null, walking: false });
       const key = `${p.x.toFixed(2)},${p.z.toFixed(2)}`;

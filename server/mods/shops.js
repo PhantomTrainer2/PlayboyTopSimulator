@@ -374,6 +374,8 @@ export function register(api) {
    */
   function buyCore(client, room, msg, { approved = false } = {}) {
     const { e, shop } = shopOf(room, msg);
+    // V9 (2.3d): vendedor morto (pose 'dead', PV zerado ou condição de morte) não vende — vale também para a compra já aprovada (shop.decide)
+    if (e.kind === 'token' && (api.isDeadTok || api.isDeadToken)?.(room, e)) throw new Error(`${e.name || 'O vendedor'} está morto — não vende nada.`);
     if (!isGM(client) && e.hidden) throw new Error('Loja não encontrada');
     const item = (shop.items || []).find(x => x.id === msg.itemId);
     if (!item) throw new Error('Item indisponível');

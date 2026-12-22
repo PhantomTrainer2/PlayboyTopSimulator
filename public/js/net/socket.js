@@ -106,8 +106,11 @@ export class Socket extends Emitter {
     return new Promise((resolve, reject) => {
       if (this.ws?.readyState !== 1) return reject(new Error('Sem conexão com o servidor'));
       const rid = this.rid++;
-      const timer = setTimeout(() => { this.pending.delete(rid); reject(new Error('Tempo esgotado')); }, timeout);
-      this.pending.set(rid, { resolve, reject, timer });
+      const wait = { resolve, reject, timer: 0 };
+      // V9: com a tela presa (mapa novo compilando shaders) o prazo vence com a resposta já na fila do navegador: antes de desistir, dá 1,5 s
+      // para ela ser lida (senão "Tempo esgotado" com o mapa pela metade)
+      wait.timer = setTimeout(() => { wait.timer = setTimeout(() => { this.pending.delete(rid); reject(new Error('Tempo esgotado')); }, 1500); }, timeout);
+      this.pending.set(rid, wait);
       this.ws.send(JSON.stringify({ t, rid, ...payload }));
     });
   }

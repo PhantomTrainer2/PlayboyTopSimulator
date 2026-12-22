@@ -21,3 +21,48 @@ PAUSA 2026-12-16 ~23:59 a pedido do dono. Nada commitado.
 PAUSA 2, 2026-12-17 ~14:20, a pedido do dono. Nada commitado. Fechados: 1.2a, 1.2b, 1.5a a 1.5d. Pendencias: smoke falhando desde 13:48 (geracao do mapa), y9_footprints falha no codigo novo (14:08), planos D (1.1) e E (1.3) nao entregues.
 
 FECHAMENTO DA FASE 1, 2026-12-17 ~18:15. Bateria final na árvore completa: smoke, tokenhitch, spawnhitch, v7s2_aim_perf, x5_pp_pick, w4_vis_anim_attacks, v5w_perf, x9_pc_first_ultra, x9_pc_ultra_alta, y9_fow_slope, y9_footprints, y9_npc_sharp (alta) e y9_walls_cam passam. v5d_mouselook falha igual com todo o public/js do commit anterior (falha antiga). Regressão completa não foi rodada.
+
+## FASE 2 (2026-12-21). Código pronto, revisado e testado. Commitado em 2026-12-22.
+
+| Item | Estado | Notas |
+|---|---|---|
+| 2.1a | ✅ | Borda = área da cena + terrenos + fundo (shared/mapEdge.js; servidor posGuard.js). Mestre livre; quem já está fora pode voltar ou deslizar. NPC/trânsito/montaria movidos pelo servidor não passam pela borda. |
+| 2.1b, 2.1d | ✅ | groundGuard.js: altura nunca abaixo do relevo + volta à última posição válida. Porão/caverna preservados. |
+| 2.1c | ⚠️ | Ninguém afunda em ladeira íngreme. NÃO há limite/suavização de inclinação caminhável. Fresta de escada não reproduzida em 36 tipos de prédio. |
+| 2.1e | ✅ | sweepCircle (varredura contínua com deslize). Fuzz com 5 sementes: 0 atravessamentos. |
+| 2.1f | ✅ | Encosta sempre do lado do personagem, a raio + 3 cm da face. |
+| 2.1g | ✅ | losGate no corpo a corpo, tiro, ficha e habilidades. Janela fechada barra corpo a corpo; tiro passa e quebra o vidro. Conferido no cliente; o servidor não confere. |
+| 2.1h | ✅ | freeStand: ponto de levantar livre (taverna: 42 de 80 ruins antes, 0 agora). flushMove grava a posição antes de sentar/encostar. |
+| 2.2a | ✅ | Escalar só com F; vence a ação mais perto à frente. |
+| 2.2b | ✅ | Espaço pousa em cima de mesa, mureta, carro e borda de chafariz (colisor em anel nos 3 chafarizes). Correndo, passa por cima. |
+| 2.2c | ✅ | Teto fantasma: vila 39 → 0; cidade 0. |
+| 2.2d | ✅ | 1d6 a cada 3 m, 3 m seguros, máx. 20d6, ligado por padrão. Água funda (≥ 1 m) não machuca. |
+| 2.2e | ✅ | Rola em ladeira ≥ 20°, 1d4 a cada 3 m; soma com a queda se terminar em borda. Morrer no meio do rolamento pode voltar o corpo ao ponto de partida (não medido). |
+| 2.2f | ✅ | Margem até 0,35 m andando, até 1,3 m com Espaço. Morto, Caído ou fora do turno não sai. |
+| 2.3a–2.3c | ✅ | deathState.js no servidor: limpa escalada, desmonta, deita. |
+| 2.3d | ✅ | NPC morto não vende/compra/recebe; montaria morta não bloqueia. Corpo humano atravessável, sem "lombada". |
+| 2.3e | ✅ | Clique desarmado na mira = ação do F. aim.js: cada botão tratado em separado (direito + esquerdo). |
+| 2.3f | ✅ | lift: teste de Força, inclinação de até 18°, item escondido (45% ou lista do mestre). "Empurrar" inclina, não desloca. Objeto escalável: Levantar só no menu. |
+| 2.3g | ✅ | Tensão 0 = peixe escapa na hora. |
+| 2.3h | ✅ | Só existia na piada do lixo; o item é "Bota velha". |
+| extra | ✅ | water/ice.js: acima de ~109 FPS ninguém entrava no gelo (defeito antigo). y9_f2_ice_node: antigo 0 m, novo 4 m. |
+
+| extra | ✅ | net/socket.js: com a tela presa (mapa novo preparando shaders) o prazo de 15 s vencia com a resposta já entregue ("Tempo esgotado", mapa pela metade). Defeito antigo; y9_f2_timeout_node: antigo falha, novo passa. |
+
+BATERIA FINAL (out/y9f2fim, repetições em out/y9f2rep, comparação com o último commit em out/y9f2cmp): Node 12 de 12. Navegador: 41 rodadas, 34 passaram direto.
+- rolledge, water (2 mapas) e fkey: os testes mediam antes de o cenário carregar, ou punham o boneco dentro de uma mesa; testes corrigidos, passam.
+- smoke: era o prazo de 15 s (acima); passa 3 de 3 depois da correção.
+- v5p_shop: falha igual no último commit (teste não escolhe quem recebe o item, exigido desde a Fase 1).
+- v5w_perf: oscila igual nas duas versões (1ª rodada falha, 2ª passa; p50 7 ms nas duas).
+- y9_f2c_npcdead dá PASS=false só por M_noTrade, caso informativo que o plano exclui (condição gravada no token é apagada pela ficha automática).
+Não medido: dois clientes reais ao mesmo tempo em combate, Ultra, ponteiro travado de verdade na mira, custo do bloqueio de ataque em cidade grande.
+
+AJUSTES DEPOIS DA BATERIA (última revisão; repetidos no navegador: repro, climb, ontop, v5k_sit, w4_vis_anim_attacks, todos passam):
+- 2.1g: ataque de animal (tecla R) também respeita parede (mods/animalAttack.js).
+- 2.1h: o ASSENTO também avança (até 0,3 m) quando a cadeira está encostada na parede (furniture.js clearBack; y9_f2_seat_node 8/8; checagem H3b nova no y9_f2a_repro).
+- physics.near devolvia a mesma lista para todos: o gancho da mureta agora usa lista própria (podia trocar a lista de quem estivesse no meio de outra consulta).
+- README: escalada pelo F, objetos baixos, queda, sair da água, levantar móvel.
+- Node repetido depois dos ajustes: 12/12.
+- 2.1h: banco de dois lados colado na parede: senta de costas para ela (H3b pegou 2 de 72 lugares; agora 0).
+FPS da vila (y9_f2_vila_custo, 3 ângulos, 2 rodadas por versão alternadas): último commit 32 a 46, versão nova 37 a 54; desenhos iguais (~550/1130/740), JS por quadro um pouco menor na nova. Sem perda. Triângulos ~8% a mais na nova (4,8 a 5,0 mi contra 4,3 a 4,6 mi; o antigo também varia ~6% entre rodadas): causa não investigada.
+"Tempo esgotado" ao gerar a vila: a corrida existe no código antigo, mas só apareceu em cargas da versão nova.

@@ -440,11 +440,12 @@ export class VehicleManager {
   _updateSegs(rt, view, force = false) {
     if (!rt.segBoxes) return;
     const trunkOpen = rt.trunkA > 0.5;
-    const key = (trunkOpen ? 'o' : 'c') + (view.e.collider === 'none' ? 'n' : '');
+    // V9 (2.3d): montaria morta não é mais parede (antes guardava a caixa do animal em pé)
+    const key = (trunkOpen ? 'o' : 'c') + (view.e.collider === 'none' ? 'n' : '') + (mountDead(view.e) ? 'd' : '');
     if (key !== rt.segKey) {
       rt.segKey = key;
       rt.segActive = [];
-      if (view.e.collider !== 'none') rt.segBoxes.forEach((b, i) => { if (b[6] === 'closed' && trunkOpen) return; rt.segActive.push(...rt.segs[i]); });
+      if (view.e.collider !== 'none' && !mountDead(view.e)) rt.segBoxes.forEach((b, i) => { if (b[6] === 'closed' && trunkOpen) return; rt.segActive.push(...rt.segs[i]); });
       this.app.scenes._segDirty = true;
       force = true;
     }

@@ -31,6 +31,19 @@ export function rawUpdate(app, id, changes) {
   return app.socket.request('entity.update', { sceneId: app.store.viewSceneId, id, changes }).catch(err => { console.warn('[ações]', err.message); });
 }
 
+/**
+ * V9 (2.1h): a 3ª pessoa só grava a posição 250 ms depois de parar (temporizador do núcleo). Antes de sentar/encostar/deitar/dançar, grava JÁ
+ * e cancela o temporizador: senão cliente e servidor partem de onde o token parou da ÚLTIMA vez (pode ser do outro lado de uma esquina:
+ * "tem uma parede no caminho") e a gravação atrasada ainda desfaz a postura recém-aplicada.
+ */
+export async function flushMove(app, id) {
+  const v = app.scenes.view(id);
+  if (!v?.dragging || app.cameras.mode !== 'follow' || app.cameras.followTarget !== v || B.jumps.has(id) || B.climbs.has(id) || B.scripts.has(id)) return;
+  clearTimeout(app.interaction._followCommit); clearTimeout(v._actCommit);
+  v.dragging = false;
+  await app.store.moveToken(id, v.displayPos.toArray().map(r3), v.e.facing).catch(() => { });
+}
+
 /** Em veículo ou montaria (o pacote C cuida da pose e da animação). */
 export const inVehicle = e => !!(e?.vehicleId || e?.mountId);
 

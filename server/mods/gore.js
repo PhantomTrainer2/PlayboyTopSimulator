@@ -158,7 +158,8 @@ export function register(api) {
     const p = msg.position.map(Number);
     const d = Math.hypot(p[0] - t.position[0], p[2] - t.position[2]);
     const maxD = recOk ? Math.max(8, rec.maxD) : 8;
-    if (d > maxD || Math.abs(p[1] - t.position[1]) > (recOk ? 8 : 4)) throw new Error('Longe demais');
+    // V9 (2.3b): quem morreu escalando (deathState) pode descer até o chão numa queda alta
+    if (d > maxD || (Math.abs(p[1] - t.position[1]) > (recOk ? 8 : 4) && !api.deathState?.dropOk?.(room, t, p))) throw new Error('Longe demais');
     const ch = { position: p.map(r3) };
     if (Number.isFinite(Number(msg.facing))) ch.facing = r3(msg.facing);
     applyEntityChanges(SYS, room, sid, t, ch);

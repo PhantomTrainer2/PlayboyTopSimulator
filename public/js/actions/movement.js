@@ -3,7 +3,7 @@
 // no topo, tropeçar); bloqueios (morto, carregado, tombo) e "levantar ao andar" (sentado/deitado/escondido).
 // Pedido 24 (lógica): ao pousar, o estado de pulo/queda é limpo e a animação volta a parado/andar/correr.
 // Pedido 41: dentro/perto de veículos e montarias o pulo e o agachar não mexem na pose do assento.
-import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate, playerOwners } from './util.js';
+import { B, RESTING, r3, synth, tokenH, updateToken, inVehicle, rawUpdate, playerOwners, flushMove } from './util.js';
 import { startHop, landSquash } from './poses.js';
 import { jumpHeight } from './skills.js';
 import { distPointSegment } from '../shared/geometry.js';
@@ -52,6 +52,8 @@ function stepMove(app, v, dir, speed, dt, body = v.e) {
   const from = [v.displayPos.x, v.targetPos.y, v.displayPos.z];
   const to = [from[0] + dir.x * speed * dt, from[1], from[2] + dir.z * speed * dt];
   const y = app.scenes.surfaceHeightAt(to[0], to[2], from[1] + 0.6, v.e.id);
+  // V9 (2.2d): agachado também cai da borda (mesma regra do andar)
+  if (from[1] - y > Math.max(WALK_DROP, 1.5 * speed * dt) && !B.jumps.has(v.e.id) && !app.scenes.isDead?.(v.e)) { startFall(app, v, { vx: dir.x * speed, vz: dir.z * speed }); return; }
   const { pos } = app.physics.constrain(body, from, [to[0], y, to[2]]);
   place(app, v, pos[0], y, pos[2], Math.atan2(dir.z, dir.x));
   scheduleCommit(app, v);
@@ -80,6 +82,7 @@ export function jump(app, tokenId = null) {
   if (cams.mode === 'free' && !tokenId) return false; // câmera livre usa Espaço para subir
   const follow = cams.mode === 'follow' ? cams.followTarget : null;
   const v = tokenId ? app.scenes.view(tokenId) : follow;
+  if (v && v === follow && !inVehicle(v.e) && app.interaction.canControl(v.e) && B.hooks.waterExit?.(v)) return true; // V9 (2.2f): na água, de frente para a margem, o Espaço sai pulando
   if (v && (inVehicle(v.e) || v.e.pose === 'swim')) return false; // o Espaço é do veículo (freio de mão / pulo da montaria) ou do nado
   if (v && v === follow && app.interaction.canControl(v.e)) {
     const e = v.e;
@@ -88,16 +91,19 @@ export function jump(app, tokenId = null) {
     if (!canJump(app, e) || B.jumps.has(e.id)) return false;
     const gate = app.interaction.moveGate?.(e);
     if (gate && !gate.ok) { app.toast('⏳ ' + gate.reason, 'info'); return false; }
-    // perto de uma janela aberta/quebrada → pula por ela; de frente para algo escalável → agarra
+    // V9 (2.2a): perto de uma janela aberta/quebrada → pula por ela (escalar só pela tecla Escalar)
     if (B.hooks.tryVault?.(v)) return true;
-    if (B.hooks.tryClimb?.(v, { jump: true })) return true;
     const dir = cams.followMoveInput();
     const run = app.keys.isDown('move.run') || e.gait === 'run';
     const crouch = e.pose === 'crouch';
     const base = e.gait === 'sneak' && !app.keys.isDown('move.run') ? 1.6 : 2.9;
     const hs = dir ? base * (run ? 1.8 : 1) * (crouch ? 0.6 : 1) : 0;
     clearTimeout(app.interaction._followCommit);
-    B.jumps.set(e.id, { vy: jumpVelocity(app, e), vx: dir ? dir.x * hs : 0, vz: dir ? dir.z * hs : 0, y: v.displayPos.y, t: 0, top: v.displayPos.y });
+    let vy = jumpVelocity(app, e);
+    // V9 (2.2b): parado ou andando, de frente para um objeto baixo (mesa, mureta, carro, borda de chafariz) → pula EM CIMA dele (correndo, o pulo passa por cima como antes)
+    const hop = run ? null : hopTarget(app, v, e);
+    if (hop) vy = Math.max(vy, Math.sqrt(2 * GRAVITY * (hop.top - v.displayPos.y + 0.35)));
+    B.jumps.set(e.id, { vy, vx: dir && !hop ? dir.x * hs : 0, vz: dir && !hop ? dir.z * hs : 0, y: v.displayPos.y, t: 0, top: v.displayPos.y, y0: v.displayPos.y, hop });
     v.dragging = true;
     synth(app, 'throw', v.displayPos.toArray(), 0.3);
     // sem token.anim 'jump' (ela ficava presa no boneco): a animação de pulo/queda sai da velocidade vertical
@@ -131,6 +137,8 @@ export function clearAirAnim(v) {
 }
 
 const MANTLE = 0.6; // V6 (10): altura máxima de uma borda acima dos pés que o pulo ainda "agarra" e sobe (as mãos alcançam; parede de casa não)
+const WALK_DROP = 0.9; // V9 (2.2d): andou para fora de uma borda mais alta que isto (e que 1,5 passo) = queda de verdade, não "teleporte"
+const LOW_WALL = 1.5; // V9 (2.2b): parede (visível) até 1,5 m de altura = mureta, o pulo passa por cima
 const VEH_MANTLE = 1.0; // V8 (2.3d): capô/porta-malas/teto de carro: até 1,0 m acima dos pés (no ar; o pulo dá a altura que falta)
 /** Topo da borda baixa que barrou o pulo perto de `to` (null = nada alcançável: parede alta, nada perto). */
 function ledgeTop(app, body, to, feetY) {
@@ -142,12 +150,40 @@ function ledgeTop(app, body, to, feetY) {
     // V8 (2.3d): carro/caminhão (colisor escalonado): sobe no MAIS BAIXO alcançável; um bloco mais alto ao lado (cabine) não cancela o capô
     if (s.vehicle) { if (s.top <= feetY + VEH_MANTLE) veh = veh === null ? s.top : Math.min(veh, s.top); continue; }
     if (s.top > feetY + MANTLE) return null; // há algo alto demais ali (parede): não sobe
-    const k = s.id ? app.store.entity(s.id)?.kind : null;
-    if (k === 'wall' || k === 'door' || k === 'window') return null; // parede/porta/janela: só escalando (janela tem o "pular pela janela")
+    const ent = s.id ? app.store.entity(s.id) : null, k = ent?.kind;
+    if ((k === 'wall' && (ent.render === false || s.top - s.bottom > LOW_WALL)) || k === 'door' || k === 'window') return null; // V9 (2.2b): mureta visível = pulável; barreira invisível/parede alta/porta/janela: não (janela tem o "pular pela janela")
     best = Math.max(best ?? -Infinity, s.top);
   }
   if (veh !== null) best = best === null ? veh : Math.max(best, veh);
   return best;
+}
+
+const _lowOut = []; // lista própria do gancho do topo de mureta (surfaceHeightAt pode ser chamado no meio de outra consulta à colisão)
+const HOP_REACH = 0.8; // V9 (2.2b): m à frente do corpo em que um objeto baixo ainda é o alvo do pulo
+/** V9 (2.2b): objeto baixo logo à frente → ponto de pouso em cima dele { x, z, top }; null = pulo comum (nada, alto demais, porta/janela). */
+function hopTarget(app, v, e) {
+  const p = v.displayPos, fx = Math.cos(e.facing || 0), fz = Math.sin(e.facing || 0), r = app.physics.radiusOf(e);
+  const maxRise = Math.min(LOW_WALL, jumpHeight(app, e.id).height + 0.4), span = r + HOP_REACH + 2;
+  const hits = [];
+  for (const s of app.physics.near(p.x, p.z, span)) {
+    if (!s.move || s.top === undefined || s.top <= p.y + 0.25 || s.bottom >= p.y + 1.7) continue;
+    const sx = s.b[0] - s.a[0], sz = s.b[1] - s.a[1], den = fx * sz - fz * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const wx = s.a[0] - p.x, wz = s.a[1] - p.z, d = (wx * sz - wz * sx) / den, u = (wx * fz - wz * fx) / den;
+    if (d > 0 && d <= span && u >= -0.02 && u <= 1.02) hits.push({ d, s });
+  }
+  hits.sort((a, b) => a.d - b.d);
+  const first = hits[0];
+  if (!first || first.d - (first.s.thickness || 0) / 2 > r + HOP_REACH) return null;
+  const s = first.s, ent = s.id ? app.store.entity(s.id) : null, k = ent?.kind;
+  if (k === 'door' || k === 'window' || (k === 'wall' && (ent.render === false || s.top - s.bottom > LOW_WALL)) || s.top - p.y > maxRise) return null;
+  // com espessura (mureta, borda) pousa no meio dela; contorno de caixa (mesa, carro) um corpo para dentro da face, sem passar do meio
+  let d = first.d;
+  if (!s.thickness) { const far = hits.find(h => h.s.id === s.id && h.d > first.d + 0.05); d += Math.min(far ? (far.d - first.d) / 2 : r, r + 0.1); }
+  if (hits.some(h => h.d <= d && h.s.top - p.y > maxRise)) return null;
+  const x = p.x + fx * d, z = p.z + fz * d;
+  const g = app.scenes.surfaceHeightAt(x, z, s.top + 0.25, e.id);
+  return Math.abs(g - s.top) <= 0.3 ? { x, z, top: Math.max(g, s.top) } : null;
 }
 
 function stepJump(app, v, J, dt) {
@@ -157,7 +193,7 @@ function stepJump(app, v, J, dt) {
   // controle no ar (suave)
   const dir = J.dir;
   const frozen = J.freezeT > 0; // V8 (2.1f): flip — suspenso no ar enquanto o teste de Acrobacia rola (mín. ~0,35 s)
-  if (dir && !J.fall && !frozen) {
+  if (dir && !J.fall && !frozen && !J.hop) {
     const sp = Math.max(Math.hypot(J.vx, J.vz), 2.4);
     J.vx += (dir.x * sp - J.vx) * Math.min(1, dt * 3);
     J.vz += (dir.z * sp - J.vz) * Math.min(1, dt * 3);
@@ -165,6 +201,14 @@ function stepJump(app, v, J, dt) {
   }
   if (frozen) { J.freezeT -= dt; J.vy = 0; if (J.freezeT <= 0 && J.thawVy) { J.vy = J.thawVy; J.thawVy = 0; } } else J.vy -= GRAVITY * dt; // V8 (2.1f): flip bem-sucedido ganha um impulso ao descongelar
   const body = e.pose === 'crouch' ? crouchBody(e) : e;
+  if (J.hop && !frozen) { // V9 (2.2b): pulo com alvo: sobe primeiro; acima do topo, avança o necessário para chegar ao ponto quando descer até ele
+    const rise = J.y - J.hop.top;
+    if (rise < 0.03) J.vx = J.vz = 0;
+    else {
+      const t = Math.max(dt, (J.vy + Math.sqrt(Math.max(0, J.vy * J.vy + 2 * GRAVITY * rise))) / GRAVITY);
+      J.vx = (J.hop.x - v.displayPos.x) / t; J.vz = (J.hop.z - v.displayPos.z) / t;
+    }
+  }
   const from = [v.displayPos.x, J.y, v.displayPos.z];
   const to = frozen ? from.slice() : [from[0] + J.vx * dt, J.y, from[2] + J.vz * dt];
   const { pos, blocked } = app.physics.constrain(body, from, to);
@@ -189,13 +233,15 @@ function stepJump(app, v, J, dt) {
     footsteps.forceLand = true;
     try { app.scenes.playStep(at, v); } finally { footsteps.forceLand = false; }
     synth(app, 'land', at, Math.min(1, 0.35 + Math.abs(J.vy) * 0.06));
-    const drop = J.top - y;
+    const drop = J.fall ? J.top - y : Math.max(0, (J.y0 ?? J.top) - y); // V9 (2.2d): pulo = da decolagem ao pouso (o próprio pulo não machuca)
     scheduleCommit(app, v, 60);
     // dano de queda (V5, 51): o gancho grava posição + "deitado" + dano no servidor numa mensagem só e avisa no chat
     let reported = false;
     try {
       // V8 (2.1f): flip que falhou — o pouso grava "de mau jeito" (2 de dano fixo pelo servidor); senão o dano de queda comum
-      reported = J.flipFail ? !!B.hooks.flipLanded?.(v, { at }) : !!B.hooks.landed?.(v, { drop, fall: !!J.fall, hurt: J.hurt || false, at });
+      // V9 (2.2e): ladeira ≥ 20° (flip que falhou ou queda ≥ 2 m): rola morro abaixo (roll.js cuida do dano); senão o pouso de sempre
+      if (B.hooks.rollCheck?.(v, { at, drop, flipFail: !!J.flipFail, fall: !!J.fall, hurt: J.hurt || false })) reported = true;
+      else reported = J.flipFail ? !!B.hooks.flipLanded?.(v, { at, drop }) : !!B.hooks.landed?.(v, { drop, fall: !!J.fall, hurt: J.hurt || false, at });
     } catch (err) { console.warn('[ações] queda', err); }
     if (drop > 3.2 && app.interaction.canControl(e)) {
       app.cameras.shake?.(Math.min(0.35, drop * 0.04), 0.35);
@@ -311,6 +357,7 @@ function tickScripts(app, dt) {
 export async function setPose(app, tokenId, pose) {
   const e = app.store.entity(tokenId);
   if (!e || inVehicle(e)) return;
+  if (RESTING.has(pose || '')) await flushMove(app, tokenId); // V9 (2.1h): a gravação atrasada da posição levantaria quem acabou de sentar/deitar
   const changes = { pose: pose || null };
   if (!pose || !['sit', 'lie', 'sleep', 'hidden'].includes(pose)) changes.furniture = null;
   if (e.concealed && pose !== 'hidden') changes.concealed = null;
@@ -403,8 +450,7 @@ export function installMovement(app, { tryBreakFree }) {
     const J = B.jumps.get(id);
     if (J) {
       ctx.handled = true; J.dir = ctx.dir ? { x: ctx.dir.x, z: ctx.dir.z } : null;
-      // no ar, indo contra uma parede escalável: agarra (estilo BotW)
-      if (ctx.dir && !J.fall && J.t > 0.12) B.hooks.tryClimb?.(v, { push: ctx.dt, dir: ctx.dir, air: true });
+      if (J.walkOff) { clearTimeout(app.interaction._followCommit); J.walkOff = false; } // V9 (2.2d): o temporizador de 250 ms do núcleo não grava posição no meio do ar
       return;
     }
     if (B.climbs.has(id)) { ctx.handled = true; B.hooks.climbInput?.(v, ctx); return; }
@@ -419,7 +465,18 @@ export function installMovement(app, { tryBreakFree }) {
       return;
     }
     B.hooks.gaitCtx?.(v, ctx);                 // andar / passos calmos / correr
-    if (ctx.dir && B.hooks.tryClimb?.(v, { push: ctx.dt, dir: ctx.dir })) { ctx.handled = true; return; } // empurrando contra parede escalável
+    // V9 (2.2d): andou para fora de uma borda alta (laje, telhado, muro): vira queda de verdade (com dano), não "teleporte"
+    if (ctx.dir) {
+      const prevY = ctx.yFn, fromY = v.targetPos.y;
+      ctx.yFn = y => {
+        if (prevY) y = prevY(y);
+        const step = (ctx.speed || 0) * (ctx.dt || 0);              // passo horizontal deste quadro
+        if (fromY - y <= Math.max(WALK_DROP, 1.5 * step) || B.jumps.has(id) || app.scenes.isDead?.(v.e)) return y;   // borda de verdade, não ladeira num quadro lento
+        const d = ctx.dir, sp = ctx.speed;
+        B.jumps.set(id, { vy: 0, vx: d.x * sp, vz: d.z * sp, y: fromY, t: 0, top: fromY, fall: true, hurt: false, walkOff: true });
+        return fromY;                                                // este quadro anda na altura da borda; o próximo já é queda (stepJump)
+      };
+    }
   });
 
   // portão de movimento: morto não anda (só o mestre move); carregado também não; tombo de bêbado
@@ -495,6 +552,21 @@ export function installMovement(app, { tryBreakFree }) {
   }, { up: true });
   window.addEventListener('keydown', ev => { if (pendingMod && ev.code !== pendingMod) pendingMod = null; }, true);
   window.addEventListener('pointerdown', () => { pendingMod = null; }, true);
+
+  // V9 (2.2b): o topo de uma mureta visível (parede de 0,6 a 1,5 m) é chão para quem vem de cima (pulando ou já em pé nela); de baixo o raio
+  // começa a ≤ 0,6 m dos pés, então ninguém sobe andando
+  app.scenes.heightHooks?.push((x, z, fromY, y) => {
+    if (fromY <= y + MANTLE) return undefined;
+    let top = y;
+    for (const s of app.physics.near(x, z, 0.5, _lowOut)) {
+      if (!s.move || !s.thickness || s.top === undefined || s.top > fromY || s.top <= top) continue;
+      const h = s.top - s.bottom;
+      if (h <= MANTLE || h > LOW_WALL || distPointSegment(x, z, s.a[0], s.a[1], s.b[0], s.b[1]).d > s.thickness / 2 + 0.05) continue;
+      const ent = app.store.entity(s.id);
+      if (ent?.kind === 'wall' && ent.render !== false) top = s.top;
+    }
+    return top > y ? top : undefined;
+  });
 
   // pulinho sincronizado (tabuleiro) — altura pela ficha
   app.registerFx('act.hop', fx => {

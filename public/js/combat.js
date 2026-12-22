@@ -328,6 +328,7 @@ export async function attackTarget(app, attackerId, targetId, opts = {}) {
     // V8 (2.1a): distância 3D real (a diferença de altura também conta) e só então o gasto da ação e os dados
     const farMsg = app.rangeGate?.(attackerId, tv.e.id, reach, { slack: 0.6 });
     if (farMsg) { app.toast(farMsg, 'error'); return null; }
+    const wall = app.losGate?.(attackerId, tv.e.id); if (wall) { app.toast(wall, 'error'); return null; } // V9 (2.1g): antes de gastar a ação
     const spent = await app.combatSpend?.(attackerId, 'action');
     if (spent && !spent.ok) { app.toast(spent.reason, 'error'); return null; }
     const dir = aim.clone().sub(av.displayPos).setY(0).normalize();

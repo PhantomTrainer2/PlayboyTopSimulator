@@ -3,7 +3,9 @@
 //   on: liga/desliga · minFt: altura mínima (pés) · perFt: a cada quantos pés soma um dado · die: lados do dado
 //   maxDice: teto de dados · prone: cai deitado · any: também vale para quedas comuns (soltar da parede, pular de alto),
 //   não só para "sem fôlego" e "falhou no teste de Escalar".
-export const FALL_DEFAULTS = { on: true, minFt: 10, perFt: 10, die: 6, maxDice: 20, prone: true, any: false };
+// V9 (2.2d): `any` vem LIGADO por padrão. Configuração gravada SEM `v` (a janela antiga gravava o objeto inteiro, com a caixa desmarcada
+//   sem o mestre ter escolhido) conta como ligada; a janela passa a gravar `v: 2` e daí em diante vale o que o mestre marcou.
+export const FALL_DEFAULTS = { on: true, minFt: 10, perFt: 10, die: 6, maxDice: 20, prone: true, any: true };
 export const M_TO_FT = 3.28084;
 
 const num = (v, d, a, b) => { const n = Number(v); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };
@@ -18,7 +20,7 @@ export function fallConfig(settings) {
     die: [4, 6, 8, 10, 12, 20].includes(Number(f.die)) ? Number(f.die) : FALL_DEFAULTS.die,
     maxDice: Math.round(num(f.maxDice, FALL_DEFAULTS.maxDice, 1, 100)),
     prone: f.prone !== false,
-    any: f.any === true,
+    any: Number(f.v) >= 2 ? f.any === true : true, // V9 (2.2d): gravação antiga (sem v) = ligado; a janela grava v:2
   };
 }
 

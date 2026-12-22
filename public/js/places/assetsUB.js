@@ -5,7 +5,7 @@
 // luz própria, UMA malha emissiva HDR (build/glowKit.js). Registrados por mods/buildingsU.js; ocupação em UB_FOOTPRINTS
 // (registerFootprints ao importar este arquivo: importado por build/establishments.js).
 import * as THREE from 'three';
-import { PI, grp, CM, M, mat, box, cyl, ctex, std, plane } from '../build/kit3d.js';
+import { PI, grp, CM, M, mat, box, cyl, ctex, std, plane, basinSegments } from '../build/kit3d.js';
 import { GM, glowPlane } from '../build/glowKit.js';
 import { registerFootprints } from '../engine/generators.js';
 
@@ -212,6 +212,7 @@ def('lib-grand-stairs', {
 /** Fonte com estátua: bacia circular, pedestal, figura em bronze e jatos. Origem: centro da base. */
 def('lib-fountain', {
   label: 'Fonte com estátua', icon: '⛲', collider: 'box', defaults: { r: 1.6 },
+  ownBox: true, segments: (e, root) => { const r = Math.max(1, +e.params?.r || 1.6); return basinSegments(e, root, { rimR: r + 0.05, rimTop: 0.5, rimT: 0.2, colR: 0.55, colTop: 2.1 }); }, // V9 (2.2b)
   build: p => {
     const g = grp(), r = Math.max(1, +p.r || 1.6);
     CM(g, `ub-fount${r}`, (add, k) => {

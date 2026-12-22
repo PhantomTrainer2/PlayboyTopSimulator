@@ -3,7 +3,8 @@
 // escalando e volta no chão; o mestre define o máximo (`staminaMax`, 1 = normal). Sem fôlego → cai.
 // Na chuva/neve (ao ar livre) escorrega de vez em quando. Teste de Escalar do pacote K ao agarrar (se ligado).
 //
-// 3ª pessoa: empurrar contra a parede (≈0,4 s) ou Espaço de frente para ela agarra; W/S sobe/desce, A/D anda de
+// 3ª pessoa: V9 (2.2a): de frente para a parede aparece "F — 🧗 Escalar"; só a tecla Escalar (= Interagir) agarra, nunca
+// andar/pular (outra ação de F mais perto, à frente, tem prioridade). W/S sobe/desce, A/D anda de
 // lado, Espaço = impulso para cima (custa fôlego; com S = salta para trás), C/Ctrl solta. No topo: sobe em cima
 // (objetos/passarelas) ou passa por cima do muro. Tabuleiro: botão direito → "🧗 Escalar" (sobe sozinho).
 // Token: `climbing = { id, side, h }` (sincronizado), `stamina` 0..1, `staminaMax` (mestre).
@@ -194,16 +195,30 @@ function propFace(app, v, p) {
   return { kind: 'prop', id: v.e.id, ax: fx, az: fz, ux: u[0], uz: u[1], nx: n[0], nz: n[1], len: 2 * half, t: clamp(t, 0, 2 * half), dist, bottom, top, depth, side: Math.round(Math.atan2(n[1], n[0]) * 100) / 100, cx: cen.x, cz: cen.z };
 }
 
-/** A face escalável mais perto (de frente para `dir` se dado). */
-export function findClimbable(app, p, { dir = null, reach = 0.6, minFacing = 0.5, id = null, air = false } = {}) {
+const _rh = new THREE.Raycaster(), _rd = new THREE.Vector3(), _ro2 = new THREE.Vector3();
+_rh.layers.enableAll(); // V9 (2.2c): o aquecimento de shader/LOD escondem por camada — o raio mede a malha mesmo assim
+/** V9 (2.2c): material que conta como sólido (visível, não transparente-zero): usado no teto e no teste "a malha está atrás da face". */
+const solidMat = o => [].concat(o.material || []).every(m => m && m.visible !== false && !(m.transparent && (m.opacity ?? 1) < 0.05));
+/** V9 (2.2c): a malha do objeto está logo atrás da face (≤ 0,6 m) na altura do peito? Caixa de objeto vazado = ar. */
+function meshBehind(v, f, p) {
+  const y = Math.max(p[1], f.bottom) + 1.2;                                 // peito (mesma altura do teste)
+  if (y > f.top - 0.1) return true;                                          // objeto baixo: as mãos pegam o topo — sem raio
+  _rh.set(_ro2.set(p[0], y, p[2]), _rd.set(-f.nx, 0, -f.nz)); _rh.far = Math.max(0, f.dist) + 0.6;
+  return _rh.intersectObject(v.content, true).some(h => h.object.isMesh && solidMat(h.object));
+}
+
+/** A face escalável mais perto (de frente para `dir` se dado). `doorMargin`: folga lateral de PORTA (V9 2.2a: o F perto da porta abre a porta). */
+export function findClimbable(app, p, { dir = null, reach = 0.6, minFacing = 0.5, id = null, air = false, doorMargin = 0.25 } = {}) {
   let best = null;
-  const consider = (f, cv) => {
+  const consider = (f, cv, pv = null) => {                  // pv = vista do objeto (só props)
     if (!f || cv <= 0) return;
     if (f.dist > reach || f.dist < -0.35) return;
     if (air ? (f.top < p[1] + 0.6 || f.bottom > p[1] + 0.4) : (f.top < p[1] + 1.0 || f.bottom > p[1] + 0.6)) return;
     if (f.t < 0.15 || f.t > f.len - 0.15) return;
     if (dir && (dir[0] * -f.nx + dir[1] * -f.nz) < minFacing) return;
-    if (!best || f.dist < best.dist) { f.cv = cv; best = f; }
+    if (best && f.dist >= best.dist) return;
+    if (pv && !meshBehind(pv, f, p)) return;                 // V9 (2.2c): caixa de objeto vazado = ar (1 raio, só em face já aprovada)
+    f.cv = cv; best = f;
   };
   for (const v of app.scenes.viewsOf('wall')) {
     const e = v.e;
@@ -215,7 +230,7 @@ export function findClimbable(app, p, { dir = null, reach = 0.6, minFacing = 0.5
     if (!f) continue;
     // vão de porta/janela bem na frente: não escala (porta: passa; janela: pula)
     const ops = app.scenes.openingsFor?.(e) || [];
-    if (ops.some(o => f.t > o.t0 - 0.25 && f.t < o.t1 + 0.25 && o.bottom < p[1] + 1.2)) continue;
+    if (ops.some(o => { const m = o.kind === 'door' ? doorMargin : 0.25; return f.t > o.t0 - m && f.t < o.t1 + m && o.bottom < p[1] + 1.2; })) continue; // V9 (2.2a): porta perto = F abre a porta
     consider(f, cv);
   }
   for (const v of app.scenes.viewsOf('prop')) {
@@ -225,7 +240,7 @@ export function findClimbable(app, p, { dir = null, reach = 0.6, minFacing = 0.5
     if (B.carriers.has(e.id) || (e.hidden && !app.store.isGM)) continue;
     const cv = climbValue(app, e);
     if (cv <= 0) continue;
-    consider(propFace(app, v, p), cv);
+    consider(propFace(app, v, p), cv, v);
   }
   return best;
 }
@@ -256,6 +271,10 @@ function placeClimber(app, v, C) {
 
 // ---------------------------------------------------------------------------------------------- obstáculos (V5, 24)
 const _rc = new THREE.Raycaster(), _ro = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+_rc.layers.enableAll(); // V9 (2.2c): aquecimento de shader/LOD escondem por camada — o teto continua valendo
+// V9 (2.2c): pais visíveis (ou escondidos só porque o lote estático desenha), e a vista do objeto dono da malha
+const chainVis = o => { for (; o; o = o.parent) if (!o.visible && !o.userData?.lotHidden) return false; return true; };
+const ownerView = (app, o) => { for (; o; o = o.parent) { const id = o.userData?.entityId; if (id) return app.scenes.view(id); } return null; };
 const RX_CEIL = /floor|piso|roof|telhado|laje|slab|ceiling|teto|balc|varanda|awning|toldo|marquise|platform|plataforma|deck|mezanino/i;
 /** Objetos sólidos perto do escalador — inclusive telhados/andares escondidos ("só sombra"): continuam lá. */
 function nearSolids(app, C, x, z) {
@@ -274,16 +293,32 @@ function nearSolids(app, C, x, z) {
   return list;
 }
 /** Altura do primeiro obstáculo ACIMA de (x, y, z) (piso de cima, telhado, beiral, laje) — Infinity se livre. */
-function ceilingAt(app, C, x, z, y, far = 4) {
+export function ceilingAt(app, C, x, z, y, far = 4) {
   let best = Infinity;
   _rc.set(_ro.set(x, y, z), _UP);
   _rc.far = far;
-  const hits = _rc.intersectObjects(nearSolids(app, C, x, z), true);
-  for (const h of hits) if (h.object.visible !== false) { best = h.point.y; break; }
-  // telhado gerado: o contorno (com beiral) cobre o ponto e o beiral está acima → teto (vale mesmo escondido)
+  // V9 (2.2c): o material "só sombra" (levels.js) é de face única: o raio de baixo pega o verso e não o enxerga — vale como dupla face durante o raio
+  const now = performance.now();
+  if (!C.soMats || now - (C.soT || 0) > 1000) {
+    const set = new Set();
+    for (const v of app.scenes.viewsOf('prop')) if (v._shadowOnly && v.content) v.content.traverse(o => { if (o.isMesh && o.material?.userData?.shadowOnly) set.add(o.material); });
+    C.soMats = [...set]; C.soT = now;
+  }
+  for (const m of C.soMats) { m.userData._side = m.side; m.side = THREE.DoubleSide; }
+  let hits;
+  try { hits = _rc.intersectObjects(nearSolids(app, C, x, z), true); } finally { for (const m of C.soMats) m.side = m.userData._side; }
+  // V9 (2.2c): só malha sólida e visível (sem linha/ponto/sprite/material invisível); escondida só vale se for telhado, andar cortado pela visão ou lote estático
+  const okHit = o => {
+    if (!o.isMesh || o.isLine || o.isPoints || o.isSprite || o.userData?.helper || !solidMat(o)) return false;
+    if (chainVis(o)) return true;
+    const ov = ownerView(app, o); return !!(ov?.e?.roof || ov?._shadowOnly);
+  };
+  for (const h of hits) if (okHit(h.object)) { best = h.point.y; break; }
+  // telhado gerado SEM malha carregada: o contorno (com beiral) vale como antes; com malha, o raio acima já mediu a altura real
   for (const v of app.scenes.viewsOf('prop')) {
     const e = v.e, f = e.roof && e.footprint;
     if (!f) continue;
+    if (v.content) continue;                                          // com malha carregada (visível ou cortado) o raio mediu a altura real (o "só sombra" conta como dupla face acima)
     const eave = e.position[1];
     if (eave > y && eave < best && x >= f.minX - 0.15 && x <= f.maxX + 0.15 && z >= f.minZ - 0.15 && z <= f.maxZ + 0.15) best = eave;
   }
@@ -449,7 +484,8 @@ const _fp0 = [0, 0, 0];
 function tickClimb(app, dt) {
   for (const [id, C] of B.climbs) {
     const v = app.scenes.view(id), e = app.store.entity(id);
-    if (!v || !e || inVehicle(e) || app.scenes.isDead(e) || !app.interaction.canControl(e)) { B.climbs.delete(id); continue; }
+    // V9: solta o `dragging` que o place() ligou, senão o corpo de quem morreu pendurado ignora a posição do servidor e fica na parede
+    if (!v || !e || inVehicle(e) || app.scenes.isDead(e) || !app.interaction.canControl(e)) { if (v) v.dragging = false; B.climbs.delete(id); continue; }
     // o objeto escalado sumiu ou o servidor limpou `climbing` (objeto apagado / mestre): cai
     if (!app.store.entity(C.face.id) || (C.synced && !e.climbing)) { letGo(app, id, { silent: true }); continue; }
     const auto = C.source === 'auto';
@@ -597,30 +633,57 @@ function climbJump(app, v) {
   return true;
 }
 
-/** Agarrar: Espaço de frente para a parede (jump) ou empurrando contra ela por ~0,4 s (push = dt). */
+/** V9 (2.2a): agarrar só pela tecla Escalar (F = Interagir), de frente para a parede/objeto — nunca andando nem pulando. */
 const FAIL_CD = new Map(); // tokenId → até quando não agarra depois de falhar no teste (ms)
-function tryClimb(app, v, { jump = false, push = 0, dir = null, air = false } = {}) {
-  const e = v.e;
-  if (B.climbs.has(e.id) || inVehicle(e) || e.carry?.id || B.carriers.has(e.id)) return false;
-  if ((FAIL_CD.get(e.id) || 0) > performance.now()) return false;
-  const f = e.facing || 0;
-  const d = dir ? [dir.x, dir.z] : [Math.cos(f), Math.sin(f)];
-  const P = v.act || (v.act = {});
-  if (push) {
-    P.climbPushChk = (P.climbPushChk || 0) - push;
-    if (P.climbPushChk > 0) return false;
-    P.climbPushChk = 0.1;
-    // encostado: o centro do token fica a ~1 raio da face (a colisão segura); no ar agarra na hora
-    const face = findClimbable(app, v.displayPos.toArray(), { dir: d, reach: air ? 0.55 : 0.5, minFacing: air ? 0.5 : 0.75, air });
-    if (!face) { P.climbPush = 0; return false; }
-    P.climbPush = (P.climbPush || 0) + 0.1;
-    if (!air && P.climbPush < 0.45) return false;
-    P.climbPush = 0;
-    return startClimb(app, v, face, { air });
-  }
-  const face = findClimbable(app, v.displayPos.toArray(), { dir: d, reach: jump ? 0.95 : 0.6, minFacing: 0.55 });
-  return face ? startClimb(app, v, face, { jump }) : false;
+const RESTING_POSES = new Set(['sit', 'sit_floor', 'lie', 'sleep']);
+/** V9 (2.2a): face que a tecla Escalar agarraria agora (de frente; no ar só no pulo, alcance menor) — ou null. */
+export function climbTarget(app, v, { ignoreFail = false } = {}) {
+  const e = v.e, J = B.jumps.get(e.id);
+  if (B.climbs.has(e.id) || inVehicle(e) || e.mountId || e.carry?.id || B.carriers.has(e.id) || B.scripts.has(e.id)) return null;
+  if (e.pose === 'swim' || RESTING_POSES.has(e.pose || '') || app.scenes.isDead?.(e)) return null;
+  if (J && (J.fall || J.t < 0.12)) return null;              // caindo não agarra (igual a antes)
+  if (!ignoreFail && (FAIL_CD.get(e.id) || 0) > performance.now()) return null;
+  const f = e.facing || 0, air = !!J;
+  // "encarando": perto e de frente (no chão 0,6 m e ~32°; no ar 0,55 m e ~45°)
+  return findClimbable(app, v.displayPos.toArray(), { dir: [Math.cos(f), Math.sin(f)], reach: air ? 0.55 : 0.6, minFacing: air ? 0.7 : 0.85, air, doorMargin: 0.6 });
 }
+const _na = new THREE.Vector3(), _nb = new THREE.Vector3(), _nf = new THREE.Vector3();
+/**
+ * V9 (2.2a): há OUTRA ação de F (abrir porta/janela, levantar ou empurrar móvel, armário, NPC…) à frente do personagem e MAIS PERTO que a
+ * parede? Então o F faz ela, não escala. Mesma regra de alcance/rótulo do aviso do thirdPerson.js (2,1 m, labelFor, sem parede no meio).
+ * Se a própria face é o objeto que tem a ação (armário, móvel), a ação do objeto vale (não dá para abri-lo se o F escalasse sempre).
+ */
+export function nearerAction(app, v, face) {
+  const tp = app.thirdPerson;
+  if (!tp?.labelFor) return false;
+  const p = v.displayPos, f = v.e.facing || 0;
+  _nf.set(Math.cos(f), 0, Math.sin(f));
+  const lim = Math.max(face.dist, 0);
+  for (const w of app.scenes.views.values()) {
+    const e = w.e;
+    if (!e || e.id === v.e.id || !w.root.visible || !(e.kind === 'door' || e.kind === 'window' || e.kind === 'prop' || e.kind === 'token')) continue;
+    if (/^(veh|mount):/.test(e.primitive || '') || (e.kind === 'prop' && e.primitive === 'stairs')) continue;
+    if (e.kind === 'token') _na.copy(w.displayPos).setY(w.displayPos.y + 1);
+    else if (e.a && e.b) _na.set((e.a[0] + e.b[0]) / 2, (e.bottom || 0) + 1, (e.a[1] + e.b[1]) / 2);
+    else w.root.getWorldPosition(_na);
+    if (Math.abs(_na.y - 1 - p.y) > 1.6) continue;
+    _na.y = p.y;
+    const d = _na.distanceTo(p);
+    if (d > 2.1 || (e.id !== face.id && d >= lim)) continue;   // mais longe que a parede (a menos que seja o próprio objeto escalado)
+    const dot = d > 0.01 ? _nb.copy(_na).sub(p).normalize().dot(_nf) : 1;
+    if (dot < 0.3) continue;                                    // só "à frente"
+    if (!tp.labelFor(e)) continue;
+    if (app.reach?.blocked(v.e, e)) continue;
+    return true;
+  }
+  return false;
+}
+/** V9 (2.2a): o que o F faz agora de frente para uma parede: a face que ele escalaria, ou null (outra ação, ou nada). */
+export function climbDecision(app, v) {
+  const face = climbTarget(app, v);
+  return face && !nearerAction(app, v, face) ? face : null;
+}
+function tryClimb(app, v) { const face = climbDecision(app, v); return face ? startClimb(app, v, face, { air: B.jumps.has(v.e.id) }) : false; }
 
 // ---------------------------------------------------------------------------------------------- tabuleiro
 /** Botão direito → Escalar: vai até a parede/objeto e sobe sozinho até o topo. */
@@ -714,10 +777,14 @@ export function staminaDialog(app, ids) {
 }
 
 // ---------------------------------------------------------------------------------------------- dano de queda (V5, 51)
+/** V9: água de 1 m ou mais no ponto de pouso amortece a queda (tokenWater: quem pousa numa ponte sobre o rio não está na água). */
+export function deepWaterAt(app, e, p) { return (app.water?.world?.tokenWater?.(e, p[0], p[2], p[1])?.depth || 0) >= 1; }
 /** Pouso de uma queda: se a regra da mesa der dano, o servidor rola, aplica, deixa deitado e grava a posição. */
 function onLanded(app, v, { drop, fall, hurt, at }) {
   const e = v.e;
-  if (!fall || !app.interaction.canControl(e) || e.vehicleId || e.mountId) return false;
+  if (!app.interaction.canControl(e) || e.vehicleId || e.mountId) return false;
+  if (deepWaterAt(app, e, at || v.displayPos.toArray())) return true; // água funda: sem dano; `true` = movement.js não escreve "caiu de X m"
+  if (app.scenes.isDead?.(e)) return false; // V9 (2.2d): pulo voluntário também é queda (quem decide: hurt || cfg.any); corpo caindo é do 2.3b
   const cfg = fallConfig(app.store.state?.settings);
   if (!cfg.on || !(hurt || cfg.any) || !fallDice(cfg, drop)) return false;
   // a gravação comum da posição (60 ms depois) faria o token "levantar" (andar = levantar): vai tudo junto aqui
@@ -753,7 +820,7 @@ export function fallDialog(app) {
   const prone = h('input', { type: 'checkbox', checked: c.prone });
   const any = h('input', { type: 'checkbox', checked: c.any });
   const prev = h('div', { style: { fontSize: '12px', opacity: 0.85, minHeight: '34px', marginTop: '6px' } });
-  const read = () => ({ on: on.checked, minFt: +minFt.value || 10, perFt: +perFt.value || 10, die: +die.value || 6, maxDice: +maxDice.value || 20, prone: prone.checked, any: any.checked });
+  const read = () => ({ on: on.checked, minFt: +minFt.value || 10, perFt: +perFt.value || 10, die: +die.value || 6, maxDice: +maxDice.value || 20, prone: prone.checked, any: any.checked, v: 2 });
   const upd = () => { const f = fallConfig({ falls: read() }); prev.textContent = `${fallRuleText(f)} Ex.: 6 m (${Math.round(6 * M_TO_FT)} pés) → ${fallDice(f, 6) || 0}d${f.die}.`; };
   for (const el of [on, minFt, perFt, die, maxDice, prone, any]) el.addEventListener('input', upd);
   upd();
@@ -775,7 +842,30 @@ export function fallDialog(app) {
 export function installClimb(app) {
   B.hooks.climbInput = (v, ctx) => climbInput(app, v, ctx);
   B.hooks.climbJump = v => climbJump(app, v);
-  B.hooks.tryClimb = (v, o) => tryClimb(app, v, o);
+  B.hooks.tryClimb = v => tryClimb(app, v);
+  // V9 (2.2a): aviso "F — 🧗 Escalar" (estilo .tp-hint) e a tecla Escalar (alias de Interagir), só de frente para a face.
+  // Uma decisão só (climbDecision): o aviso e a tecla fazem a mesma coisa; escada e veículo têm prioridade; outra ação de F
+  // mais perto, à frente (porta, janela, móvel…), também — aí o aviso do thirdPerson.js aparece no lugar deste.
+  app.keys?.register?.('act.climb', { label: 'Escalar (de frente para parede/objeto escalável)', group: 'Movimento (3ª pessoa)' });
+  const hint = h('div.tp-hint.climb-hint'); hint.style.display = 'none'; (app.viewport || document.body).append(hint);
+  const otherHint = () => document.querySelector('.stairs-hint')?.style.display === '' || !!document.querySelector('.veh-hint.on');
+  const mine = () => { const c = app.cameras, v = c.mode === 'follow' && !c.spectate ? c.followTarget : null;
+    return v && app.interaction.canControl(v.e) && !v.e.vehicleId ? v : null; };
+  let hT = 0, hKey = '', hAt = 0, hFace = null;
+  app.frameHooks.push(dt => {
+    if ((hT += dt) < 0.15) return; hT = 0;
+    const v = mine();
+    if (!v || otherHint()) { hFace = null; hKey = ''; }
+    else {
+      const p = v.displayPos, now = performance.now(), k = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${(v.e.facing || 0).toFixed(2)},${B.jumps.has(v.e.id)}`;
+      if (k !== hKey || now - hAt > 600) { hKey = k; hAt = now; hFace = climbDecision(app, v); }   // parado e virado para o mesmo lado: só revê a cada 0,6 s (uma porta pode abrir)
+    }
+    if (hFace) {
+      hint.textContent = `${app.keys?.label('act.climb') || 'F'} — 🧗 Escalar`; hint.style.display = '';
+      const tpHint = document.querySelector('.tp-hint:not(.climb-hint):not(.swim-hint)'); if (tpHint) tpHint.style.display = 'none'; // um aviso só: o do thirdPerson.js cede na hora (ele já cede no quadro seguinte)
+    } else hint.style.display = 'none';
+  });
+  app.keys?.on('act.climb', () => { const v = mine(); if (!v || otherHint()) return false; hKey = ''; return !!tryClimb(app, v); });
   B.hooks.exhausted = e => isExhausted(app, e); // V8 (2.1e): movement.js (moveGate) consulta sem importar este arquivo
   B.hooks.letGo = (id, o) => letGo(app, id, o); // V8 (2.1e): repassa as opções (slip, hurt)
   B.hooks.landed = (v, info) => onLanded(app, v, info);

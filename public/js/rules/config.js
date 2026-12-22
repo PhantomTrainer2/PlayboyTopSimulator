@@ -19,6 +19,7 @@ export const ACTIONS = {
   throw:     { label: 'Arremessar',            icon: '🎯', key: 'throw',     dc: 12, on: false },
   repair:    { label: 'Consertar (ferramenta)', icon: '🔧', key: 'repair', dc: 12, on: true }, // V8 (2.4d): vaso/pia/hidrante quebrado
   flip:      { label: 'Flip no ar (Ctrl)',     icon: '🤸', key: 'acrobatics', dc: 12, on: true }, // V8 (2.1f): sucesso = giro completo; falha = queda de mau jeito (−2 PV)
+  lift:      { label: 'Levantar/empurrar (Força)', icon: '💪', key: 'strength', dc: 13, on: true }, // V9 (2.3f): móvel pesado (caixote, mesa, pedra) — olhar embaixo
 };
 
 /** Chaves de perícia (as 13 do contrato + extras usadas pelas ações). */

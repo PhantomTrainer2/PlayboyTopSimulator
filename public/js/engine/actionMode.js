@@ -11,7 +11,7 @@ import { playTokenAnimation, animDuration, CONTACT, DOWN_CONDITIONS } from './to
 import { accuracySpread, blastOf } from '../destruction/rules.js';
 import { throwOrdnance, throwVelocity } from '../destruction/ordnance.js';
 import { FOLLOW_PITCH } from './cameras.js';
-import { freeRule, toastFreeOff, rollToHit, rangeGate } from './combatRules.js'; // V8 (2.1a/2.1c)
+import { freeRule, toastFreeOff, rollToHit, rangeGate, losGate } from './combatRules.js'; // V8 (2.1a/2.1c)
 
 const UNARMED = { id: 'unarmed', name: 'Desarmado', kind: 'melee', base: 'adaga', damage: '1d3', damageType: 'contundente', range: 1.4, arc: 90, attacks: ['slash'], fx: { sound: 'whoosh' } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -142,6 +142,7 @@ export function meleeTarget(app, view, dir, range, arc) {
     const dist = d.length() - Math.max(v.e.collider?.radius ?? 0.35, 0.3);
     if (dist > range || Math.abs(v.displayPos.y - p.y) > 1.6) continue;
     if (d.lengthSq() > 1e-6 && d.normalize().angleTo(dir) > half) continue;
+    if (losGate(app, view.e.id, v.e.id)) continue; // V9 (2.1g): atrás de parede não é alvo (cai na parede à frente)
     if (!best || dist < best.distance) best = { kind: 'token', id: v.e.id, distance: dist, point: chest(v) };
   }
   if (best) return best;
@@ -151,6 +152,7 @@ export function meleeTarget(app, view, dir, range, arc) {
     const dist = d.length() - 0.4;
     if (dist > range) continue;
     if (d.lengthSq() > 1e-6 && d.normalize().angleTo(dir) > half) continue;
+    if (losGate(app, view.e.id, v.e.id)) continue; // V9 (2.1g)
     if (!best || dist < best.distance) best = { kind: 'prop', id: v.e.id, distance: dist, point: v.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)), material: v.e.surface || v.e.material?.preset };
   }
   if (best) return best;
@@ -298,6 +300,7 @@ export async function meleeStrike(app, tokenId, opts = {}) {
   if (!hit) { const w = windowInReach(app, view, dir, def.range || 1.8); if (w) hit = { kind: 'window', id: w.id, point: w.point, distance: w.distance }; }
   // V8 (2.1a): alvo token dado de fora (menu/diálogo) além do alcance → aviso e nenhum dado
   if (opts.targetHit?.kind === 'token') { const far = rangeGate(app, tokenId, opts.targetHit.id, def.range || 1.4, { slack: 0.6 }); if (far) { app.toast(far, 'error'); return null; } }
+  if (opts.targetHit && (opts.targetHit.kind === 'token' || opts.targetHit.kind === 'prop')) { const wall = losGate(app, tokenId, opts.targetHit.id); if (wall) { app.toast(wall, 'error'); return null; } } // V9 (2.1g)
   const animName = style === 'thrust' ? 'attack-thrust' : style === 'overhead' ? 'attack-overhead' : 'attack-slash';
   const targetPoint = hit?.point ? hit.point.toArray() : view.displayPos.clone().addScaledVector(dir, 1.2).toArray();
   playTokenAnimation(app, tokenId, animName, hit?.kind === 'token' ? { targetId: hit.id } : { targetPoint });
@@ -361,6 +364,7 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
   const accMul = accuracySpread(acc) * (1 + (app.arms?.action?.tokenId === tokenId ? app.arms.action.spreadBloom * 0.8 : 0));
   const spread = THREE.MathUtils.degToRad((def.spread || 0) * accMul);
   let targetHit = opts.targetHit || null;
+  if (targetHit && (targetHit.kind === 'token' || targetHit.kind === 'prop') && losGate(app, tokenId, targetHit.id, { ranged: true })) targetHit = null; // V9 (2.1g): o raio decide (acerta a parede)
   const rolled = new Set(); // V8 (2.1c): alvos que já tiveram o d20 (o mesmo alvo não rola de novo depois do raio)
   if (targetHit && def.kind !== 'magic') {
     const dist = targetHit.distance ?? origin.distanceTo(targetHit.point);

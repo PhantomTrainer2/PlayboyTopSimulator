@@ -3,8 +3,10 @@
 // trocar de roupa no guarda-roupa (catálogo do pacote A se existir; senão roupas simples por cor).
 import * as THREE from 'three';
 import { h, openWindow, closeWindow } from '../ui/dom.js';
-import { B, r3, flatDist, sleep, synth, updateToken, tokenH } from './util.js';
+import { B, r3, flatDist, sleep, synth, updateToken, tokenH, flushMove } from './util.js';
 import { TINT_OUTFITS, showBubble } from './poses.js';
+import { structureBetween } from '../shared/reach.js'; // V9 (2.1h)
+import { distPointSegment } from '../shared/geometry.js';
 
 // assentos: [x, z] locais (frente = +Z), altura do assento (m, antes da escala); camas: cabeceira em -Z
 const SPEC = {
@@ -116,6 +118,45 @@ async function approach(app, tok, stand, propId = null) {
 const surfaceTop = (app, x, z, top) => app.scenes.surfaceHeightAt(x, z, top + 0.2);
 
 // ---------------------------------------------------------------- sentar
+// V9 (2.1h): ponto de levantar LIVRE — o 1º candidato (direções na ordem, a `dist`, `dist + 0,25`, `+ 0,6` e `+ 1,1`) sem parede/porta/janela fechada
+// entre o assento e ele (altura da mão), com chão no MESMO andar (desnível ≤ 0,45 m) e sem o corpo (raio do token, faixa
+// base..base+1,7) sobrepor parede ou entrar em objeto (inclusive o próprio móvel: banco comprido). Nenhum livre → null (quem chama usa a posição
+// atual do token; `approach` ainda confere o alcance, então não dá para sentar através de parede).
+function freeStand(app, tok, view, seat, base, dirs, dist) {
+  const all = Object.values(app.store.scene?.entities || {}), skip = new Set([tok.id]); // o PRÓPRIO móvel conta: em pé em cima/dentro do banco ou da cama não vale
+  const r = app.physics?.radiusOf?.(tok) ?? 0.25;
+  const blocked = (x, z) => {
+    const segs = app.physics?.near ? [...app.physics.near(x, z, 3)] : []; // 3 m: o contorno inteiro de um objeto grande (escada, mesa comprida) tem que vir junto
+    const byId = new Map();
+    for (const s of segs) {
+      if (!s.move || skip.has(s.id) || (s.top !== undefined && (s.top <= base + 0.05 || s.bottom >= base + 1.7))) continue;
+      if (distPointSegment(x, z, s.a[0], s.a[1], s.b[0], s.b[1]).d < (s.thickness || 0) / 2 + r - 0.01) return true;
+      if (!s.thickness && s.id) { let l = byId.get(s.id); if (!l) byId.set(s.id, l = []); l.push(s); }
+    }
+    for (const l of byId.values()) { if (l.length < 3) continue; /* contorno FECHADO de objeto (sem espessura: cada ponta encosta na ponta de outro segmento) com o ponto do lado de dentro de todos; a escada (U aberto) não conta: senão tudo à esquerda dela seria "dentro" */ const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-3 && Math.abs(p[1] - q[1]) < 1e-3; if (!l.every(s => [s.a, s.b].every(P => l.some(o => o !== s && (same(P, o.a) || same(P, o.b)))))) continue; let sg = 0, inside = true; for (const s of l) { const c = (s.b[0] - s.a[0]) * (z - s.a[1]) - (s.b[1] - s.a[1]) * (x - s.a[0]); const k = c > 0 ? 1 : -1; if (sg && k !== sg) { inside = false; break; } sg = k; } if (inside) return true; }
+    return false;
+  };
+  for (const ks of [[dist, dist + 0.25], [dist + 0.6, dist + 1.1]]) for (const d of dirs) for (const k of ks) { // 2ª passada (mais longe) só se o perto estiver tomado (banco sob escada, ao lado de mesa)
+    const p = seat.clone().addScaledVector(d, k);
+    if (structureBetween(all, [seat.x, base + 1, seat.z], [p.x, base + 1, p.z], skip)) continue;
+    if (Math.abs(app.scenes.surfaceHeightAt(p.x, p.z, base + 0.6, tok.id) - base) > 0.45) continue; // sem chão neste andar (beira de mezanino, vão de escada)
+    if (!blocked(p.x, p.z)) return p;
+  }
+  return null;
+}
+
+/** V9 (2.1h): cadeira encostada na parede → avança o assento (até 0,3 m) para as costas ficarem a raio + 3 cm da face da parede de trás. */
+function clearBack(app, tok, seat, face, base) {
+  const need = (app.physics?.radiusOf?.(tok) ?? 0.25) + 0.03; let push = 0;
+  for (const s of app.physics?.near?.(seat.x, seat.z, 1) || []) {
+    if (!s.move || !s.thickness || app.store.entity(s.id)?.kind !== 'wall' || (s.top !== undefined && (s.top <= base + 0.6 || s.bottom >= base + 1.5))) continue;
+    const q = distPointSegment(seat.x, seat.z, s.a[0], s.a[1], s.b[0], s.b[1]);
+    const back = q.d > 0.02 ? -((q.cx - seat.x) * face.x + (q.cz - seat.z) * face.z) / q.d : 1; // 1 = bem atrás; parede ao lado ou à frente não conta
+    if (back > 0.5) push = Math.max(push, (need + s.thickness / 2 - q.d) / back);
+  }
+  return Math.min(0.3, push);
+}
+
 export async function sit(app, tokenId, propId = null, near = null) {
   const tok = app.store.entity(tokenId);
   if (!tok) return;
@@ -123,6 +164,7 @@ export async function sit(app, tokenId, propId = null, near = null) {
     const { setPose } = await import('./movement.js');
     return setPose(app, tokenId, 'sit_floor');
   }
+  await flushMove(app, tokenId); // V9 (2.1h)
   const view = app.scenes.view(propId), spec = furnitureSpec(app, view?.e);
   if (!view || !spec) return;
   if (spec.type === 'bed') return useBed(app, tokenId, propId, 'sit', near);
@@ -141,7 +183,10 @@ export async function sit(app, tokenId, propId = null, near = null) {
     if (local.z < sz) face = worldDir(view, 0, -1);
   }
   if (face.lengthSq() < 1e-4) face.set(1, 0, 0);
-  const stand = seat.clone().addScaledVector(face, 0.75);
+  if (spec.both && clearBack(app, tok, seat, face.clone().negate(), base) > 0) face.negate(); // V9 (2.1h): banco de dois lados colado na parede: senta de costas para ela
+  seat.addScaledVector(face, clearBack(app, tok, seat, face, base)); // V9 (2.1h)
+  const side = worldDir(view, 1, 0);
+  const stand = freeStand(app, tok, view, seat, base, [face, side, side.clone().negate(), face.clone().negate()], 0.75) || new THREE.Vector3(tok.position[0], base, tok.position[2]); // V9 (2.1h)
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
   if (!(await approach(app, tok, standArr, propId))) return;
   await updateToken(app, tokenId, {
@@ -157,6 +202,7 @@ export async function useBed(app, tokenId, propId, mode, near = null) {
   const tok = app.store.entity(tokenId);
   const view = app.scenes.view(propId), spec = furnitureSpec(app, view?.e);
   if (!tok || !view || spec?.type !== 'bed') return;
+  await flushMove(app, tokenId); // V9 (2.1h)
   const box = localBox(view);
   const alongX = !!spec.alongX;
   const slotPos = s => (alongX ? toWorld(view, 0.2, 0, s) : toWorld(view, s, 0, 0.2)); // corpo um pouco para os pés (cabeça no travesseiro)
@@ -173,7 +219,7 @@ export async function useBed(app, tokenId, propId, mode, near = null) {
   const halfW = (spec.width || (alongX ? box.max.z - box.min.z : box.max.x - box.min.x)) / 2 * view.root.scale.x;
   const sideSign = sv >= 0 ? 1 : -1;
   const sideDir = alongX ? worldDir(view, 0, sideSign) : worldDir(view, sideSign, 0);
-  const stand = center.clone().addScaledVector(sideDir, halfW + 0.45);
+  const stand = freeStand(app, tok, view, center, base, [sideDir, sideDir.clone().negate(), head.clone().negate()], halfW + 0.45) || new THREE.Vector3(tok.position[0], base, tok.position[2]); // V9 (2.1h)
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
   if (!(await approach(app, tok, standArr, propId))) return;
   const fur = { id: propId, slot, mode, h: r3(top), dir: [r3(head.x), r3(head.z)], tilt: 0.12, stand: standArr };
@@ -207,11 +253,12 @@ export async function useBed(app, tokenId, propId, mode, near = null) {
 export async function hideIn(app, tokenId, propId) {
   const tok = app.store.entity(tokenId), view = app.scenes.view(propId);
   if (!tok || !view) return;
+  await flushMove(app, tokenId); // V9 (2.1h)
   const box = localBox(view);
   const front = worldDir(view, 0, 1);
   const c = toWorld(view, (box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2);
-  const stand = toWorld(view, 0, 0, box.max.z + 0.5);
   const base = view.root.position.y;
+  const stand = freeStand(app, tok, view, c, base, [front, worldDir(view, 1, 0), worldDir(view, -1, 0)], ((box.max.z - box.min.z) / 2 + 0.5) * view.root.scale.z) || new THREE.Vector3(tok.position[0], base, tok.position[2]); // V9 (2.1h)
   const standArr = [r3(stand.x), r3(app.scenes.surfaceHeightAt(stand.x, stand.z, base + 0.6)), r3(stand.z)];
   if (!(await approach(app, tok, standArr, propId))) return;
   app.audio?.playOneShot('door-open', { position: [c.x, base + 1, c.z], volume: 0.6 });

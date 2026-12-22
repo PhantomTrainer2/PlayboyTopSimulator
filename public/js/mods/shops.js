@@ -349,7 +349,7 @@ export function install(app) {
   });
 
   // duplo clique: vendedor (token com loja) abre a loja (Shift = ação normal)
-  app.defaultActions.push((e, { ev }) => (e?.kind === 'token' && e.shop && !ev?.shiftKey && (!st.ownsEntity(e) || st.isGM) ? () => openShop(e.id) : null));
+  app.defaultActions.push((e, { ev }) => (e?.kind === 'token' && e.shop && !ev?.shiftKey && !app.scenes.isDead?.(e) && (!st.ownsEntity(e) || st.isGM) ? () => openShop(e.id) : null));
 
   app.contextMenuProviders.push(({ entity: e }) => {
     if (!e) return null;
