@@ -96,7 +96,7 @@ export function install(app) {
       const p = view.targetPos, c = camera.position, dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
       if (dx * dx + dy * dy + dz * dz > NEAR2) return stop(view);
       // sentado, carregado, caído, arrastado, em veículo, morto ou REAGINDO (mods/npcReact.js manda no corpo) não anda
-      if (e.react || view.dragging || view.fall || e.pose === 'sit' || e.pose === 'sit_floor' || e.pose === 'lie' || e.pose === 'sleep' || e.furniture || e.carry || e.vehicleId || e.mountId || e.climbing || e.social || app.scenes.isDead?.(e)) return stop(view);
+      if (e.react || e.ride || view.dragging || view.fall || e.pose === 'sit' || e.pose === 'sit_floor' || e.pose === 'lie' || e.pose === 'sleep' || e.furniture || e.carry || e.vehicleId || e.mountId || e.climbing || e.social || app.scenes.isDead?.(e)) return stop(view);
       const w = view._walk || (view._walk = { key: '', r: null, cand: null, nth: 0, since: 0, walking: false, turned: false, stale: false, back: false, s: 0, m: 0, lo: 0, hi: 0, chk: 0, again: RETRY, amp: 0, h: 0, f0: 0, f1: null }), key = `${p.x.toFixed(2)},${p.y.toFixed(1)},${p.z.toFixed(2)}`;
       if (w.key !== key) { w.key = key; w.r = null; w.nth = 0; w.cand = tablesNear(app, view, p); }
       if (!w.r) {

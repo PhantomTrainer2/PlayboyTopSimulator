@@ -484,7 +484,7 @@ export function sweepPush(rect, dir, max, obst, inside = null) {
 ```js
 // Protótipo P4: trocas de texto sobre engine/sceneManager.js, app.js e characters/dollMedia.js (nada em public/ é alterado)
 import fs from 'node:fs';
-const ROOT = 'C:/Users/gallo/Desktop/PUC/Tabletop2/public/js/';
+const ROOT = '<raiz do projeto>/public/js/';
 const src = f => fs.readFileSync(ROOT + f, 'utf8').split('\r\n').join('\n');
 const sub = (s, a, b, all = false) => { if (!s.includes(a)) throw new Error('trecho não encontrado: ' + a.slice(0, 90)); return all ? s.split(a).join(b) : s.replace(a, () => b); };
 export function patched() {

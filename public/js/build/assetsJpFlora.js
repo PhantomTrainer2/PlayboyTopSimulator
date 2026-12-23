@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { getPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
-import { WIND_U, WIND_GLSL, WAVE_GLSL } from '../engine/wind.js';
+import { WIND_U, WIND_GLSL, WAVE_GLSL, SWAY, SWAY_GLSL } from '../engine/wind.js';
 import { PI, geo, mat, grp, M, colored, rng, std } from './kit3d.js';
 
 registerFootprints({ 'bamboo-grove': [6, 4, 0, 'Bambuzal denso (balança)', 'none'] });
@@ -18,58 +18,60 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _a = new THREE.Vector
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ materiais que balançam (um por forma; cache)
-/** Bambu: o deslocamento cresce com y² local (a base fica presa). Cada colmo tem a própria fase (posição local do vértice). */
+/**
+ * V9 (4.1): bambu na MESMA onda da grama e das copas (vttCrown, com a altura uSwayH): a base fica presa. A posição do
+ * vértice entra em p (um bambuzal grande não anda em bloco) e na fase (termo contínuo: não rasga as folhas).
+ */
 const BAMBOO_SWAY = /* glsl */`
 {
   vec3 swB = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   vec4 swP = modelMatrix * vec4(transformed, 1.0);
-  float swH = clamp(position.y / uSwayH, 0.0, 1.5);
-  vec3 swW = vttWindAt(mix(swB.xz, swP.xz, 0.5));
-  float swL = min(length(swW.xy), 3.0);
-  vec2 swD = length(swW.xy) > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0);
-  float swG = vttGust(swB.xz, swW.xy, swW.z);
-  float swPh = dot(position.xz, vec2(5.3, 3.7)) + dot(swB.xz, vec2(0.37, 0.61));
-  float sw = (0.62 * swG + 0.22 * sin(uWindTime * 1.5 + swPh) + 0.12 * sin(uWindTime * 3.1 + swPh * 2.3)) * swL;
-  float flut = smoothstep(0.55, 1.0, swH) * sin(uWindTime * 6.0 + swPh * 4.0) * 0.035 * (0.25 + swL);
-  vec2 swO = swD * sw + vec2(-swD.y, swD.x) * (sin(uWindTime * 1.1 + swPh * 1.7) * 0.28 * swL + flut);
-  float swK = swH * swH * uSwayAmp * VTT_SWAY;
   mat3 swM = mat3(modelMatrix); float swS = max(dot(swM[0], swM[0]), 1e-6);
-  transformed += transpose(swM) * vec3(swO.x * swK, -abs(sw) * swK * 0.12, swO.y * swK) / swS;
+  float swH = clamp(position.y / uSwayH, 0.0, 1.5);
+  float swPh = vttWH(swB.xz) + dot(position.xz, vec2(0.29, 0.17));
+  float swX = vttCrown(swP.xz, swPh, uSwayH * length(swM[1]), 1.0) * swH * swH;
+  vec3 swW = vttWindAt(swP.xz);
+  float swL = min(length(swW.xy), 3.0);
+  vec2 swD = swL > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0);
+  float flut = smoothstep(0.55, 1.0, swH) * sin(uWindTime * 6.0 + swPh * 25.0) * 0.035 * (0.25 + swL) * min(swL * 8.0, 1.0);
+  vec2 swO = swD * swX + vec2(-swD.y, swD.x) * flut;
+  transformed += transpose(swM) * vec3(swO.x, -0.12 * swX, swO.y) / swS;
 }`;
-/** Flores instanciadas: ondas de vento que correm pelo campo (vttWaves), balanço por instância e brilho na crista. */
+/** V9 (4.1): flores instanciadas com a inclinação e o arco de toda a vegetação (SWAY.flower) + brilho na crista da onda. */
 const FLOWER_SWAY = /* glsl */`
 {
   vec4 swI = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-  vec3 swW = vttWindAt(swI.xz);
-  float swL = min(length(swW.xy), 3.0);
-  vec2 swD = length(swW.xy) > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0);
-  float swPh = fract(dot(swI.xz, vec2(0.37, 0.61)) * 3.7);
-  vec2 wv = vttWaves(swI.xz, swD, swPh);
-  float sw = ((wv.x - 0.4) * 1.5 + 0.28 * sin(uWindTime * 2.3 + swPh * 40.0)) * (0.3 + swL);
-  float yy = clamp(position.y, 0.0, 1.2);
-  float swK = yy * yy * uSwayAmp * VTT_SWAY;
-  vec3 swOff = vec3(swD.x, -abs(sw) * 0.14, swD.y) * sw * swK + vec3(-swD.y, 0.0, swD.x) * sin(uWindTime * 1.7 + swPh * 31.0) * 0.18 * swL * swK;
   mat3 swM = mat3(modelMatrix) * mat3(instanceMatrix);
   vec3 swSc = vec3(max(length(swM[0]), 1e-4), max(length(swM[1]), 1e-4), max(length(swM[2]), 1e-4));
   mat3 swR = mat3(swM[0] / swSc.x, swM[1] / swSc.y, swM[2] / swSc.z);
+  float swPh = fract(dot(swI.xz, vec2(0.37, 0.61)) * 3.7);
+  vec2 swLn = vttLean(swI.xz, swPh, ${SWAY.flower[0].toFixed(3)}, ${SWAY.flower[1].toFixed(3)});
+  float swA = length(swLn), yy = clamp(position.y, 0.0, 1.2);
+  vec3 swOff = vttArc(swLn, swSc.y, yy);
+  if (swA > 1e-4) {                                    // a corola inclina junto com a ponta da haste
+    vec3 swLp = swR * vec3(position.x * swSc.x, 0.0, position.z * swSc.z);
+    swOff.y -= dot(swLp.xz, swLn / swA) * sin(swA * yy);
+  }
   transformed += (transpose(swR) * swOff) / swSc;
-  vJbCrest = wv.y * swL;
+  vec3 swW = vttWindAt(swI.xz);
+  float swL = min(length(swW.xy), 3.0);
+  vJbCrest = vttWaves(swI.xz, swL > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0), swPh).y * swL;
 }`;
 
-function swayMaterial(key, params, H, amp, kind) {
+function swayMaterial(key, params, H, kind) {
   return mat('jb-sway:' + key, () => {
     const m = new THREE.MeshStandardMaterial(params);
-    const u = { uSwayH: { value: H }, uSwayAmp: { value: amp } };
+    const u = { uSwayH: { value: H } };
     m.onBeforeCompile = (sh, r) => {
       THREE.Material.prototype.onBeforeCompile.call(m, sh, r); // remendos globais (chuva/neve, cel-shading)
       Object.assign(sh.uniforms, WIND_U, u);
       if (kind === 'bamboo') {
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform float uSwayAmp;\n' + WIND_GLSL)
+          .replace('#include <common>', '#include <common>\nuniform float uSwayH;\n' + WIND_GLSL + WAVE_GLSL + SWAY_GLSL)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + BAMBOO_SWAY);
       } else {
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform float uSwayAmp; attribute float aPart; varying float vJbCrest;\n' + WIND_GLSL + WAVE_GLSL)
+          .replace('#include <common>', '#include <common>\nattribute float aPart; varying float vJbCrest;\n' + WIND_GLSL + WAVE_GLSL + SWAY_GLSL)
           // a cor da instância só tinge as pétalas (aPart = 1); caule, folhas e miolo ficam com a cor de vértice
           .replace('#include <color_vertex>', `vColor = vec4(1.0);
           #ifdef USE_COLOR
@@ -84,12 +86,12 @@ function swayMaterial(key, params, H, amp, kind) {
           .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 + 0.2 * clamp(vJbCrest, 0.0, 1.0);');
       }
     };
-    m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|jbsway:' + kind;
+    m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|jbsway2:' + kind;   // V9 (4.1)
     return m;
   });
 }
-const bambooMat = () => swayMaterial('bamboo', { vertexColors: true, roughness: 0.62, metalness: 0 }, 6.5, 0.55, 'bamboo');
-const flowerMat = () => swayMaterial('flower', { vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }, 1, 0.3, 'flower');
+const bambooMat = () => swayMaterial('bamboo', { vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }, 6.5, 'bamboo');
+const flowerMat = () => swayMaterial('flower', { vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }, 1, 'flower');
 
 // ------------------------------------------------------------------ bambu
 /** Haste afunilada entre dois pontos (como k.rod, mas com raios diferentes). */
@@ -103,13 +105,19 @@ function taper(add, A, B, rt, rb, color, sides = 5) {
   add(g, color, (A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2, _e.x, _e.y, _e.z);
   g.dispose();
 }
-/** Folha de bambu: lâmina fina (cone aberto de 3 lados achatado) saindo de `from` na direção `dir`. */
+/** V9 (4.1): folha de bambu: faixa lanceolada de 3 trechos, levemente arqueada, saindo de `from` na direção `dir`. */
 function blade(add, from, dir, len, w, color) {
   _a.set(dir[0], dir[1], dir[2]).normalize();
-  const g = new THREE.ConeGeometry(w, len, 3, 1, true);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    0, 0, 0, -w, len * 0.33, len * 0.03, w, len * 0.33, len * 0.03,
+    -w * 0.7, len * 0.68, len * 0.09, w * 0.7, len * 0.68, len * 0.09, 0, len, len * 0.18,
+  ], 3));
+  g.setIndex([0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5]);
+  g.computeVertexNormals();
   _q.setFromUnitVectors(_Y, _a);
   _e.setFromQuaternion(_q);
-  add(g, color, from[0] + _a.x * len / 2, from[1] + _a.y * len / 2, from[2] + _a.z * len / 2, _e.x, _e.y, _e.z, 1, 1, 0.28);
+  add(g, color, from[0], from[1], from[2], _e.x, _e.y, _e.z);
   g.dispose();
 }
 const CANE = ['#7f9e3e', '#8aa63e', '#6f9640', '#a3a84a', '#7a9a3c'], NODE = '#4e6a26', LEAF = ['#5f9a2c', '#4f8a2a', '#79a83a', '#68a032', '#8cb040'];

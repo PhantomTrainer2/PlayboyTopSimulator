@@ -15,6 +15,7 @@
 // V7 (46): style.art — 'toon' (Anime/Toon: cabeça maior, olhos grandes, sombra em 2 tons, contorno limpo; PADRÃO,
 // inclusive para receitas antigas sem o campo) ou 'classic' (o boneco pintado realista da V4–V6).
 import { normalizeHorror } from '../horror/spec.js'; // V5 (W, 115): monstros de terror
+import { normalizeCreature } from './creatures/spec.js'; // V9 (3.3): criaturas pintadas
 import { WAR_ORDER_SETS } from './warOrders.js'; // V8 W2 (H, 45): ordens e variantes de guerra genérica
 import { WAR_FACTION_SETS, WAR_FACTION_OUTFITS, WAR_FACTION_ACCESSORIES, WAR_FACTION_WEAPONS, WAR_FACTION_WEAPON_INFO } from './warFactions.js'; // V8 P-WAR (4.2): 5 facções de guerra
 
@@ -697,6 +698,7 @@ export const isLegacyRecipe = o => !!o && typeof o === 'object' && o.v !== 2 && 
 const FACE_SCALE_MIN = 0.93, FACE_SCALE_MAX = 1.07;
 /** Completa/valida uma receita (aceita v1, v2 ou parcial). Nunca lança. */
 export function normalize(input) {
+  if (input?.creature) return normalizeCreature(input); // V9 (3.3): receita de criatura não é de gente
   let o = input && typeof input === 'object' ? input : {};
   if (isLegacyRecipe(o)) o = fromLegacy(o);
   const r = clone(DEFAULT_RECIPE);

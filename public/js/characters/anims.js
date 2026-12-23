@@ -17,6 +17,7 @@ import { clubAnims } from './clubAnims.js'; // V7 (W2e, 38): DJ mixando e segura
 import { warAnims } from './warAnims.js'; // V7 (Z, 45): guerra genérica (tiro em atividade, recarga)
 import { activityAnims } from './activityAnims.js'; // V7 (V2, bloco 3): varrer, rezar e treinar espada (Japão feudal)
 import { horrorSceneAnims, HN_EXPR } from './horrorSceneAnims.js'; // V7 (T, 20/22): gente perturbada, cenas de morte em loop, enforcados
+import { CREATURE_ANIMS } from './creatures/spec.js'; // V9 (3.3): animações das criaturas
 
 const PI = Math.PI, TAU = PI * 2;
 export const ease = {
@@ -558,6 +559,9 @@ clinicAnims(A, { merge, fin, ft, SB, P, blinkAt, SIT }); // V7 (W2j, 30)
 clubAnims(A, { merge, fin, ft, SB, blinkAt });
 activityAnims(A, { merge, fin, ft, SB, blinkAt });
 warAnims(A, { merge, fin, ft, SB, blinkAt }); // V7 (Z, 45): soldado atirando em atividade parada e recarga
+
+// V9 (3.3): criaturas — só tempo e marcas (quadros, fps, contato); a pose é do pintor da família
+for (const [k, d] of Object.entries(CREATURE_ANIMS)) A[k] = { ...d, pose: () => P({}) };
 
 export const ANIMS = A;
 /** Assento com braços (poltrona, sofá, trono, cadeira de escritório/de rodas) → antebraços apoiados; senão mãos nas coxas (V5, 27).

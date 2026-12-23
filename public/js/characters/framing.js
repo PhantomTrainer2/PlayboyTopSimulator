@@ -17,6 +17,7 @@ import { solve, app, sc3, add3, sub3, lerp3 } from './rig.js';
 import { frameData, ANIMS, resolveAnim } from './anims.js';
 import { WEAPON_INFO, outfitById } from './catalog.js';
 import { centaurPoints } from './paint/centaur.js';
+import { CREATURE_DATA } from './creatures/spec.js'; // V9 (3.3): quadro por família de criatura
 
 /** Interruptores (testes A/B): frame = enquadramento por receita; cel = acabamento cel-shading (painter.js / util.js); tokenShadow = sombra de contato no token em cena. */
 export const PP = { frame: true, cel: true, tokenShadow: false };
@@ -31,6 +32,13 @@ const STEP_W = 0.1, STEP_U = 0.05, STEP_G = 0.025, G_MAX = 0.8;
 const specOf = (u, w, g) => ({ u, w, g, aspect: w / u, key: u.toFixed(2) + 'x' + w.toFixed(2) + 'g' + g.toFixed(3) });
 export const BASE_SPEC = specOf(BASE.u, BASE.w, BASE.g);
 export const OLD_SPEC = specOf(OLD.u, OLD.w, OLD.g);
+// V9 (3.3): criaturas têm quadro fixo por família (o desenho cabe nele em todas as animações: y9_f3c_nucleo_folha)
+const _creature = new Map();
+function creatureSpec(family) {
+  let s = _creature.get(family);
+  if (!s) { const c = CREATURE_DATA[family].spec; _creature.set(family, s = specOf(c.u, c.w, c.g)); }
+  return s;
+}
 
 const TH8 = [0, 45, 90, 135, 180, -135, -90, -45].map(d => d * Math.PI / 180);
 const CS = TH8.map(Math.cos), SN = TH8.map(Math.sin);
@@ -64,7 +72,7 @@ const ITEM_EXT = {
     hachimaki: [0, 0], vg_helm: [0.04, 0.03], sc_helm: [0.08, 0.02], rn_helm: [0.17, 0.02],
   },
   back: {
-    cape: [0, 0], cloak_hood: [0, 0], backpack: [0, 0], quiver: [0, 0], wings: [0, 0.26], wings_demon: [0, 0.26], wings_fairy: [0, 0.18],
+    cape: [0, 0], cloak_hood: [0, 0], backpack: [0, 0], quiver: [0, 0], wings: [0, 0.34], wings_demon: [0, 0.34], wings_fairy: [0, 0.18],
     power_pack: [0, 0.03], sashimono: [0.14, 0], vg_pack: [0, 0.06], sc_exhaust: [0.14, 0.02],
   },
   shoulders: {
@@ -115,8 +123,16 @@ function recipeBulk(P) {
   };
 }
 
-// direção da arma na mão (mesma regra de gear.handHeld/offHand)
-function heldDir(A, kind) {
+// V9: haste em repouso (mesma condição de gear.poleRest)
+const poleAtRest = (A, w, anim) => w.kind === 'pole' && !A.blade && !/attack|atk_|gk_|gkv_|hs_|war_|shoot|cast|throw|dea[dt]|fall|lie|sleep|land|get_up|flip/.test(anim);
+
+// direção da arma na mão (mesma regra de gear.handHeld/offHand; V9: haste fora de golpe = gear.poleRest, diagonal para a frente)
+function heldDir(A, w, J, grip, anim) {
+  const kind = w.kind;
+  if (poleAtRest(A, w, anim)) {
+    const up = Math.max(0, Math.min(0.9, (1.17 - grip[1]) / (w.len * 1.14)));
+    return add3(sc3(app(J.levels[3].R, [0, 0, 1]), Math.sqrt(1 - up * up)), [0, up, 0]);
+  }
   let d = A.blade ? A.blade.slice() : app(A.Rw, kind === 'gun' ? [0, -0.15, 1] : kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]);
   if (kind === 'pole' && !A.blade) d = sc3(d, -1);
   return sc3(d, 1 / (Math.hypot(d[0], d[1], d[2]) || 1));
@@ -126,7 +142,7 @@ function heldDir(A, kind) {
  * Extensão do desenho de UMA animação: { half (meia-largura máx. nas 8 direções), top (altura máx. acima do pé), bot (mais baixo que o pé, ≤ 0) }.
  * Amostra até 8 quadros e as empunhaduras possíveis (a da receita e sem arma; nas animações de combate também as outras).
  */
-export function animExtent(P, name, maxN = 8) {
+export function animExtent(P, name, maxN = 8, restTip = 1) {
   const D = P.D, B = P.bulk || (P.bulk = recipeBulk(P));
   const def = ANIMS[resolveAnim(name)];
   const out = { half: 0, top: 0, bot: 0 };
@@ -195,9 +211,11 @@ export function animExtent(P, name, maxN = 8) {
           const A = w.mount === 'hand' ? J.armR : J.armL;
           const grip = lerp3(A.W, A.T, 0.45);
           if (w.kind === 'shield') { add(grip, w.len * 0.85 + 0.03); add(add3(grip, [0, 0, 0.12]), w.len * 0.7); continue; }
-          const dir = heldDir(A, w.kind);
-          add(add3(grip, sc3(dir, w.len + 0.04)), 0.035);
+          const dir = heldDir(A, w, J, grip, fd.name);
+          const rest = poleAtRest(A, w, fd.name);
+          add(add3(grip, sc3(dir, w.len * (rest ? restTip : 1) + 0.04)), 0.035);
           add(add3(grip, sc3(dir, -0.1)), 0.03);
+          if (rest) add(add3(grip, sc3(dir, -w.len * 0.35)), 0.03); // V9: o conto passa atrás da mão
           if (A.gripBack) add(add3(grip, sc3(dir, -(A.gripBack + 0.05))), 0.03);
         } else if (w.mount === 'back') {
           const L3 = J.levels[3];
@@ -248,6 +266,7 @@ const _F = new Map(); // chave da receita → { base, anim: Map } (independe do 
  * Monstro de terror e interruptor desligado: quadro de antes (OLD). Receita comum: BASE nas animações comuns, sem análise.
  */
 export function frameSpec(P, anim) {
+  if (P?.r?.creature) return creatureSpec(P.r.creature); // V9 (3.3)
   if (!P || !PP.frame || P.r?.horror) return OLD_SPEC;
   const name = resolveAnim(anim || 'idle');
   let F = _F.get(P.key);
@@ -273,12 +292,13 @@ export function frameSpec(P, anim) {
  * Interruptor desligado e criatura de horror: quadro de antes.
  */
 export function idleSpec(P) {
+  if (P?.r?.creature) return creatureSpec(P.r.creature); // V9 (3.3)
   if (!P || !PP.frame || P.r?.horror) return OLD_SPEC;
   let F = _F.get(P.key);
   if (!F) { F = { base: null, anim: new Map() }; if (_F.size > 600) _F.delete(_F.keys().next().value); _F.set(P.key, F); }
   if (F.idle) return F.idle;
   const B = P.bulk || (P.bulk = recipeBulk(P));
-  F.idle = B.plain ? BASE_SPEC : specFromExtent(padExt(animExtent(P, 'idle', 8), 0.03));
+  F.idle = B.plain ? BASE_SPEC : specFromExtent(padExt(animExtent(P, 'idle', 8, 1.14), 0.03)); // V9: em repouso a ponta da haste vai até ~1,14·len
   return F.idle;
 }
 

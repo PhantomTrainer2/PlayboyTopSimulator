@@ -3,8 +3,8 @@
 //   SCENES  cenas em loop entre tokens (token.hscene = { id, k, r, t, ph? }) — esfaquear, estrangular, devorar,
 //           erguer pelo pescoço, decapitar (dispara quando alguém chega perto), briga de monstros, canibais
 //   RIGS    corpo preso (token.rig = { m, a?:[x,y,z], l? }) — pendurado pelo pescoço / pelos pés, em cima da mesa, no chão
-//   hxSpawn monstro a criar (token.hxSpawn = { seed, lv, need }) — o cliente troca por um monstro ALEATÓRIO do criador de
-//           terror (mods/horrorScenes.js → prepare) antes de criar: token de verdade, com ficha automática.
+//   hxSpawn monstro a criar (token.hxSpawn = { seed, lv, need, preset? }) — o cliente troca por um monstro ALEATÓRIO do
+//           criador de terror (ou o predefinido `preset`) antes de criar (mods/horrorScenes.js → prepare): token com ficha.
 // Também os ajudantes dos geradores: corpos (com sangue, decapitados, pendurados), cenas e "assombrar" os NPCs comuns.
 import { createEntity } from '../shared/entities.js';
 
@@ -130,12 +130,12 @@ export function hangedToken(x, floorY, z, anchorY, R, o = {}) {
   const len = m === 'hang' ? Math.max(0.25, anchorY - (floorY + R.range(0.35, 0.6) + H * 0.86)) : Math.max(0.2, anchorY - (floorY + R.range(0.2, 0.45) + H));
   return corpseToken(x, floorY, z, R, { ...o, style: 'back', decap: m === 'hang' ? false : (o.decap ?? R.chance(0.2)), rig: { m, a: [r3(x), r3(anchorY), r3(z)], l: r3(len) }, name: o.name || (m === 'hang' ? 'Enforcado' : 'Corpo pendurado') });
 }
-/** Monstro a criar (o cliente sorteia o projeto no criador de terror). need = { bodies, weapon, minH } */
+/** Monstro a criar (o cliente sorteia o projeto no criador de terror). need = { bodies, weapon, minH }; V9: preset = id fixo */
 export function monsterSpawn(x, y, z, R, o = {}) {
   return createEntity('token', {
     name: o.name || 'Monstro', position: [r3(x), r3(y + 0.02), r3(z)], facing: r3(o.facing ?? R.range(-Math.PI, Math.PI)), disposition: 'hostile',
     level: o.level ?? 0, ...(o.groupId ? { groupId: o.groupId } : {}), showName: false,
-    hxSpawn: { seed: Math.floor(R.next() * 1e9), lv: r3(o.lv ?? R.range(0.45, 0.85)), ...(o.need ? { need: o.need } : {}) },
+    hxSpawn: { seed: Math.floor(R.next() * 1e9), lv: r3(o.lv ?? R.range(0.45, 0.85)), ...(o.need ? { need: o.need } : {}), ...(o.preset ? { preset: o.preset } : {}) },
     ...(o.hscene ? { hscene: o.hscene } : {}),
   });
 }

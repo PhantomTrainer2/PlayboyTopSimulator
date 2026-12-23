@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { registerPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
 import { colored, vcol, rng, grp, M } from './kit3d.js';
+import { leafStrip, stem, curve, ovalLeaf, mossPatch, prng, shade } from './plantKit.js';
+import { addPlants, swayMat, bloom } from './stallGoods3d.js';
 
 const PI = Math.PI;
 const tmp = g => { g.userData.temp = true; return g; };
@@ -100,18 +102,34 @@ function frame(k, pose, o, T, y0, col) {
   k.box(o.wd + 0.24, 0.07, 0.16, col, pose.x + ox, y0 - 0.07, pose.z + oz, ang);
   for (const s of [-1, 1]) k.box(0.07, o.h, 0.1, col, pose.x + pose.tx * s * (o.wd / 2 + 0.03) + ox, y0, pose.z + pose.tz * s * (o.wd / 2 + 0.03) + oz, ang);
 }
-/** Floreira sob a janela (terra, folhas e flores). */
-function flowerBox(k, pose, o, T, y0, R, v) {
+/** Floreira sob a janela (caixa e terra). As plantas saem juntas depois (windowPlants): aqui só se anota onde ficam. */
+function flowerBox(k, pose, o, T, y0, R, v, beds) {
   const ang = Math.atan2(-pose.tz, pose.tx), off = T / 2 + 0.17;
   const cx = pose.x + pose.nx * off, cz = pose.z + pose.nz * off, y = y0 - 0.2;
   k.box(o.wd * 0.95, 0.2, 0.26, '#6b4426', cx, y, cz, ang); k.box(o.wd * 0.9, 0.04, 0.2, '#3a2a18', cx, y + 0.2, cz, ang);
   const n = Math.round(o.wd * 7);
-  for (let i = 0; i < n; i++) {
-    const u = (i / (n - 1) - 0.5) * (o.wd * 0.85), px = cx + pose.tx * u + (R() - 0.5) * 0.05, pz = cz + pose.tz * u + pose.nz * (R() - 0.5) * 0.05 + pose.nx * (R() - 0.5) * 0.05;
-    k.sph(0.09, '#4f7a38', px, y + 0.3, pz, 1, 0.8, 1, 5, 3);
-    k.sph(0.05, BLOOM[(i + v) % BLOOM.length], px + (R() - 0.5) * 0.04, y + 0.4 + R() * 0.08, pz, 1, 1, 1, 5, 3);
+  for (let i = 0; i < n * 5; i++) R();   // V9: os mesmos sorteios de antes (postigos e chaminé não mudam)
+  const vine = R() < 0.7;
+  beds.push({ cx, cz, y: y + 0.22, tx: pose.tx, tz: pose.tz, nx: pose.nx, nz: pose.nz, wd: o.wd, vine, v, seed: Math.round((cx + 20) * 97) + Math.round(y * 31) + v });
+}
+/** V9 (4.1): flores de verdade na floreira, folhagem, folhas caindo pela frente e (às vezes) um ramo pendente em cada ponta. */
+function windowPlants(out, sway, b) {
+  const R = prng(b.seed), front = Math.atan2(b.nz, b.nx), green = ['#4f7a38', '#5f8f42', '#3f6a30'];
+  const at = (u, w, h) => [b.cx + b.tx * u + b.nx * w, b.y + h, b.cz + b.tz * u + b.nz * w];
+  const from = out.pos.length / 3;
+  for (let i = 0; i < 18; i++) leafStrip(out, { base: at((i / 17 - 0.5) * b.wd * 0.84, (R() - 0.5) * 0.12, -0.01), yaw: front + (R() - 0.5) * 4, el: 0.55 + R() * 0.75, len: 0.16 + R() * 0.09, width: 0.1, droop: 1, segs: 3, cols: 2, color: green[i % 3], dark: 0.2 });
+  for (let i = 0; i < 9; i++) {
+    const p = at(((i + 0.5) / 9 - 0.5) * b.wd * 0.84 + (R() - 0.5) * 0.05, (R() - 0.5) * 0.09, -0.02);
+    bloom(out, ['daisy', 'poppy', 'buttercup'][(i + b.v) % 3], BLOOM[(i + b.v) % BLOOM.length], p[0], p[1], p[2], R() * PI * 2, 0.5 + R() * 0.3, [b.nx * 0.05, b.nz * 0.05], 2.9);
   }
-  if (R() < 0.7) for (const s of [-1, 1]) k.rod([pose.x + pose.tx * s * o.wd * 0.45 + pose.nx * 0.12, y + 0.22, pose.z + pose.tz * s * o.wd * 0.45 + pose.nz * 0.12], [pose.x + pose.tx * s * o.wd * 0.5 + pose.nx * 0.22, y + 0.12, pose.z + pose.tz * s * o.wd * 0.5 + pose.nz * 0.22], 0.012, '#4f7a38', 4);
+  sway(from, b.y, 0.26);
+  for (let i = 0; i < 6; i++) leafStrip(out, { base: at(((i + 0.5) / 6 - 0.5) * b.wd * 0.86, 0.11, -0.005), yaw: front + (R() - 0.5) * 1.1, el: 0.55, len: 0.17 + R() * 0.12, width: 0.08, droop: 2.3, segs: 4, cols: 2, color: green[(i + 1) % 3], dark: 0.1 });
+  if (!b.vine) return;
+  for (const s of [-1, 1]) {
+    const u = s * b.wd * 0.43, pts = curve([at(u, 0.09, 0), at(u + s * 0.03, 0.17, -0.06), at(u + s * 0.05, 0.16, -0.2 - R() * 0.1)], 4);
+    stem(out, { pts, r0: 0.008, r1: 0.003, sides: 3, color: '#4f6a30' });
+    for (let i = 1; i < pts.length; i++) ovalLeaf(out, { base: pts[i], dir: [b.tx * (i % 2 ? 1 : -1) + b.nx * 0.5, -0.4, b.tz * (i % 2 ? 1 : -1) + b.nz * 0.5], up: [b.nx, 0.4, b.nz], len: 0.06, width: 0.038, color: shade(green[i % 3], 1.1) });
+  }
 }
 /** Fiadas de pedra irregulares na base de uma parede reta de a→b (em planta), altura h. */
 function footing(k, a, b, hgt, thick, R, skip = null) {
@@ -138,8 +156,8 @@ registerPrimitive('pack:vv-shell', {
     const t = ['A', 'B1', 'B2', 'C'].includes(p.t) ? p.t : 'A', w = +p.w || 6, d = +p.d || 8, mir = p.m ? 1 : 0, v = (p.v | 0) % 3;
     const L = houseLayout(t[0], w, d), g = grp(), hw = L.hw, hd = L.hd, mx = mir ? -1 : 1, oak = OAKS[v], pal = SHUT[v % SHUT.length];
     const key = `vvsh:${t}:${r2(w)}:${r2(d)}:${mir}:${v}`;
-    V(g, key, (add, k) => {
-      const R = rng(hashStr(key));
+    const shell = V(g, key, (add, k) => {
+      const R = rng(hashStr(key)), beds = [];
       const wins = L.windows.filter(o => (t === 'B2' ? o.lv === 1 : t === 'B1' ? o.lv === 0 : true));
       if (t === 'A') {
         // pedras de fundação irregulares, quatro cantos de madeira tortos, viga de topo e remendos onde o reboco caiu (palha de salgueiro)
@@ -216,8 +234,9 @@ registerPrimitive('pack:vv-shell', {
           const pose = openingPose(L, o, mir), Tw = L.upT, y0 = FLOOR_Y + o.sill;
           frame(k, pose, o, Tw, y0, oak);
           shutters(k, pose, o, Tw, y0, pal, R);
-          if (o.f === 'f') flowerBox(k, pose, o, Tw, y0, R, v);
+          if (o.f === 'f') flowerBox(k, pose, o, Tw, y0, R, v, beds);
         }
+        if (beds.length) addPlants(add, (out, sway) => { for (const b of beds) windowPlants(out, sway, b); });
         // empena: as pontas das vigas do piso do balanço aparecem sob a viga
         void zfl;
         // peito da chaminé (andar de cima)
@@ -243,6 +262,7 @@ registerPrimitive('pack:vv-shell', {
         for (let j = 0; j < 9; j++) k.box(c.w + 0.05, 0.27, c.d + 0.05, mixc('#7a7266', '#4e4840', R() * 0.55), cx, 0.1 + j * 0.34, c.z);
       }
     }, 0.92, 0);
+    if (t === 'B2') shell.material = swayMat(0.92, 0, 'flower');   // V9 (4.1): só as flores balançam (vértices marcados)
     return g;
   },
 });
@@ -266,7 +286,7 @@ registerPrimitive('pack:vv-roofkit', {
     V(inner, key, (add, k) => {
       const R = rng(hashStr(key));
       if (t === 'A') {
-        const cols = ['#c9a85a', '#b8964a', '#d6b866', '#a88444'];
+        const cols = ['#c9a85a', '#b8964a', '#d6b866', '#a88444'], moss = [];
         for (const sgn of [-1, 1]) {
           // borda grossa do beiral (rolo de palha) e franja irregular
           const [zb, yb] = onSlope(sgn, 0.12, 0.12);
@@ -280,8 +300,12 @@ registerPrimitive('pack:vv-roofkit', {
             add(tmp(new THREE.BoxGeometry(ex - 0.2 - R() * 0.4, 0.07, 0.17)), cols[(j + (sgn > 0 ? 1 : 0)) % 4], (R() - 0.5) * 0.3, y, z, sgn * -sl, 0, 0);
           }
           // manchas de musgo (elipsoides achatados)
-          for (let i = 0; i < 6 + v; i++) { const u = 0.5 + R() * (sLen - 1.0), x = (R() - 0.5) * (ex - 1.2), [z, y] = onSlope(sgn, u, 0.1); add(tmp(new THREE.SphereGeometry(0.34 + R() * 0.3, 7, 4)), ['#5f7a3a', '#6d8a45', '#4d6a30'][i % 3], x, y, z, sgn * -sl, 0, 0, 1, 0.22, 0.7 + R() * 0.5); }
+          for (let i = 0; i < 6 + v; i++) {
+            const u = 0.5 + R() * (sLen - 1.0), x = (R() - 0.5) * (ex - 1.2), [z, y] = onSlope(sgn, u, 0.11), rx = 0.34 + R() * 0.3, rz = rx * (0.7 + R() * 0.5);
+            moss.push({ at: [x, y, z], normal: [0, Math.cos(sl), sgn * Math.sin(sl)], rx, rz, color: ['#5f7a3a', '#6d8a45', '#4d6a30'][i % 3], seed: i * 31 + v * 7 + (sgn > 0 ? 3 : 1) });
+          }
         }
+        addPlants(add, out => { for (const m of moss) mossPatch(out, { ...m, n: 12, h: 0.055, both: false }); });
         // cumeeira em rolo grosso + cruzetas nas pontas
         add(tmp(new THREE.CylinderGeometry(0.24, 0.24, L * 2 + 0.3, 9)), cols[0], 0, h + 0.1, 0, 0, 0, PI / 2);
         for (const s of [-1, 1]) { const x = s * (L + 0.1); k.rod([x, h + 0.0, -0.25], [x + s * 0.06, h + 0.78, 0.15], 0.03, '#6a4a28', 4); k.rod([x, h + 0.0, 0.25], [x + s * 0.06, h + 0.78, -0.15], 0.03, '#6a4a28', 4); }

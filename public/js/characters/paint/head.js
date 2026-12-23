@@ -985,7 +985,7 @@ function exprExtras(S, HC, E) {
     const p = HC.surf(0, -0.1);
     const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, HC.W * 0.8);
     g.addColorStop(0, 'rgba(120,140,150,0.12)'); g.addColorStop(1, 'rgba(120,140,150,0)');
-    ctx.fillStyle = g; ctx.fillRect(p.x - HC.W, p.y - HC.H * 0.6, HC.W * 2, HC.H * 1.2);
+    ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = g; ctx.fillRect(p.x - HC.W, p.y - HC.H * 0.6, HC.W * 2, HC.H * 1.2); ctx.restore(); // V9 (3.3): só dentro da cabeça
   }
 }
 

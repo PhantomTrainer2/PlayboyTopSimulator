@@ -534,7 +534,7 @@ function genFeudalV6(o, R) {
       item(ents, 'rice-paddy', x, 0.01, z, 0, { params: { w: PW, d: PD } });
       cells.push([x, z]);
     }
-    if (R.chance(0.7)) item(ents, 'scarecrow', cells[0][0] + 2, 0.01, cells[0][1], R.range(0, 6.28), {});
+    if (R.chance(0.7)) item(ents, 'scarecrow', cells[0][0] + 2, 0.01, cells[0][1], R.range(0, 6.28), { params: { kind: 'kakashi' } });
     const farmers = [];
     for (const [x, z] of R.shuffle(cells).slice(0, R.int(1, 3))) { const t2 = F.add(x + R.range(-2.5, 2.5), 0.02, z + R.range(-1.8, 1.8), { role: 'farmer', name: `${F.first(R.chance(0.3))} (lavrador)`, extra: dressed('farmer', false, farmers.length) }); if (t2) farmers.push(t2); }
     if (farmers.length >= 2 && R.chance(0.5)) F.talk(farmers.slice(0, 2));

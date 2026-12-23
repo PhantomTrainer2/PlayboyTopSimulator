@@ -15,6 +15,8 @@ import { buildStatue } from './assetStatues.js'; // V7 (W2c, 24): estátuas mode
 import { buildStall } from './assetStalls.js'; // V7 (W2c, 16): feirinhas (barraca de feira)
 // V5 (93): lareiras/fogueiras novas (registra 'pack:fireplace'…) e o acende/apaga das brasas
 import { fireToggle as emberToggle } from '../build/assetsFire.js';
+import * as K from '../build/plantKit.js'; // V9 (4.1, P5a): plantas de verdade no lugar de primitivas
+import { SPECIES, SPECIES_INDEX, bakeFlower } from '../build/floraArchetypes.js'; // V9 (4.1)
 
 const PI = Math.PI;
 const GEO = new Map();
@@ -884,20 +886,27 @@ def('ceiling-lamp', {
     return g;
   },
 });
+/** V9 (4.1): folhagem da planta em vaso, saindo da terra (y = 0,38). */
+function pottedLeaves(out, seed) {
+  const R = K.prng(seed), N = 11;
+  for (let i = 0; i < N; i++) {
+    const a = PI - (i / N * PI * 2 * 3 + R() * 0.5), tall = (i + 0.5) / N, c = Math.cos(a), sn = Math.sin(a); // três voltas: as altas no meio
+    const h = 0.12 + 0.36 * tall + R() * 0.05, spread = 0.07 - 0.04 * tall + R() * 0.015;
+    const end = [c * spread, 0.38 + h, sn * spread];
+    K.stem(out, { pts: K.curve([[c * 0.025, 0.37, sn * 0.025], [c * spread * 0.45, 0.38 + h * 0.62, sn * spread * 0.45], end], 3), r0: 0.009, r1: 0.005, sides: 3, color: '#4a7a30' });
+    K.leafStrip(out, { base: end, yaw: a, el: 1.05 + 0.35 * tall, len: 0.25 + R() * 0.06, width: 0.11 + R() * 0.03, droop: 1.45 - 0.5 * tall + R() * 0.25, fold: 0.3, segs: 5, color: K.shade('#3f7a35', 0.85 + R() * 0.35), vein: '#86b85a', twist: (R() - 0.5) * 0.5 });
+  }
+}
 def('potted-plant', {
   label: 'Planta em vaso', category: 'Moderno', icon: '🪴', defaults: { seed: 2 }, collider: 'box',
   build: p => {
     const g = grp();
-    P(g, lathe('pot', [[0, 0], [0.16, 0], [0.2, 0.36], [0.22, 0.38], [0.22, 0.4], [0, 0.38]], 18), std('#b5653a', 0.8));
-    C(g, 0.19, 0.19, 0.01, std('#3a2a1c', 1), 0, 0.37, 0, 16);
-    const r = rng(p.seed || 2);
-    const leaf = M.leaf('#3f7a35');
-    for (let i = 0; i < 9; i++) {
-      const a = i / 9 * PI * 2 + r() * 0.4, tilt = 0.4 + r() * 0.5, len = 0.4 + r() * 0.35;
-      // V6 (19): folha achatada (2,5 cm de espessura): 10 → 6 segmentos em volta (o contorno vem dos 6 anéis, mantidos)
-      const l = P(g, sph(0.5, 6, 6), leaf, Math.cos(a) * 0.12, 0.4 + len * 0.45, Math.sin(a) * 0.12, 0, 0, 0, 0.09, len, 0.025);
-      l.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
-    }
+    P(g, lathe('pot', [[0, 0], [0.16, 0], [0.2, 0.36], [0.22, 0.38], [0.22, 0.4], [0.19, 0.4], [0.18, 0.365], [0, 0.365]], 18), std('#b5653a', 0.8));
+    // V9 (4.1): 11 folhas largas em faixa com vinco, cada uma no seu pecíolo (tipo lírio-da-paz), numa malha só
+    P(g, K.plantGeometry('pack:potted:' + (p.seed || 2), out => {
+      K.soilTop(out, { at: [0, 0.368, 0], r: 0.184, h: 0.026, clods: 7, seed: p.seed || 2 });   // V9 (4.1): terra afundada na boca do vaso
+      pottedLeaves(out, p.seed || 2);
+    }), vcol(0.8));
     return g;
   },
 });
@@ -1421,33 +1430,69 @@ def('bush', {
   label: 'Arbusto', category: 'Natureza', icon: '🌳', defaults: { seed: 3, color: '#3d6b2f' }, collider: 'box', surface: 'grass',
   build: (p, ctx) => buildShrub(p, ctx),
 });
+/** V9 (4.1): canteiro — terra com torrões, flores do bakeFlower nas 5 cores da peça e folhagem caindo na beirada. */
+function flowerBed(out, seed) {
+  const R = K.prng(seed), N = 14, rim = [], mid = [], soil = [], earth = '#4a3524';
+  for (let i = 0; i < N; i++) {
+    const a = i / N * PI * 2, k = 0.3 * (0.74 + R() * 0.4);
+    rim.push([Math.cos(a) * k, 0.001, Math.sin(a) * k]); mid.push([Math.cos(a + 0.2) * k * 0.55, 0.028 + R() * 0.014, Math.sin(a + 0.2) * k * 0.55]);
+  }
+  soil.push([0, 0.05, 0], ...mid, ...rim);
+  const T = [];
+  for (let i = 0; i < N; i++) { const j = (i + 1) % N; T.push([0, 1 + j, 1 + i], [1 + i, 1 + j, 1 + N + i], [1 + j, 1 + N + j, 1 + N + i]); }
+  K.patch(out, soil, T, soil.map((_, i) => K.shade(earth, i > N ? 0.7 : 0.85 + R() * 0.4)), { up: [0, 1, 0] });
+  for (let i = 0; i < 10; i++) {   // torrões
+    const a = R() * PI * 2, d = 0.06 + R() * 0.22, x = Math.cos(a) * d, z = Math.sin(a) * d, w = 0.014 + R() * 0.014, y = 0.05 - d * 0.09;
+    K.patch(out, [[x, y + w, z], [x + w, y, z + w * 0.3], [x - w * 0.6, y, z + w], [x - w * 0.5, y, z - w]], [[0, 2, 1], [0, 3, 2], [0, 1, 3]], [K.shade('#6a4c30', 1.1), K.rgb(earth), K.rgb(earth), K.rgb(earth)], { up: [0, 1, 0] });
+  }
+  const kinds = [['poppy', '#ff4a6a', 0.8], ['buttercup', '#ffd23a', 0.84], ['daisy', '#ffffff', 0.84], ['lavender', '#b05aff', 0.48], ['poppy', '#ff8a2a', 0.76]];
+  for (let i = 0; i < 17; i++) {   // espiral: espalha sem amontoar
+    const a = i * 2.39996 + R() * 0.4, d = 0.27 * Math.sqrt((i + 0.5) / 17) + (R() - 0.5) * 0.03, [sp, color, sc] = kinds[(i * 2) % 5];
+    bakeFlower(out, SPECIES[SPECIES_INDEX[sp]], K.rgb(color), Math.cos(a) * d, 0.04 - d * 0.08, Math.sin(a) * d, R() * PI * 2, sc * (0.82 + R() * 0.3));
+  }
+  for (let i = 0; i < 28; i++) {   // folhagem: cobre a terra e cai sobre a beirada
+    const a = i * 2.39996 + R() * 0.3, d = i < 20 ? 0.23 + R() * 0.06 : 0.07 + R() * 0.11;
+    K.leafStrip(out, { base: [Math.cos(a) * d, 0.035, Math.sin(a) * d], yaw: a, el: 0.6 + R() * 0.55, len: 0.13 + R() * 0.07, width: 0.05, droop: 1.6 + R() * 0.5, segs: 3, cols: 2, color: K.shade('#3d7a2f', 0.85 + R() * 0.45) });
+  }
+}
 def('flowers', {
   label: 'Canteiro de flores', category: 'Natureza', icon: '🌼', defaults: { seed: 5 }, collider: 'none', surface: 'grass',
   build: p => {
     const g = grp();
-    const gg = colored('flowers' + (p.seed || 5), add => {
-      const r = rng(p.seed || 5);
-      const cols = ['#ff4a6a', '#ffd23a', '#ffffff', '#b05aff', '#ff8a2a'];
-      for (let i = 0; i < 26; i++) {
-        const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.15 + r() * 0.2;
-        add(new THREE.CylinderGeometry(0.006, 0.006, h, 4, 1, true), '#3a7a2a', x, h / 2, z); // V6 (19): haste sem tampas (topo dentro da flor, base no chão)
-        add(new THREE.SphereGeometry(0.04, 6, 4), cols[i % cols.length], x, h, z, 0, 0, 0, 1, 0.5, 1);
-        add(new THREE.SphereGeometry(0.06, 5, 3), '#3d7a2f', x + 0.03, 0.03, z, 0, 0, 0, 1, 0.3, 1);
-      }
-    });
-    P(g, gg, vcol(0.8));
+    P(g, K.plantGeometry('pack:flowers:' + (p.seed || 5), out => flowerBed(out, p.seed || 5)), vcol(0.8));
     return g;
   },
 });
+/**
+ * V9 (4.1): chapéu de cogumelo em perfil curvo com a borda irregular (uv para a textura das pintas: v = 1 no alto).
+ * r = raio; top/rim = alturas do alto e da borda.
+ */
+function mushCap(out, x, z, { r, top, rim, n = 16, seed = 1 }) {
+  const R = K.prng(seed), ph = R() * PI * 2, h = top - rim;
+  const prof = [[0, 1, 1], [0.42, 0.9, 0.9], [0.74, 0.66, 0.78], [0.95, 0.3, 0.66], [1, 0.02, 0.56], [0.92, -0.14, 0.5]];
+  const edge = Array.from({ length: n }, (_, j) => 1 + 0.055 * Math.sin(j / n * PI * 6 + ph) + (R() - 0.5) * 0.05);
+  const rows = prof.map(([k, y]) => Array.from({ length: n + 1 }, (_, j) => {
+    const a = j / n * PI * 2, q = r * k * (1 + (edge[j % n] - 1) * k);
+    return [x + Math.cos(a) * q, rim + h * y + h * 0.12 * k * k * Math.sin(a * 2 + ph), z + Math.sin(a) * q];
+  }));
+  K.grid(out, rows, K.rgb('#ffffff'), { uvs: prof.map(([, , v]) => Array.from({ length: n + 1 }, (_, j) => [j / n, v])) });
+}
+/** Lamelas por baixo do chapéu (dentes alternados) e pé torto, engrossado embaixo. */
+function mushStem(out, x, z, { r, rim, h, foot, neck, color, gill, n = 24, sides = 9, segs = 5, seed = 1 }) {
+  const ph = K.prng(seed + 7)() * PI * 2;
+  const ring = (k, y, alt) => Array.from({ length: n }, (_, j) => { const a = j / n * PI * 2; return [x + Math.cos(a) * r * k, y - (j % 2 ? alt : 0), z + Math.sin(a) * r * k]; });
+  const low = ring(0.92, rim - h * 0.14, r * 0.05), high = ring(0.24, rim + h * 0.2, r * 0.03);
+  K.grid(out, [low, high], [0, 1].map(i => Array.from({ length: n }, (_, j) => K.shade(gill, (j % 2 ? 0.68 : 1.08) * (i ? 0.85 : 1)))), { closed: true });
+  K.stem(out, { pts: K.curve([[x, 0, z], [x + Math.cos(ph) * foot * 0.3, rim * 0.5, z + Math.sin(ph) * foot * 0.3], [x, rim + h * 0.3, z]], segs), r0: foot, r1: neck, sides, flare: 0.35, color });
+}
+const MUSH = [[0, 0, 1], [0.2, 0.1, 0.6], [-0.15, 0.18, 0.45]];
 def('mushroom', {
   label: 'Cogumelo', category: 'Natureza', icon: '🍄', collider: 'none',
   build: () => {
     const g = grp();
     const cap = mat('mushcap', () => new THREE.MeshStandardMaterial({ roughness: 0.6, map: ctex('mushcap', 128, 64, (c, w, h) => { c.fillStyle = '#c21a1a'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; for (let i = 0; i < 16; i++) { c.beginPath(); c.arc((i * 37) % w, 8 + (i * 13) % 30, 4, 0, PI * 2); c.fill(); } }) }));
-    for (const [x, z, s] of [[0, 0, 1], [0.2, 0.1, 0.6], [-0.15, 0.18, 0.45]]) {
-      C(g, 0.04 * s, 0.05 * s, 0.25 * s, std('#efe8d8', 0.7), x, 0, z, 10);
-      P(g, sph(0.13 * s, 16, 8, ), cap, x, 0.25 * s, z, 0, 0, 0, 1, 0.55, 1);
-    }
+    P(g, K.plantGeometry('pack:mushroom-cap', out => MUSH.forEach(([x, z, s], i) => mushCap(out, x, z, { r: 0.13 * s, top: 0.321 * s, rim: 0.238 * s, seed: i + 3 }))), cap);
+    P(g, K.plantGeometry('pack:mushroom-stem', out => MUSH.forEach(([x, z, s], i) => mushStem(out, x, z, { r: 0.13 * s, rim: 0.238 * s, h: 0.083 * s, foot: 0.048 * s, neck: 0.032 * s, color: '#efe8d8', gill: '#d9cbb0', seed: i + 3 }))), vcol(0.7));
     return g;
   },
 });
@@ -1456,12 +1501,9 @@ def('mushroom-glow', {
   light: { color: '#3ae8ff', intensity: 1.6, distance: 4.5, offset: [0, 0.4, 0], animation: 'pulse' },
   build: p => {
     const g = grp(); const r = rng(8);
-    const capM = glow(p.color, 2.5, p.color);
-    for (let i = 0; i < 7; i++) {
-      const s = 0.4 + r() * 0.7, x = (r() - 0.5) * 0.6, z = (r() - 0.5) * 0.6;
-      C(g, 0.025 * s, 0.035 * s, 0.3 * s, std('#d8e8e0', 0.6), x, 0, z, 8);
-      P(g, sph(0.09 * s, 12, 6), capM, x, 0.3 * s, z, 0, 0, 0, 1, 0.5, 1);
-    }
+    const list = Array.from({ length: 7 }, () => { const s = 0.4 + r() * 0.7, x = (r() - 0.5) * 0.6, z = (r() - 0.5) * 0.6; return [x, z, s]; });
+    P(g, K.plantGeometry('pack:mushglow-cap', out => list.forEach(([x, z, s], i) => mushCap(out, x, z, { r: 0.09 * s, top: 0.345 * s, rim: 0.29 * s, n: 11, seed: i + 11 }))), glow(p.color, 2.5, p.color));
+    P(g, K.plantGeometry('pack:mushglow-stem', out => list.forEach(([x, z, s], i) => mushStem(out, x, z, { r: 0.09 * s, rim: 0.29 * s, h: 0.055 * s, foot: 0.033 * s, neck: 0.022 * s, color: '#d8e8e0', gill: '#b8d8d4', n: 12, sides: 6, segs: 3, seed: i + 11 }))), vcol(0.6));
     return g;
   },
 });
@@ -1484,31 +1526,63 @@ def('crystal', {
     return g;
   },
 });
+/**
+ * V9 (4.1): 9 frondes arqueadas com pares de folíolos, abertas em leque para −z (a caixa da peça sempre foi quase toda
+ * desse lado); as duas últimas são as novas, em pé. [desvio do −z (rad), elevação, comprimento, queda]
+ */
+const FERN = [[-1.2, 1.5, 0.52, 1.2], [-0.82, 1.32, 0.62, 1.45], [-0.45, 1.06, 0.68, 1.65], [0.0, 0.92, 0.68, 1.65], [0.45, 1.08, 0.68, 1.7], [0.82, 1.32, 0.62, 1.45], [1.2, 1.5, 0.52, 1.2], [-0.25, 1.48, 0.76, 0.8], [0.28, 1.54, 0.82, 0.9]];
+function fernClump(out) {
+  const R = K.prng(31);
+  FERN.forEach(([off, el, len, droop], i) => K.frond(out, { base: [0, 0.01, 0], yaw: -PI / 2 + off + (R() - 0.5) * 0.15, el, len, droop, pairs: 12, sweep: 0.55, leaf: 0.118, leafW: 0.048, color: K.shade('#3d7a2f', 0.9 + R() * 0.3 + (i > 6 ? 0.2 : 0)), tip: '#79b04a' }));
+}
 def('fern', {
   label: 'Samambaia', category: 'Natureza', icon: '🌿', collider: 'none', surface: 'grass',
   build: () => {
-    const g = grp(); const m = mat('fern', () => new THREE.MeshStandardMaterial({ color: '#3d7a2f', roughness: 0.85, side: THREE.DoubleSide }));
-    const frond = geo('frond', () => { const pg = new THREE.PlaneGeometry(0.16, 0.7, 1, 6); const pos = pg.attributes.position; for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) + 0.35; pos.setX(i, pos.getX(i) * (1 - y / 0.75)); pos.setZ(i, -y * y * 0.6); } pg.translate(0, 0.35, 0); pg.computeVertexNormals(); return pg; });
-    for (let i = 0; i < 9; i++) { const o = P(g, frond, m, 0, 0.02, 0, -0.5, i / 9 * PI * 2, 0); o.castShadow = false; }
+    const g = grp();
+    P(g, K.plantGeometry('pack:fern', fernClump), vcol(0.85)).castShadow = false;
     return g;
   },
 });
+/** V9 (4.1): saguaro — 12 costelas reais, braços em curva contínua, espinhos em cruz e flor no topo. */
+function saguaro(out) {
+  const green = '#4a8a3a', ridge = '#6aa84c', spine = { every: 1, len: 0.024, color: '#e8dcb0' };
+  K.ribbed(out, { pts: [[0, -0.01, 0], [0.006, 0.6, 0], [-0.006, 1.2, 0], [0, 1.72, 0]], r: 0.142, r1: 0.128, ribs: 12, depth: 0.2, segs: 2, color: green, ridge, spines: spine });
+  K.ribbed(out, { pts: [[0.1, 0.85, 0], [0.26, 0.87, 0], [0.31, 1.03, 0], [0.31, 1.34, 0]], r: 0.092, r1: 0.084, ribs: 8, depth: 0.2, segs: 2, color: green, ridge, spines: { ...spine, every: 3 } });
+  K.ribbed(out, { pts: [[-0.1, 1.09, 0], [-0.24, 1.12, 0], [-0.285, 1.26, 0], [-0.285, 1.53, 0]], r: 0.082, r1: 0.075, ribs: 8, depth: 0.2, segs: 2, color: green, ridge, spines: { ...spine, every: 3 } });
+  for (let i = 0; i < 7; i++) K.leafStrip(out, { base: [0, 1.822, 0], yaw: i / 7 * PI * 2, el: 0.75, len: 0.105, width: 0.055, droop: 0.2, segs: 2, color: '#ff5a8a', tip: '#ffc0d4', dark: 0.1 });
+}
 def('cactus', {
   label: 'Cacto', category: 'Natureza', icon: '🌵', collider: 'box', surface: 'sand',
   build: () => {
-    const g = grp(); const m = std('#4a8a3a', 0.7);
-    P(g, capsule(0.16, 1.6, 6, 10), m, 0, 0.95, 0);
-    P(g, capsule(0.1, 0.5, 6, 10), m, 0.3, 1.05, 0, 0, 0, 0); rod(g, [0.12, 0.85, 0], [0.3, 0.85, 0], 0.09, m);
-    P(g, capsule(0.09, 0.4, 6, 10), m, -0.28, 1.3, 0); rod(g, [-0.12, 1.1, 0], [-0.28, 1.1, 0], 0.08, m);
+    const g = grp();
+    P(g, K.plantGeometry('pack:cactus', saguaro), vcol(0.7));
     return g;
   },
 });
+/** V9 (4.1): juncos em lâminas e 8 taboas (espiga aveludada de perfil irregular com ponta fina). */
+function reedBed(out) {
+  const r = rng(21), spot = () => [(r() - 0.5) * 0.66, 0, (r() - 0.5) * 0.66 - 0.035];   // sorteio do canteiro (dentro da caixa de sempre)
+  for (let i = 0; i < 30; i++) K.leafStrip(out, { base: spot(), yaw: r() * PI * 2, el: 1.46 + r() * 0.12, len: 0.82 + r() * 0.72, width: 0.026 + r() * 0.012, droop: 0.08 + r() * 0.3, fold: 0.3, segs: 5, cols: 2, twist: (r() - 0.5) * 1.8, color: K.shade('#7a8a3a', 0.8 + r() * 0.45), tip: '#b0a85a', profile: s => s >= 1 ? 0 : s <= 0 ? 0.7 : 1 - s * s * 0.65 });
+  const prof = [[0.55, 0], [1, 0.1], [1.08, 0.4], [1.0, 0.7], [0.9, 0.9], [0.42, 1]];
+  for (let i = 0; i < 8; i++) {
+    const at = spot(), h = 0.92 + r() * 0.45, lean = [(r() - 0.5) * 0.14, (r() - 0.5) * 0.14];
+    const top = [at[0] + lean[0], h, at[2] + lean[1]], dir = K.vec.norm([lean[0], h * 0.5, lean[1]]);
+    K.stem(out, { pts: K.curve([at, [at[0] + lean[0] * 0.3, h * 0.55, at[2] + lean[1] * 0.3], top], 4), r0: 0.011, r1: 0.007, sides: 4, color: '#8a9246' });
+    const F = K.frames([top, K.vec.add(top, dir, 0.16)]);
+    const rows = prof.map(([k, t]) => Array.from({ length: 7 }, (_, j) => {
+      const a = j / 7 * PI * 2, q = 0.022 * k * (1 + (((j * 3 + i) % 4) - 1.5) * 0.07), c = K.vec.add(top, dir, 0.16 * t);
+      return K.vec.add(K.vec.add(c, F[0].a, Math.cos(a) * q), F[0].b, Math.sin(a) * q);
+    }));
+    K.grid(out, rows, rows.map((row, y) => row.map((_, j) => K.shade('#5a3a22', 0.85 + ((j * 5 + y * 3) % 7) * 0.07))), { closed: true });
+    const tip = K.vec.add(top, dir, 0.16);
+    K.stem(out, { pts: [tip, K.vec.add(tip, dir, 0.09)], r0: 0.005, r1: 0.001, sides: 3, color: '#c0ae6a' });
+  }
+}
 def('reeds', {
   label: 'Juncos', category: 'Natureza', icon: '🌾', collider: 'none', surface: 'grass',
   build: () => {
     const g = grp();
-    const gg = colored('reeds', add => { const r = rng(21); for (let i = 0; i < 30; i++) { const h = 0.8 + r() * 0.7, x = (r() - 0.5) * 0.9, z = (r() - 0.5) * 0.9; add(new THREE.CylinderGeometry(0.008, 0.012, h, 4), '#7a8a3a', x, h / 2, z, (r() - 0.5) * 0.2, 0, (r() - 0.5) * 0.2); if (r() < 0.4) add(new THREE.CapsuleGeometry(0.02, 0.12, 2, 6), '#5a3a22', x, h, z); } });
-    P(g, gg, vcol(0.9));
+    P(g, K.plantGeometry('pack:reeds', reedBed), vcol(0.9));
     return g;
   },
 });

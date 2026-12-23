@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { registerPrimitive } from './primitives.js';
-import { WIND_U, WIND_GLSL, WAVE_GLSL } from './wind.js';
+import { WIND_U, WIND_GLSL, WAVE_GLSL, SWAY, SWAY_GLSL } from './wind.js';
 import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
 import { noPointShadow } from './optimize.js';
@@ -226,9 +226,14 @@ uniform sampler2D uHeightMap; uniform sampler2D uSplat; uniform vec2 uTMin; unif
 attribute vec2 aOffset; attribute vec4 aRand; attribute vec3 aHead;
 varying float vT; varying float vVar; varying vec3 vFUv; varying vec3 vGN; varying vec3 vGBurn;
 ${WIND_GLSL}
+${WAVE_GLSL}
+${SWAY_GLSL}
 ${SEASON_GLSL}
 ${BURN_GLSL}
 `;
+
+/** V9 (4.1): "flex, ângulo máximo" de SWAY como texto GLSL (constantes do shader). */
+const swayGLSL = k => SWAY[k].map(v => v.toFixed(3));
 
 const GRASS_MAIN = /* glsl */`
 vec3 gBase = (modelMatrix * vec4(aOffset.x, 0.0, aOffset.y, 1.0)).xyz;
@@ -251,10 +256,13 @@ hScale *= 1.0 - 0.88 * smoothstep(0.15, 0.85, uNatSnow);   // neve cobre a grama
 float t = position.y;
 float ang = aRand.x * 6.2831853;
 float c = cos(ang), s = sin(ang);
-vec3 wnd = vttWindAt(gBase.xz);
-float gg = vttGust(gBase.xz, wnd.xy, wnd.z);
-vec2 bend = wnd.xy * gg * uWind * 0.5 * VTT_SWAY + vec2(s, -c) * (aRand.z - 0.5) * 0.55;   // VTT_SWAY: wind.js
-bend += vec2(sin(uWindTime * 3.9 + gBase.x * 1.3 + gBase.z * 0.9 + aRand.x * 6.0), cos(uWindTime * 3.1 + gBase.z * 1.1 + aRand.y * 5.0)) * 0.14 * VTT_SWAY * min(length(wnd.xy), 2.5) * uWind;
+// V9 (4.1): inclinação (rad) pela função de vento de toda a vegetação (wind.js); o controle "Vento" (uWind) multiplica a flexão
+#ifdef GRASS_FLOWER
+vec2 bend = vttLean(gBase.xz, aRand.x, ${swayGLSL('flower')[0]} * uWind / 0.6, ${swayGLSL('flower')[1]});
+#else
+vec2 bend = vttLean(gBase.xz, aRand.x, ${swayGLSL('grass')[0]} * uWind / 0.6, ${swayGLSL('grass')[1]});
+#endif
+bend += vec2(s, -c) * (aRand.z - 0.5) * 0.55;
 for (int i = 0; i < 16; i++) {
   if (i >= uTrampleCount) break;
   vec2 d = gBase.xz - uTramplePositions[i].xy;
@@ -264,13 +272,18 @@ for (int i = 0; i < 16; i++) {
 }
 bend *= 1.0 + uNatWet * 0.3;
 float bl = length(bend);
-if (bl > 1.5) bend *= 1.5 / bl;
+if (bl > 1.35) { bend *= 1.35 / bl; bl = 1.35; }
 float wdt = aHead.z > 0.5 ? 1.0 : uWidth * (0.8 + aRand.w * 0.4);
 vec3 lp = vec3(position.x * wdt, 0.0, position.z);
 lp = vec3(lp.x, lp.z * 0.55, lp.z * 0.83);       // corola inclinada (visível de lado e de cima)
-vec3 gW = gBase + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
-gW.xz += bend * t * t * hScale;
-gW.y += t * hScale * (1.0 - 0.38 * min(1.0, bl * t));
+vec3 off = vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
+vec3 arc = vttArc(bend, hScale, t);                // V9 (4.1): arco de comprimento constante (a lâmina não estica)
+vec3 gW = gBase + off;
+gW.xz += arc.xz;
+gW.y += t * hScale + arc.y;
+#ifdef GRASS_FLOWER
+if (bl > 1e-4) gW.y -= dot(off.xz, bend / bl) * sin(bl * t);   // a corola inclina junto com a ponta da haste
+#endif
 vT = t; vVar = aRand.w; vFUv = aHead;
 vec3 objectNormal = normalize(vec3(bend.x * 0.7 - s * 0.35, 1.0, bend.y * 0.7 + c * 0.35));
 `;
@@ -341,7 +354,7 @@ export function makeGrassMaterial({ color = '#4c7a31', height = 0.35, wind = 0.6
           totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGBurn.g * (1.0 - vT * 0.7) * 0.55; }`);
     patchToonShader(sh, m);
   };
-  m.customProgramCacheKey = () => 'vtt-grass-3' + (terrain ? 't' : '') + (flower ? 'f' : '');
+  m.customProgramCacheKey = () => 'vtt-grass-4' + (terrain ? 't' : '') + (flower ? 'f' : '');   // V9 (4.1)
   return m;
 }
 export const DEFAULT_FLOWERS = ['#f4d23c', '#e8578f', '#f2f2f6', '#8d6bf0'];
@@ -361,15 +374,21 @@ export function setGrassLook(mat, { color, height, wind, variance, width, flower
 // ---------------------------------------------------------------- V8 (V1): material da flora do anel (um programa só)
 // Todas as camadas (grama rasteira, tufos, alta, juncos, samambaia, arbusto, ervas, pedra, 5 arquétipos de flor) usam este
 // shader; o que muda entre elas vai em atributos (aVert por vértice; aOffset/aRand/aTint por instância), nunca em defines.
+/** V9 (4.x): textura de zonas neutra (peso 0 = cor de hoje) usada quando o terreno não fornece zoneTex. */
+const TEX1x1 = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+TEX1x1.needsUpdate = true;
+
 const FLORA_PARS = /* glsl */`
 uniform float uBladeH, uWind, uWidth, uFlowerK, uRingR, uRingY;
 uniform vec2 uRingC; uniform vec4 uFrust[6];
 uniform vec4 uTramplePositions[16]; uniform int uTrampleCount;
 uniform sampler2D uHeightMap; uniform sampler2D uSplat; uniform vec2 uTMin; uniform float uTSize; uniform float uHRange; uniform float uHOffset;
+uniform sampler2D uZoneTex; varying vec4 vZone;   // V9 (4.x): zonas de cor (lida no vértice)
 attribute vec4 aOffset; attribute vec4 aRand; attribute vec4 aTint; attribute vec4 aVert; attribute vec4 aVert2; attribute vec3 aCol;
 varying float vT; varying float vVar; varying vec4 vFP; varying vec3 vTint; varying vec3 vCol; varying vec3 vGN; varying vec3 vGBurn; varying vec3 vWP; varying float vSheen; varying float vUp;
 ${WIND_GLSL}
 ${WAVE_GLSL}
+${SWAY_GLSL}
 ${SEASON_GLSL}
 ${BURN_GLSL}
 `;
@@ -389,6 +408,7 @@ if (kind < 0.5 && aVert2.w > floor(3.0 + aRand.w * 2.999) - 0.5) vis = 0.0;     
 if (kind > 0.5 && kind < 1.5) vis *= uFlowerK;                                         // flores seguem a estação
 vec2 suv = (gBase.xz - uTMin) / uTSize;
 vec4 sp = texture2D(uSplat, suv);
+vZone = texture2D(uZoneTex, suv);
 float gw = sp.r / max(sp.r + sp.g + sp.b + sp.a, 0.001);
 bool gEdge = aOffset.w < 0.0;
 bool gWater = aOffset.z > -9000.0;
@@ -413,12 +433,12 @@ vec3 off = vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
 vec3 wnd = vttWindAt(gBase.xz);
 float Lw = length(wnd.xy);
 vec2 wd = Lw > 1e-4 ? wnd.xy / Lw : vec2(0.8, 0.3);
-float gg = vttGust(gBase.xz, wnd.xy, wnd.z);
 vec2 wv = vttWaves(gBase.xz, wd, aRand.x);
 float stiff = kind < 0.5 ? 1.0 : (kind > 2.5 ? 0.8 : (kind < 1.5 ? 0.55 : 0.28));
 if (part == 5.0) stiff = 0.0;
-float amp = Lw * uWind * 0.5 * VTT_SWAY * gg * (0.45 + 0.9 * wv.x);
-vec2 bend = (wd * amp + vec2(-wd.y, wd.x) * sin(uWindTime * 1.7 + gBase.x * 0.9 + aRand.z * 6.2831) * 0.12 * Lw * uWind * VTT_SWAY) * stiff;
+// V9 (4.1): inclinação (rad) por tipo de planta, da mesma função de vento; pedra (part 5) não balança
+vec2 swk = kind < 0.5 ? vec2(${swayGLSL('grass')}) : (kind > 2.5 ? vec2(${swayGLSL('tall')}) : (kind < 1.5 ? vec2(${swayGLSL('flower')}) : vec2(${swayGLSL('under')})));
+vec2 bend = vttLean(gBase.xz, aRand.x, swk.x * uWind / 0.6 * (part == 5.0 ? 0.0 : 1.0), swk.y);
 bend += vec2(s, -c) * (aRand.z - 0.5) * (blade ? 0.55 : 0.2);
 float push = 0.0;
 for (int i = 0; i < 16; i++) {
@@ -426,14 +446,18 @@ for (int i = 0; i < 16; i++) {
   vec2 d = gBase.xz - uTramplePositions[i].xy;
   float l = length(d);
   float rr = uTramplePositions[i].z + 0.45;
-  if (l < rr) { float k = (1.0 - l / rr) * uTramplePositions[i].w; bend += d / max(l, 0.001) * k * 1.8 * (1.0 - 0.22 * stiff); push = max(push, k); }
+  if (l < rr) { float k = (1.0 - l / rr) * uTramplePositions[i].w; bend += d / max(l, 0.001) * k * 3.0 * (1.0 - 0.22 * stiff); push = max(push, k); }
 }
 bend *= 1.0 + uNatWet * 0.3;
 float bl = length(bend);
-if (bl > 1.5) bend *= 1.5 / bl;
+float bmax = 1.35 + 0.75 * push;   // V9 (4.1): a pisada deita além do que o vento alcança (push = 0: igual)
+if (bl > bmax) { bend *= bmax / bl; bl = bmax; }
+vec3 arc = vttArc(bend, max(lp.y, 0.0) / max(t, 0.05), t);   // V9 (4.1): arco de comprimento constante
 vec3 gW = gBase + off;
-gW.xz += bend * t * t * max(lp.y, 0.0);
-gW.y = gBase.y + lp.y * (1.0 - 0.38 * min(1.0, bl * t)) * (1.0 - 0.3 * push * t);
+gW.xz += arc.xz;
+float gLy = lp.y + arc.y;
+if (kind > 0.5 && kind < 1.5 && bl > 1e-4) gLy -= dot(off.xz, bend / bl) * sin(bl * t);   // a flor inclina junto com a haste
+gW.y = gBase.y + gLy * (1.0 - 0.45 * push * t);
 vT = t; vVar = aRand.w; vFP = vec4(part, aVert2.x, aVert2.y, kind); vTint = aTint.rgb; vCol = aCol; vWP = gW;
 vSheen = wv.y * min(1.0, Lw * 0.7) * (blade ? 1.0 : 0.5);
 vec3 gn = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
@@ -447,11 +471,13 @@ const FLORA_COLOR = /* glsl */`
   // 0,99999994 e falhavam em todos os "part == N" (caíam no degradê de grama com raiz escura = pontilhado). Arredonda antes de comparar.
   float part = floor(vFP.x + 0.5), u = vFP.y, kind = floor(vFP.w + 0.5);
   float n1 = vttWN(vWP.xz * 0.33), n2 = vttWN(vWP.xz * 0.085 + 7.0);
+  // V9 (4.x): cor da zona (vZone.a = peso; 0 = cor global de sempre)
+  vec3 zB = mix(uBase, vZone.rgb, vZone.a), zT = mix(uTip, min(vZone.rgb * 1.55 + vec3(0.05, 0.045, 0.0), vec3(1.0)), vZone.a);
   // 3 estágios: raiz escura (AO) -> meio saturado que varia por ruído no mundo (esmeralda / oliva) -> ponta clara/dourada
-  vec3 mid = mix(uBase * vec3(0.8, 0.95, 0.75), uBase * vec3(1.08, 1.12, 0.82), n2) * (0.85 + 0.3 * n1);
+  vec3 mid = mix(zB * vec3(0.8, 0.95, 0.75), zB * vec3(1.08, 1.12, 0.82), n2) * (0.85 + 0.3 * n1);
   mid *= 1.0 + (vVar - 0.5) * uVar * 2.0;
-  vec3 root = mix(vec3(0.045, 0.04, 0.025), uBase * 0.2, 0.5);
-  vec3 tip = mix(uTip * 1.12, vec3(0.9, 0.85, 0.36), 0.3 + 0.3 * n2);
+  vec3 root = mix(vec3(0.045, 0.04, 0.025), zB * 0.2, 0.5);
+  vec3 tip = mix(zT * 1.12, vec3(0.9, 0.85, 0.36), (0.3 + 0.3 * n2) * (1.0 - 0.8 * vZone.a));
   float tw = (kind < 0.5 || kind > 2.5) ? 1.0 : 0.4;
   vec3 gc = vT < 0.42 ? mix(root, mid, smoothstep(0.0, 0.42, vT)) : mix(mid, tip, smoothstep(0.45, 1.0, vT) * tw);
   gc *= mix(0.35, 1.0, smoothstep(0.0, 0.5, vT));
@@ -487,6 +513,7 @@ export function makeFloraMaterial({ color = '#4c7a31', height = 0.35, wind = 0.6
     uBase: { value: base }, uTip: { value: base.clone().offsetHSL(0.035, 0.06, 0.15) }, uVar: { value: variance },
     uHeightMap: { value: terrain.heightTex }, uSplat: { value: terrain.splatTex },
     uTMin: { value: terrain.tMin }, uTSize: { value: terrain.tSize }, uHRange: { value: terrain.hRange }, uHOffset: { value: terrain.hOffset },
+    uZoneTex: { value: terrain.zoneTex || TEX1x1 },   // V9 (4.x)
   };
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.userData.grass = true; m.userData.flora = true; m.userData.noWeather = true; m.userData.u = u;
@@ -504,6 +531,7 @@ export function makeFloraMaterial({ color = '#4c7a31', height = 0.35, wind = 0.6
         uniform vec3 uBase; uniform vec3 uTip; uniform float uVar;
         uniform vec3 uSunDir; uniform vec3 uSunColor;
         varying float vT; varying float vVar; varying vec4 vFP; varying vec3 vTint; varying vec3 vCol; varying vec3 vGN; varying vec3 vGBurn; varying vec3 vWP; varying float vSheen; varying float vUp;
+        varying vec4 vZone;
         float vttWH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vttWN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vttWH(i), vttWH(i + vec2(1.0, 0.0)), f.x), mix(vttWH(i + vec2(0.0, 1.0)), vttWH(i + vec2(1.0, 1.0)), f.x), f.y); }
         ${SEASON_GLSL}`)
@@ -525,7 +553,7 @@ export function makeFloraMaterial({ color = '#4c7a31', height = 0.35, wind = 0.6
           totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGBurn.g * (1.0 - vT * 0.7) * 0.55; }`);
     patchToonShader(sh, m);
   };
-  m.customProgramCacheKey = () => 'vtt-flora-1';
+  m.customProgramCacheKey = () => 'vtt-flora-2';   // V9 (4.1)
   return m;
 }
 
@@ -1371,6 +1399,8 @@ uniform float uFireTime;
 varying vec4 vCard; varying vec4 vSeason; varying float vGhost; varying float vSnowMul; varying float vDead; varying vec3 vTreeLP; varying vec4 vBloom;
 varying vec3 vBurnV; varying float vSwayH; varying vec3 vTint; varying float vWinter;
 ${WIND_GLSL}
+${WAVE_GLSL}
+${SWAY_GLSL}
 ${SEASON_GLSL}
 vec4 vttTreeSeason(vec4 a) {
   vec4 f = vttSeasonF(a.x < 0.0 ? uNatSeason : a.x);
@@ -1384,17 +1414,14 @@ vec4 vttTreeSeason(vec4 a) {
   #endif
   return f;
 }
-vec3 vttTreeSway(vec3 base, float H, float hN, float windMul, float phase, float shake) {
+// V9 (4.1): a copa anda na MESMA onda da grama (vttCrown); ph = fase 0..1 da árvore (aTreeB.x)
+vec3 vttTreeSway(vec3 base, float H, float hN, float windMul, float ph, float shake) {
   vec3 w = vttWindAt(base.xz);
-  float L = length(w.xy) * windMul;
   vec2 d = length(w.xy) > 1e-4 ? normalize(w.xy) : vec2(1.0, 0.0);
-  float g = vttGust(base.xz, w.xy, w.z);
-  float t = uWindTime;
-  float sw = (0.6 * g + 0.25 * sin(t * 1.1 + phase) + 0.12 * sin(t * 2.7 + phase * 1.7)) * L;
-  vec2 off = d * sw + vec2(-d.y, d.x) * sin(t * 0.9 + phase * 2.3) * 0.2 * L;
-  off += vec2(sin(t * 17.0 + phase), cos(t * 13.0 + phase)) * shake * 0.7;
-  float k = hN * hN * H * 0.04 * VTT_SWAY;
-  return vec3(off.x * k, -abs(sw) * k * 0.12, off.y * k);
+  float t = uWindTime, ps = ph * 6.2831;
+  vec2 off = d * vttCrown(base.xz, ph, H, windMul) * hN * hN;
+  off += vec2(sin(t * 17.0 + ps), cos(t * 13.0 + ps)) * shake * 0.049 * H * hN * hN;   // sacudida (colheita, machado)
+  return vec3(off.x, -0.12 * length(off), off.y);
 }
 `;
 
@@ -1424,11 +1451,12 @@ vec3 transformed = vec3(position);
     vWinter = smoothstep(2.8, 3.1, sW) * (1.0 - smoothstep(3.6, 3.95, sW)) * bcf;
     vSwayH = aSway;
   }
-  vec3 vttOff = vttTreeSway(vttBase, vttH, aSway, aTreeA.w, aTreeB.x * 6.2831, aTreeB.z);
+  vec3 vttOff = vttTreeSway(vttBase, vttH, aSway, aTreeA.w, aTreeB.x, aTreeB.z);
   #ifdef VTT_LEAF
     vCard = aCard;
     vec3 vttW2 = vttWindAt(vttBase.xz);
-    float fl = sin(uWindTime * 4.6 + position.x * 2.7 + position.z * 2.1 + position.y * 1.3 + aTreeB.x * 9.0) * 0.035 * VTT_SWAY * aSway * (0.25 + min(length(vttW2.xy), 2.5)) * aTreeA.w;
+    float fl = sin(uWindTime * 4.6 + position.x * 2.7 + position.z * 2.1 + position.y * 1.3 + aTreeB.x * 9.0) * 0.035 * VTT_SWAY * aSway * (0.25 + min(length(vttW2.xy), 2.5)) * aTreeA.w
+      * min(length(vttW2.xy) * 8.0, 1.0);   // V9 (4.1): sem vento as folhas param
     vttOff += vec3(fl, fl * 0.6, -fl);
     vttOff.y -= uNatSnow * vSnowMul * 0.045 * aSway * vttH;     // neve pesa nas copas
   #else
@@ -1578,18 +1606,18 @@ function treeMaterial(part, opts) {
   m.defines.VTT_WET_SHEEN = part === 'leaf' ? '0.08' : '0.5';
   m.defines.VTT_SNOW_UP = part === 'bark' ? '0.5' : '0.15';
   m.onBeforeCompile = sh => { patchTreeShader(sh, part, extraU, false); patchSurfaceShader(sh, m); patchToonShader(sh, m); };
-  m.customProgramCacheKey = () => 'vtt-tree4-' + part + (opts.evergreen ? 'e' : '');
+  m.customProgramCacheKey = () => 'vtt-tree5-' + part + (opts.evergreen ? 'e' : '');   // V9 (4.1)
   m.userData.shared = true;
   // sombra: mesmo balanço do vento e mesma queda de folhas
   const depthDefs = { ...m.defines };
   const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: part === 'leaf' ? opts.map : null, alphaTest: part === 'leaf' ? 0.45 : 0 });
   dm.defines = depthDefs;
   dm.onBeforeCompile = sh => patchTreeShader(sh, part, extraU, true);
-  dm.customProgramCacheKey = () => 'vtt-tree3-depth-' + part + (opts.evergreen ? 'e' : '');
+  dm.customProgramCacheKey = () => 'vtt-tree4-depth-' + part + (opts.evergreen ? 'e' : '');
   const xm = new THREE.MeshDistanceMaterial({ map: part === 'leaf' ? opts.map : null, alphaTest: part === 'leaf' ? 0.45 : 0 });
   xm.defines = { ...depthDefs };
   xm.onBeforeCompile = sh => patchTreeShader(sh, part, extraU, true);
-  xm.customProgramCacheKey = () => 'vtt-tree3-dist-' + part + (opts.evergreen ? 'e' : '');
+  xm.customProgramCacheKey = () => 'vtt-tree4-dist-' + part + (opts.evergreen ? 'e' : '');
   // mesmo estado que o WebGLShadowMap aplica a cada passe (lado invertido, mapa e alphaTest do material):
   // assim a pré-compilação (warmObject) gera exatamente o programa do passe de sombra — sem travar depois
   const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
@@ -1898,20 +1926,20 @@ class Forest {
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, WIND_U, fu);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aFruit;\n' + WIND_GLSL)
+        .replace('#include <common>', '#include <common>\nattribute vec4 aFruit;\n' + WIND_GLSL + WAVE_GLSL + SWAY_GLSL)
         .replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
           {
+            // V9 (4.1): a mesma conta da copa. aFruit = base (xz), altura da árvore, fase*255 (inteiro) + altura da fruta (fração)
+            float ph = floor(aFruit.w) / 255.0, hN = fract(aFruit.w) / 0.999;
             vec3 w = vttWindAt(aFruit.xy); float L = length(w.xy); vec2 d = L > 1e-4 ? w.xy / L : vec2(1.0, 0.0);
-            float g = vttGust(aFruit.xy, w.xy, w.z);
-            float sw = (0.6 * g + 0.25 * sin(uWindTime * 1.1 + aFruit.w * 3.0)) * L;
-            float k = aFruit.w * aFruit.w * aFruit.z * 0.04 * VTT_SWAY;   // acompanha o balanço da árvore
-            vec3 off = vec3(d.x * sw * k, 0.0, d.y * sw * k) + vec3(sin(uWindTime * 2.3 + aFruit.w * 40.0), 0.0, cos(uWindTime * 2.0 + aFruit.w * 30.0)) * 0.02 * L;
+            float x = vttCrown(aFruit.xy, ph, aFruit.z, 1.0) * hN * hN;
+            vec3 off = vec3(d.x * x, -0.12 * x, d.y * x) + vec3(sin(uWindTime * 2.3 + hN * 40.0), 0.0, cos(uWindTime * 2.0 + hN * 30.0)) * 0.02 * L;
             mat3 im = mat3(instanceMatrix); float s2 = dot(im[0], im[0]);
             transformed += (transpose(im) * off) / max(s2, 1e-6);
           }`);
       patchSurfaceShader(sh, mat); patchToonShader(sh, mat);
     };
-    mat.customProgramCacheKey = () => 'vtt-fruit-1';
+    mat.customProgramCacheKey = () => 'vtt-fruit-2';   // V9 (4.1)
     const cap = 256;
     const mesh = new THREE.InstancedMesh(geo, mat, cap);
     mesh.count = 0;
@@ -1977,7 +2005,7 @@ class Forest {
       _m4.compose(_p, _q.identity(), _sc.set(it.size, it.size * st, it.size));
       F.mesh.setMatrixAt(i, _m4);
       F.mesh.setColorAt(i, it.col);
-      F.af.array.set([r.pos.x, r.pos.z, r.realH || r.H, Math.max(0, Math.min(1.4, it.p.y / r.h0))], i * 4);
+      F.af.array.set([r.pos.x, r.pos.z, r.realH || r.H, Math.floor(r.phase * 255) + Math.max(0, Math.min(1, it.p.y / r.h0)) * 0.999], i * 4);   // V9 (4.1)
     });
     F.mesh.count = list.length;
     F.mesh.visible = list.length > 0;

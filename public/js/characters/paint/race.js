@@ -6,11 +6,13 @@ import { app, add3, lerp3 } from '../rig.js';
 import { clamp, lerp, mix, shade, rgba, deepen, tubePath, outline, cylShade, rimLight, roundedPoly, makeCanvas, rng, lum } from './util.js';
 import { paintCloth, boxOf } from './clothes.js';
 import { legSamples, tubeFrom, paintTube, hull } from './body.js';
+import { ANIMS } from '../anims.js';
+import { MONSTERS } from '../../dnd/monsters.js'; // V9 (F3C-7): aparência dos monstros (dados puros)
 
 const none = v => !v || v === 'none' || v === 'human';
-export const hasFeat = r => { const f = r?.feat; return !!f && (!none(f.horns) || !none(f.tail) || !none(f.snout) || !none(f.tusks) || !none(f.topEars) || !none(f.pattern) || !none(f.legs) || !!f.shell || !!f.glow); };
+export const hasFeat = r => { if (monsterLook(r)) return true; const f = r?.feat; return !!f && (!none(f.horns) || !none(f.tail) || !none(f.snout) || !none(f.tusks) || !none(f.topEars) || !none(f.pattern) || !none(f.legs) || !!f.shell || !!f.glow); };
 /** O focinho/bico cobre o nariz e a boca humanos? */
-export const hidesHumanNose = r => { const s = r?.feat?.snout; return !!s && !['none', 'rabbit', 'fish', 'mandibles'].includes(s); };
+export const hidesHumanNose = r => { const M = monsterLook(r); if (M && (M.muzzle || M.nose || (M.face && M.face !== 'zombie'))) return true; const s = r?.feat?.snout; return !!s && !['none', 'rabbit', 'fish', 'mandibles'].includes(s); };
 
 // ---------------------------------------------------------------- padrão de pele (ladrilho por padrão+cor, em cache)
 const TILE = 64;
@@ -86,6 +88,7 @@ function tileFor(kind, base, accent) {
 export function skinPattern(S, ctx, box) {
   const f = S.r.feat;
   const kind = f?.pattern;
+  if (kind === 'wraps' && box && monsterLook(S.r)) { wrapStrokes(S, ctx, box); return; } // V9 (F3C-7): faixas da múmia em todos os LODs
   if (none(kind) || S.detail < 1 || !box) return;
   const tile = tileFor(kind, S.skin, f.patternColor || '');
   const pat = ctx.createPattern(tile, 'repeat');
@@ -96,6 +99,22 @@ export function skinPattern(S, ctx, box) {
   ctx.globalAlpha = kind === 'wraps' ? 1 : 0.85;
   ctx.fillStyle = pat;
   ctx.fillRect(box.x0 - 0.01, box.y0 - 0.01, box.x1 - box.x0 + 0.02, box.y1 - box.y0 + 0.02);
+  ctx.restore();
+}
+
+/**
+ * V9 (F3C-7): faixas de múmia largas, quase horizontais, com vão escuro e borda clara. Traços diretos (o padrão em mosaico
+ * só valia no LOD grande e custa caro): duas passadas de linha por recorte.
+ */
+function wrapStrokes(S, ctx, box) {
+  const x0 = box.x0 - 0.01, x1 = box.x1 + 0.01, step = 0.042, tilt = Math.min(0.03, (x1 - x0) * 0.22);
+  ctx.save();
+  ctx.fillStyle = '#c9bb95'; ctx.fillRect(x0, box.y0 - 0.01, x1 - x0, box.y1 - box.y0 + 0.02);
+  for (const [color, width, off] of [['#4c3d26', 0.008, 0], ['#efe6c8', 0.006, 0.01]].slice(0, S.detail < 1 ? 1 : 2)) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    for (let k = Math.floor((box.y0 - 0.05) / step), y = k * step; y < box.y1 + 0.05; k++, y = k * step) { const t = k % 3 ? tilt : -tilt; ctx.moveTo(x0, y - t + off); ctx.lineTo(x1, y + t + off); }
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -155,7 +174,7 @@ function drawHorns(S, HC, side = 0) {
 // ---------------------------------------------------------------- orelhas no alto da cabeça
 function drawTopEars(S, HC, side = 0) {
   const kind = S.r.feat.topEars;
-  if (none(kind)) return;
+  if (none(kind) || monsterLook(S.r)?.topEars) return; // V9 (F3C-7): o monstro tem orelha própria (pointEar)
   const ctx = S.ctx;
   const fur = S.r.feat.patternColor && S.r.feat.pattern === 'fur' ? mix(S.skin, S.r.feat.patternColor, 0.25) : S.skin;
   for (const s of side ? [side] : [-1, 1]) {
@@ -191,6 +210,8 @@ function drawTopEars(S, HC, side = 0) {
 // ---------------------------------------------------------------- focinho, bico, presas (depois do rosto)
 const SNOUT_COL = { beak: '#2a2420', owl: '#3a3028', vulture: '#c8b890' };
 export function drawSnout(S, HC) {
+  const M = monsterLook(S.r); // V9 (F3C-7): rosto próprio do monstro
+  if (M) { monsterFace(S, HC, M); if (M.muzzle) return; }
   const f = S.r.feat;
   const kind = f.snout;
   if (none(kind)) return;
@@ -306,6 +327,8 @@ export function drawGlow(S, HC) {
 /** Antes da cabeça: chifre/orelha do lado de longe (fica atrás do crânio). */
 export function raceHeadBack(S, HC) {
   if (!S.r.feat) return;
+  const M = monsterLook(S.r); // V9 (F3C-7)
+  if (M) monsterHeadBack(S, HC, M);
   const far = HC.sin > 0 ? -1 : 1;
   if (Math.abs(HC.sin) > 0.15) { drawHorns(S, HC, far); drawTopEars(S, HC, far); }
 }
@@ -315,6 +338,8 @@ export function raceHeadFront(S, HC) {
   const far = HC.sin > 0 ? -1 : 1;
   if (Math.abs(HC.sin) > 0.15) { drawTopEars(S, HC, -far); drawHorns(S, HC, -far); }
   else { drawTopEars(S, HC, 0); drawHorns(S, HC, 0); }
+  const M = monsterLook(S.r); // V9 (F3C-7)
+  if (M) monsterHeadFront(S, HC, M);
 }
 
 // ---------------------------------------------------------------- cauda
@@ -342,8 +367,11 @@ export function drawTail(S, phase) {
   const behind = pr(root).d < pr(L8.c).d;
   if ((phase === 'behind') !== behind) return;
   const sw = (S.hairSwing || 0) * 0.6 + (S.breath || 0) * 0.3;
-  const scale = S.D.hm < 1.2 ? 1 : 1;
-  const pts = def.map(([x, y, z, w], i) => { const t = i / (def.length - 1); const p = pr(add3(root, app(L8.R, [x + sw * 0.06 * t, y * scale, z * scale]))); return { x: p.x, y: p.y, d: p.d, w }; });
+  const wave = ANIMS[S.animName]?.loop ? (S.animT || 0) * Math.PI * 2 : null; // V9 (F3C-7): onda que corre até a ponta
+  const zk = monsterLook(S.r)?.tail || 1; // V9 (F3C-7): cauda do kobold um pouco menor (cabe no quadro)
+  const pts3 = def.map(([x, y, z], i) => { const t = i / (def.length - 1); return add3(root, app(L8.R, [x + sw * 0.06 * t + (wave === null ? 0 : 0.05 * t * Math.sin(wave - t * 1.5)), y, z * zk])); });
+  if (f.legs !== 'horse') (S.xbb || (S.xbb = [])).push(...pts3.slice(2).map(p => lerp3(p, root, 0.1))); // o contorno final alcança a cauda inteira
+  const pts = pts3.map((v, i) => { const p = pr(v); return { x: p.x, y: p.y, d: p.d, w: def[i][3] }; });
   const col = f.tailColor || (kind === 'horse' ? S.r.hair.color : kind === 'wolf' || kind === 'rabbit' ? mix(S.skin, f.patternColor || S.skin, 0.3) : S.skin);
   const tuft = kind === 'lion' || kind === 'cow' ? (S.r.hair.color || deepen(col, 0.5)) : null;
   if (kind === 'rabbit') { const p = pts[0]; const ctx = S.ctx; ctx.fillStyle = mix(col, '#ffffff', 0.5); ctx.beginPath(); ctx.arc(p.x, p.y, 0.035, 0, Math.PI * 2); ctx.fill(); outline(ctx, S, col, 0.8); return; }
@@ -397,6 +425,8 @@ export function drawRaceLeg(S, Lg) {
     // coxa com penas/pele, canela fina e escamada, garras
     paintTube(S, tubeFrom(S, smp, 0, 0.55), S.skin, { skin: true, after: c => skinPattern(S, c, boxOf(smp.map(s => S.pr(s.p)))) });
     paintTube(S, tubeFrom(S, smp, 0.52, 1, 0, 0.45), furC, { k: 0.9 });
+  } else if (monsterLook(S.r)) { // V9 (F3C-7): sem mosaico de pelo (custo)
+    paintTube(S, tubeFrom(S, smp, 0, 1, 0.004, 1.08), shade(S.skin, -0.1));
   } else {
     paintTube(S, tubeFrom(S, smp, 0, 1, 0.004, 1.08), furC, { after: c => { const t = tileFor('fur', furC, ''); const p = c.createPattern(t, 'repeat'); if (p && typeof DOMMatrix !== 'undefined') { try { p.setTransform(new DOMMatrix([0.07 / TILE, 0, 0, 0.07 / TILE, 0, 0])); c.fillStyle = p; const b = boxOf(smp.map(s => S.pr(s.p))); c.fillRect(b.x0 - 0.06, b.y0 - 0.06, b.x1 - b.x0 + 0.12, b.y1 - b.y0 + 0.12); } catch { } } } });
   }
@@ -408,8 +438,9 @@ export function drawRaceLeg(S, Lg) {
     return true;
   }
   // casco
-  const hw = S.D.ankleW * 1.25;
+  const hw = S.D.ankleW * (monsterLook(S.r) ? 1.9 : 1.25); // V9 (F3C-7): casco que se vê
   const hoof = hull([{ x: A.x - hw, y: A.y }, { x: A.x + hw, y: A.y }, { x: heel.x, y: heel.y + 0.004 }, { x: toe.x, y: toe.y + 0.004 }, { x: (heel.x + toe.x) / 2 - hw * 0.8, y: Math.max(heel.y, toe.y) + 0.006 }, { x: (heel.x + toe.x) / 2 + hw * 0.8, y: Math.max(heel.y, toe.y) + 0.006 }]);
+  if (monsterLook(S.r)) { shape(S, hoof, '#2a201a', { smooth: true, line: 1.2 }); veil(S, [{ x: A.x - hw * 0.6, y: A.y + 0.004 }, { x: A.x + hw * 0.1, y: A.y + 0.004 }, { x: A.x - hw * 0.2, y: A.y + 0.018 }], 'rgba(255,240,220,0.25)'); return true; }
   paintCloth(S, c => { c.beginPath(); roundedPoly(c, hoof, true); }, '#2a201a', 'lacquer', boxOf(hoof), { seed: 61 });
   return true;
 }
@@ -436,3 +467,277 @@ export function drawFairyWings(S, col) {
   }
 }
 void clamp; void lum;
+
+// ---------------------------------------------------------------- V9 (F3C-7): anatomia própria dos monstros do bestiário
+// Só entra quando a receita veio de dollRecipe com o nome do bestiário (a semente é derivada do nome): personagem de
+// jogador e NPC nunca passam por aqui. O que cada monstro tem está em dnd/monsters.js → art.look.
+const LOOKS = new Map(MONSTERS.filter(m => m.art?.look).map(m => [m.name, m.art.look]));
+export function monsterLook(r) {
+  return r && r.seed === (String(r.name).length * 7919) % 100000 + 11 ? LOOKS.get(r.name) || null : null;
+}
+const TAU = Math.PI * 2;
+/** Componente da normal (espaço da cabeça) voltada para a câmera. */
+const headFacing = (S, HC, n) => { const v = app(HC.Rh, n); return (v[0] * S.pr.sin + v[2] * S.pr.cos) / (Math.hypot(v[0], v[1], v[2]) || 1); };
+function path(ctx, pts, smooth = false) {
+  ctx.beginPath();
+  if (smooth) { roundedPoly(ctx, pts, true); return; }
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+}
+/** Forma chapada com contorno (color = hex, para o contorno sair na cor da peça). */
+function shape(S, pts, color, { smooth = false, line = 1 } = {}) {
+  const ctx = S.ctx;
+  path(ctx, pts, smooth); ctx.fillStyle = color; ctx.fill();
+  if (line) outline(ctx, S, color, line);
+}
+const veil = (S, pts, style, smooth = false) => { path(S.ctx, pts, smooth); S.ctx.fillStyle = style; S.ctx.fill(); };
+// sombra projetada: só sobre o que já está pintado (solta no fundo, o contorno a transforma em borrão escuro)
+const cast = (S, pts, style) => { S.ctx.save(); S.ctx.globalCompositeOperation = 'source-atop'; veil(S, pts, style, true); S.ctx.restore(); };
+function stroke(S, pts, style, width) {
+  const ctx = S.ctx;
+  ctx.strokeStyle = style; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+}
+function dot(S, p, rx, ry, color) { const ctx = S.ctx; ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(p.x, p.y, Math.max(1e-4, rx), Math.max(1e-4, ry), 0, 0, TAU); ctx.fill(); }
+/** Espinho/garra/presa: triângulo com base a-b e ponta t (pontos 2D). */
+const fang = (S, a, b, t, color = '#efe6d0') => shape(S, [a, t, b], color, { line: 0.8 });
+
+// ---- orelhas grandes (morcego/pontudas): saem da lateral do crânio para fora, para cima e para trás
+function monsterEar(S, HC, s, E) {
+  const P = (x, y, z) => HC.P(s * x, y, z);
+  const L = E.len, U = E.up, B = E.back ?? 0.6, W = E.wide ?? 0.34;
+  const pts = [P(0.82, 0.04 + W * 0.45, 0.02), P(0.9 + L * 0.45, 0.04 + W * 0.42 + U * 0.55, -B * 0.45), P(0.9 + L, 0.02 + U, -B),
+    P(0.9 + L * 0.62, -0.1 + U * 0.38, -B * 0.65), P(0.9 + L * 0.26, -0.04 - W * 0.62, -B * 0.25), P(0.84, -0.06 - W * 0.5, 0.02)];
+  const col = shade(S.skin, -0.06);
+  const ctx = S.ctx;
+  const leaf = q => { ctx.beginPath(); ctx.moveTo(q[0].x, q[0].y); ctx.quadraticCurveTo(q[1].x, q[1].y, q[2].x, q[2].y); ctx.quadraticCurveTo(q[3].x, q[3].y, (q[3].x + q[4].x) / 2, (q[3].y + q[4].y) / 2); ctx.quadraticCurveTo(q[4].x, q[4].y, q[5].x, q[5].y); ctx.closePath(); };
+  leaf(pts); ctx.fillStyle = col; ctx.fill(); outline(ctx, S, col, 1);
+  const front = headFacing(S, HC, [s * 0.35, 0, 0.94]);
+  if (front > -0.2) {
+    const c = { x: (pts[0].x + pts[2].x + pts[5].x) / 3, y: (pts[0].y + pts[2].y + pts[5].y) / 3 };
+    const inner = pts.map(p => ({ x: lerp(p.x, c.x, 0.3), y: lerp(p.y, c.y, 0.3) }));
+    leaf(inner); ctx.fillStyle = rgba(mix(S.skin, '#7a2030', 0.55), 0.8); ctx.fill();
+    stroke(S, [pts[0], c, pts[2]], rgba(deepen(col, 0.6), 0.5), S.px * 1.4);
+  }
+}
+// ---- orelhas triangulares no alto/lateral do crânio (lobo, gnoll, bugbear): base larga em x E em z (não vira antena)
+function pointEar(S, HC, s, T) {
+  const P = (x, y, z) => HC.P(s * x, y, z);
+  const h = T.h, lean = T.lean ?? 0.1;
+  const outer = P(1.0, 0.1, -0.12), inner = P(0.28, 0.42, 0.12), back = P(0.66, 0.34, -0.5), tip = P(0.86 + lean, 0.42 + h, -0.14);
+  const col = T.color || mix(S.skin, '#000000', 0.1);
+  const pts = T.round ? [outer, P(1.04 + lean, 0.3 + h * 0.75, -0.14), tip, P(0.55 + lean, 0.4 + h * 0.85, -0.14), inner, back] : [outer, tip, inner, back];
+  shape(S, hull(pts), col, { smooth: T.round });
+  if (headFacing(S, HC, [s * 0.3, 0, 0.95]) > -0.1) veil(S, [lerp2(outer, tip, 0.2), lerp2(outer, tip, 0.74), lerp2(inner, tip, 0.74), lerp2(inner, outer, 0.3)], rgba('#b0646a', 0.85));
+}
+const lerp2 = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
+
+// ---- focinho 3D em anéis (base → ponta): lê de frente (ponta com trufa e narinas, sombra embaixo) e de perfil (comprimento)
+function ringAt(HC, z, y, w, h) { const out = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; out.push(HC.P(Math.cos(a) * w, y + Math.sin(a) * h, z)); } return out; }
+function monsterMuzzle(S, HC, M) {
+  const ctx = S.ctx, H = HC.H;
+  const col = M.color || mix(S.skin, '#ffffff', 0.1);
+  const z0 = 0.62, z1 = M.len, y0 = M.y0 ?? -0.16, y1 = M.y1 ?? -0.22;
+  const at = t => ringAt(HC, lerp(z0, z1, t), lerp(y0, y1, t), lerp(M.w0, M.w1, t), lerp(M.h0, M.h1, t));
+  const rings = [at(0), at(0.55), at(1)];
+  const all = hull(rings.flat());
+  // sombra projetada no rosto/pescoço
+  cast(S, all.map(p => ({ x: p.x, y: p.y + H * 0.085 })), rgba('#140a0a', 0.34));
+  path(ctx, all, true); ctx.fillStyle = col; ctx.fill();
+  ctx.save(); ctx.clip();
+  const low = hull(rings.flatMap(r => r.slice(7, 12)).concat(rings.map(r => r[0]), rings.map(r => r[6])));
+  veil(S, low, rgba(deepen(col, 0.55), 0.45), true);
+  const top = hull(rings.flatMap(r => r.slice(2, 5)));
+  veil(S, top, rgba('#ffffff', 0.2), true);
+  ctx.restore();
+  path(ctx, all, true); outline(ctx, S, col, 1.15);
+  const front = headFacing(S, HC, [0, 0, 1]);
+  // linha da boca e dentes dos dois lados
+  const mouthDark = rgba(deepen(col, 0.85), 0.95);
+  for (const s of [-1, 1]) {
+    if (headFacing(S, HC, [s, 0, 0.45]) < 0.05) continue;
+    const line = [0, 0.3, 0.55, 0.8, 1].map(t => HC.P(s * lerp(M.w0, M.w1, t) * 0.96, lerp(y0, y1, t) - lerp(M.h0, M.h1, t) * 0.38, lerp(z0, z1, t)));
+    stroke(S, line, mouthDark, S.px * 2.2);
+    if (M.teeth) for (let k = 1; k < 5; k++) { const a = line[k], b = lerp2(line[k], line[k - 1], 0.42); fang(S, a, b, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + H * (k === 3 ? 0.085 : 0.045) }); }
+  }
+  if (front > -0.1) {
+    const cap = rings[2];
+    path(ctx, cap, true); ctx.fillStyle = rgba('#ffffff', 0.08); ctx.fill(); ctx.strokeStyle = rgba(deepen(col, 0.6), 0.55); ctx.lineWidth = S.px * 1.2; ctx.stroke();
+    const w = M.w1, h = M.h1, z = z1 + 0.04;
+    if (M.nose) shape(S, [HC.P(-w * 0.72, y1 + h * 0.8, z), HC.P(0, y1 + h * 1.05, z), HC.P(w * 0.72, y1 + h * 0.8, z), HC.P(w * 0.3, y1 + h * 0.12, z + 0.05), HC.P(-w * 0.3, y1 + h * 0.12, z + 0.05)], M.nose, { smooth: true });
+    for (const s of [-1, 1]) {
+      if (headFacing(S, HC, [s * 0.5, 0, 0.87]) < 0.12) continue;
+      const n = HC.P(s * w * (M.nose ? 0.34 : 0.45), y1 + h * (M.nose ? 0.52 : 0.4), z + 0.06);
+      dot(S, n, HC.W * (M.nostril ?? 0.03), H * 0.028, '#120808');
+    }
+    // boca na frente e caninos
+    const a = HC.P(-w * 0.85, y1 - h * 0.35, z), m = HC.P(0, y1 - h * 0.62, z + 0.04), b = HC.P(w * 0.85, y1 - h * 0.35, z);
+    stroke(S, [a, m, b], mouthDark, S.px * 2);
+    if (M.teeth) for (const s of [-1, 1]) fang(S, HC.P(s * w * 0.72, y1 - h * 0.42, z), HC.P(s * w * 0.42, y1 - h * 0.52, z), HC.P(s * w * 0.55, y1 - h * 0.45 - 0.09, z));
+  }
+  if (M.ring && front > 0.1) { const c = HC.P(0, y1 - M.h1 * 0.75, z1 + 0.1); ctx.strokeStyle = '#d9b04a'; ctx.lineWidth = S.px * 2.6; ctx.beginPath(); ctx.ellipse(c.x, c.y, HC.W * 0.11 * Math.max(0.35, Math.abs(HC.cos)), H * 0.085, 0, 0, TAU); ctx.stroke(); }
+}
+// ---- nariz comprido (goblin) ou achatado (hobgoblin, orc)
+function monsterNose(S, HC, N) {
+  const H = HC.H, y = N.y ?? -0.1;
+  const col = mix(S.skin, '#8a3a2a', N.red ?? 0.14);
+  const br = HC.P(0, y + 0.18, 0.9), tip = HC.P(0, y - N.droop, 0.95 + N.len), l = HC.P(-N.w, y - 0.09, 0.9), r = HC.P(N.w, y - 0.09, 0.9), under = HC.P(0, y - 0.15, 0.96);
+  const bulb = HC.P(0, y - N.droop - 0.07, 0.95 + N.len * 0.84); // ponta romba: a aguda vira borrão escuro com o contorno
+  const all = hull([br, l, r, tip, bulb, under]);
+  cast(S, all.map(p => ({ x: p.x + H * 0.015, y: p.y + H * 0.07 })), rgba('#140a0a', 0.3));
+  shape(S, all, col, { smooth: true, line: 1.2 });
+  const left = l.x < r.x ? l : r, right = left === l ? r : l;
+  veil(S, [br, left, tip], rgba('#ffffff', 0.17));
+  veil(S, [left, tip, right, HC.P(0, y - 0.11, 0.96)], rgba(deepen(col, 0.6), 0.3));
+  for (const s of [-1, 1]) if (headFacing(S, HC, [s * 0.5, -0.3, 0.8]) > 0.2) dot(S, HC.P(s * N.w * 0.55, y - 0.115, 0.98 + N.len * 0.12), HC.W * 0.035, H * 0.022, '#1a0c0a');
+}
+// ---- sobrancelha pesada (crista óssea), sombreando os olhos
+function monsterBrow(S, HC, k) {
+  const dark = shade(S.skin, -0.2);
+  for (const s of [-1, 1]) {
+    const q = [[0.06, 0.08], [0.45, 0.13 + 0.02 * k], [0.76, 0.2 + 0.03 * k], [0.74, 0.31], [0.42, 0.25 + 0.04 * k], [0.06, 0.2]].map(([x, y]) => HC.surf(s * x, y, 0.05 + 0.05 * k));
+    if (q[1].vis < -0.05) continue;
+    shape(S, q, dark, { smooth: true });
+    stroke(S, [q[0], q[1], q[2]], rgba('#120806', 0.6), S.px * 1.8);
+  }
+}
+// ---- queixo saliente com presas subindo (orc) ou presas pequenas na mandíbula (hobgoblin, goblin)
+function monsterJaw(S, HC, J) {
+  const H = HC.H;
+  if (J.big) {
+    const col = shade(S.skin, -0.08);
+    const q = [[-0.66, -0.29, 0.74], [-0.36, -0.3, 1.04], [0, -0.3, 1.12], [0.36, -0.3, 1.04], [0.66, -0.29, 0.74], [0.56, -0.52, 0.78], [0, -0.6, 1.02], [-0.56, -0.52, 0.78]].map(v => HC.P(...v));
+    cast(S, q.map(p => ({ x: p.x, y: p.y + H * 0.05 })), rgba('#140a0a', 0.3));
+    shape(S, hull(q), col, { smooth: true, line: 0.6 });
+    veil(S, [q[5], q[6], q[7], HC.P(0, -0.48, 1.1)], rgba(deepen(col, 0.6), 0.25), true);
+    stroke(S, [q[0], q[1], q[2], q[3], q[4]], rgba('#1a0806', 0.9), S.px * 2.4);
+  }
+  for (const s of [-1, 1]) {
+    if (headFacing(S, HC, [s * 0.35, 0, 0.94]) < 0) continue;
+    const z = J.big ? 1.1 : 0.98, up = J.tusk;
+    fang(S, HC.P(s * 0.22, -0.34, z), HC.P(s * 0.46, -0.33, z - 0.08), HC.P(s * (0.4 + up * 0.12), -0.33 + up, z + 0.03));
+  }
+}
+// ---- tufos de cabelo/pelo ralos no alto (nada de cabelo de tigela) e crista de espinhos
+function monsterTufts(S, HC, T) {
+  const col = T.color;
+  const list = T.kind === 'crest'
+    ? [[0, 0.46, 0.55, 0, 0.2, 0.05], [0, 0.52, 0.2, 0, 0.26, -0.08], [0, 0.5, -0.2, 0, 0.27, -0.25], [0, 0.4, -0.6, 0, 0.22, -0.4], [0, 0.18, -0.9, 0, 0.14, -0.45]]
+    : [[-0.12, 0.47, 0.35, -0.2, 0.24, 0.1], [0.14, 0.49, 0.1, 0.18, 0.3, -0.1], [-0.02, 0.5, -0.2, -0.05, 0.27, -0.35], [0.3, 0.43, -0.35, 0.3, 0.18, -0.3], [-0.34, 0.42, -0.25, -0.32, 0.17, -0.2]];
+  const base = list.map(([x, y, z, dx, dy, dz]) => ({ a: HC.P(x - 0.1, y - 0.05, z), b: HC.P(x + 0.1, y - 0.05, z - 0.14), t: HC.P(x + dx * 0.6, y + dy * (T.kind === 'crest' ? 1 : 0.62), z + dz), x, y, z })).sort((p, q) => p.t.d - q.t.d);
+  if (T.kind === 'crest') { for (const q of base) shape(S, [q.a, q.t, q.b], col, { line: 0.9 }); return; }
+  for (const q of base) { // fios soltos e curvos (nada de crista cheia)
+    for (const [k, w] of [[-0.45, 0.8], [0.4, 1]]) {
+      const r = lerp2(q.a, q.b, 0.5 + k * 0.6), t = { x: q.t.x + k * HC.W * 0.14, y: lerp(r.y, q.t.y, w) };
+      S.ctx.strokeStyle = col; S.ctx.lineWidth = S.px * 2.2; S.ctx.lineCap = 'round';
+      S.ctx.beginPath(); S.ctx.moveTo(r.x, r.y); S.ctx.quadraticCurveTo(r.x + k * HC.W * 0.03, lerp(r.y, t.y, 0.75), t.x, t.y); S.ctx.stroke();
+    }
+  }
+}
+// ---- juba/pelo nas bochechas e nuca (desenhada atrás da cabeça: só as pontas aparecem em volta)
+function monsterRuff(S, HC, R) {
+  const col = R.color, len = R.len;
+  for (const s of [-1, 1]) {
+    const pts = [HC.P(s * 0.7, 0.3, -0.3)];
+    for (const [x, y, z] of [[1.0, 0.16, -0.1], [0.98, -0.08, 0.05], [0.9, -0.3, 0.15], [0.66, -0.48, 0.2]]) pts.push(HC.P(s * (x + len), y - len * 0.35, z), HC.P(s * (x - 0.08), y - 0.13, z));
+    pts.push(HC.P(s * 0.2, -0.62, 0), HC.P(s * 0.3, 0, -0.3));
+    shape(S, pts, col, { line: 0.9 });
+  }
+}
+
+// ---- rostos especiais: caveira (lich), olhos fundos e boca de dentes (carniçal), faixas (múmia)
+function monsterSockets(S, HC, color, deep) {
+  for (const s of [-1, 1]) {
+    const e = HC.surf(s * 0.4, 0.0, 0.05);
+    if (e.vis < 0.12) continue;
+    const fx = clamp(Math.abs(HC.fx(s * 0.4, 0)), 0.3, 1);
+    dot(S, e, HC.W * 0.15 * fx, HC.H * 0.11, deep);
+    dot(S, e, HC.W * 0.052 * fx, HC.H * 0.04, color);
+    dot(S, { x: e.x - HC.W * 0.015, y: e.y - HC.H * 0.012 }, HC.W * 0.016 * fx, HC.H * 0.012, '#fffef0');
+  }
+}
+function monsterTeeth(S, HC, M) {
+  const q = [[-0.44, -0.27], [0, -0.23], [0.44, -0.27], [0.3, -0.4], [0, -0.43], [-0.3, -0.4]].map(([x, y]) => HC.surf(x, y, 0.05));
+  if (q[0].vis < -0.1 && q[2].vis < -0.1) return;
+  shape(S, q, '#1c0806', { smooth: false, line: 0.8 });
+  for (let k = 0; k < 5; k++) {
+    const t = k / 4, x = lerp(-0.34, 0.34, t), long = M.fangs && (k === 1 || k === 3) ? 0.085 : 0.045;
+    const a = HC.surf(x - 0.06, -0.255, 0.07), b = HC.surf(x + 0.06, -0.255, 0.07), c = HC.surf(x, -0.255 - long, 0.07);
+    if (c.vis > 0.05) veil(S, [a, c, b], '#e8dfc0');
+    const d = HC.surf(x, -0.415, 0.07), e = HC.surf(x, -0.415 + long * 0.8, 0.07);
+    if (d.vis > 0.05 && k % 2 === 0) veil(S, [{ x: d.x - HC.W * 0.025, y: d.y }, e, { x: d.x + HC.W * 0.025, y: d.y }], '#d8cfae');
+  }
+  if (M.tongue && HC.cos > 0.1) shape(S, [HC.surf(-0.1, -0.36, 0.1), HC.surf(0.1, -0.36, 0.1), HC.surf(0.14, -0.56, 0.2), HC.surf(0.02, -0.64, 0.22)], '#9a3a4a', { smooth: true });
+}
+function mummyFace(S, HC) {
+  const row = y => [-0.92, -0.55, -0.18, 0.18, 0.55, 0.92].map(x => HC.surf(x, y + Math.abs(x) * 0.015, 0.02));
+  const top = row(0.11), bot = row(-0.09);
+  const vis = top.map((p, i) => i).filter(i => top[i].vis > -0.05);
+  if (vis.length > 1) shape(S, [...vis.map(i => top[i]), ...vis.slice().reverse().map(i => bot[i])], '#1d140c', { line: 0.8 });
+  for (const s of [-1, 1]) { const e = HC.surf(s * 0.38, 0.01, 0.06); if (e.vis > 0.15) { dot(S, e, HC.W * 0.075, HC.H * 0.042, S.r.face.eyeColor); dot(S, e, HC.W * 0.028, HC.H * 0.02, '#f4ffe8'); } }
+  for (const [y0, y1] of [[0.34, 0.22], [-0.16, -0.27], [-0.34, -0.3]]) {
+    const q = [-0.92, -0.45, 0, 0.45, 0.92].map((x, i) => HC.surf(x, lerp(y0, y1, i / 4), 0.03)).filter(p => p.vis > -0.05);
+    if (q.length > 1) { stroke(S, q, '#5a4630', S.px * 2.6); stroke(S, q.map(p => ({ x: p.x, y: p.y - HC.H * 0.04 })), rgba('#f2ead2', 0.8), S.px * 2); }
+  }
+}
+/** Zumbi: órbitas fundas com olho leitoso e boca caída torta, com poucos dentes. */
+function monsterZombie(S, HC) {
+  monsterSockets(S, HC, S.r.face.eyeColor, 'rgba(30,22,18,0.82)');
+  const q = [[-0.4, -0.25], [-0.05, -0.23], [0.36, -0.29], [0.28, -0.42], [0.02, -0.47], [-0.26, -0.38]].map(([x, y]) => HC.surf(x, y, 0.05));
+  if (q[0].vis < -0.1 && q[2].vis < -0.1) return;
+  shape(S, q, '#1c0806', { line: 0.8 });
+  for (const [x, y, d] of [[-0.24, -0.255, 0.07], [0.02, -0.245, 0.045], [-0.08, -0.43, -0.05]]) { const c = HC.surf(x, y - d, 0.07); if (c.vis > 0.05) veil(S, [HC.surf(x - 0.05, y, 0.07), c, HC.surf(x + 0.06, y, 0.07)], '#cfc49c'); }
+  stroke(S, [HC.surf(0.3, -0.4, 0.06), HC.surf(0.33, -0.53, 0.06)], '#4a1014', S.px * 2.4); // fio de sangue
+}
+/** Rosto (depois dos traços humanos): tudo o que substitui nariz, boca, sobrancelha e presas. */
+function monsterFace(S, HC, M) {
+  if (M.brow) monsterBrow(S, HC, M.brow);
+  if (M.face === 'skull') { monsterSockets(S, HC, S.r.face.eyeColor, '#12100c'); shape(S, [HC.surf(0, -0.08, 0.06), HC.surf(0.1, -0.2, 0.05), HC.surf(-0.1, -0.2, 0.05)], '#14100c'); monsterTeeth(S, HC, {}); }
+  if (M.face === 'ghoul') { monsterSockets(S, HC, S.r.face.eyeColor, '#2a1c14'); monsterTeeth(S, HC, { fangs: true, tongue: true }); }
+  if (M.face === 'mummy') mummyFace(S, HC);
+  if (M.face === 'zombie') monsterZombie(S, HC);
+  if (M.muzzle && HC.cos > -0.25) monsterMuzzle(S, HC, M.muzzle);
+  if (M.nose) monsterNose(S, HC, M.nose);
+  if (M.jaw) monsterJaw(S, HC, M.jaw);
+}
+function monsterHeadBack(S, HC, M) {
+  if (M.ears || M.topEars || M.face === 'mummy') S.hideEars = true;
+  if (M.muzzle || M.face) S.noHumanMouth = true;
+  if (M.ruff) monsterRuff(S, HC, M.ruff);
+  if (M.muzzle && HC.cos <= -0.25) monsterMuzzle(S, HC, M.muzzle); // de trás em 3/4: só a ponta passa da cabeça
+  const side = Math.abs(HC.sin) > 0.35, far = HC.sin > 0 ? -1 : 1;
+  for (const s of side ? [far] : [-1, 1]) {
+    if (M.ears) monsterEar(S, HC, s, M.ears);
+    if (M.topEars) pointEar(S, HC, s, M.topEars);
+  }
+}
+function monsterHeadFront(S, HC, M) {
+  if (M.tufts) monsterTufts(S, HC, M.tufts);
+  if (Math.abs(HC.sin) <= 0.35) return;
+  const near = HC.sin > 0 ? 1 : -1;
+  if (M.ears) monsterEar(S, HC, near, M.ears);
+  if (M.topEars) pointEar(S, HC, near, M.topEars);
+}
+/** Capuz visto de lado: fresta escura na borda da frente, com o perfil na sombra e o olho (chamado por gear.js depois do capuz). */
+export function monsterHoodSide(S, HC, o) {
+  if (!monsterLook(S.r) || Math.abs(HC.cos) > 0.55) return;
+  const near = HC.sin > 0 ? 1 : -1;
+  const P = ([x, y, z]) => HC.P(near * x, y, z);
+  const ahead = Math.sign(HC.P(0, 0, 1).x - HC.P(0, 0, -1).x) || 1; // lado da tela para onde o rosto aponta
+  const yTop = P([0, 0.34, 1.2]).y, yLow = P([0, -0.46, 1.2]).y;
+  const rim = (ahead < 0 ? o.L : o.R).filter(p => p.y >= yTop && p.y <= yLow).sort((a, b) => a.y - b.y);
+  if (rim.length < 2) return;
+  const edge = ahead < 0 ? Math.min(...rim.map(p => p.x)) : Math.max(...rim.map(p => p.x));
+  const dx = edge - ahead * HC.W * 0.07 - P([0, -0.1, 1.44]).x; // o perfil fica logo atrás da borda
+  const Q = v => { const p = P(v); return { x: p.x + dx, y: p.y }; };
+  const gap = [...rim.map(p => ({ x: p.x - ahead * 0.004, y: p.y })), ...[[0.45, -0.46, 0.95], [0.9, -0.22, 0.62], [0.92, 0.08, 0.66], [0.6, 0.3, 0.95]].map(Q)];
+  shape(S, gap, '#0b0807', { smooth: true, line: 0 });
+  // perfil: testa, nariz, lábios e queixo
+  veil(S, [[0.1, 0.2, 1.2], [0.05, 0.08, 1.27], [0.05, 0.02, 1.22], [0, -0.11, 1.44], [0.05, -0.16, 1.25], [0.05, -0.2, 1.3], [0.1, -0.25, 1.22], [0.05, -0.29, 1.27], [0.05, -0.4, 1.24], [0.3, -0.42, 1.05], [0.62, -0.26, 0.82], [0.6, 0.06, 0.82], [0.4, 0.2, 1.02]].map(Q), rgba(shade(S.skin, -0.12), 0.8));
+  const e = Q([0.4, 0.02, 1.1]);
+  dot(S, e, HC.W * 0.1, HC.H * 0.055, rgba(S.r.face.eyeColor, 0.4));
+  dot(S, e, HC.W * 0.048, HC.H * 0.03, S.r.face.eyeColor);
+}

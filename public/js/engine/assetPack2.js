@@ -12,6 +12,8 @@ import { PI, geo, mat, std, glow, vcol, glass, box, cyl, sph, plane, M, grp, col
 import { FOOD_DEFS } from '../build/foodAssets.js';
 import { signFont } from './signFonts.js';
 import { GM } from '../build/glowKit.js'; // V8 (6.2/7): emissivo HDR (fonte do shopping)
+import * as K from '../build/plantKit.js'; // V9 (4.1, P5a): cacto e bonsai de verdade
+import { addPlants } from '../build/stallGoods3d.js'; // V9 (4.1): planta com cor por vértice dentro da malha da peça
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
@@ -853,8 +855,36 @@ def('buffet-counter', {
 });
 def('hookah', { label: 'Narguilé', category: 'Restaurante', icon: '💨', collider: 'none', build: () => { const g = grp(); CM(g, 'hookah', (add, k) => { k.lathe([[0, 0], [0.13, 0.02], [0.16, 0.12], [0.12, 0.22], [0.04, 0.26], [0, 0.26]], '#1f6b6b', 0, 0, 0, 16); k.cyl(0.015, 0.02, 0.45, '#c9a227', 0, 0.26, 0, 8); k.lathe([[0, 0], [0.07, 0.0], [0.09, 0.05], [0.04, 0.08], [0, 0.08]], '#b8322a', 0, 0.71, 0, 12); k.lathe([[0, 0], [0.11, 0.0], [0.12, 0.02], [0, 0.02]], '#c9a227', 0, 0.6, 0, 14); k.rod([0.05, 0.4, 0], [0.3, 0.1, 0.1], 0.012, '#3a2a1a'); k.rod([0.3, 0.1, 0.1], [0.45, 0.02, 0.3], 0.012, '#3a2a1a'); }, 0.25, 0.4); return g; } });
 def('papel-picado', { label: 'Bandeirinhas (papel picado)', category: 'Restaurante', icon: '🎏', collider: 'none', build: () => { const g = grp(); const cols = ['#e63946', '#f1c453', '#2a9d8f', '#ff006e', '#3a86ff', '#90be6d', '#f77f00']; M(g, colored('picado', (add, k) => { k.rod([-1.25, 2.65, 0], [1.25, 2.65, 0], 0.004, '#f1faee'); for (let i = 0; i < 12; i++) { const x = -1.15 + i * 0.21; const sag = -0.12 * Math.sin(((i + 0.5) / 12) * PI); add(new THREE.PlaneGeometry(0.17, 0.24), cols[i % cols.length], x, 2.52 + sag, 0); } }), mat('picadom', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }))); return g; } });
-def('cactus-pot', { label: 'Cacto em vaso', category: 'Restaurante', icon: '🌵', collider: 'none', build: () => { const g = grp(); CM(g, 'cactuspot', (add, k) => { k.lathe([[0, 0], [0.16, 0], [0.2, 0.25], [0.18, 0.27], [0, 0.27]], '#c1532c', 0, 0, 0, 14); k.cyl(0.17, 0.17, 0.01, '#5a3a20', 0, 0.25, 0, 12); k.cyl(0.07, 0.08, 0.7, '#3f7d3a', 0, 0.26, 0, 10); k.sph(0.07, '#3f7d3a', 0, 0.96, 0); k.cyl(0.04, 0.05, 0.25, '#3f7d3a', 0.12, 0.55, 0, 8); k.rod([0.07, 0.5, 0], [0.13, 0.5, 0], 0.04, '#3f7d3a'); k.sph(0.035, '#ff006e', 0, 1.02, 0); }, 0.7); return g; } });
-def('bonsai', { label: 'Bonsai', category: 'Restaurante', icon: '🌳', collider: 'none', build: () => { const g = grp(); CM(g, 'bonsai', (add, k) => { k.box(0.4, 0.08, 0.25, '#2b2b2b', 0, 0.75, 0); k.rod([0, 0.83, 0], [0.05, 0.98, 0.02], 0.025, '#5a3d26'); k.rod([0.05, 0.98, 0.02], [-0.08, 1.08, 0], 0.018, '#5a3d26'); k.rod([0.05, 0.98, 0.02], [0.14, 1.05, 0], 0.016, '#5a3d26'); k.sph(0.09, '#2d6a4f', -0.1, 1.11, 0, 1.3, 0.6, 1); k.sph(0.08, '#40916c', 0.15, 1.08, 0, 1.3, 0.6, 1); k.sph(0.07, '#2d6a4f', 0.03, 1.16, 0, 1.4, 0.6, 1); k.box(0.36, 0.75, 0.2, '#3a2416', 0, 0, 0); }, 0.8); return g; } });
+/** V9 (4.1): cacto de costelas com um braço, espinhos e flor, saindo da terra do vaso (y = 0,26). */
+function potCactus(out) {
+  const green = '#3f7d3a', ridge = '#5f9c4a', spine = { every: 1, len: 0.016, color: '#e8dcb0' };
+  K.ribbed(out, { pts: [[0, 0.255, 0], [0.006, 0.6, 0], [0, 0.95, 0]], r: 0.074, r1: 0.064, ribs: 9, depth: 0.2, segs: 2, color: green, ridge, spines: spine });
+  K.ribbed(out, { pts: [[0.04, 0.52, 0], [0.115, 0.53, 0], [0.135, 0.62, 0], [0.135, 0.76, 0]], r: 0.042, r1: 0.038, ribs: 7, depth: 0.2, segs: 1, color: green, ridge, spines: { ...spine, every: 2 } });
+  for (let i = 0; i < 6; i++) K.leafStrip(out, { base: [0, 1.0, 0], yaw: i / 6 * PI * 2, el: 0.7, len: 0.062, width: 0.034, droop: 0.2, segs: 2, color: '#ff006e', tip: '#ff8ac0', dark: 0.1 });
+}
+/** V9 (4.1): bonsai — tronco em S com os galhos e 4 almofadas de raminhos (duas folhinhas viradas para fora cada). */
+function bonsaiTree(out) {
+  const R = K.prng(12), bark = '#5a3d26';
+  const trunk = [[0, 0.825, 0], [0.062, 0.9, 0.012], [0.004, 0.975, 0.022], [0.045, 1.05, 0.004], [0.03, 1.12, 0]];
+  K.stem(out, { pts: trunk, r0: 0.026, r1: 0.008, sides: 5, smooth: 10, flare: 0.8, color: bark });
+  // [centro, raios, cor]
+  const pads = [[[-0.108, 1.1, 0], [0.098, 0.046, 0.082], '#2d6a4f'], [[0.15, 1.07, 0], [0.09, 0.044, 0.076], '#40916c'], [[0.03, 1.152, 0], [0.095, 0.042, 0.078], '#2d6a4f'], [[-0.04, 0.99, 0.045], [0.07, 0.03, 0.056], '#347a58']];
+  const from = [trunk[2], trunk[2], trunk[3], trunk[1]];
+  pads.forEach(([c, e, color], p) => {
+    const under = [c[0], c[1] - e[1] * 0.5, c[2]];
+    if (p !== 2) K.stem(out, { pts: K.curve([from[p], [(from[p][0] + under[0]) / 2, Math.max(from[p][1], under[1]) - 0.012, (from[p][2] + under[2]) / 2], under], 4), r0: 0.011, r1: 0.005, sides: 3, color: bark });
+    const N = p === 3 ? 30 : 38;
+    for (let i = 0; i < N; i++) {
+      const y = 1 - 1.45 * (i + 0.5) / N, q = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996 + p, ca = Math.cos(a), sa = Math.sin(a), k = 0.86 + R() * 0.24;
+      const base = [c[0] + ca * q * e[0] * k, c[1] + y * e[1] * k, c[2] + sa * q * e[2] * k];
+      const n = K.vec.norm([ca * q / e[0], Math.max(y, 0) / e[1] + 3, sa * q / e[2]]);
+      const t = K.vec.norm(K.vec.cross(n, [Math.cos(a * 3.1), 0.2, Math.sin(a * 3.1)]));
+      for (const s of [-1, 1]) K.ovalLeaf(out, { base, dir: K.vec.add([t[0] * s, t[1] * s, t[2] * s], [ca * 0.6, 0.15, sa * 0.6]), up: n, len: 0.034 + R() * 0.012, width: 0.022, color: K.shade(color, 0.85 + R() * 0.45 + Math.max(0, y) * 0.35), both: false });
+    }
+  });
+}
+def('cactus-pot', { label: 'Cacto em vaso', category: 'Restaurante', icon: '🌵', collider: 'none', build: () => { const g = grp(); CM(g, 'cactuspot', (add, k) => { k.lathe([[0, 0], [0.16, 0], [0.2, 0.25], [0.18, 0.27], [0.165, 0.27], [0.16, 0.24], [0, 0.24]], '#c1532c', 0, 0, 0, 14); addPlants(add, out => { K.soilTop(out, { at: [0, 0.243, 0], r: 0.163, h: 0.024, n: 9, clods: 5, seed: 7 }); potCactus(out); }); }, 0.7); return g; } });
+def('bonsai', { label: 'Bonsai', category: 'Restaurante', icon: '🌳', collider: 'none', build: () => { const g = grp(); CM(g, 'bonsai', (add, k) => { k.box(0.4, 0.08, 0.25, '#2b2b2b', 0, 0.75, 0); k.box(0.36, 0.75, 0.2, '#3a2416', 0, 0, 0); addPlants(add, bonsaiTree); }, 0.8); return g; } });
 def('noren', { label: 'Noren (cortina da porta)', category: 'Restaurante', icon: '🎌', collider: 'none', build: () => { const g = grp(); M(g, cyl(0.015, 0.015, 1.25, 8), std('#3a2416', 0.6), 0, 2.15, 0.05, 0, 0, PI / 2); const tex = ctex('noren', 256, 160, (c, w, h) => { c.fillStyle = '#1d3557'; c.fillRect(0, 0, w, h); c.fillStyle = '#f1faee'; c.beginPath(); c.arc(w / 2, 70, 34, 0, PI * 2); c.fill(); c.fillStyle = '#1d3557'; c.font = 'bold 40px serif'; c.textAlign = 'center'; c.fillText('食', w / 2, 84); c.fillStyle = '#0e1a2b'; for (let i = 1; i < 4; i++) c.fillRect(i * w / 4 - 2, 40, 4, h); }); M(g, plane(1.2, 0.75), mat('norenm', () => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide })), 0, 1.75, 0.06); return g; } });
 def('bar-counter', {
   label: 'Balcão do bar', category: 'Restaurante', icon: '🍸', collider: 'box',

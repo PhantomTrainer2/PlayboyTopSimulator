@@ -31,7 +31,7 @@ mon('goblin', 'Goblin', 0.25, {
   traits: [['Fuga Ágil', 'Ação bônus: Desengajar ou Esconder-se.']],
   attacks: [['Cimitarra', 4, '1d6 + 2', 'cortante', 'corpo a corpo, 1,5 m'], ['Arco curto', 4, '1d6 + 2', 'perfurante', 'à distância 24/96 m']],
   env: ['floresta', 'colina', 'masmorra', 'subterraneo', 'montanha'], height: 1.05,
-  art: { doll: { base: 'masc', body: { skin: '#7b8a4a', height: 1.05, muscle: 0.3, weight: 0.12 }, face: { ears: 'goblin', nose: 'pointed', noseSize: 0.9, eyeColor: '#e0c040', expression: 'angry', brows: 'angled' }, hair: { style: 'messy', color: '#1f1712', facial: 'none' }, clothes: C(['peasant', '#5a4a3a'], ['trousers_med', '#3a2a1a'], ['barefoot'], { armor: ['leather_armor', '#5a3a22'] }), weapons: [['scimitar', 'hand'], ['shield_round', 'offhand']] } },
+  art: { look: { ears: { len: 1.5, up: 0.34, back: 1.7, wide: 0.46 }, nose: { len: 0.85, droop: 0.09, w: 0.18, red: 0.04 }, brow: 0.6, jaw: { tusk: 0.09 }, tufts: { color: '#2a1e14' }, claws: '#d8cfa8' }, doll: { base: 'masc', body: { skin: '#728c36', height: 1.05, muscle: 0.3, weight: 0.12, age: 0.93 }, face: { nose: 'pointed', eyeColor: '#ffd21a', eyeSize: 0.75, expression: 'angry', brows: 'none' }, hair: { style: 'shaved', color: '#728c36', facial: 'none' }, clothes: C(['peasant', '#5a4a3a'], ['shorts', '#3a2a1a'], ['barefoot'], { armor: ['leather_armor', '#5a3a22'] }), weapons: [['scimitar', 'hand'], ['shield_round', 'offhand']] } },
 });
 mon('hobgoblin', 'Hobgoblin', 0.5, {
   type: 'Humanoide (goblinoide)', size: 'Médio', align: 'Leal e Mau', ac: 18, acNote: 'cota de malha, escudo', hp: '2d8 + 2', speed: { andar: 9 },
@@ -39,7 +39,7 @@ mon('hobgoblin', 'Hobgoblin', 0.5, {
   traits: [['Vantagem Marcial', '1×/turno: +2d6 de dano se um aliado estiver a 1,5 m do alvo.']],
   attacks: [['Espada longa', 3, '1d8 + 1', 'cortante', '1d10 + 1 com duas mãos'], ['Arco longo', 3, '1d8 + 1', 'perfurante', 'à distância 45/180 m']],
   env: ['floresta', 'colina', 'masmorra', 'subterraneo', 'montanha', 'cidade'], height: 1.8,
-  art: { doll: { base: 'masc', body: { skin: '#c0502a', height: 1.8, muscle: 0.6, weight: 0.2 }, face: { ears: 'pointed', eyeColor: '#e0c040', expression: 'angry', brows: 'thick' }, hair: { style: 'topknot', color: '#14161c', facial: 'none' }, clothes: C(['tunic', '#5c1418'], ['trousers_med', '#2e3038'], ['med_boots', '#2a1d16'], { armor: ['chainmail', '#6d737c'], gloves: ['bracers', '#3a2418'] }), weapons: [['sword', 'hand'], ['shield_heater', 'offhand']] } },
+  art: { look: { ears: { len: 1.05, up: 0.5, back: 1.35, wide: 0.32 }, nose: { len: 0.45, droop: 0.08, w: 0.25, red: 0.3 }, brow: 1.5, jaw: { tusk: 0.15 } }, doll: { base: 'masc', body: { skin: '#c0502a', height: 1.8, muscle: 0.6, weight: 0.2 }, face: { ears: 'pointed', eyeColor: '#e0c040', expression: 'angry', brows: 'none' }, hair: { style: 'topknot', color: '#14161c', facial: 'none' }, clothes: C(['tunic', '#5c1418'], ['trousers_med', '#2e3038'], ['med_boots', '#2a1d16'], { armor: ['chainmail', '#6d737c'], gloves: ['bracers', '#3a2418'] }), weapons: [['sword', 'hand'], ['shield_heater', 'offhand']] } },
 });
 mon('bugbear', 'Bugbear', 1, {
   type: 'Humanoide (goblinoide)', size: 'Médio', align: 'Caótico e Mau', ac: 16, acNote: 'armadura de peles, escudo', hp: '5d8 + 5', speed: { andar: 9 },
@@ -47,7 +47,7 @@ mon('bugbear', 'Bugbear', 1, {
   traits: [['Bruto', 'Arma corpo a corpo causa um dado extra de dano (incluído).'], ['Ataque Surpresa', '+2d6 contra criatura surpresa na 1ª rodada.']],
   attacks: [['Maça estrela', 4, '2d8 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Azagaia', 4, '2d6 + 2', 'perfurante', 'arremesso 9/36 m']],
   env: ['floresta', 'masmorra', 'subterraneo', 'montanha'], height: 2.1,
-  art: { doll: { base: 'masc', body: { skin: '#a87b45', height: 2.1, muscle: 0.75, weight: 0.45 }, face: { ears: 'pointed', nose: 'broad', noseSize: 0.85, eyeColor: '#e0c040', expression: 'angry', brows: 'bushy' }, hair: { style: 'messy', color: '#5a3a22', facial: 'full' }, feat: { pattern: 'fur', patternColor: '#5a3a22' }, clothes: C(['none'], ['trousers_med', '#3a2a1a'], ['barefoot'], { armor: ['leather_armor', '#7a5233'], shoulders: ['fur_mantle', '#5a3a22'] }), weapons: [['morningstar', 'hand']] } },
+  art: { look: { ears: { len: 0.8, up: 0.3, back: 1.0, wide: 0.52 }, muzzle: { len: 1.3, w0: 0.46, w1: 0.25, h0: 0.2, h1: 0.13, color: '#8c6236', nose: '#1a1010', teeth: true }, ruff: { color: '#4a2c18', len: 0.4 }, brow: 1, claws: '#2a1e14' }, doll: { base: 'masc', body: { skin: '#a87b45', height: 2.1, muscle: 0.75, weight: 0.45 }, face: { ears: 'pointed', nose: 'broad', noseSize: 0.85, eyeColor: '#e0c040', expression: 'angry', brows: 'none' }, hair: { style: 'shaved', color: '#a87b45', facial: 'none' }, feat: { pattern: 'fur', patternColor: '#5a3a22' }, clothes: C(['none'], ['trousers_med', '#3a2a1a'], ['barefoot'], { armor: ['leather_armor', '#7a5233'], shoulders: ['fur_mantle', '#5a3a22'] }), weapons: [['morningstar', 'hand']] } },
 });
 mon('kobold', 'Kobold', 0.125, {
   type: 'Humanoide (kobold)', size: 'Pequeno', align: 'Leal e Mau', ac: 12, hp: '2d6 - 2', speed: { andar: 9 },
@@ -55,7 +55,7 @@ mon('kobold', 'Kobold', 0.125, {
   traits: [['Sensibilidade à Luz Solar', 'Desvantagem em ataques e Percepção sob o sol.'], ['Táticas de Matilha', 'Vantagem no ataque se um aliado estiver a 1,5 m do alvo.']],
   attacks: [['Adaga', 4, '1d4 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Funda', 4, '1d4 + 2', 'contundente', 'à distância 9/36 m']],
   env: ['masmorra', 'subterraneo', 'montanha', 'floresta'], height: 0.85,
-  art: { doll: { base: 'andro', body: { skin: '#9a3a2a', height: 0.85, muscle: 0.3, weight: 0.1 }, face: { ears: 'normal', eyeColor: '#e0c040', expression: 'angry', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'reptile', pattern: 'scales', tail: 'reptile', horns: 'small', hornColor: '#e8e2d6', ears: 'none' }, clothes: C(['none'], ['none'], ['barefoot'], { armor: ['harness', '#3a2418'] }), weapons: [['dagger', 'hand']] } },
+  art: { look: { muzzle: { len: 1.62, w0: 0.46, w1: 0.23, h0: 0.2, h1: 0.11, color: '#b2503a', teeth: true }, ears: { len: 0.55, up: 0.35, back: 1.2, wide: 0.3 }, brow: 0.6, loin: '#4a3222', claws: '#f0e4c8', tail: 0.9 }, doll: { base: 'andro', body: { skin: '#9a3a2a', height: 0.85, muscle: 0.3, weight: 0.1 }, face: { ears: 'normal', eyeColor: '#ffd21a', eyeSize: 0.75, expression: 'angry', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'reptile', pattern: 'scales', tail: 'reptile', horns: 'small', hornColor: '#e8e2d6', ears: 'none' }, clothes: C(['none'], ['none'], ['barefoot'], { armor: ['harness', '#3a2418'] }), weapons: [['dagger', 'hand']] } },
 });
 mon('orc', 'Orc', 0.5, {
   type: 'Humanoide (orc)', size: 'Médio', align: 'Caótico e Mau', ac: 13, acNote: 'armadura de peles', hp: '2d8 + 6', speed: { andar: 9 },
@@ -63,7 +63,7 @@ mon('orc', 'Orc', 0.5, {
   traits: [['Agressivo', 'Ação bônus: move até o deslocamento na direção de um inimigo que possa ver.']],
   attacks: [['Machado grande', 5, '1d12 + 3', 'cortante', 'corpo a corpo, 1,5 m'], ['Azagaia', 5, '1d6 + 3', 'perfurante', 'arremesso 9/36 m']],
   env: ['colina', 'montanha', 'floresta', 'masmorra', 'subterraneo', 'artico'], height: 1.95,
-  art: { doll: { base: 'masc', body: { skin: '#7b8a5a', height: 1.95, muscle: 0.85, weight: 0.4 }, face: { ears: 'pointed', shape: 'square', jaw: 0.85, nose: 'broad', eyeColor: '#b51e1e', expression: 'angry', brows: 'thick' }, hair: { style: 'mohawk', color: '#14161c', facial: 'none' }, feat: { tusks: 'big' }, clothes: C(['none'], ['trousers_med', '#3a2a1a'], ['med_boots', '#2a1d16'], { armor: ['harness', '#3a2418'], shoulders: ['fur_mantle', '#5a4a3a'], gloves: ['bracers', '#3a2418'] }), weapons: [['greataxe', 'hand']] } },
+  art: { look: { ears: { len: 0.85, up: 0.4, back: 1.3, wide: 0.32 }, nose: { len: 0.3, droop: 0.05, w: 0.29, y: -0.08 }, brow: 1.5, jaw: { big: true, tusk: 0.21 } }, doll: { base: 'masc', body: { skin: '#7b8a5a', height: 1.95, muscle: 0.85, weight: 0.4 }, face: { ears: 'pointed', shape: 'square', jaw: 0.85, nose: 'broad', eyeColor: '#b51e1e', expression: 'angry', brows: 'none' }, hair: { style: 'mohawk', color: '#14161c', facial: 'none' }, feat: {}, clothes: C(['none'], ['trousers_med', '#3a2a1a'], ['med_boots', '#2a1d16'], { armor: ['harness', '#3a2418'], shoulders: ['fur_mantle', '#5a4a3a'], gloves: ['bracers', '#3a2418'] }), weapons: [['greataxe', 'hand']] } },
 });
 mon('gnoll', 'Gnoll', 0.5, {
   type: 'Humanoide (gnoll)', size: 'Médio', align: 'Caótico e Mau', ac: 15, acNote: 'armadura de peles, escudo', hp: '5d8', speed: { andar: 9 },
@@ -71,7 +71,7 @@ mon('gnoll', 'Gnoll', 0.5, {
   traits: [['Frenesi', 'Ao reduzir uma criatura a 0 PV, ação bônus: move metade e ataca com mordida.']],
   attacks: [['Mordida', 4, '1d4 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Lança', 4, '1d6 + 2', 'perfurante', '1d8 + 2 com duas mãos'], ['Arco longo', 3, '1d8 + 1', 'perfurante', 'à distância 45/180 m']],
   env: ['colina', 'floresta', 'planicie', 'deserto'], height: 2.1,
-  art: { doll: { base: 'masc', body: { skin: '#b09060', height: 2.1, muscle: 0.5, weight: 0.05 }, face: { ears: 'normal', eyeColor: '#e0c040', expression: 'angry' }, hair: { style: 'mohawk', color: '#2e2018', facial: 'none' }, feat: { snout: 'canine', topEars: 'round', pattern: 'spots', patternColor: '#3e2a1c', ears: 'none' }, clothes: C(['none'], ['trousers_med', '#5a4a3a'], ['barefoot'], { armor: ['leather_armor', '#5a3a22'], shoulders: ['fur_mantle', '#7a6a4a'] }), weapons: [['spear', 'hand'], ['shield_round', 'offhand']] } },
+  art: { look: { muzzle: { len: 1.72, w0: 0.48, w1: 0.25, h0: 0.21, h1: 0.13, color: '#7a5c3a', nose: '#14100c', teeth: true }, topEars: { h: 0.44, lean: 0.2, round: true, color: '#8a6a44' }, ruff: { color: '#3e2a1c', len: 0.16 }, claws: '#2a1e14' }, doll: { base: 'masc', body: { skin: '#b09060', height: 2.1, muscle: 0.5, weight: 0.05 }, face: { ears: 'normal', eyeColor: '#e0c040', expression: 'angry', brows: 'none' }, hair: { style: 'mohawk', color: '#2e2018', facial: 'none' }, feat: { snout: 'canine', topEars: 'round', pattern: 'spots', patternColor: '#3e2a1c', ears: 'none' }, clothes: C(['none'], ['trousers_med', '#5a4a3a'], ['barefoot'], { armor: ['leather_armor', '#5a3a22'], shoulders: ['fur_mantle', '#7a6a4a'] }), weapons: [['spear', 'hand'], ['shield_round', 'offhand']] } },
 });
 mon('bandido', 'Bandido', 0.125, {
   type: 'Humanoide (qualquer raça)', size: 'Médio', align: 'Qualquer não leal', ac: 12, acNote: 'armadura de couro', hp: '2d8 + 2', speed: { andar: 9 },
@@ -85,14 +85,14 @@ mon('cultista', 'Cultista', 0.125, {
   at: { for: 11, des: 12, con: 10, int: 10, sab: 11, car: 10 }, senses: 'Percepção passiva 10', langs: 'Comum',
   traits: [['Devoção Sombria', 'Vantagem contra enfeitiçado e amedrontado.']], attacks: [['Cimitarra', 3, '1d6 + 1', 'cortante', 'corpo a corpo, 1,5 m']],
   env: ['cidade', 'masmorra', 'cemiterio', 'subterraneo'], height: 1.72,
-  art: { doll: { base: 'andro', body: { skin: '#e2a982', height: 1.72 }, face: { expression: 'serene' }, hair: { style: 'bald', facial: 'none' }, clothes: C(['robe_cult', '#14161c', '#8e1d22'], ['none'], ['barefoot']), acc: { neck: ['amulet', '#d9b04a'], hat: ['hood', '#14161c'] }, weapons: [['sickle', 'hand']] } },
+  art: { look: {}, doll: { base: 'andro', body: { skin: '#e2a982', height: 1.72 }, face: { expression: 'serene' }, hair: { style: 'bald', facial: 'none' }, clothes: C(['robe_cult', '#14161c', '#8e1d22'], ['none'], ['barefoot']), acc: { neck: ['amulet', '#d9b04a'], hat: ['hood', '#14161c'] }, weapons: [['sickle', 'hand']] } },
 });
 mon('homem-lagarto', 'Homem-lagarto', 0.5, {
   type: 'Humanoide (povo-lagarto)', size: 'Médio', align: 'Neutro', ac: 15, acNote: 'armadura natural, escudo', hp: '4d8 + 4', speed: { andar: 9, natacao: 9 },
   at: { for: 15, des: 10, con: 13, int: 7, sab: 12, car: 7 }, senses: 'Percepção passiva 13', langs: 'Dracônico',
   traits: [['Prender a Respiração', 'Até 15 minutos.']], attacks: [['Mordida', 4, '1d6 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Clava pesada', 4, '1d6 + 2', 'contundente', 'corpo a corpo, 1,5 m'], ['Azagaia', 4, '1d6 + 2', 'perfurante', 'arremesso 9/36 m']],
   env: ['pantano', 'litoral', 'floresta'], height: 1.85,
-  art: { doll: { base: 'masc', body: { skin: '#4a6a3a', height: 1.85, muscle: 0.6 }, face: { eyeColor: '#e0c040', expression: 'neutral', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'reptile', pattern: 'scales', tail: 'reptile', ears: 'none' }, clothes: C(['none'], ['none'], ['barefoot'], { armor: ['harness', '#5a3a22'] }), weapons: [['club', 'hand'], ['shield_round', 'offhand']] } },
+  art: { look: { muzzle: { len: 1.85, w0: 0.46, w1: 0.25, h0: 0.19, h1: 0.11, color: '#5f8446', teeth: true }, tufts: { kind: 'crest', color: '#2c4a22' }, brow: 0.9, loin: '#5a4128', claws: '#e8dfc0' }, doll: { base: 'masc', body: { skin: '#4a6a3a', height: 1.85, muscle: 0.6 }, face: { eyeColor: '#e0c040', expression: 'neutral', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'reptile', pattern: 'scales', tail: 'reptile', ears: 'none' }, clothes: C(['none'], ['none'], ['barefoot'], { armor: ['harness', '#5a3a22'] }), weapons: [['club', 'hand'], ['shield_round', 'offhand']] } },
 });
 mon('drow', 'Guerreiro drow', 0.25, {
   type: 'Humanoide (elfo)', size: 'Médio', align: 'Neutro e Mau', ac: 15, acNote: 'camisão de malha', hp: '3d8', speed: { andar: 9 },
@@ -124,28 +124,28 @@ mon('zumbi', 'Zumbi', 0.25, {
   traits: [['Fortitude de Morto-vivo', 'Ao cair a 0 PV (sem ser radiante/crítico), salvaguarda de Con CD 5 + dano para ficar com 1 PV.']],
   attacks: [['Pancada', 3, '1d6 + 1', 'contundente', 'corpo a corpo, 1,5 m']],
   env: ['cemiterio', 'masmorra', 'pantano', 'cidade'], height: 1.75,
-  art: { doll: { base: 'masc', body: { skin: '#8a9a78', height: 1.75, muscle: 0.3, weight: 0.05, age: 0.6 }, face: { eyeColor: '#e8e8e8', expression: 'pain', brows: 'none' }, hair: { style: 'messy', color: '#3e3a30', facial: 'stubble' }, marks: ['stitches', 'scar_cheek', 'bags', 'burn'], feat: { pattern: 'rot', patternColor: '#4a5a3a' }, clothes: C(['peasant', '#6a6458'], ['trousers_med', '#4a4438'], ['barefoot']) } },
+  art: { look: { face: 'zombie', tears: true, tufts: { color: '#3e3a30' } }, doll: { base: 'masc', body: { skin: '#8a9a78', height: 1.75, muscle: 0.3, weight: 0.05, age: 0.6 }, face: { eyeColor: '#e8e8e8', expression: 'pain', brows: 'none' }, hair: { style: 'shaved', color: '#8a9a78', facial: 'none' }, marks: ['stitches', 'scar_cheek', 'bags', 'burn'], feat: { pattern: 'rot', patternColor: '#4a5a3a' }, clothes: C(['peasant', '#6a6458'], ['trousers_med', '#4a4438'], ['barefoot']) } },
 });
 mon('carnical', 'Carniçal', 1, {
   type: 'Morto-vivo', size: 'Médio', align: 'Caótico e Mau', ac: 12, hp: '5d8', speed: { andar: 9 },
   at: { for: 13, des: 15, con: 10, int: 7, sab: 10, car: 6 }, senses: 'Visão no escuro 18 m, Percepção passiva 10', langs: 'Comum', resist: 'Imune a veneno, enfeitiçado, exaustão, envenenado',
   traits: [], attacks: [['Mordida', 2, '2d6 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Garras', 4, '2d4 + 2', 'cortante', 'CD 10 Con ou paralisado 1 minuto (não-elfo)']],
   env: ['cemiterio', 'masmorra', 'subterraneo'], height: 1.6,
-  art: { doll: { base: 'andro', body: { skin: '#9aa08a', height: 1.6, muscle: 0.2, weight: 0, age: 0.7 }, face: { eyeColor: '#e0c040', expression: 'rage', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { ears: 'pointed', pattern: 'rot', patternColor: '#5a5a40', tusks: 'small' }, clothes: C(['none'], ['shorts', '#4a4438'], ['barefoot']) } },
+  art: { look: { face: 'ghoul', ribs: true, loin: '#4a4438', claws: '#3a3226', brow: 0.4 }, doll: { base: 'andro', body: { skin: '#9aa08a', height: 1.6, muscle: 0.2, weight: 0, age: 0.7 }, face: { eyeColor: '#e0c040', expression: 'rage', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { ears: 'pointed', pattern: 'rot', patternColor: '#5a5a40', tusks: 'none' }, clothes: C(['none'], ['none'], ['barefoot']) } },
 });
 mon('mumia', 'Múmia', 3, {
   type: 'Morto-vivo', size: 'Médio', align: 'Leal e Mau', ac: 11, acNote: 'armadura natural', hp: '9d8 + 18', speed: { andar: 6 },
   at: { for: 16, des: 8, con: 15, int: 6, sab: 10, car: 12 }, senses: 'Visão no escuro 18 m, Percepção passiva 10', langs: 'Os idiomas que sabia em vida', resist: 'Vulnerável a fogo; imune a necrótico, veneno',
   traits: [['Olhar Pavoroso', 'CD 11 Sab ou amedrontado até o fim do próximo turno.']], attacks: [['Punho Podre', 5, '2d6 + 3', 'contundente', '+3d6 necrótico; CD 12 Con ou podridão de múmia']],
   env: ['masmorra', 'cemiterio', 'deserto'], height: 1.75,
-  art: { doll: { base: 'andro', body: { skin: '#c8b890', height: 1.75, muscle: 0.2, weight: 0 }, face: { eyeColor: '#39ff14', expression: 'angry', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'wraps', patternColor: '#8a7a5a' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { neck: ['amulet', '#d9b04a'] } } },
+  art: { look: { face: 'mummy', wraps: true }, doll: { base: 'andro', body: { skin: '#8d7a58', height: 1.75, muscle: 0.2, weight: 0 }, face: { eyeColor: '#39ff14', expression: 'angry', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'wraps', patternColor: '#4a3a24' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { neck: ['amulet', '#d9b04a'] } } },
 });
 mon('espectro', 'Espectro', 1, {
   type: 'Morto-vivo', size: 'Médio', align: 'Caótico e Mau', ac: 12, hp: '5d8', speed: { andar: 0, voo: 15 },
   at: { for: 1, des: 14, con: 11, int: 10, sab: 10, car: 11 }, senses: 'Visão no escuro 18 m, Percepção passiva 10', langs: 'Entende os idiomas que sabia em vida', resist: 'Resistência a ácido, frio, fogo, elétrico, trovão; contundente/cortante/perfurante não mágico',
   traits: [['Movimento Incorpóreo', 'Atravessa criaturas e objetos (1d10 de força se terminar dentro).'], ['Sensibilidade à Luz Solar', 'Desvantagem sob o sol.']], attacks: [['Drenar Vida', 4, '3d6', 'necrótico', 'CD 10 Con ou o PV máximo diminui']],
   env: ['cemiterio', 'masmorra'], height: 1.8, float: true,
-  art: { doll: { base: 'andro', body: { skin: '#a8b8c8', height: 1.8, muscle: 0, weight: 0 }, face: { eyeColor: '#e8f4ff', expression: 'scared', brows: 'none' }, hair: { style: 'very_long', color: '#c9d8e8' }, style: { light: 'cold' }, clothes: C(['robe_cult', '#5a6a7a', '#3a4a5a'], ['none'], ['barefoot']), acc: { hat: ['hood', '#3a4a5a'] } } },
+  art: { look: {}, doll: { base: 'andro', body: { skin: '#a8b8c8', height: 1.8, muscle: 0, weight: 0 }, face: { eyeColor: '#e8f4ff', expression: 'scared', brows: 'none' }, hair: { style: 'very_long', color: '#c9d8e8' }, style: { light: 'cold' }, clothes: C(['robe_cult', '#5a6a7a', '#3a4a5a'], ['none'], ['barefoot']), acc: { hat: ['hood', '#3a4a5a'] } } },
 });
 mon('fantasma', 'Fantasma', 4, {
   type: 'Morto-vivo', size: 'Médio', align: 'Qualquer', ac: 11, hp: '10d8', speed: { andar: 0, voo: 12 },
@@ -171,7 +171,7 @@ mon('lich', 'Lich', 21, {
   attacks: [['Toque Paralisante', 12, '3d6', 'frio', 'CD 18 Con ou paralisado 1 minuto']],
   actions: [['Ações Lendárias (3)', 'Truque, Toque Paralisante, Olhar Aterrorizante, Romper a Vida (3d6 necrótico em área).']],
   env: ['masmorra', 'cemiterio'], height: 1.85,
-  art: { doll: { base: 'masc', body: { skin: '#bfb7a0', height: 1.85, muscle: 0, weight: 0, age: 1 }, face: { eyeColor: '#39ff14', expression: 'angry', brows: 'none', nose: 'snub', noseSize: 0.05 }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'bone', patternColor: '#7a7060', glow: '#39ff14' }, clothes: C(['robe_mage', '#3a2a5a', '#e0a32e'], ['none'], ['med_boots', '#14161c']), acc: { hat: ['crown', '#d9b04a'], back: ['cape', '#14161c'], neck: ['amulet', '#39ff14'] }, weapons: [['staff', 'hand', '#39ff14']] } },
+  art: { look: { face: 'skull' }, doll: { base: 'masc', body: { skin: '#bfb7a0', height: 1.85, muscle: 0, weight: 0, age: 1 }, face: { eyeColor: '#39ff14', expression: 'angry', brows: 'none', nose: 'snub', noseSize: 0.05 }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'bone', patternColor: '#7a7060', glow: '#39ff14' }, clothes: C(['robe_mage', '#3a2a5a', '#e0a32e'], ['none'], ['med_boots', '#14161c']), acc: { hat: ['crown', '#d9b04a'], back: ['cape', '#14161c'], neck: ['amulet', '#39ff14'] }, weapons: [['staff', 'hand', '#39ff14']] } },
 });
 mon('lobisomem', 'Lobisomem', 3, {
   type: 'Humanoide (humano, metamorfo)', size: 'Médio', align: 'Caótico e Mau', ac: 12, acNote: 'armadura natural (forma híbrida)', hp: '9d8 + 18', speed: { andar: 9 },
@@ -180,7 +180,7 @@ mon('lobisomem', 'Lobisomem', 3, {
   attacks: [['Mordida', 4, '1d8 + 2', 'perfurante', 'CD 12 Con ou licantropia'], ['Garras', 4, '2d4 + 2', 'cortante', 'corpo a corpo, 1,5 m']],
   actions: [['Ataques Múltiplos', 'Dois ataques: mordida e garras.']],
   env: ['floresta', 'colina', 'cidade'], height: 2.05,
-  art: { doll: { base: 'masc', body: { skin: '#5a4a3a', height: 2.05, muscle: 0.85, weight: 0.3 }, face: { eyeColor: '#e0c040', expression: 'rage', brows: 'bushy' }, hair: { style: 'messy', color: '#3e2a1c', facial: 'full' }, feat: { snout: 'canine', topEars: 'wolf', pattern: 'fur', patternColor: '#3e2a1c', tail: 'wolf', ears: 'none' }, clothes: C(['none'], ['shorts', '#3a3d44'], ['barefoot']) } },
+  art: { look: { muzzle: { len: 1.8, w0: 0.5, w1: 0.25, h0: 0.22, h1: 0.13, color: '#6a5238', nose: '#100c0a', teeth: true }, topEars: { h: 0.46, lean: 0.2, color: '#4e3826' }, ruff: { color: '#3e2a1c', len: 0.28 }, brow: 0.9, claws: '#efe6d0' }, doll: { base: 'masc', body: { skin: '#5a4a3a', height: 2.05, muscle: 0.85, weight: 0.3 }, face: { eyeColor: '#e0c040', expression: 'rage', brows: 'none' }, hair: { style: 'shaved', color: '#5a4a3a', facial: 'none' }, feat: { snout: 'canine', topEars: 'wolf', pattern: 'fur', patternColor: '#3e2a1c', tail: 'wolf', ears: 'none' }, clothes: C(['none'], ['shorts', '#3a3d44'], ['barefoot']) } },
 });
 // ================================================================ gigantes e afins
 mon('ogro', 'Ogro', 2, {
@@ -213,7 +213,7 @@ mon('minotauro', 'Minotauro', 3, {
   traits: [['Investida', 'Após mover 3 m em linha reta, chifrada +2d8 e empurra 3 m (CD 14 For ou derrubado).'], ['Memória Labiríntica', 'Lembra todo caminho percorrido.'], ['Imprudente', 'Vantagem nos ataques; ataques contra ele também têm vantagem.']],
   attacks: [['Machado grande', 6, '2d12 + 4', 'cortante', 'corpo a corpo, 1,5 m'], ['Chifrada', 6, '2d8 + 4', 'perfurante', 'corpo a corpo, 1,5 m']],
   env: ['masmorra', 'subterraneo', 'colina'], height: 2.6,
-  art: { doll: { base: 'masc', body: { skin: '#5a3a22', height: 2.6, muscle: 0.95, weight: 0.4 }, face: { eyeColor: '#b51e1e', expression: 'rage', brows: 'none', ears: 'normal' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'bull', horns: 'bull', hornColor: '#e2d6bc', pattern: 'fur', patternColor: '#3e2a1c', tail: 'cow', ears: 'cow' }, clothes: C(['none'], ['kilt', '#5c1418', '#1e1f24'], ['barefoot'], { armor: ['harness', '#3a2418'], gloves: ['bracers', '#3a2418'] }), weapons: [['greataxe', 'hand']] } },
+  art: { look: { muzzle: { len: 1.52, w0: 0.58, w1: 0.46, h0: 0.22, h1: 0.17, y0: -0.18, y1: -0.24, color: '#8a5e4c', nostril: 0.07, ring: true }, brow: 1.2 }, doll: { base: 'masc', body: { skin: '#5a3a22', height: 2.6, muscle: 0.95, weight: 0.4 }, face: { eyeColor: '#b51e1e', expression: 'rage', brows: 'none', ears: 'normal' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'bull', horns: 'bull', hornColor: '#e2d6bc', pattern: 'fur', patternColor: '#3e2a1c', tail: 'cow', ears: 'cow', legs: 'goat' }, clothes: C(['none'], ['kilt', '#5c1418', '#1e1f24'], ['barefoot'], { armor: ['harness', '#3a2418'], gloves: ['bracers', '#3a2418'] }), weapons: [['greataxe', 'hand']] } },
 });
 mon('harpia', 'Harpia', 1, {
   type: 'Monstruosidade', size: 'Médio', align: 'Caótico e Mau', ac: 11, hp: '7d8 + 7', speed: { andar: 6, voo: 12 },
@@ -221,14 +221,14 @@ mon('harpia', 'Harpia', 1, {
   traits: [], attacks: [['Garras', 3, '2d4 + 1', 'cortante', 'corpo a corpo, 1,5 m'], ['Clava', 3, '1d4 + 1', 'contundente', 'corpo a corpo, 1,5 m']],
   actions: [['Canção Sedutora', 'Criaturas a 90 m: CD 11 Sab ou enfeitiçadas e atraídas.']],
   env: ['montanha', 'litoral', 'floresta'], height: 1.6,
-  art: { doll: { base: 'fem', body: { skin: '#c8a888', height: 1.6, muscle: 0.2, weight: 0 }, face: { eyeColor: '#e0c040', expression: 'flirty', ears: 'pointed' }, hair: { style: 'long_wavy', color: '#3e2a1c' }, feat: { pattern: 'feathers', patternColor: '#5a3a22', legs: 'bird' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings', '#6e4a2a'] } } },
+  art: { look: { loin: '#5a3a22', claws: '#2a1a10' }, doll: { base: 'fem', body: { skin: '#c8a888', height: 1.6, muscle: 0.2, weight: 0 }, face: { eyeColor: '#e0c040', expression: 'flirty', ears: 'pointed' }, hair: { style: 'long_wavy', color: '#3e2a1c' }, feat: { pattern: 'feathers', patternColor: '#5a3a22', legs: 'bird' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings', '#6e4a2a'] } } },
 });
 mon('gargula', 'Gárgula', 2, {
   type: 'Elemental', size: 'Médio', align: 'Caótico e Mau', ac: 15, acNote: 'armadura natural', hp: '7d8 + 21', speed: { andar: 9, voo: 18 },
   at: { for: 15, des: 11, con: 16, int: 6, sab: 11, car: 7 }, senses: 'Visão no escuro 18 m, Percepção passiva 10', langs: 'Terran', resist: 'Contundente/cortante/perfurante não mágico (exceto adamante); imune a veneno',
   traits: [['Aparência Falsa', 'Imóvel, é indistinguível de uma estátua.']], attacks: [['Mordida', 4, '1d6 + 2', 'perfurante', 'corpo a corpo, 1,5 m'], ['Garras', 4, '1d6 + 2', 'cortante', 'corpo a corpo, 1,5 m']],
   env: ['cidade', 'masmorra', 'montanha', 'cemiterio'], height: 1.8,
-  art: { doll: { base: 'masc', body: { skin: '#7a7c7e', height: 1.8, muscle: 0.7, weight: 0.1 }, face: { eyeColor: '#d41c2c', expression: 'rage', brows: 'none', ears: 'pointed' }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'stone', patternColor: '#4a4c4e', horns: 'ram', hornColor: '#5a5c5e', tail: 'devil', tailColor: '#6a6c6e', snout: 'canine' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#5a5c5e'] } } },
+  art: { look: { muzzle: { len: 1.36, w0: 0.46, w1: 0.27, h0: 0.18, h1: 0.12, color: '#8c8e90', nose: '#3a3c3e', teeth: true }, brow: 1.3, loin: '#55575a', claws: '#2a2c2e' }, doll: { base: 'masc', body: { skin: '#7a7c7e', height: 1.8, muscle: 0.7, weight: 0.1 }, face: { eyeColor: '#d41c2c', expression: 'rage', brows: 'none', ears: 'pointed' }, hair: { style: 'bald', facial: 'none' }, feat: { pattern: 'stone', patternColor: '#4a4c4e', horns: 'ram', hornColor: '#5a5c5e', tail: 'devil', tailColor: '#6a6c6e', snout: 'canine' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#5a5c5e'] } } },
 });
 // ================================================================ infernais e abissais
 mon('diabrete', 'Diabrete', 1, {
@@ -237,7 +237,7 @@ mon('diabrete', 'Diabrete', 1, {
   traits: [['Metamorfo', 'Vira rato, corvo ou aranha.'], ['Visão do Diabo', 'Escuridão mágica não atrapalha.'], ['Resistência à Magia', 'Vantagem contra magia.']],
   attacks: [['Ferrão', 5, '1d4 + 3', 'perfurante', '+3d6 veneno (CD 11 Con, metade)']], actions: [['Invisibilidade', 'Fica invisível até atacar.']],
   env: ['planos', 'cidade', 'masmorra'], height: 0.7,
-  art: { doll: { base: 'andro', body: { skin: '#9a2a24', height: 0.7, muscle: 0.3, weight: 0 }, face: { eyeColor: '#e0c040', expression: 'flirty', ears: 'pointed' }, hair: { style: 'bald', facial: 'none' }, feat: { horns: 'tiefling', hornColor: '#2a1e1a', tail: 'devil' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#5a1a14'] } } },
+  art: { look: { ears: { len: 0.7, up: 0.45, back: 1.1, wide: 0.26 }, jaw: { tusk: 0.07 }, brow: 0.6, loin: '#3a1410', claws: '#1a0e0a' }, doll: { base: 'andro', body: { skin: '#9a2a24', height: 0.7, muscle: 0.3, weight: 0 }, face: { eyeColor: '#e0c040', expression: 'flirty', ears: 'pointed' }, hair: { style: 'bald', facial: 'none' }, feat: { horns: 'tiefling', hornColor: '#2a1e1a', tail: 'devil' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#5a1a14'] } } },
 });
 mon('diabo-barbado', 'Diabo Barbado', 3, {
   type: 'Corruptor (diabo)', size: 'Médio', align: 'Leal e Mau', ac: 13, acNote: 'armadura natural', hp: '8d8 + 16', speed: { andar: 9 },
@@ -246,7 +246,7 @@ mon('diabo-barbado', 'Diabo Barbado', 3, {
   attacks: [['Barba', 5, '1d8 + 2', 'perfurante', 'CD 12 Con ou envenenado (sem recuperar PV)'], ['Glaive', 5, '1d10 + 3', 'cortante', 'alcance 3 m; ferida infernal']],
   actions: [['Ataques Múltiplos', 'Dois ataques: barba e glaive.']],
   env: ['planos', 'masmorra'], height: 1.85,
-  art: { doll: { base: 'masc', body: { skin: '#b0423e', height: 1.85, muscle: 0.75 }, face: { eyeColor: '#e0c040', expression: 'rage', ears: 'pointed', brows: 'angled' }, hair: { style: 'bald', facial: 'long', facialColor: '#3a1414' }, feat: { horns: 'tiefling', hornColor: '#1a1414', tail: 'devil' }, clothes: C(['none'], ['kilt', '#3a1414', '#14161c'], ['barefoot'], { armor: ['harness', '#1a1414'], shoulders: ['pauldrons', '#3a3d44'] }), weapons: [['glaive', 'hand']] } },
+  art: { look: { brow: 1, claws: '#1a0e0a' }, doll: { base: 'masc', body: { skin: '#b0423e', height: 1.85, muscle: 0.75 }, face: { eyeColor: '#e0c040', expression: 'rage', ears: 'pointed', brows: 'angled' }, hair: { style: 'bald', facial: 'long', facialColor: '#3a1414' }, feat: { horns: 'tiefling', hornColor: '#1a1414', tail: 'devil', legs: 'goat' }, clothes: C(['none'], ['kilt', '#3a1414', '#14161c'], ['barefoot'], { armor: ['harness', '#1a1414'], shoulders: ['pauldrons', '#3a3d44'] }), weapons: [['glaive', 'hand']] } },
 });
 mon('quasit', 'Quasit', 1, {
   type: 'Corruptor (demônio, metamorfo)', size: 'Miúdo', align: 'Caótico e Mau', ac: 13, hp: '3d4', speed: { andar: 12 },
@@ -254,7 +254,7 @@ mon('quasit', 'Quasit', 1, {
   traits: [['Metamorfo', 'Vira morcego, centopeia ou sapo.'], ['Resistência à Magia', 'Vantagem contra magia.']], attacks: [['Garras', 4, '1d4 + 3', 'perfurante', 'CD 10 Con ou 2d4 veneno e envenenado']],
   actions: [['Assustar (1/dia)', 'CD 10 Sab ou amedrontado.'], ['Invisibilidade', 'Fica invisível até atacar.']],
   env: ['planos', 'masmorra'], height: 0.7,
-  art: { doll: { base: 'andro', body: { skin: '#5a7a3a', height: 0.7, muscle: 0.2, weight: 0.3 }, face: { eyeColor: '#d41c2c', expression: 'angry', ears: 'goblin' }, hair: { style: 'bald', facial: 'none' }, feat: { horns: 'small', hornColor: '#2a2a20', tail: 'devil', pattern: 'spots', patternColor: '#3a5a2a' }, clothes: C(['none'], ['none'], ['barefoot']) } },
+  art: { look: { ears: { len: 1.15, up: 0.5, back: 1.4, wide: 0.34 }, jaw: { tusk: 0.08 }, brow: 0.8, loin: '#2a3018', claws: '#e0d8b0' }, doll: { base: 'andro', body: { skin: '#5a7a3a', height: 0.7, muscle: 0.2, weight: 0.3 }, face: { eyeColor: '#d41c2c', expression: 'angry', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { horns: 'small', hornColor: '#2a2a20', tail: 'devil', pattern: 'spots', patternColor: '#3a5a2a' }, clothes: C(['none'], ['none'], ['barefoot']) } },
 });
 mon('vrock', 'Vrock (demônio)', 6, {
   type: 'Corruptor (demônio)', size: 'Grande', align: 'Caótico e Mau', ac: 15, acNote: 'armadura natural', hp: '11d10 + 44', speed: { andar: 12, voo: 18 },
@@ -262,7 +262,7 @@ mon('vrock', 'Vrock (demônio)', 6, {
   traits: [['Resistência à Magia', 'Vantagem contra magia.']], attacks: [['Bico', 6, '2d6 + 3', 'perfurante', 'corpo a corpo, 1,5 m'], ['Garras', 6, '2d10 + 3', 'cortante', 'corpo a corpo, 1,5 m']],
   actions: [['Esporos (Recarga 6)', '3d10 veneno por turno a 4,5 m (CD 14 Con).'], ['Grito Atordoante (1/dia)', 'CD 14 Con ou atordoado.']],
   env: ['planos'], height: 2.6,
-  art: { doll: { base: 'masc', body: { skin: '#5a6a4a', height: 2.6, muscle: 0.5, weight: 0, legs: 0.8 }, face: { eyeColor: '#d41c2c', expression: 'rage', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'vulture', snoutColor: '#3a3028', pattern: 'feathers', patternColor: '#3a4a2a', ears: 'none', legs: 'bird' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#3a3a2a'] } } },
+  art: { look: { ruff: { color: '#27351c', len: 0.2 }, loin: '#2a2a1a', claws: '#e0d8b0' }, doll: { base: 'masc', body: { skin: '#5a6a4a', height: 2.6, muscle: 0.5, weight: 0, legs: 0.8 }, face: { eyeColor: '#d41c2c', expression: 'rage', brows: 'none' }, hair: { style: 'bald', facial: 'none' }, feat: { snout: 'vulture', snoutColor: '#3a3028', pattern: 'feathers', patternColor: '#3a4a2a', ears: 'none', legs: 'bird' }, clothes: C(['none'], ['none'], ['barefoot']), acc: { back: ['wings_demon', '#3a3a2a'] } } },
 });
 mon('cao-infernal', 'Cão infernal', 3, {
   type: 'Corruptor', size: 'Médio', align: 'Leal e Mau', ac: 15, acNote: 'armadura natural', hp: '7d8 + 14', speed: { andar: 15 },

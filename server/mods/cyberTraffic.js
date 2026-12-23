@@ -484,7 +484,8 @@ export function register(api) {
     const around = Math.max(reach, look + 12); // a faixa de pedestres da saída fica um pouco além do caminho
     for (let i = 0; i < st.nTok; i++) {
       const dx = tb[i * 3] - c.x, dz = tb[i * 3 + 2] - c.z;
-      if (dx * dx + dz * dz <= around * around) near[nn++] = i;
+      // V9 (3.2g): só quem está na altura da rua (gente na plataforma do metrô ou numa passarela não é pedestre na faixa)
+      if (dx * dx + dz * dz <= around * around && Math.abs(tb[i * 3 + 1] - c.y) <= 2.2) near[nn++] = i;
     }
     for (let q = 0; q < nn; q++) {
       const i = near[q], tx = tb[i * 3], tz = tb[i * 3 + 2];

@@ -5,11 +5,12 @@ import { clamp, lerp, mix, shade, rgba, deepen, smoothPath, roundedPoly, cylShad
 import { loftEdges, loftPath, boxOf } from './hair.js';
 import { headPath } from './head.js';
 import { drawCyberFace, drawCyberTorso } from './cyber.js'; // V7 (U-gente)
-import { levelEdges, torsoSurf, lerp3, hull, armSamples as armSamplesFn, tubeFrom as tubeFromFn } from './body.js';
+import { levelEdges, torsoSurf, torsoOutline, lerp3, hull, armSamples as armSamplesFn, tubeFrom as tubeFromFn } from './body.js';
+import { ANIMS } from '../anims.js';
 import { paintCloth, metalSheen } from './clothes.js';
 import { WEAPON_INFO } from '../catalog.js';
 import { HAND_PROPS, paintHandProp } from './handProps.js'; // V8 W2 G6: objetos na mão (copo, bandeja, ferramenta...)
-import { drawFairyWings } from './race.js';
+import { drawFairyWings, monsterLook, monsterHoodSide } from './race.js';
 import { SERVICE_HATS, drawServiceHat, drawNeckerchief } from './service.js'; // V7 (W1d): gorros de serviço e lenço
 import { CLUB_HATS, drawClubHat } from './club.js'; // V7 (W2i, 38): faixa de LED de balada
 import { WAR_HATS, WAR_BACKS, WAR_GUNS, WAR_NECKS, WAR_MELEE, drawWarHat, drawWarBack, drawWarGun, drawWarNeck, drawWarMelee } from './war.js'; // V8 P-WAR: + peito e armas corpo a corpo das facções
@@ -222,6 +223,7 @@ export function drawHat(S, HC, phase) {
         const bb = boxOf([tip, l, r, t]);
         paintCloth(S, beak, col, m, bb, { seed: 9 });
       }
+      if (id === 'hood') monsterHoodSide(S, HC, o); // V9 (F3C-7): de lado o capuz do monstro mostra o escuro com o olho
       break;
     }
     case 'turban': {
@@ -691,6 +693,7 @@ function drawCane(S, A, color) {
 }
 
 export function drawBelt(S) {
+  monsterTorso(S); // V9 (F3C-7): tanga, faixas, costelas (só monstro do bestiário)
   const it = S.r.acc.belt;
   if (!it || it.id === 'none') return;
   const col = it.color;
@@ -787,17 +790,7 @@ export function drawBackItem(S, phase) {
     return;
   }
   if (id === 'wings_fairy') { drawFairyWings(S, col); return; }
-  if (id === 'wings' || id === 'wings_demon') {
-    const L2 = J.levels[2];
-    for (const s of [-1, 1]) {
-      const root = add3(L2.c, app(L2.R, [s * 0.04, -0.02, -(L2.zb + 0.02)]));
-      const span = 0.42;
-      const pts3 = [[0, 0.02, 0], [s * span * 0.45, 0.16, -0.08], [s * span, 0.24, -0.12], [s * span * 0.95, 0.02, -0.12], [s * span * 0.75, -0.18, -0.1], [s * span * 0.45, -0.3, -0.08], [s * 0.05, -0.12, -0.02]];
-      const pts = pts3.map(v => S.pr(add3(root, app(L2.R, v))));
-      const b = boxOf(pts);
-      paintCloth(S, c => { c.beginPath(); if (id === 'wings') roundedPoly(c, pts, true); else { c.moveTo(pts[0].x, pts[0].y); for (const p of pts) c.lineTo(p.x, p.y); c.closePath(); } }, col, id === 'wings' ? 'fur' : 'leather', b, { seed: 20 + s, after: c => { c.strokeStyle = rgba(deepen(col, 0.5), 0.5); c.lineWidth = S.px * 1.2; for (let k = 3; k < 6; k++) { c.beginPath(); c.moveTo(pts[0].x, pts[0].y); c.lineTo(pts[k].x, pts[k].y); c.stroke(); } } });
-    }
-  }
+  if (id === 'wings' || id === 'wings_demon') drawWings(S, id, col); // V9 (F3C-7)
 }
 function sectionEdgesLocal(S, c, hw, zf, zb) {
   const th = S.theta - (S.J.yawAt[2] || 0);
@@ -1042,11 +1035,15 @@ function offHand(S, A) {
   let dir = A.blade ? A.blade.slice() : app(A.Rw, info.kind === 'gun' ? [0, -0.15, 1] : info.kind === 'pole' ? [0, -1, 0.15] : [0, -0.35, 1]); // W4 (44): eixo do IK da lâmina
   if (info.kind === 'pole' && !A.blade) dir = sc3(dir, -1);
   dir = sc3(dir, 1 / (Math.hypot(...dir) || 1));
+  dir = poleRest(S, A, info, grip) || dir; // V9 (F3C-7)
+  if (info.kind === 'pole') { extend(S, add3(grip, sc3(dir, info.len * 1.14 - 0.12))); extend(S, add3(grip, sc3(dir, -Math.max(0, info.len * 0.35 - 0.12)))); }
   weaponShape(S, w.type, S.pr(grip), S.pr(add3(grip, sc3(dir, info.len))), w.color);
 }
 
 /** Arma ou objeto na mão (lado direito). */
 export function handHeld(S, A) {
+  const claw = monsterLook(S.r)?.claws; // V9 (F3C-7)
+  if (claw) claws(S, A, claw);
   if (A.side > 0) { offHand(S, A); return; }
   const prop = S.prop;
   const grip = lerp3(A.W, A.T, 0.45);
@@ -1060,6 +1057,9 @@ export function handHeld(S, A) {
   if (info.kind === 'pole' && !A.blade) dir = sc3(dir, -1);
   const n = Math.hypot(...dir) || 1;
   dir = sc3(dir, 1 / n);
+  dir = poleRest(S, A, info, grip) || dir; // V9 (F3C-7): haste em repouso passa na frente, sem atravessar o tronco
+  if (info.kind === 'pole') { extend(S, add3(grip, sc3(dir, info.len * 1.14 - 0.12))); extend(S, add3(grip, sc3(dir, -Math.max(0, info.len * 0.35 - 0.12)))); }
+  else if (monsterLook(S.r)) extend(S, add3(grip, sc3(dir, Math.max(0, info.len - 0.12)))); // ponta do machado/clava com contorno
   const tip = add3(grip, sc3(dir, info.len));
   // W5 (A1b): com a mão de apoio no cabo (rig.js armL.gripTo → A.gripBack), o cabo se estende para trás da mão direita até cobrir a esquerda
   // (a ponta não muda; hastes 'pole' já têm 0,35·L de haste atrás da mão)
@@ -1108,6 +1108,189 @@ function drawProp(S, A, prop, grip) {
   else { polyFill(S, [{ x: -0.014, y: -0.022 }, { x: 0.014, y: -0.022 }, { x: 0.014, y: 0.012 }, { x: -0.014, y: 0.012 }], '#7a5233', 'leather'); }
   ctx.restore();
 }
+
+// ---------------------------------------------------------------- V9 (F3C-7): corpo dos monstros do bestiário (por cima do tronco)
+/** Tanga rasgada com 4 abas presas à cintura (frente, costas, dois lados) — cobre o "calção" de quem não veste nada embaixo. */
+function loincloth(S, color) {
+  const J = S.J, L = J.levels[8];
+  const at = (x, y, z) => S.pr(add3(L.c, app(L.R, [x, y, z])));
+  const hw = L.hw + 0.012, zf = L.zf + 0.018, zb = L.zb + 0.018, drop = 0.15;
+  const flaps = [
+    { n: [0, 0, 1], top: [[-hw * 0.72, zf], [hw * 0.72, zf]] }, { n: [0, 0, -1], top: [[hw * 0.72, -zb], [-hw * 0.72, -zb]] },
+    { n: [1, 0, 0], top: [[hw, zf * 0.6], [hw, -zb * 0.6]] }, { n: [-1, 0, 0], top: [[-hw, -zb * 0.6], [-hw, zf * 0.6]] },
+  ];
+  const ctx = S.ctx;
+  const facing = f => { const v = app(L.R, f.n); return v[0] * S.pr.sin + v[2] * S.pr.cos; };
+  for (const f of flaps.filter(f => facing(f) > 0.25).sort((a, b) => facing(a) - facing(b))) {
+    const [[x0, z0], [x1, z1]] = f.top, out = 1.12;
+    const pts = [at(x0, 0.03, z0), at(x1, 0.03, z1), at(x1 * out, -drop * 0.72, z1 * out), at((x0 + x1) / 2 + (x1 - x0) * 0.2, -drop * 0.55, (z0 + z1) / 2 * out), at((x0 + x1) / 2 * out, -drop, (z0 + z1) / 2 * out), at(x0 + (x1 - x0) * 0.22, -drop * 0.6, (z0 + z1) / 2 * out), at(x0 * out, -drop * 0.82, z0 * out)];
+    const col = facing(f) > 0.5 ? color : shade(color, -0.18);
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const p of pts) ctx.lineTo(p.x, p.y); ctx.closePath();
+    ctx.fillStyle = col; ctx.fill(); outline(ctx, S, col, 1.2);
+  }
+  // cós
+  const a = levelEdges(S, 7, 0.02), b = levelEdges(S, 8, 0.02);
+  const y0 = lerp(a.y, b.y, 0.45), y1 = lerp(a.y, b.y, 1.05);
+  ctx.beginPath(); ctx.moveTo(a.l, y0); ctx.quadraticCurveTo((a.l + a.r) / 2, y0 + 0.012, a.r, y0); ctx.lineTo(b.r, y1); ctx.quadraticCurveTo((b.l + b.r) / 2, y1 + 0.012, b.l, y1); ctx.closePath();
+  const belt = shade(color, -0.3);
+  ctx.fillStyle = belt; ctx.fill(); outline(ctx, S, belt, 1);
+  if (S.r.name === 'Kobold' && b.vis > 0.3) { ctx.fillStyle = '#d8d0b4'; ctx.beginPath(); ctx.ellipse(b.cx, (y0 + y1) / 2 + 0.006, 0.016, 0.018, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#1a1210'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(b.cx + s * 0.006, (y0 + y1) / 2 + 0.003, 0.0038, 0, Math.PI * 2); ctx.fill(); } }
+}
+/** Costelas, esterno/coluna e rasgos de pele (carniçal); tearsOnly = só os rasgos (zumbi, por cima da roupa). */
+function ribs(S, tearsOnly = false) {
+  const ctx = S.ctx;
+  const line = (pts, color, w) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke(); };
+  for (const side of tearsOnly ? [] : [1, -1]) {
+    for (const [i, dy] of [[2, -0.012], [3, -0.002], [4, 0], [5, 0.004]]) for (const s of [-1, 1]) {
+      const pts = [0.14, 0.4, 0.66, 0.9].map((u, k) => torsoSurf(S, i, s * u, side, 0.006, dy - k * 0.008));
+      if (pts[1].vis < 0.2) continue;
+      line(pts.map(p => ({ x: p.x, y: p.y + 0.009 })), 'rgba(40,26,18,0.7)', 0.009);
+      line(pts, 'rgba(216,210,184,0.8)', 0.0046);
+    }
+    const mid = [1, 2, 3, 4, 5, 6, 7].map(i => torsoSurf(S, i, 0, side, 0.008));
+    if (mid[2].vis < 0.3) continue;
+    if (side > 0) line(mid.slice(0, 5), 'rgba(40,26,18,0.6)', 0.008);
+    else for (const p of mid) { ctx.fillStyle = '#d8d2b8'; ctx.strokeStyle = 'rgba(40,26,18,0.8)'; ctx.lineWidth = S.px * 1.3; ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.011, 0.008, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  }
+  for (const [i, u, side, sz] of [[5, -0.55, 1, 0.04], [2, 0.62, 1, 0.026], [4, 0.3, -1, 0.042]]) {
+    const p = torsoSurf(S, i, u, side, 0.008);
+    if (p.vis < 0.25) continue;
+    const w = sz * Math.min(1, p.vis + 0.2);
+    const pts = [[-0.75, -1.05], [-0.15, -0.4], [0.2, -0.5], [0.4, 0.15], [0.8, 1.05], [0.05, 0.45], [-0.25, 0.6], [-0.4, -0.15]].map(([x, y]) => ({ x: p.x + x * w, y: p.y + y * sz }));
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (const q of pts) ctx.lineTo(q.x, q.y); ctx.closePath();
+    ctx.fillStyle = '#4a1a1c'; ctx.fill(); ctx.strokeStyle = 'rgba(150,104,92,0.9)'; ctx.lineWidth = S.px * 2; ctx.stroke();
+    for (const k of [-0.3, 0.3]) line([{ x: p.x - w * 0.55, y: p.y + sz * (k - 0.1) }, { x: p.x + w * 0.45, y: p.y + sz * (k + 0.2) }], 'rgba(200,188,152,0.85)', 0.0036);
+  }
+}
+/** Faixas de múmia cobrindo todo o tronco e a bacia (braços, pernas e cabeça pelo padrão de pele). */
+function wrappedTorso(S) {
+  const ctx = S.ctx, n = S.J.levels.length - 1;
+  const o = torsoOutline(S, 1, n, 0.006);
+  const pts = [...o.L, ...o.R.slice().reverse()];
+  ctx.save();
+  ctx.beginPath(); roundedPoly(ctx, pts, true);
+  ctx.fillStyle = '#c9bb95'; ctx.fill();
+  ctx.clip();
+  const b = boxOf(pts);
+  const tilt = 0.045 * Math.cos(S.theta - S.J.yawAt[3]);
+  for (const [color, width, off] of [['#4a3a24', 0.008, 0], ['rgba(248,240,214,0.85)', 0.007, 0.011]].slice(0, S.detail < 1 ? 1 : 2)) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    for (let k = 0, y = b.y0 - 0.05; y < b.y1 + 0.05; y += 0.043, k++) {
+      const t = k % 2 ? tilt : -tilt * 0.6;
+      ctx.moveTo(b.x0 - 0.02, y - t + off); ctx.quadraticCurveTo((b.x0 + b.x1) / 2, y + 0.012 + off, b.x1 + 0.02, y + t + off);
+    }
+    ctx.stroke();
+  }
+  if (S.detail > 0) cylShade(ctx, S, { x: (b.x0 + b.x1) / 2, y: b.y0 }, { x: (b.x0 + b.x1) / 2, y: b.y1 }, (b.x1 - b.x0) / 2, { k: 1 });
+  ctx.restore();
+  ctx.beginPath(); roundedPoly(ctx, pts, true); outline(ctx, S, '#8a7a5a', 1);
+  // ponta de faixa solta no quadril
+  const L = S.J.levels[8], a = S.pr(add3(L.c, app(L.R, [-L.hw - 0.008, 0, 0.02])));
+  const sway = 0.02 * Math.sin((S.animT || 0) * Math.PI * 2);
+  ctx.beginPath(); ctx.moveTo(a.x - 0.012, a.y - 0.008); ctx.quadraticCurveTo(a.x - 0.05 + sway, a.y + 0.09, a.x - 0.03 + sway * 1.6, a.y + 0.19); ctx.lineTo(a.x - 0.008 + sway * 1.6, a.y + 0.17); ctx.quadraticCurveTo(a.x - 0.022 + sway, a.y + 0.08, a.x + 0.012, a.y + 0.004); ctx.closePath();
+  ctx.fillStyle = '#d3c6a0'; ctx.fill(); outline(ctx, S, '#8a7a5a', 1);
+}
+function monsterTorso(S) {
+  const M = monsterLook(S.r);
+  if (!M) return;
+  if (M.wraps) wrappedTorso(S);
+  if (M.ribs) ribs(S);
+  if (M.tears) ribs(S, true);
+  if (M.loin) loincloth(S, M.loin);
+}
+/** Três garras saindo da mão. */
+function claws(S, A, color) {
+  const ctx = S.ctx;
+  const d = norm3(A.W, A.T), side = app(A.Rw, [1, 0, 0]), fwd = app(A.Rw, [0, 0, 1]);
+  const base = lerp3(A.W, A.T, 0.82);
+  for (const k of [-1, 0, 1]) {
+    const b = add3(base, sc3(side, k * 0.017));
+    const tip = add3(add3(b, sc3(d, 0.04)), add3(sc3(fwd, 0.018), sc3(side, k * 0.006)));
+    const p = S.pr(add3(b, sc3(side, -0.008))), q = S.pr(add3(b, sc3(side, 0.008))), t = S.pr(tip), m = S.pr(add3(add3(b, sc3(d, 0.035)), sc3(fwd, 0.003)));
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.quadraticCurveTo(m.x, m.y, t.x, t.y); ctx.lineTo(q.x, q.y); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill(); outline(ctx, S, color, 1.1);
+  }
+}
+const norm3 = (a, b) => { const v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; return sc3(v, 1 / (Math.hypot(...v) || 1)); };
+
+/**
+ * V9 (F3C-7): haste na mão FORA de golpe — empunhada em diagonal para cima e para a frente (na vista de lado passa na frente do
+ * corpo, nunca atravessa o tronco). O ângulo se ajusta para a ponta não passar do topo do quadro. null = regra de antes (golpe).
+ */
+function poleRest(S, A, info, grip) {
+  if (info.kind !== 'pole' || A.blade || /attack|atk_|gk_|gkv_|hs_|war_|shoot|cast|throw|dea[dt]|fall|lie|sleep|land|get_up|flip/.test(S.animName)) return null;
+  const up = Math.max(0, Math.min(0.9, (1.17 - grip[1]) / (info.len * 1.14)));
+  const R = S.J.levels[3].R;
+  return add3(sc3(app(R, [0, 0, 1]), Math.sqrt(1 - up * up)), [0, up, 0]);
+}
+
+/**
+ * V9 (F3C-7): asas com ossos, dedos, membrana recortada e dobras (diabo) ou três fileiras de penas. Batem nas animações em ciclo
+ * (o dobro ao andar/correr/voar); o movimento só fecha a asa em x, então não passa da largura de antes.
+ */
+function drawWings(S, id, col) {
+  const J = S.J, ctx = S.ctx, L2 = J.levels[2];
+  const moving = /walk|run|fly/.test(S.animName);
+  const f = ANIMS[S.animName]?.loop ? 0.35 * Math.sin((S.animT || 0) * Math.PI * 2 * (moving ? 2 : 1)) : 0;
+  const feathered = id === 'wings';
+  for (const s of [-1, 1]) {
+    const root = add3(L2.c, app(L2.R, [s * 0.04, -0.02, -(L2.zb + 0.02)]));
+    const P3 = ([x, y, z]) => { const a = Math.abs(x); return add3(root, app(L2.R, [s * a * (1 - Math.abs(f) * 0.25), y + f * a * 0.3, z - f * a * 0.25])); };
+    const P = v => S.pr(P3(v));
+    const elbow = [0.17, 0.17, -0.08], wrist = [0.27, 0.27, -0.1];
+    const poly = pts => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.closePath(); };
+    const bone = (list, w0, w1, color) => {
+      const pts = list.map(P), tp = pts.map((p, i) => { const w = lerp(w0, w1, i / (pts.length - 1)); return { x: p.x, y: p.y, l: w, r: w }; });
+      tubePath(ctx, tp); ctx.fillStyle = color; ctx.fill(); outline(ctx, S, color, 0.9);
+    };
+    if (feathered) {
+      const feather = (from, to, w, color) => {
+        const a = P(from), b = P(to), d = norm(b.x - a.x, b.y - a.y), nx = -d.y * w, ny = d.x * w;
+        const m = { x: lerp(a.x, b.x, 0.62), y: lerp(a.y, b.y, 0.62) };
+        ctx.beginPath(); ctx.moveTo(a.x + nx * 0.5, a.y + ny * 0.5); ctx.quadraticCurveTo(m.x + nx * 1.5, m.y + ny * 1.5, b.x, b.y); ctx.quadraticCurveTo(m.x - nx * 1.5, m.y - ny * 1.5, a.x - nx * 0.5, a.y - ny * 0.5); ctx.closePath();
+        ctx.fillStyle = color; ctx.fill(); outline(ctx, S, color, 1);
+        ctx.strokeStyle = rgba(deepen(color, 0.5), 0.55); ctx.lineWidth = S.px; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(lerp(a.x, b.x, 0.86), lerp(a.y, b.y, 0.86)); ctx.stroke();
+      };
+      // rêmiges (da mão), secundárias (do antebraço) e coberteiras por cima
+      for (const [from, to] of [[[0.3, 0.26, -0.1], [0.4, -0.06, -0.1]], [[0.33, 0.28, -0.1], [0.43, 0.04, -0.11]], [[0.35, 0.29, -0.1], [0.43, 0.17, -0.11]], [[0.27, 0.25, -0.1], [0.34, -0.15, -0.09]]]) feather(from, to, 0.024, shade(col, -0.22));
+      for (let k = 0; k < 4; k++) { const t = k / 3; feather([lerp(0.07, 0.25, t), lerp(0.03, 0.23, t), -0.08], [lerp(0.09, 0.3, t), lerp(-0.27, -0.13, t), -0.08], 0.028, shade(col, k % 2 ? -0.08 : 0.02)); }
+      for (let k = 0; k < 5; k++) { const t = k / 4; feather([lerp(0.04, 0.3, t), lerp(0.04, 0.28, t), -0.09], [lerp(0.07, 0.37, t), lerp(-0.12, 0.1, t), -0.1], 0.026, shade(col, 0.12)); }
+      bone([[0.02, 0.01, -0.02], elbow, wrist, [0.38, 0.29, -0.1]], 0.026, 0.008, shade(col, 0.2));
+    } else {
+      const tips = [[0.41, 0.33, -0.1], [0.43, 0.09, -0.11], [0.35, -0.17, -0.1], [0.18, -0.27, -0.07]];
+      const edge = [wrist, ...tips, [0.05, -0.13, -0.02]];
+      // membrana: borda recortada (cada vão puxado para o punho)
+      ctx.beginPath();
+      const p0 = P([0.02, 0.01, -0.02]); ctx.moveTo(p0.x, p0.y);
+      for (const v of [elbow, wrist, tips[0]]) { const p = P(v); ctx.lineTo(p.x, p.y); }
+      const pull = (a, b) => P([lerp(lerp(a[0], b[0], 0.5), wrist[0], 0.3), lerp(lerp(a[1], b[1], 0.5), wrist[1], 0.3), lerp(a[2], b[2], 0.5)]);
+      for (let i = 1; i < edge.length - 1; i++) { const c = pull(edge[i], edge[i + 1]), p = P(edge[i + 1]); ctx.quadraticCurveTo(c.x, c.y, p.x, p.y); }
+      ctx.closePath();
+      const mem = shade(col, -0.05);
+      ctx.fillStyle = mem; ctx.fill();
+      ctx.save(); ctx.clip();
+      const w = P(wrist);
+      for (let i = 0; i < tips.length - 1; i++) { // dobras: meia-fatia escura e meia clara em cada vão
+        const a = P(tips[i]), b = P(tips[i + 1]), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        poly([w, a, m]); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fill();
+        poly([w, m, b]); ctx.fillStyle = 'rgba(255,220,200,0.09)'; ctx.fill();
+      }
+      poly([w, P(tips[3]), P([0.05, -0.13, -0.02]), P(elbow)]); ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fill();
+      ctx.restore();
+      outline(ctx, S, mem, 1.2);
+      const bc = shade(col, 0.13);
+      for (const t of tips.slice(1)) bone([wrist, [lerp(wrist[0], t[0], 0.55), lerp(wrist[1], t[1], 0.5) + 0.012, t[2]], t], 0.006, 0.0015, bc);
+      bone([[0.02, 0.01, -0.02], elbow, wrist, tips[0]], 0.015, 0.004, bc);
+      const c0 = P(wrist), c1 = P([0.28, 0.3, -0.088]); // garra do polegar
+      ctx.strokeStyle = '#b9ab8c'; ctx.lineWidth = 0.007; ctx.beginPath(); ctx.moveTo(c0.x, c0.y); ctx.lineTo(c1.x, c1.y); ctx.stroke();
+    }
+    extend(S, P3([0.31, feathered ? 0.21 : 0.23, -0.1])); // recuado: o acabamento soma 0,2 m de folga
+    extend(S, P3([0.2, -0.13, -0.09]));
+  }
+}
+
+/** Ponto 3D que passa da caixa das juntas: o acabamento (contorno e luz, painter.finish) precisa alcançá-lo. */
+function extend(S, p3) { if (S.r.feat?.legs !== 'horse') (S.xbb || (S.xbb = [])).push(p3); }
 
 // ---------------------------------------------------------------- lanterna (gear.flashlight)
 /** Lanterna na mão (aponta para onde a mão aponta), na cabeça (faixa) ou presa no peito. */

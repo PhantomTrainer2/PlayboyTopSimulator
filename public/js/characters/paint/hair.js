@@ -1023,7 +1023,8 @@ function baldShine(S, HC) {
   if (p.vis < 0) return;
   const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, HC.W * 0.25);
   g.addColorStop(0, rgba('#ffffff', 0.25)); g.addColorStop(1, rgba('#ffffff', 0));
-  ctx.fillStyle = g; ctx.fillRect(p.x - HC.W * 0.3, p.y - HC.W * 0.3, HC.W * 0.6, HC.W * 0.6);
+  // V9 (3.3): só dentro da cabeça (vazava e o contorno virava uma mancha escura atrás dela)
+  ctx.save(); ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = g; ctx.fillRect(p.x - HC.W * 0.3, p.y - HC.W * 0.3, HC.W * 0.6, HC.W * 0.6); ctx.restore();
 }
 
 /** O cabelo de trás deve ser pintado ANTES do corpo nesta vista? */

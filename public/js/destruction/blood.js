@@ -146,7 +146,8 @@ export function installBlood(app, { trails = null, debris = null } = {}) {
   const now = () => app.socket?.serverNow?.() ?? Date.now();
   const hidden = () => !!app.settings?.destrHideBlood;
   const req = (t, msg) => app.socket.request(t, { sceneId: st.viewSceneId, ...msg }).catch(err => console.warn('[sangue]', err.message));
-  const bleeds = e => e?.kind === 'token' && e.bleeds !== false && !/^veh:|mount:/.test(e.media?.type || '');
+  const DRY = /^(esqueleto|cubo-gelatinoso|elemental-)/; // V9 (3.3): osso, gelatina e elemental não têm sangue (e.bleeds === true força)
+  const bleeds = e => e?.kind === 'token' && e.bleeds !== false && !/^veh:|mount:/.test(e.media?.type || '') && (e.bleeds === true || !DRY.test(e.media?.id || ''));
   const ground = (x, z, y, ex) => app.scenes.surfaceHeightAt?.(x, z, y + 0.3, ex) ?? 0;
 
   /** Pontos onde as gotas caem (no chão) e respingo na parede atrás do alvo. */

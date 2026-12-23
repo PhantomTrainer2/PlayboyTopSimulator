@@ -6,7 +6,10 @@
 // Quem desenha: build/castleAssets.js (market-tent com `tiers`) e engine/assetStalls.js (market-stall, estilos medieval e fantasia).
 // Dados puros das lojas continuam em places/stallGoods.js (o servidor não carrega three.js).
 import * as THREE from 'three';
-import { rng } from './kit3d.js';
+import { rng, mat } from './kit3d.js';
+import { newOut, toGeometry, leafStrip, patch, grid, prng, shade, mix } from './plantKit.js';
+import { bakeFlower, SPECIES, SPECIES_INDEX } from './floraArchetypes.js';
+import { WIND_U, WIND_GLSL, WAVE_GLSL, SWAY_GLSL, SWAY } from '../engine/wind.js';
 
 const PI = Math.PI;
 const tmp = g => { g.userData.temp = true; return g; };
@@ -24,6 +27,176 @@ export const TENT_KIND = { fruit: 'fruit', bread: 'bread', cloth: 'cloth', pots:
  */
 export const STALL_FRAME = { top: 0.91, hw: 0.98, zc: 0.34, zd: 0.62, zf: 0.66, shelves: [{ y: 1.45, z: -0.2 }], hang: { y: 2.25, z: 0.9 }, floor: { z: 1.0, x: 1.2 }, slope: 0.3 };
 export const TENT_FRAME = { top: 0.88, hw: 1.2, zc: 0.56, zd: 0.66, zf: 0.92, shelves: [{ y: 0.99, z: -1.05 }, { y: 1.54, z: -1.05 }], hang: { y: 1.95, z: 1.18 }, floor: { z: 1.6, x: 1.3 }, slope: 0.3 };
+
+// ---------------------------------------------------------------- V9 (4.1, P5b): plantas de verdade (compartilhado com a vila, o cyber e os lugares)
+// As plantas saem do build/plantKit.js com cor por vértice e entram na MESMA malha da peça (nenhum desenho a mais).
+// uv.y >= 100 marca vértice de planta: uv.x = altura relativa (0 = preso) e uv.y - 100 = altura da haste em metros (0 = parada).
+// uv (e não um atributo novo) porque o mergeStatic junta as malhas guardando só posição, normal, uv e cor.
+
+/** Geometria cujo clone ignora a troca de cor: o add() de kit3d.colored pintaria a peça inteira de uma cor só. */
+function keepColor(g) {
+  g.userData.temp = true;
+  g.clone = () => {
+    const c = new THREE.BufferGeometry().copy(g);
+    c.setAttribute = (name, attr) => name === 'color' ? c : THREE.BufferGeometry.prototype.setAttribute.call(c, name, attr);
+    return c;
+  };
+  return g;
+}
+/**
+ * Plantas dentro do fill de um colored(): fill(out, sway). sway(from, y0, h, k) faz balançar os vértices criados desde
+ * `from` (= out.pos.length / 3 antes deles): presos em y0, ponta em y0 + h. Sem sway a planta fica parada.
+ */
+export function addPlants(add, fill) {
+  const out = newOut();
+  const sway = (from, y0, h, k = null) => {
+    for (let i = from; i < out.pos.length / 3; i++) {
+      out.uv[i * 2] = k ?? Math.max(0, Math.min(1.25, (out.pos[i * 3 + 1] - y0) / h));
+      out.uv[i * 2 + 1] = 100 + h;
+    }
+  };
+  fill(out, sway);
+  const n = out.pos.length / 3;
+  if (!n) return;
+  for (let i = 0; i < n; i++) if (out.uv[i * 2 + 1] === undefined) { out.uv[i * 2] = 0; out.uv[i * 2 + 1] = 100; }
+  add(keepColor(toGeometry(out)), '#ffffff');
+}
+/** Material de cor por vértice que balança os vértices marcados (mesma função de vento de toda a vegetação). Um programa só. */
+export const swayMat = (rough, metal, kind) => mat(`vttplant${rough},${metal},${kind}`, () => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal });
+  const u = { uPlantK: { value: new THREE.Vector2(...SWAY[kind]) } };
+  m.onBeforeCompile = (sh, r) => {
+    THREE.Material.prototype.onBeforeCompile.call(m, sh, r); // remendos globais (chuva/neve, cel-shading)
+    Object.assign(sh.uniforms, WIND_U, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uPlantK;\n' + WIND_GLSL + WAVE_GLSL + SWAY_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      if (uv.y > 100.001) {
+        mat4 vpM = modelMatrix;
+        #ifdef USE_BATCHING
+        vpM = vpM * batchingMatrix;
+        #endif
+        #ifdef USE_INSTANCING
+        vpM = vpM * instanceMatrix;
+        #endif
+        vec3 vpW = (vpM * vec4(transformed, 1.0)).xyz;
+        mat3 vpR = mat3(vpM); float vpS = max(dot(vpR[1], vpR[1]), 1e-6);
+        // fase contínua no espaço: vértices vizinhos andam juntos (folha não rasga), plantas distantes não
+        vec2 vpL = vttLean(vpW.xz, dot(vpW.xz, vec2(0.49, 0.37)), uPlantK.x, uPlantK.y);
+        transformed += transpose(vpR) * vttArc(vpL, (uv.y - 100.0) * sqrt(vpS), uv.x) / vpS;
+      }`);
+  };
+  m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|vttplant1';
+  return m;
+});
+/** Encaixa o que foi criado desde `from` no envelope pedido (altura exata; lados só encolhem), para a caixa não mudar. */
+export function fitPlants(out, from, { y0 = 0, top = null, x = null, z = null, cx = 0, cz = 0 }) {
+  const n = out.pos.length / 3;
+  let my = y0, ax = 0, bx = 0, az = 0, bz = 0;
+  for (let i = from; i < n; i++) { const px = out.pos[i * 3] - cx, pz = out.pos[i * 3 + 2] - cz; my = Math.max(my, out.pos[i * 3 + 1]); ax = Math.min(ax, px); bx = Math.max(bx, px); az = Math.min(az, pz); bz = Math.max(bz, pz); }
+  const sy = top != null && my > y0 ? (top - y0) / (my - y0) : 1;
+  const k = (v, lo, hi, lim) => !lim ? 1 : v < 0 ? Math.min(1, (lim[0]) / lo || 1) : Math.min(1, lim[1] / hi || 1);
+  for (let i = from; i < n; i++) {
+    const px = out.pos[i * 3] - cx, pz = out.pos[i * 3 + 2] - cz, py = out.pos[i * 3 + 1];
+    out.pos[i * 3] = cx + px * k(px, ax, bx, x);
+    out.pos[i * 3 + 2] = cz + pz * k(pz, az, bz, z);
+    if (py > y0) out.pos[i * 3 + 1] = y0 + (py - y0) * sy;
+  }
+}
+/** Flor do bakeFlower com a haste inclinada (lean = deslocamento do topo, em metros) e a corola ampliada (spread). */
+export function bloom(out, id, color, x, y, z, yaw, scale, lean = null, spread = 1) {
+  const from = out.pos.length / 3, sp = SPECIES[SPECIES_INDEX[id] ?? 0], c = new THREE.Color(color);
+  bakeFlower(out, sp, [c.r, c.g, c.b], x, y, z, yaw, scale);
+  if (!lean && spread === 1) return;
+  let h = 1e-3;
+  for (let i = from; i < out.pos.length / 3; i++) h = Math.max(h, out.pos[i * 3 + 1] - y);
+  // V9: só o quarto de cima (a flor) cresce, em volta do próprio centro; haste e folhas ficam como estavam
+  if (spread !== 1) for (let i = from; i < out.pos.length / 3; i++) {
+    if (out.pos[i * 3 + 1] - y < h * 0.75) continue;
+    out.pos[i * 3] = x + (out.pos[i * 3] - x) * spread; out.pos[i * 3 + 2] = z + (out.pos[i * 3 + 2] - z) * spread;
+    out.pos[i * 3 + 1] = y + h * 0.88 + (out.pos[i * 3 + 1] - y - h * 0.88) * spread;
+  }
+  if (!lean) return;
+  for (let i = from; i < out.pos.length / 3; i++) { const s = Math.max(0, (out.pos[i * 3 + 1] - y) / h); out.pos[i * 3] += lean[0] * s; out.pos[i * 3 + 2] += lean[1] * s; }
+}
+/** Folha plumosa (rama de cenoura): raque em fita curva com pares de folíolos em ponta. */
+export function plume(out, base, yaw, el, len, droop, color, pairs = 4, both = true) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), side = [-sy, 0, cy], pts = [base.slice()];
+  for (let i = 0; i < 3; i++) { const e = el - droop * (i + 0.5) / 3, p = pts[i]; pts.push([p[0] + Math.cos(e) * cy * len / 3, p[1] + Math.sin(e) * len / 3, p[2] + Math.cos(e) * sy * len / 3]); }
+  const at = t => { const f = t * 3, i = Math.min(2, f | 0), u = f - i; return pts[i].map((v, j) => v + (pts[i + 1][j] - v) * u); };
+  const move = (p, s, k) => [p[0] + side[0] * s + cy * k, p[1] + k * 0.45, p[2] + side[2] * s + sy * k], w = len * 0.022;
+  patch(out, [move(pts[0], -w, 0), move(pts[0], w, 0), move(pts[1], -w, 0), move(pts[1], w, 0), move(pts[2], -w * 0.7, 0), move(pts[2], w * 0.7, 0), pts[3]],
+    [[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4], [4, 5, 6]], shade(color, 0.75), { both, up: [0, 1, 0] });
+  for (let i = 0; i < pairs; i++) {
+    const t = 0.25 + 0.7 * i / pairs, a = at(t), b = at(Math.min(1, t + 1 / pairs)), l = len * 0.3 * (1 - t * 0.55);
+    for (const s of [-1, 1]) patch(out, [a, b, move(a, s * l, l * 0.7)], [[0, 1, 2]], [shade(color, 0.8), shade(color, 0.95), shade(color, 1.3)], { both, up: [0, 1, 0] });
+  }
+  patch(out, [move(pts[2], -len * 0.06, 0), move(pts[2], len * 0.06, 0), move(pts[3], 0, len * 0.14)], [[0, 1, 2]], shade(color, 1.2), { both, up: [0, 1, 0] });
+}
+/** Repolho: folhas abertas com nervura clara e folhas enroladas formando a cabeça (≈130 triângulos). */
+export function cabbageHead(out, at, r, seed, col = '#5f8f5a', heart = '#c3d79a') {
+  const R = prng(seed), TAU = PI * 2;
+  for (let i = 0; i < 3; i++) leafStrip(out, {
+    base: [at[0], at[1] + r * 0.12, at[2]], yaw: i / 3 * TAU + R() * 0.8, el: 0.4 + R() * 0.35, len: r * (1.3 + R() * 0.2), width: r * 1.35,
+    droop: 0.15 + R() * 0.3, fold: 0.3, wave: 0.28, segs: 3, color: shade(col, 0.9 + R() * 0.2), vein: heart, dark: 0.3, both: true,
+    profile: s => s <= 0 ? 0 : s >= 1 ? 0.3 : Math.min(1, 0.2 + Math.sin(s * PI * 0.82) * 0.95),
+  });
+  const v0 = out.pos.length / 3, i0 = out.idx.length;
+  for (let i = 0; i < 5; i++) {
+    const yaw = i / 5 * TAU + 0.5 + (R() - 0.5) * 0.3, c = mix(col, heart, 0.35 + i / 5 * 0.65);
+    leafStrip(out, {
+      base: [at[0] + Math.cos(yaw) * r * 0.3, at[1] + r * 0.12, at[2] + Math.sin(yaw) * r * 0.3], yaw: yaw + PI, el: 2.45, len: r * 1.55, width: r * 1.5,
+      droop: 2.3, fold: 0.42, wave: 0.1, segs: 4, color: c, vein: shade(c, 1.2), dark: 0.15, both: false,
+      profile: s => s >= 1 ? 0.3 : Math.min(1, 0.35 + Math.sin(s * PI * 0.84)),
+    });
+  }
+  faceOut(out, v0, i0, [at[0], at[1] + r * 0.7, at[2]]);
+}
+/** Vira para fora do centro as faces (de um lado só) criadas desde v0/i0: a cabeça é vista por fora. */
+function faceOut(out, v0, i0, c) {
+  const P = out.pos, N = out.nor, at = (v, j) => P[v * 3 + j] - c[j];
+  for (let v = v0; v < P.length / 3; v++) if (N[v * 3] * at(v, 0) + N[v * 3 + 1] * at(v, 1) + N[v * 3 + 2] * at(v, 2) < 0) for (let j = 0; j < 3; j++) N[v * 3 + j] *= -1;
+  for (let t = i0; t < out.idx.length; t += 3) {
+    const [a, b, d] = [out.idx[t], out.idx[t + 1], out.idx[t + 2]];
+    const u = [0, 1, 2].map(j => at(b, j) - at(a, j)), w = [0, 1, 2].map(j => at(d, j) - at(a, j)), m = [0, 1, 2].map(j => at(a, j) + at(b, j) + at(d, j));
+    if ((u[1] * w[2] - u[2] * w[1]) * m[0] + (u[2] * w[0] - u[0] * w[2]) * m[1] + (u[0] * w[1] - u[1] * w[0]) * m[2] < 0) { out.idx[t + 1] = d; out.idx[t + 2] = b; }
+  }
+}
+/** Cenoura de feira: raiz afilada com ombro, deitada ao longo de `d` (unitário no plano), rama plumosa no ombro. */
+function carrotRoot(out, c, d, seed) {
+  const R = prng(seed), side = [-d[2], 0, d[0]], rows = [], cols = [];
+  [[-0.078, 0.001], [-0.035, 0.012], [0.02, 0.019], [0.062, 0.023], [0.078, 0.003]].forEach(([t, r], i) => {
+    const bend = Math.sin((t + 0.078) * 16) * 0.006;
+    rows.push(Array.from({ length: 5 }, (_, j) => { const g = -j / 5 * PI * 2; return [c[0] + d[0] * t + side[0] * (Math.cos(g) * r + bend), c[1] + Math.sin(g) * r, c[2] + d[2] * t + side[2] * (Math.cos(g) * r + bend)]; }));
+    cols.push(Array.from({ length: 5 }, (_, j) => shade('#e8772a', (i % 2 ? 0.88 : 1.05) + 0.08 * ((j % 3) - 1))));
+  });
+  grid(out, rows, cols, { closed: true });
+  const yaw = Math.atan2(d[2], d[0]);
+  for (let i = -1; i <= 1; i++) plume(out, [c[0] + d[0] * 0.07, c[1] + 0.008, c[2] + d[2] * 0.07], yaw + i * 0.6 + (R() - 0.5) * 0.3, 0.3 + R() * 0.35, 0.065 + R() * 0.02, 0.5, '#4f8a3a', 2);
+}
+/** Maço de ervas pendurado pelo cabo: ramos finos abertos em leque com folhinhas. */
+function herbBunch(out, x, y0, z, col, len, n, seed, up = -1) {
+  const R = prng(seed), spread = up > 0 ? 2.6 : 1, tie = up > 0 ? 0 : 0.055;
+  for (let i = 0; i < n; i++) {
+    const a = (i - (n - 1) / 2) * 0.02 + (R() - 0.5) * 0.012, l = len * (0.82 + R() * 0.28);
+    const P0 = [x, y0 - tie, z], P1 = [x + a * 1.2 * spread, y0 - tie + up * l * 0.45, z + (R() - 0.5) * 0.04 * spread], P2 = [x + a * 2.2 * spread, y0 - tie + up * l, z + (R() - 0.5) * 0.07 * spread];
+    patch(out, [[P0[0] - 0.004, P0[1], P0[2]], [P0[0] + 0.004, P0[1], P0[2]], [P1[0] - 0.003, P1[1], P1[2]], [P1[0] + 0.003, P1[1], P1[2]], P2], [[0, 2, 1], [1, 2, 3], [2, 4, 3]], shade(col, 0.6), { both: true, up: [0, 0, 1] });
+    for (let k = 0; k < 6; k++) {
+      const t = 0.2 + 0.8 * k / 6, q = t < 0.5 ? P0.map((v, j) => v + (P1[j] - v) * t * 2) : P1.map((v, j) => v + (P2[j] - v) * (t * 2 - 1));
+      const sd = k % 2 ? 1 : -1, tip = [q[0] + sd * (0.028 + R() * 0.022), q[1] + up * (0.035 + R() * 0.025), q[2] + (R() - 0.5) * 0.04];
+      patch(out, [[q[0], q[1] + 0.012, q[2]], [q[0], q[1] - 0.016, q[2]], tip], [[0, 1, 2]], [shade(col, 0.75), shade(col, 0.85), shade(col, 0.95 + R() * 0.35)], { both: true, up: [0, 0, 1] });
+    }
+  }
+}
+
+/** Monte de raminhos soltos num cesto: folhas em ponta saindo do miolo. */
+function herbHeap(out, x, y, z, r, cols, n, seed) {
+  const R = prng(seed);
+  for (let i = 0; i < n; i++) {
+    const a = R() * PI * 2, d = r * Math.sqrt(R()), yaw = R() * PI * 2;
+    leafStrip(out, { base: [x + Math.cos(a) * d, y + (1 - d / r) * r * 0.55 + R() * 0.04, z + Math.sin(a) * d], yaw, el: 0.25 + R() * 0.9, len: r * (0.75 + R() * 0.45), width: r * 0.48, droop: 0.7, segs: 2, color: shade(cols[i % cols.length], 0.8 + R() * 0.45), dark: 0.25, both: true });
+  }
+}
 
 // ---------------------------------------------------------------- peças pequenas
 function Ctx(k, add, F, seed) {
@@ -56,6 +229,12 @@ function basket(c, x, y, z, r, h, cols = null, n = 7, ry = 0) {
   for (let i = 0; i < 3; i++) k.torus(r * (0.98 - i * 0.07), 0.01, '#9a7440', x, y + h * (0.25 + i * 0.3), z, PI / 2);
   k.torus(r * 0.95, 0.016, '#8a6430', x, y + h, z, 0, ry, PI);   // alça
   if (cols) pile(c, x, y + h * 0.82, z, r * 0.8, n, cols, 0.16);
+}
+/** cesto de ervas: raminhos no lugar das bolas (gasta o mesmo sorteio do monte antigo: o resto da barraca não muda) */
+function herbBasket(c, x, y, z, r, h, cols, n) {
+  basket(c, x, y, z, r, h, null, 0);
+  for (let i = 0; i < n * 4; i++) c.R();
+  addPlants(c.add, out => herbHeap(out, x, y + h * 0.9, z, r, cols, n * 4, seedAt(x, y, z)));
 }
 /** monte de esferas em camadas (maçãs, ameixas, ovos…) */
 function pile(c, x, y, z, rad, n, cols, rr = 0.07, sy = 1) {
@@ -187,8 +366,11 @@ function candle(c, x, y, z, h = 0.14) { const { k } = c; k.cyl(0.018, 0.02, h, '
 function flowers(c, x, y, z, cols, n = 7, h = 0.3) {
   const { k, R } = c;
   k.lathe([[0.001, 0], [0.06, 0.01], [0.075, 0.13], [0.05, 0.17], [0.001, 0.17]], '#a87a52', x, y, z, 9);
-  for (let i = 0; i < n; i++) { const a = R() * PI * 2, d = R() * 0.06, hh = h * (0.8 + R() * 0.4); k.rod([x, y + 0.14, z], [x + Math.cos(a) * d * 2, y + 0.14 + hh, z + Math.sin(a) * d * 2], 0.006, '#4a7a34'); k.sph(0.038, cols[i % cols.length], x + Math.cos(a) * d * 2, y + 0.14 + hh, z + Math.sin(a) * d * 2, 1, 0.7, 1, 6, 4); }
+  addPlants(c.add, out => {
+    for (let i = 0; i < n; i++) { const a = R() * PI * 2, d = R() * 0.06, hh = h * (0.8 + R() * 0.4); bloom(out, VASE[i % VASE.length], cols[i % cols.length], x, y + 0.12, z, a * 3, (hh + 0.02) / 0.36, [Math.cos(a) * d * 2.2, Math.abs(Math.sin(a)) * d * 0.7], 1.6); }
+  });
 }
+const VASE = ['poppy', 'buttercup', 'daisy', 'poppy'];
 function scale(c, x, y, z) {
   const { k } = c;
   k.cyl(0.015, 0.03, 0.34, '#4a4d52', x, y, z, 6); k.box(0.34, 0.012, 0.012, '#b08a30', x, y + 0.34, z);
@@ -206,12 +388,12 @@ function garlic(c, x, y0, z, n = 4) {
 }
 function hangRope(c, x, y0, y1, z) { c.k.rod([x, y0, z], [x, y1, z], 0.005, '#8a7048'); }
 function bunch(c, x, y0, z, col, len = 0.25, n = 5) {
-  const { k, E } = c;   // ervas secas penduradas pelo cabo
-  k.rod([x, y0, z], [x, y0 - 0.06, z], 0.005, '#8a7048');
-  for (let i = 0; i < n; i++) E(new THREE.ConeGeometry(0.03, len, 5), mixc(col, '#000', (i % 3) * 0.1), x + (i - n / 2) * 0.012, y0 - 0.06 - len / 2, z, 0, 0, (i - n / 2) * 0.1 + PI);
+  c.k.rod([x, y0, z], [x, y0 - 0.06, z], 0.005, '#8a7048');   // ervas secas penduradas pelo cabo
+  addPlants(c.add, out => herbBunch(out, x, y0, z, col, len, n, seedAt(x, y0, z)));
 }
-function carrot(c, x, y, z, ry = 0) { const { E } = c; E(new THREE.ConeGeometry(0.022, 0.15, 6), '#e8772a', x, y + 0.02, z, 0, ry, PI / 2); E(new THREE.ConeGeometry(0.02, 0.06, 5), '#4f8a3a', x - Math.cos(ry) * 0.095, y + 0.02, z + Math.sin(ry) * 0.095, 0, 0, PI / 2 + 0.2); }
-function cabbage(c, x, y, z, r = 0.11) { const { k } = c; k.sph(r, '#6a9a4a', x, y + r * 0.9, z, 1, 0.9, 1, 8, 6); k.sph(r * 0.78, '#9ac070', x, y + r * 1.1, z, 1, 0.8, 1, 7, 5); k.sph(r * 0.5, '#b8d890', x, y + r * 1.35, z, 1, 0.7, 1, 6, 4); }
+const seedAt = (x, y, z) => (Math.round(x * 997) * 31 + Math.round(y * 991) * 17 + Math.round(z * 983)) | 0;   // sem gastar o sorteio da barraca
+function carrot(c, x, y, z, ry = 0) { addPlants(c.add, out => carrotRoot(out, [x, y + 0.022, z], [-Math.cos(ry), 0, Math.sin(ry)], seedAt(x, y, z))); }
+function cabbage(c, x, y, z, r = 0.11) { addPlants(c.add, out => cabbageHead(out, [x, y, z], r * 0.95, seedAt(x, y, z), '#6a9a4a', '#c3d79a')); }
 function pear(c, x, y, z, col) { const { k } = c; k.lathe([[0.001, 0], [0.04, 0.008], [0.058, 0.05], [0.04, 0.1], [0.022, 0.14], [0.001, 0.15]], col, x, y, z, 8); k.rod([x, y + 0.15, z], [x + 0.01, y + 0.18, z], 0.004, '#5a3a20'); }
 function apple(c, x, y, z, col, r = 0.05) { const { k } = c; k.sph(r, col, x, y + r * 0.85, z, 1, 0.92, 1, 7, 5); k.rod([x, y + r * 1.6, z], [x + 0.005, y + r * 1.95, z], 0.003, '#4a3220'); }
 function toyHorse(c, x, y, z) { const { k } = c; k.box(0.3, 0.1, 0.1, '#a06a3a', x, y + 0.12, z); k.box(0.07, 0.14, 0.07, '#a06a3a', x + 0.17, y + 0.18, z); k.sph(0.05, '#a06a3a', x + 0.2, y + 0.3, z, 1.4, 1, 0.8, 7, 5); for (const sx of [-0.1, 0.1]) for (const sz of [-0.03, 0.03]) k.box(0.03, 0.12, 0.03, '#7a4a2a', x + sx, y, z + sz); for (const sx of [-0.1, 0.1]) k.cyl(0.04, 0.04, 0.012, '#4a3220', x + sx, y, z + 0.06, 8, PI / 2); }
@@ -301,7 +483,7 @@ const GOODS = {
     slots(4, -F.hw * 0.75, F.hw * 0.75, (x, i) => flowers(c, x, c.sy(F.zc - 0.06 + (i % 2) * 0.12) + 0.01, F.zc - 0.06 + (i % 2) * 0.12, [cols[i], cols[(i + 2) % 5], cols[(i + 3) % 5]], 8, 0.3));
     F.shelves.forEach((s, si) => slots(4, -F.hw * 0.85, F.hw * 0.85, (x, i) => flowers(c, x, s.y + 0.02, s.z, [cols[(i + si) % 5], cols[(i + 1) % 5]], 6, 0.26)));
     slots(5, -F.hw * 0.85, F.hw * 0.85, (x, i) => { hangRope(c, x, F.hang.y - 0.04, F.hang.y - 0.12, F.hang.z); bunch(c, x, F.hang.y - 0.1, F.hang.z, cols[i % 5], 0.22, 6); });
-    for (const s of [-1, 1]) { basket(c, s * F.floor.x, 0, F.floor.z, 0.24, 0.3, null, 0); for (let j = 0; j < 9; j++) { const q = j * 2.4; k_(c).rod([s * F.floor.x, 0.28, F.floor.z], [s * F.floor.x + Math.cos(q) * 0.14, 0.52, F.floor.z + Math.sin(q) * 0.14], 0.007, '#4a7a34'); k_(c).sph(0.04, cols[j % 5], s * F.floor.x + Math.cos(q) * 0.14, 0.52, F.floor.z + Math.sin(q) * 0.14, 1, 0.7, 1, 6, 4); } barrel(c, s * (F.floor.x + 0.275), 0, F.floor.z + 0.1, 0.17, 0.4, '#7a5a34'); flowers(c, s * (F.floor.x + 0.275), 0.4, F.floor.z + 0.1, [cols[2], cols[0]], 5, 0.2); }
+    for (const s of [-1, 1]) { basket(c, s * F.floor.x, 0, F.floor.z, 0.24, 0.3, null, 0); addPlants(c.add, out => { for (let j = 0; j < 9; j++) { const q = j * 2.4; bloom(out, VASE[j % VASE.length], cols[j % 5], s * F.floor.x, 0.26, F.floor.z, q * 3, 0.72, [Math.cos(q) * 0.13, Math.sin(q) * 0.09], 2); } }); barrel(c, s * (F.floor.x + 0.275), 0, F.floor.z + 0.1, 0.17, 0.4, '#7a5a34'); flowers(c, s * (F.floor.x + 0.275), 0.4, F.floor.z + 0.1, [cols[2], cols[0]], 5, 0.2); }
   },
   smith(c) {
     const { F } = c, a = F.slope;
@@ -372,7 +554,7 @@ const GOODS = {
     slots(4, -0.25, 0.25, (x, i) => flask(c, x + (i - 1.5) * 0.12, c.sy(F.zf - 0.08) + 0.012, F.zf - 0.08, liq[(i + 2) % 6], 0.7));
     F.shelves.forEach((s, si) => slots(si ? 6 : 5, -F.hw * 0.88, F.hw * 0.88, (x, i) => { if ((i + si) % 2) jar(c, x, s.y + 0.02, s.z, 0.065, 0.14, '#a8a070', '#7a6a3a'); else flask(c, x, s.y + 0.02, s.z, liq[(i + si) % 6], 1); }));
     slots(6, -F.hw * 0.88, F.hw * 0.88, (x, i) => { hangRope(c, x, F.hang.y - 0.04, F.hang.y - 0.1, F.hang.z); bunch(c, x, F.hang.y - 0.08, F.hang.z, ['#4f8a3a', '#7a6aa8', '#8aa850'][i % 3], 0.28, 6); });
-    for (const s of [-1, 1]) { barrel(c, s * F.floor.x, 0, F.floor.z, 0.24, 0.5, '#6a5a3a'); for (let j = 0; j < 3; j++) k_(c).cone(0.07, 0.34, ['#4f8a3a', '#7a6aa8', '#8aa850'][j], s * F.floor.x + (j - 1) * 0.1, 0.5, F.floor.z, 6); crate(c, s * (F.floor.x + 0.303), 0, F.floor.z + 0.12, 0.45, 0.28, 0.36); for (let j = 0; j < 3; j++) flask(c, s * (F.floor.x + 0.303) + (j - 1) * 0.12, 0.28, F.floor.z + 0.12, liq[(j + 1) % 6], 0.9); basket(c, s * (F.floor.x - 0.25), 0, F.floor.z + 0.1, 0.2, 0.22, ['#4f8a3a', '#8aa850', '#7a6aa8'], 7); }
+    for (const s of [-1, 1]) { barrel(c, s * F.floor.x, 0, F.floor.z, 0.24, 0.5, '#6a5a3a'); addPlants(c.add, out => { for (let j = 0; j < 3; j++) herbBunch(out, s * F.floor.x + (j - 1) * 0.1, 0.46, F.floor.z, ['#4f8a3a', '#7a6aa8', '#8aa850'][j], 0.36, 6, j * 31 + s + 5, 1); }); crate(c, s * (F.floor.x + 0.303), 0, F.floor.z + 0.12, 0.45, 0.28, 0.36); for (let j = 0; j < 3; j++) flask(c, s * (F.floor.x + 0.303) + (j - 1) * 0.12, 0.28, F.floor.z + 0.12, liq[(j + 1) % 6], 0.9); herbBasket(c, s * (F.floor.x - 0.25), 0, F.floor.z + 0.1, 0.2, 0.22, ['#4f8a3a', '#8aa850', '#7a6aa8'], 7); }
   },
   cloth(c) {
     const { F } = c, pal = ['#7a1420', '#2a3f7a', '#3f6b2a', '#d8a93c', '#6b1f5a', '#e8e0d0', '#2a6a6a'];
@@ -397,7 +579,7 @@ const GOODS = {
     mortar(c, F.hw * 0.7, c.sy(F.zf - 0.12) + 0.012, F.zf - 0.12); leechJar(c, -F.hw * 0.7, c.sy(F.zf - 0.12) + 0.012, F.zf - 0.12);
     F.shelves.forEach((s, si) => slots(si ? 5 : 4, -F.hw * 0.85, F.hw * 0.85, (x, i) => { if ((i + si) % 2) leechJar(c, x, s.y + 0.02, s.z); else flask(c, x, s.y + 0.02, s.z, liq[(i + si) % 4], 1); }));
     slots(5, -F.hw * 0.88, F.hw * 0.88, (x, i) => { hangRope(c, x, F.hang.y - 0.04, F.hang.y - 0.1, F.hang.z); bunch(c, x, F.hang.y - 0.08, F.hang.z, ['#7aa850', '#c8a8d8', '#d8c850'][i % 3], 0.26, 5); });
-    for (const s of [-1, 1]) { barrel(c, s * F.floor.x, 0, F.floor.z, 0.22, 0.45, '#6a5a3a'); crate(c, s * (F.floor.x + 0.275), 0, F.floor.z + 0.1, 0.42, 0.26, 0.34); for (let j = 0; j < 3; j++) bandage(c, s * (F.floor.x + 0.275) + (j - 1) * 0.1, 0.26, F.floor.z + 0.1); basket(c, s * (F.floor.x - 0.24), 0, F.floor.z + 0.08, 0.2, 0.22, ['#7aa850', '#9ac07a'], 6); }
+    for (const s of [-1, 1]) { barrel(c, s * F.floor.x, 0, F.floor.z, 0.22, 0.45, '#6a5a3a'); crate(c, s * (F.floor.x + 0.275), 0, F.floor.z + 0.1, 0.42, 0.26, 0.34); for (let j = 0; j < 3; j++) bandage(c, s * (F.floor.x + 0.275) + (j - 1) * 0.1, 0.26, F.floor.z + 0.1); herbBasket(c, s * (F.floor.x - 0.24), 0, F.floor.z + 0.08, 0.2, 0.22, ['#7aa850', '#9ac07a'], 6); }
   },
   exotic(c) {
     const { F } = c, cols = ['#c0306a', '#2a8a8a', '#7a2a4a', '#3a5a2a'];

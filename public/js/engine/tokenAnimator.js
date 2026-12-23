@@ -136,7 +136,7 @@ export class TokenAnimator {
     const isModel = !!view.model && !view.mesh;
     const h = view.e.size?.[1] ?? 1.6;
     // W4 (44): boneco pintado com esqueleto — o corpo já faz o golpe pelo quadro; o grupo avança metade, sem inclinar nem girar
-    const rig = !!view.custom?.controller?.handLocal;
+    const rig = !!(view.custom?.controller?.handLocal || view.custom?.controller?.paintedBody); // V9 (3.3): criatura também faz o golpe pelo quadro
 
     for (const tr of s.tracks) {
       tr.t += dt;

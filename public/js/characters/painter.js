@@ -25,6 +25,7 @@ import { HAND_PROPS, heldPose } from './paint/handProps.js'; // V8 W2 G6: objeto
 import { isToon } from './rig.js'; // V7 (46): estilo Anime/Toon
 import { drawCyberLeg } from './paint/cyber.js'; // V7 (U-gente)
 import { drawLegCast } from './paint/health.js'; // W4 (hospital, item 30): gesso na perna
+import { paintCreature } from './creatures/index.js'; // V9 (3.3): monstros que não são gente
 
 /** Funções internas emprestadas ao pintor do terror (braços extras, segunda cabeça). */
 const HORROR_API = { drawArm: (S, A) => drawArm(S, A), makeHead, drawHead };
@@ -39,6 +40,12 @@ export function prepare(recipe) {
   let P = _prep.get(key);
   if (P) return P;
   const r = normalize(typeof recipe === 'string' ? JSON.parse(recipe) : recipe);
+  if (r.creature) { // V9 (3.3): sem medidas de gente; o pintor é o da família
+    P = { r, key, D: { creature: true }, symmetric: false };
+    if (_prep.size > 64) _prep.delete(_prep.keys().next().value);
+    _prep.set(key, P);
+    return P;
+  }
   const D = measure(r);
   const skin = r.body.age > 0.6 ? mix(r.body.skin, '#b8a89a', (r.body.age - 0.6) * 0.25) : r.body.skin;
   const hairC = r.hair.color;
@@ -94,6 +101,7 @@ const LOCO = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', '
 export function paintFrame(ctx, recipeOrPrep, opts = {}) {
   const P = recipeOrPrep && recipeOrPrep.D ? recipeOrPrep : prepare(recipeOrPrep);
   const { r, D } = P;
+  if (r.creature) return paintCreature(ctx, r, opts); // V9 (3.3)
   const W = opts.W || ctx.canvas.width, H = opts.H || ctx.canvas.height;
   // V8 (4.1a): com `opts.auto` (FrameService/worker, renderFrame, bestiário) o quadro é o da receita/animação (framing.js): k/ox/oy ajustam o
   // quadro w×u (pés a `g` da base) ao canvas W×H. Sem `auto` (criador, folhas, miniaturas) vale o quadro de antes, exatamente.

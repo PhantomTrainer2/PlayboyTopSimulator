@@ -21,6 +21,8 @@ import { getSurfaceTextures } from './proceduralTextures.js';
 import { GRASS_SHARED, FLORA_U, updateGrassShared, setGrassTokens, NATURE_U, seasonFactors, DEFAULT_FLOWERS } from './nature.js';
 import { FloraRing, FLORA_LEVELS } from './floraRing.js';
 import { BIOMES, FIELD_REG } from '../build/floraArchetypes.js';
+import { ZoneMap } from './floraZones.js';         // V9 (4.2): zonas de cor da grama
+import { normMix } from '../shared/floraSpec.js';
 import { patchSurfaceShader } from './groundCover.js';
 import { patchToonShader } from './grading.js';
 import { BURN_U, BURN_GLSL } from './burn.js';
@@ -204,7 +206,12 @@ function layerArrays() {
     a.needsUpdate = true;
     return a;
   };
+  // V9 (4.2): luminância média (linear) da textura de grama — a cor da zona mantém o claro/escuro da textura
+  const lin = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  let lum = 0;
+  for (let i = 0; i < colPx[0].length; i += 4) lum += 0.2126 * lin(colPx[0][i]) + 0.7152 * lin(colPx[0][i + 1]) + 0.0722 * lin(colPx[0][i + 2]);
   _layerArrays = {
+    grassLum: Math.max(0.01, lum / (colPx[0].length / 4)),
     color: pack('map', true),
     normal: pack('normalMap', false),
     scales: new THREE.Vector4(...LAYER_IDS.map((id, i) => tex[i].scale * (id === 'grass' ? 1.2 : 1))),
@@ -315,6 +322,12 @@ export class TerrainView {
     this.tMin = new THREE.Vector2(this.minX - this.step / 2, this.minZ - this.step / 2);
     this.tSize = this.step * res;
 
+    // V9 (4.2): zonas de cor — antes do material (que lê a textura) e da flora; tudo assado antes do 1º prime
+    this._base = null;
+    this._mixSig = undefined;
+    this.zoneMap = new ZoneMap(this);
+    this._syncZones({ ...TERRAIN_DEFAULTS().grass, ...(e.grass || {}) });
+    this.zoneMap.step(Infinity);
     this.material = this._makeMaterial();
     this.contentGroup = new THREE.Group();
     // "malha" de raycast: o relevo é marchado na CPU (blocos visíveis não respondem a raios)
@@ -565,10 +578,12 @@ export class TerrainView {
         uSplat: { value: self.splatTex }, uTMin: { value: self.tMin }, uTSize: { value: self.tSize },
         uLA: { value: arr.color }, uNA: { value: arr.normal },
         uScale: { value: arr.scales }, uRough: { value: new THREE.Vector4(...LAYER_ROUGH) },
+        uZoneTex: { value: self.zoneMap.tex }, uGrassLum: { value: arr.grassLum }, // V9 (4.2): zonas de cor
         uTRes: { value: self.res }, uTerrQ: TERR_Q, uWallSeg: self._wallU.uWallSeg, uWallHW: self._wallU.uWallHW, uWallN: self._wallU.uWallN, // V8 (V2): faixa de terra nas paredes
       });
-      sh.vertexShader = 'varying vec3 vTW;\nvarying vec3 vTN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\n  vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vTN = normalize(mat3(modelMatrix) * objectNormal);');
+      // V9 (4.2): a zona de cor é lida no VÉRTICE (nenhum amostrador a mais no fragmento)
+      sh.vertexShader = 'varying vec3 vTW;\nvarying vec3 vTN;\nvarying vec4 vTZ;\nuniform sampler2D uZoneTex; uniform vec2 uTMin; uniform float uTSize;\n' + sh.vertexShader.replace('#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\n  vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vTN = normalize(mat3(modelMatrix) * objectNormal);\n  vTZ = texture2D(uZoneTex, (vTW.xz - uTMin) / uTSize);');
       Object.assign(sh.uniforms, BURN_U);
       sh.fragmentShader = `
         uniform sampler2D uSplat;
@@ -576,6 +591,7 @@ export class TerrainView {
         uniform vec2 uTMin; uniform float uTSize; uniform vec4 uScale; uniform vec4 uRough;
         uniform float uTRes; uniform float uTerrQ; uniform vec4 uWallSeg[${WALL_MAX}]; uniform float uWallHW[${WALL_MAX}]; uniform float uWallN;
         varying vec3 vTW; varying vec3 vTN;
+        varying vec4 vTZ; uniform float uGrassLum;
         ${GRID_GLSL}
         ${BURN_GLSL}
         ${TERRAIN_GLSL}
@@ -621,7 +637,7 @@ export class TerrainView {
           tBn *= 1.0 - smoothstep(uTerrQ < 1.5 ? 18.0 : 32.0, uTerrQ < 1.5 ? 32.0 : 62.0, tDist);
           if (uTerrQ < 0.5) tBn = 0.0;
           vec3 tCol = vec3(0.0), tNrm = vec3(0.0); float tRgh = 0.0;
-          if (w4.x > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(0.0, uScale.x, cA0, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.x; tNrm += nn * w4.x; tRgh += rr * w4.x; }
+          if (w4.x > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(0.0, uScale.x, cA0, tw, tdx, tdy, tBn, cc, nn, rr); cc = mix(cc, vTZ.rgb * (dot(cc, vec3(0.2126, 0.7152, 0.0722)) / uGrassLum), 0.85 * vTZ.a); tCol += cc * w4.x; tNrm += nn * w4.x; tRgh += rr * w4.x; }
           if (w4.y > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(1.0, uScale.y, cA1, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.y; tNrm += nn * w4.y; tRgh += rr * w4.y; }
           if (w4.z > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(2.0, uScale.z, cA2, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.z; tNrm += nn * w4.z; tRgh += rr * w4.z; }
           if (w4.w > 0.004) { vec3 cc, nn; float rr; vttTerrLayer(3.0, uScale.w, cA3, tw, tdx, tdy, tBn, cc, nn, rr); tCol += cc * w4.w; tNrm += nn * w4.w; tRgh += rr * w4.w; }
@@ -669,7 +685,7 @@ export class TerrainView {
       patchToonShader(sh, m);
       patchHoleShader(sh, 'vTW'); // V5 (S): chão recortado sob a água funda (bacia real visível)
     };
-    m.customProgramCacheKey = () => 'vtt-terrain-5';
+    m.customProgramCacheKey = () => 'vtt-terrain-6';   // V9 (4.2)
     return m;
   }
 
@@ -748,7 +764,9 @@ export class TerrainView {
 
   _applyGrassSettings(gs) {
     const prev = this.grassCfg || {};
-    const next = { ...prev, ...gs };
+    // V9 (4.2): base = padrões + o que veio (nunca a configuração anterior): chave apagada pelo desfazer sai da tela
+    const next = { ...TERRAIN_DEFAULTS().grass, flowerColors: DEFAULT_FLOWERS, ...gs };
+    const zones = this._syncZones(next); // antes do retorno abaixo: o chão muda mesmo sem grama
     const rebuild = next.enabled !== prev.enabled || next.density !== prev.density;
     if (rebuild || !this.flora) { this._buildGrass(next); return; }
     this.grassCfg = next;
@@ -756,7 +774,26 @@ export class TerrainView {
     if (next.flowerPatches !== prev.flowerPatches) this.flora.setPatches(next.flowerPatches); // V8 (B2)
     if (next.flowers !== prev.flowers || next.biome !== prev.biome) { this.flora.setBiome(this._biome()); this.flora.invalidateAll(); }
     this.flora.setLook({ color: next.color, height: next.height, wind: next.wind, variance: next.colorVariance, width: next.width });
+    // V9 (4.2): flores do mapa inteiro refazem tudo; zona que mudou de forma ou de flores, só o retângulo antigo e o novo
+    if (zones.mix) this.flora.invalidateAll();
+    else for (const r of zones.flor) this.flora.invalidate(...r);
   }
+
+  /** V9 (4.2): zonas e mistura global novas → o que a flora precisa refazer. O store altera os objetos no lugar: compara cópias. */
+  _syncZones(gs) {
+    const flor = this.zoneMap?.set(gs.zones, gs.color).flor || [];
+    const sig = JSON.stringify(gs.flowerMix ?? null);
+    const mix = sig !== this._mixSig;
+    if (mix) {
+      this._mixSig = sig;
+      const m = normMix(gs.flowerMix);
+      this._flowerMix = m && m.mode !== 'auto' ? m : null;
+    }
+    return { mix, flor };
+  }
+
+  /** V9 (4.2): mistura de flores no ponto — zona > grass.flowerMix > null (regra do mapa). Usado pelo anel (floraRing.js). */
+  flowerMixAt(x, z) { return this.zoneMap?.flowerAt(x, z) || this._flowerMix || null; }
 
   /** Tokens que dobram a grama (compartilhado com toda grama). */
   setTokens(list) { setGrassTokens(list); }
@@ -1244,6 +1281,28 @@ export class TerrainView {
     }
   }
 
+  /** V9 (4.2): devolve um bloco ao estado das operações procedurais (`ops`), guardado até as ops mudarem (_build). */
+  _restoreTile(key) {
+    let b = this._base;
+    if (!b) {
+      const R = this.res;
+      b = this._base = Object.create(TerrainView.prototype);
+      Object.assign(b, {
+        res: R, size: this.size, step: this.step, minX: this.minX, minZ: this.minZ, hRange: this.hRange, hOffset: this.hOffset,
+        heights: new Float32Array(R * R).fill(BASE_H), splat: new Uint8Array(R * R * 4), gmask: new Uint8Array(R * R).fill(G_DEF), gtall: new Uint8Array(R * R).fill(T_DEF),
+      });
+      for (const op of this.e.ops || []) b._applyOp(op);
+    }
+    const { i0, j0 } = this._tileRange(key), R = this.res, n = Math.min(TILE, R - i0);
+    for (let j = j0; n > 0 && j < Math.min(R, j0 + TILE); j++) {
+      const a = j * R + i0;
+      this.heights.set(b.heights.subarray(a, a + n), a);
+      this.splat.set(b.splat.subarray(a * 4, (a + n) * 4), a * 4);
+      this.gmask.set(b.gmask.subarray(a, a + n), a);
+      this.gtall.set(b.gtall.subarray(a, a + n), a);
+    }
+  }
+
   update(e, changes) {
     const prev = this.e;
     this.e = e;
@@ -1256,10 +1315,9 @@ export class TerrainView {
       if (!k.startsWith('tiles.')) continue;
       const key = k.slice(6).split('.')[0];
       if (this._localDirty.has(key)) continue;          // temos edição local mais nova
-      const t = e.tiles?.[key];
-      if (!t) continue;
+      const t = e.tiles?.[key]; // V9 (4.2): sem t = bloco apagado (desfazer do 1º traço nele)
       // eco de um envio nosso (ou envio alheio anterior ao nosso, que o servidor sobrescreve): ignora
-      const sig = t.h + '|' + t.s + '|' + (t.g || '') + '|' + (t.l || ''), now = performance.now();
+      const sig = t ? t.h + '|' + t.s + '|' + (t.g || '') + '|' + (t.l || '') : '', now = performance.now();
       const q = (this._inflight.get(key) || []).filter(x => now - x.t < 10000);
       if (q.length) {
         const i = q.findIndex(x => x.sig === sig);
@@ -1268,7 +1326,11 @@ export class TerrainView {
         continue;
       }
       this._inflight.delete(key);
-      this._decodeTile(key, t);
+      if (t) {
+        if (!t.g && /^\d+_\d+$/.test(key)) this._restoreTile(key);   // V9 (4.2): bloco sem `g` = grama de base; sem isto, desfazer um corte deixava a grama cortada
+        this._decodeTile(key, t);
+      } else if (/^\d+_\d+$/.test(key)) this._restoreTile(key);
+      else continue;
       const { i0, j0 } = this._tileRange(key);
       const keep = this._localDirty.size;
       const i1 = Math.min(this.res - 1, i0 + TILE - 1), j1 = Math.min(this.res - 1, j0 + TILE - 1);
@@ -1302,6 +1364,7 @@ export class TerrainView {
       if (tgt && cam3.position.y > 14) { const k = Math.min(1, (cam3.position.y - 14) / 26); wx += (tgt.x - wx) * k; wz += (tgt.z - wz) * k; }
       this._wallsTick(wx, wz);
     }
+    this.zoneMap?.step(1.5); // V9 (4.2): assa as zonas alteradas aos poucos
     this._floraTick(cam3);
     if (this._boundsDirty && !this._painting) this._finishBounds();
   }
@@ -1328,6 +1391,8 @@ export class TerrainView {
     this.rchunks = [];
     this.material?.dispose();
     this.material = null;
+    this.zoneMap?.dispose(); this.zoneMap = null;   // V9 (4.2)
+    this._base = null;
     if (this.apron) { this.apron.geometry.dispose(); this.apron.material.dispose(); this.apron = null; }
     if (this.skirt) { this.skirt.geometry.dispose(); this.skirt.material.dispose(); this.skirt = null; }
     this.contentGroup?.removeFromParent();
@@ -1881,9 +1946,8 @@ class TerrainBrushTool {
         slider('Variação', 0, 0.6, 0.01, () => g.colorVariance ?? 0.25, x => { g.colorVariance = x; grassChange('colorVariance', x); }, x => Math.round(x * 100) + '%'),
         slider('Vento', 0, 2, 0.05, () => g.wind ?? 0.6, x => { g.wind = x; grassChange('wind', x); }),
         slider('Flores', 0, 0.3, 0.01, () => g.flowers ?? 0.05, x => { g.flowers = x; grassChange('flowers', x); }, x => Math.round(x * 100) + '%'),
-        el('label', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, el('span', { style: { width: '58px' } }, 'Cores'),
-          el('input', { type: 'color', value: g.color || '#4c7a31', title: 'Cor da grama', oninput: e => grassChange('color', e.target.value) }),
-          ...[0, 1, 2, 3].map(i => el('input', { type: 'color', value: (g.flowerColors || DEFAULT_FLOWERS)[i] || '#ffffff', title: 'Cor das flores ' + (i + 1), style: { width: '22px' }, oninput: e => { const arr = [...(g.flowerColors || DEFAULT_FLOWERS)]; arr[i] = e.target.value; g.flowerColors = arr; grassChange('flowerColors', arr); } }))),
+        el('label', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, el('span', { style: { width: '58px' } }, 'Cor'),
+          el('input', { type: 'color', value: g.color || '#4c7a31', title: 'Cor da grama (mapa inteiro)', oninput: e => grassChange('color', e.target.value) })),
         el('div.hint', '✂️ corta a grama onde passar (Shift repõe) · 📏 deixa mais alta (Shift: mais baixa) — sem mudar o chão. Pisos e casas nunca têm grama.'),
       ));
     box.append(...[
@@ -1897,6 +1961,7 @@ class TerrainBrushTool {
       el('div.hint', 'Arraste no chão para pintar · Shift inverte (elevar/rebaixar, cortar/repor, alta/baixa)' + (v ? ` · terreno ${Math.round(v.size)} m` : '')),
       v ? grassBox : el('div.hint', 'O terreno é criado no primeiro traço.'),
       el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '2px' } },
+        el('button.mini', { title: 'Zonas de cor da grama e tipos de flores', onclick: () => openFloraEditor(this.app) }, '🌾 Editor de flora'), // V9 (4.2)
         el('button.mini', { title: 'Cobre o mapa inteiro de grama', onclick: async () => { const tv = await this._ensureTerrain(); if (tv) this._sendAll(tv.fillLayer('grass')); } }, '🌿 Tudo grama'),
         v ? el('button.mini', { title: 'Remove todo o relevo (mantém a pintura)', onclick: () => { const tv = this.view; if (tv) this._sendAll(tv.flattenAll()); } }, '▬ Aplainar') : null,
         v ? el('button.mini', { title: 'Apaga pintura e relevo (volta ao estado inicial)', onclick: () => { const tv = this.view; if (tv && confirm('Limpar todo o terreno (pintura e relevo)?')) { this.dirty.clear(); this.app.store.updateEntity(tv.e.id, { tiles: {}, ops: TERRAIN_DEFAULTS().ops, carveBase: null }); } } }, '🧹 Limpar') : null,
@@ -1905,6 +1970,14 @@ class TerrainBrushTool {
       ),
     ].filter(Boolean));
   }
+}
+
+/** V9 (4.2): abre a aba "Flora" do mestre (mods/floraEditor), se instalada. */
+function openFloraEditor(app) {
+  const i = app.sideTabs?.buttons.findIndex(b => b.title === 'Flora') ?? -1;
+  if (i < 0) { app.toast('Editor de flora indisponível nesta mesa', 'info', 2500); return; }
+  app.toggleSidebar?.(false);
+  app.sideTabs.select(i);
 }
 
 // ================================================================ instalação
@@ -1916,7 +1989,11 @@ export function install(app) {
     for (const v of app.scenes.tokens()) {
       if (!v.root.visible) continue;
       toks.push({ x: v.displayPos.x, z: v.displayPos.z, r: v.e.collider?.radius ?? 0.35 });
-      if (toks.length >= 16) break;
+    }
+    // V9 (4.1): só 10 vagas de pisada; com mais gente, valem os mais perto da câmera (antes, os primeiros da lista)
+    if (toks.length > 10) {
+      const c = GRASS_SHARED.uCamPos.value, d2 = k => (k.x - c.x) ** 2 + (k.z - c.z) ** 2;
+      toks.sort((p, q) => d2(p) - d2(q));
     }
     setGrassTokens(toks);
   });

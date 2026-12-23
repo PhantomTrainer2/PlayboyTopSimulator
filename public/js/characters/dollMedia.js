@@ -401,7 +401,8 @@ export class DollController {
       if (hx !== ch.anim && shotT != null && !ANIMS[ch.anim]?.loop && !ANIMS[hx]?.loop) shotT = retimeShot(ch.anim, hx, shotT);
       ch.anim = hx;
     }
-    if (this.app.condAnim) ch.anim = this.app.condAnim(view, ch.anim); // V5 (112): mancar/tremer/braço ferido… compostos sobre a animação
+    const creature = !!this.recipe?.creature; // V9 (3.3): criatura não tem machucado de gente, mira, objeto na mão nem expressão
+    if (this.app.condAnim && !creature) ch.anim = this.app.condAnim(view, ch.anim); // V5 (112): mancar/tremer/braço ferido… compostos sobre a animação
     if (ch.anim !== this.curAnim) { this.curAnim = ch.anim; this.clock = 0; }
     const def = ANIMS[this.curAnim];
     // ritmo da passada acompanha a velocidade (pés não deslizam); escala pela altura do corpo
@@ -420,18 +421,19 @@ export class DollController {
     // V7 (1): andando para trás mirando — o ciclo da passada toca ao contrário (pés recuando)
     if (def.loop && def.speed && this.app.aim?.backOf?.(view.e.id)) frame = def.frames - 1 - frame;
     // V7 (1): mira/olhar (tronco, cabeça, braço) — código só quando há mira; entra na chave do quadro
-    const aimC = this.app.aim?.codeFor?.(view, this) || '';
+    const aimC = (!creature && this.app.aim?.codeFor?.(view, this)) || '';
     // V8 W2 G6: objeto na mão (estado do token ou gesto de serviço); entra na chave do quadro (aparência)
-    const heldId = this._heldFor(view.e, this.curAnim);
+    const heldId = creature ? '' : this._heldFor(view.e, this.curAnim);
     const flags = (aimC ? this.flags + '|' + aimC : this.flags) + (heldId ? '|K' + heldId : '');
     // direção relativa câmera × para onde o token olha
     camera.getWorldPosition(_v);
     const f = view.e.facing || 0;
     const pose = view.e.pose || '';
     // V7 (T, 20): freeLie = vítima viva no chão (cena em loop)
-    const lyingAnim = (!!def.lying && (def.freeLie || pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || (this.curAnim === 'death' && pose === 'dead');
+    const lyingAnim = (!!def.lying && (def.freeLie || pose === 'lie' || pose === 'sleep' || pose === 'dead' || this.curAnim === 'lie' || this.curAnim === 'sleep' || (this.curAnim === 'dead' && pose === 'dead'))) || ((this.curAnim === 'death' || this.curAnim === 'cr_death') && pose === 'dead');
     let dir = 0, flip = false;
-    if (def.lying && def.prone) dir = 4; // V5 (82): de bruços — vista de costas no plano deitado
+    if (def.side) dir = this.deadDir; // V9 (3.3): criatura morta tem uma vista fixa (deitada de lado ou de frente)
+    else if (def.lying && def.prone) dir = 4; // V5 (82): de bruços — vista de costas no plano deitado
     else if (!def.lying) {
       const a = Math.atan2(_v.z - p.z, _v.x - p.x) - f;
       let th = -a;
@@ -441,7 +443,7 @@ export class DollController {
       if (this.prep?.symmetric && !this.flash && !this.limbs && !def.asym && !aimC && !this.armed && dir >= 5) { dir = 8 - dir; flip = true; } // V5 (112): perna/braço ferido não espelha · V7: mira não espelha · W4 (44): arma na mão não espelha (profundidade da lâmina)
     }
     // expressão: override (auras) > token > bêbado > receita
-    const expr = view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
+    const expr = creature ? 'neutral' : view.expressionOverride || view.e.expression || ((view.e.drunk || 0) > 0.35 ? 'drunk' : '') || this.recipe.face.expression || 'neutral';
     // V8 (4.1a): quadro da receita nesta animação (troca só em poses fora do comum; a escala no mundo é a mesma)
     const spNew = this.prep ? frameSpec(this.prep, this.curAnim) : BASE_SPEC;
     const specChanged = spNew.key !== this.spec.key;
@@ -487,7 +489,7 @@ export class DollController {
       const nk = FrameService.key(this.rk, dir, this.curAnim, nf, expr, this.lod, flags);
       if (!this.svc.has(nk)) this.svc.request({ ...job, key: nk, frame: nf }, !SHARP.prio ? k : (on ? 2 : 3) + k * 0.05 + big * 0.5);
     }
-    if (this.armed && !def.lying) this._prewarmAttacks(dir, expr, flags);
+    if (this.armed && !def.lying && !creature) this._prewarmAttacks(dir, expr, flags);
     if ((view.e.billboard || 'y') === 'y') this._placeMesh(view, mesh, def, lyingAnim && !ch.down, f, dt);
   }
 
@@ -692,7 +694,7 @@ export class DollController {
     // V9 (3.3): voadores pairam balançando; deitado ou morto, o corpo desce ao chão
     let lift = 0;
     if (this.hover) {
-      this.hoverK += ((/^dea(d|th)/.test(this.curAnim) ? 0 : 1) - this.hoverK) * Math.min(1, dt * 4);
+      this.hoverK += ((/^(cr_)?dea(d|th)/.test(this.curAnim) ? 0 : 1) - this.hoverK) * Math.min(1, dt * 4);
       lift = this.hover * this.hoverK * (1 - this.lie);
       if (lift > 0.001) mesh.position.y += lift + 0.06 * Math.sin(1.7 * this.hoverT + this.phase) * (lift / this.hover);
     }

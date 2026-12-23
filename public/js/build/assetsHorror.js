@@ -4,10 +4,12 @@
 // enforcado balançando, cão esfolado, vulto enfaixado). Registrados como "pack:<id>" (catálogo "Terror").
 // Barato: texturas de canvas em cache (4 variações), decalques sem colisão e sem escrever profundidade,
 // monstros com peças fundidas por cor de vértice e animação leve no tick (sem luzes próprias).
+// V9 (3.3): pelo catálogo e pelos geradores, rastejante/alto/massa/cão viram tokens de terror (MONSTER_TOKEN); os props
+// deles ficam só para mapas já salvos. Enforcado e vulto enfaixado seguem como cenário, remodelados (loft, sem caixas).
 import * as THREE from 'three';
 import { registerPrimitive } from '../engine/primitives.js';
-import './horrorDecor.js';
-import { PI, geo, mat, std, glow, M, grp, colored, CM, ctex, rng, part, plane } from './kit3d.js';
+import { MONSTER_TOKEN } from './horrorDecor.js';
+import { PI, geo, mat, std, glow, vcol, M, grp, colored, CM, ctex, rng, part, plane } from './kit3d.js';
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
@@ -266,18 +268,209 @@ def('monster-flesh', {
     return { object: g, tick: dt => { t += dt; const s = 1 + Math.sin(t * 1.3) * 0.04; body.scale.set(s, 1 + Math.sin(t * 1.3 + 1) * 0.05, s); eyes.forEach((e, i) => { e.rotation.y = Math.sin(t * 0.8 + i) * 0.6; e.rotation.x = Math.cos(t * 0.6 + i * 2) * 0.3; }); } };
   },
 });
+// ------------------------------------------------------------------ corpos de cenário (V9, 3.3): sem caixas nem primitivas cruas
+/**
+ * "Pele" em anéis ao longo de um caminho: cada ponto é [x, y, z, rx, rz] (curva Catmull-Rom), o raio varia e `fold` cria
+ * dobras/cavidades (o fundo da dobra escurece). Várias peças numa geometria só (cor por vértice, 1 desenho), normais suaves.
+ */
+function loft() {
+  const pos = [], col = [], idx = [];
+  const c = new THREE.Color(), T = new THREE.Vector3(), U = new THREE.Vector3(), V = new THREE.Vector3(), P = new THREE.Vector3();
+  const cr = (a, b, d, e, f) => 0.5 * (2 * b + (d - a) * f + (2 * a - 5 * b + 4 * d - e) * f * f + (3 * b - a - 3 * d + e) * f * f * f);
+  const vert = (p, color, k) => { pos.push(p.x, p.y, p.z); c.set(color).multiplyScalar(Math.max(0.2, k)); col.push(c.r, c.g, c.b); };
+  return {
+    /** color: '#hex' ou (s 0..1, ângulo, ponto) → '#hex'; fold(s, ângulo, ponto) → fração do raio. */
+    add(path, color, { seg = 10, sub = 5, fold = null } = {}) {
+      const n = (path.length - 1) * sub + 1, at = [], base = pos.length / 3;
+      for (let i = 0; i < n; i++) {
+        const u = i / sub, k = Math.min(path.length - 2, Math.floor(u)), f = u - k;
+        const A = path[Math.max(0, k - 1)], B = path[k], C = path[k + 1], D = path[Math.min(path.length - 1, k + 2)];
+        at.push(B.map((_, j) => cr(A[j], B[j], C[j], D[j], f)));
+      }
+      const colorAt = (s, a, p) => (typeof color === 'function' ? color(s, a, p) : color);
+      U.set(1, 0, 0);
+      for (let i = 0; i < n; i++) {
+        const q = at[i], a = at[Math.max(0, i - 1)], b = at[Math.min(n - 1, i + 1)], s = i / (n - 1);
+        T.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+        U.addScaledVector(T, -U.dot(T)); // transporte paralelo: o anel não torce
+        if (U.lengthSq() < 1e-4) U.set(0, 0, 1).addScaledVector(T, -T.z);
+        U.normalize(); V.crossVectors(T, U);
+        const rx = Math.max(0.001, q[3]), rz = Math.max(0.001, q[4]);
+        for (let j = 0; j < seg; j++) {
+          const an = j / seg * PI * 2, cu = Math.cos(an) * rx, sv = Math.sin(an) * rz;
+          P.set(q[0] + U.x * cu + V.x * sv, q[1] + U.y * cu + V.y * sv, q[2] + U.z * cu + V.z * sv);
+          const f = fold ? fold(s, an, P) : 0;
+          if (f) P.set(q[0] + (U.x * cu + V.x * sv) * (1 + f), q[1] + (U.y * cu + V.y * sv) * (1 + f), q[2] + (U.z * cu + V.z * sv) * (1 + f));
+          vert(P, colorAt(s, an, P), 1 + f * 2.2);
+        }
+      }
+      for (let i = 0; i < n - 1; i++) {
+        for (let j = 0; j < seg; j++) {
+          const A = base + i * seg + j, B = base + i * seg + (j + 1) % seg, C = A + seg, D = B + seg;
+          idx.push(A, B, C, B, D, C);
+        }
+      }
+      // tampas
+      for (const [i, flip] of [[0, true], [n - 1, false]]) {
+        const q = at[i], m = pos.length / 3, r0 = base + i * seg;
+        P.set(q[0], q[1], q[2]); vert(P, colorAt(i ? 1 : 0, 0, P), 1);
+        for (let j = 0; j < seg; j++) { const a = r0 + j, b = r0 + (j + 1) % seg; idx.push(m, flip ? b : a, flip ? a : b); }
+      }
+    },
+    /** floor: nada passa abaixo desta altura (o pano encosta no chão). */
+    geometry(floor = -Infinity) {
+      for (let i = 1; i < pos.length; i += 3) if (pos[i] < floor) pos[i] = floor;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const out = g.toNonIndexed(); g.dispose();
+      out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(out.attributes.position.count * 2), 2));
+      return out;
+    },
+  };
+}
+/** Laço horizontal (corda) em volta de um corpo: raio para os lados, para a frente e para trás; `lift` inclina para +x. */
+const hoop = (y, rx, zf, zb, z = 0, lift = 0, th = 0.011) => Array.from({ length: 17 }, (_, i) => { const a = i / 16 * PI * 2, s = Math.sin(a); return [Math.cos(a) * rx, y + Math.cos(a) * lift, z + s * (s > 0 ? zf : zb), th, th]; });
+const twist = (s, a) => 0.22 * Math.sin(a * 2 + s * 70); // gomos da corda
+/** Mistura a mancha na cor do pano: borda irregular, mais forte no miolo (nunca uma figura de bordas retas). */
+const stain = (color, dirt, p, x, y, r, k = 1) => {
+  const d = Math.hypot(p.x - x, (p.y - y) * 0.8) + r * (0.28 * Math.sin(p.x * 93 + p.y * 41) + 0.2 * Math.sin(p.y * 127 - p.x * 57));
+  const t = Math.max(0, Math.min(1, (r - d) / (r * 0.6))) * k;
+  return t ? new THREE.Color(color).lerp(new THREE.Color(dirt), t) : color;
+};
+
+/** Enforcado: a origem é a ponta de cima da corda (2,9 m); os pés ficam em −2,2. */
+function hangedBody() {
+  const L = loft();
+  const SKIN = '#9da391', BRUISE = '#5b3a48', HAIR = '#1d1712', SHIRT = '#6a6152', PANTS = '#3a342e', ROPE = '#9a8358', STAIN = '#451a18';
+  // corda, nó de correr ao lado da orelha e o laço em volta do pescoço
+  L.add([[0, 0, 0, 0.012, 0.012], [0.008, -0.2, -0.004, 0.012, 0.012], [0.03, -0.42, -0.01, 0.012, 0.012], [0.055, -0.6, -0.012, 0.013, 0.013]], ROPE, { seg: 7, sub: 11, fold: twist });
+  L.add([[0.052, -0.585, -0.012, 0.016, 0.016], [0.06, -0.62, -0.012, 0.03, 0.028], [0.062, -0.69, -0.012, 0.03, 0.028], [0.05, -0.745, -0.008, 0.014, 0.014]], ROPE, { seg: 10, sub: 8, fold: s => 0.2 * Math.sin(s * 46) });
+  L.add(hoop(-0.772, 0.053, 0.056, 0.056, 0.002, 0.026, 0.01).map(p => [p[0] - 0.006, p[1], p[2], p[3], p[4]]), ROPE, { seg: 6, sub: 2, fold: twist });
+  // cabeça tombada para o lado oposto do nó: órbitas fundas, boca entreaberta, cabelo grudado
+  // cores misturadas aos poucos (órbitas, boca e raiz do cabelo sem “escada” de vértices)
+  const mixTo = (color, to, t) => (t > 0 ? new THREE.Color(color).lerp(new THREE.Color(to), Math.min(1, t)) : color);
+  const spot = (p, x, y, r, ky = 1) => Math.max(0, 1 - Math.hypot(p.x - x, (p.y - y) * ky) / r);
+  const headColor = (s, a, p) => {
+    let c = SKIN;
+    if (p.z > 0.05) {
+      const eyes = Math.max(spot(p, -0.086, -0.662, 0.03, 1.15), spot(p, -0.025, -0.641, 0.03, 1.15));
+      c = mixTo(c, '#171015', eyes * 1.9);
+      c = mixTo(c, '#1f0c0c', spot(p, -0.033, -0.712, 0.024, 1.6) * 2.2);
+    }
+    const hairline = -0.606 - 0.008 * Math.sin(p.x * 120);
+    return mixTo(c, HAIR, Math.max((p.y - hairline) / 0.012 + 0.5, (0.008 - p.z) / 0.014 + 0.5));
+  };
+  const hollow = (s, a, p) => (p.z > 0.06 ? -0.17 * Math.max(0, 1 - Math.min(Math.hypot(p.x + 0.086, p.y + 0.662), Math.hypot(p.x + 0.025, p.y + 0.641)) / 0.028) + 0.13 * Math.max(0, 1 - Math.hypot(p.x + 0.05, p.y + 0.675) / 0.02) : 0);
+  L.add([[-0.083, -0.574, 0.01, 0.01, 0.01], [-0.075, -0.592, 0.01, 0.064, 0.07], [-0.062, -0.632, 0.012, 0.084, 0.092], [-0.048, -0.678, 0.02, 0.074, 0.082], [-0.035, -0.718, 0.03, 0.056, 0.06], [-0.025, -0.744, 0.036, 0.024, 0.026]], headColor, { seg: 44, sub: 9, fold: hollow });
+  // mechas largas e chatas caindo dos lados e atrás (o rosto fica à mostra)
+  for (const [x0, x1, y1, z, w] of [[-0.118, -0.158, -0.83, 0.04, 0.02], [-0.13, -0.15, -0.79, 0.07, 0.012], [-0.14, -0.178, -0.86, -0.012, 0.024], [-0.122, -0.14, -0.85, -0.058, 0.028], [-0.082, -0.092, -0.87, -0.078, 0.032], [-0.035, -0.035, -0.82, -0.08, 0.03], [-0.008, 0.004, -0.75, -0.066, 0.022], [0.008, 0.02, -0.7, 0.02, 0.012]]) {
+    L.add([[-0.07, -0.586, z * 0.35, w, 0.009], [(x0 - 0.07) / 2, -0.612, z * 0.9, w, 0.009], [x0, -0.668, z, w * 0.8, 0.007], [(x0 + x1) / 2, (y1 - 0.668) / 2, z * 1.02, w * 0.5, 0.005], [x1, y1, z * 0.92, 0.002, 0.002]], HAIR, { seg: 7, sub: 4, fold: (t, a) => 0.25 * Math.sin(a * 4 + t * 9) });
+  }
+  // pescoço esticado, com o roxo da corda
+  L.add([[-0.024, -0.72, 0.014, 0.044, 0.047], [-0.01, -0.775, 0.004, 0.038, 0.04], [-0.002, -0.815, -0.002, 0.042, 0.042], [0, -0.87, -0.006, 0.062, 0.056]], (s, a, p) => (p.y < -0.755 && p.y > -0.81 ? BRUISE : SKIN), { seg: 12, sub: 6 });
+  // tronco: ombros caídos, camisa amarrotada, cinto e quadril
+  const torso = (s, a, p) => {
+    if (p.y < -1.3) return PANTS;
+    if (p.y < -1.262) return '#241a14';
+    const c = stain(SHIRT, '#3f3830', p, -0.09, -1.18, 0.09, 0.8); // sujeira
+    return p.z > 0.02 ? stain(c, STAIN, p, 0.055, -1.11, 0.07, 0.9) : c;
+  };
+  const creases = (s, a) => 0.05 * Math.sin(a * 5 + s * 15) + 0.03 * Math.sin(a * 9 - s * 27);
+  L.add([[0, -0.826, -0.006, 0.044, 0.042], [0, -0.868, -0.008, 0.11, 0.062], [0.002, -0.93, -0.004, 0.158, 0.08], [0.003, -1.07, 0.004, 0.14, 0.086], [0.007, -1.23, 0, 0.108, 0.07], [0.009, -1.36, -0.002, 0.124, 0.076], [0.008, -1.47, -0.004, 0.095, 0.06]], torso, { seg: 22, sub: 6, fold: creases });
+  // gola aberta e tiras rasgadas da camisa por cima do cinto
+  for (const s of [-1, 1]) L.add([[s * 0.018, -0.858, 0.05, 0.016, 0.006], [s * 0.044, -0.878, 0.064, 0.018, 0.006], [s * 0.05, -0.916, 0.076, 0.003, 0.003]], '#514a3d', { seg: 6, sub: 4 });
+  for (const [x, z, x1, y1, w] of [[-0.075, 0.056, -0.1, -1.4, 0.034], [0.082, 0.05, 0.098, -1.46, 0.03], [-0.03, -0.066, -0.045, -1.42, 0.04]]) {
+    L.add([[x, -1.22, z * 0.9, w, 0.006], [(x + x1) / 2, (y1 - 1.22) / 2, z * 1.12, w * 0.9, 0.006], [x1, y1, z * 1.1, 0.008, 0.002]], '#564e40', { seg: 10, sub: 5, fold: (t, a) => 0.1 * Math.sin(t * 17 + a * 2) });
+  }
+  // braços soltos, mãos com os dedos caídos
+  for (const [s, dz] of [[-1, -0.004], [1, 0.014]]) {
+    L.add([[s * 0.085, -0.9, -0.008, 0.03, 0.038], [s * 0.158, -0.935, -0.006, 0.04, 0.042], [s * 0.196, -1.09, -0.006 + dz * 0.3, 0.034, 0.034], [s * 0.208, -1.21, dz * 0.6, 0.032, 0.032], [s * 0.21, -1.275, dz, 0.037, 0.037]], SHIRT, { seg: 12, sub: 6, fold: (t, a) => 0.08 * Math.sin(t * 34 + a * 3) });
+    L.add([[s * 0.207, -1.245, dz, 0.022, 0.022], [s * 0.214, -1.36, dz + 0.008, 0.025, 0.022], [s * 0.212, -1.495, dz + 0.018, 0.014, 0.015]], SKIN, { seg: 10, sub: 5 });
+    L.add([[s * 0.212, -1.487, dz + 0.018, 0.012, 0.016], [s * 0.215, -1.54, dz + 0.024, 0.014, 0.03], [s * 0.212, -1.585, dz + 0.028, 0.009, 0.026]], SKIN, { seg: 10, sub: 4 });
+    for (const o of [-0.019, -0.007, 0.006, 0.018]) L.add([[s * 0.213, -1.57, dz + 0.028 + o, 0.0075, 0.0075], [s * 0.206, -1.622, dz + 0.031 + o * 1.2, 0.0065, 0.0065], [s * 0.19, -1.652 + Math.abs(o) * 0.8, dz + 0.035 + o * 1.3, 0.003, 0.003]], SKIN, { seg: 6, sub: 4 });
+    L.add([[s * 0.21, -1.515, dz + 0.04, 0.01, 0.01], [s * 0.2, -1.556, dz + 0.062, 0.008, 0.008], [s * 0.19, -1.585, dz + 0.064, 0.004, 0.004]], SKIN, { seg: 6, sub: 4 });
+  }
+  // pernas juntas e frouxas (a esquerda um pouco dobrada), pés descalços apontados para baixo
+  for (const [s, bend, drop] of [[-1, 0.04, 0.05], [1, 0.008, 0]]) {
+    L.add([[s * 0.056, -1.37, -0.004, 0.064, 0.064], [s * 0.066, -1.52, bend * 0.4, 0.058, 0.06], [s * 0.066, -1.73 + drop * 0.5, bend + 0.008, 0.04, 0.042], [s * 0.064, -1.85 + drop, bend * 0.5, 0.043, 0.046], [s * 0.061, -1.99 + drop, -0.004, 0.032, 0.034]], PANTS, { seg: 14, sub: 8, fold: (t, a) => 0.035 * Math.sin(t * 31 + a * 2) + 0.03 * Math.sin(a * 5 - t * 9) });
+    L.add([[s * 0.061, -1.95 + drop, -0.004, 0.022, 0.024], [s * 0.06, -2.06 + drop, -0.008, 0.019, 0.022], [s * 0.061, -2.095 + drop, 0.004, 0.028, 0.032], [s * 0.064, -2.14 + drop, 0.03, 0.033, 0.022], [s * 0.066, -2.176 + drop, 0.05, 0.028, 0.012]], SKIN, { seg: 12, sub: 6 });
+    for (const o of [-0.018, 0, 0.018]) L.add([[s * 0.066 + o, -2.17 + drop, 0.05, 0.009, 0.008], [s * 0.066 + o * 1.15, -2.195 + drop, 0.062, 0.004, 0.004]], SKIN, { seg: 6, sub: 3 });
+  }
+  return L.geometry();
+}
+
+/** Faixas em espiral: cada uma estufa no meio e afunda na emenda (mais escura). */
+const band = (p, a, h) => { const v = p.y / h + a / (PI * 2) + 0.24 * Math.sin(a * 2 + p.y * 7.3) + 0.09 * Math.sin(a * 3 - p.y * 17); return { i: Math.floor(v), f: v - Math.floor(v) }; };
+const CLOTHS = ['#8f8674', '#7b7263', '#989180', '#857a66'];
+const shroud = h => (s, a, p) => { const b = band(p, a, h); const c = CLOTHS[((b.i % 4) + 4) % 4]; return b.f < 0.24 ? new THREE.Color('#4f473b').lerp(new THREE.Color(c), Math.abs(b.f - 0.11) / 0.13) : c; };
+const wrapFold = h => (s, a, p) => 0.05 * Math.sin(band(p, a, h).f * PI) - 0.025 + 0.028 * Math.sin(a * 3 + p.y * 19) + 0.018 * Math.sin(a * 7 - p.y * 31);
+const ROPE2 = '#57462c', THREAD = '#8d897e';
+
+/** Vulto enfaixado: silhueta de gente sob o pano (braços cruzados), amarrado, preso ao chão por fios. */
+function wrappedBody() {
+  const L = loft();
+  const base = shroud(0.092), cloth = (s, a, p) => {
+    if (p.y < 0.13) return '#4f463a';
+    const c = stain(base(s, a, p), '#5c5140', p, -0.08, 0.62, 0.16, 0.7); // encardido
+    return p.z > 0.02 ? stain(c, '#47231c', p, 0.06, 1.05, 0.075) : c;
+  };
+  L.add([[0, 0.012, 0.02, 0.1, 0.1], [0, 0.07, 0.03, 0.125, 0.112], [0.004, 0.18, -0.004, 0.08, 0.076], [0.01, 0.36, -0.012, 0.112, 0.1], [0.012, 0.53, 0.008, 0.098, 0.092], [0.004, 0.75, -0.004, 0.14, 0.108], [-0.012, 0.93, -0.008, 0.172, 0.122], [-0.004, 1.11, 0, 0.134, 0.102], [0.01, 1.3, 0.004, 0.18, 0.124], [0.016, 1.45, -0.006, 0.222, 0.108], [0.01, 1.535, -0.01, 0.165, 0.09], [0, 1.6, 0, 0.072, 0.07], [0, 1.67, 0.006, 0.058, 0.058]], cloth, { seg: 28, sub: 9, fold: wrapFold(0.092) });
+  // braços cruzados no peito, por baixo das mesmas faixas
+  const arm = shroud(0.07);
+  L.add([[0.17, 1.45, 0.01, 0.052, 0.052], [0.208, 1.3, 0.055, 0.05, 0.05], [0.198, 1.16, 0.09, 0.047, 0.047], [0.08, 1.21, 0.14, 0.038, 0.038], [-0.05, 1.31, 0.142, 0.031, 0.026], [-0.1, 1.36, 0.128, 0.012, 0.012]], arm, { seg: 12, sub: 6, fold: wrapFold(0.07) });
+  L.add([[-0.16, 1.43, 0.01, 0.052, 0.052], [-0.2, 1.26, 0.052, 0.05, 0.05], [-0.186, 1.1, 0.09, 0.046, 0.046], [-0.07, 1.14, 0.13, 0.037, 0.037], [0.055, 1.23, 0.15, 0.03, 0.025], [0.11, 1.27, 0.136, 0.012, 0.012]], arm, { seg: 12, sub: 6, fold: wrapFold(0.07) });
+  // pés marcando o pano e a barra amontoada no chão
+  for (const s of [-1, 1]) L.add([[s * 0.052, 0.085, 0.03, 0.055, 0.05], [s * 0.062, 0.052, 0.12, 0.05, 0.042], [s * 0.066, 0.045, 0.185, 0.02, 0.018]], '#554c3f', { seg: 12, sub: 6 });
+  L.add([[0, 0.002, 0, 0.245, 0.215], [0, 0.03, 0.004, 0.19, 0.17], [0, 0.075, 0.012, 0.11, 0.1]], '#4a4236', { seg: 30, sub: 6, fold: (s, a) => (0.16 * Math.sin(a * 7) + 0.1 * Math.sin(a * 13 + 2)) * (1 - s * 0.6) });
+  // amarras com nó e pontas soltas
+  for (const [y, rx, zf, zb, z, x, lift] of [[0.185, 0.086, 0.082, 0.082, -0.004, 0.004, 0.006], [0.55, 0.106, 0.106, 0.09, 0.006, 0.012, -0.012], [0.95, 0.174, 0.126, 0.128, -0.008, -0.012, 0.03], [1.245, 0.21, 0.158, 0.116, 0.006, 0.008, -0.045], [1.605, 0.074, 0.074, 0.072, 0, 0, 0.008]]) {
+    L.add(hoop(y, rx, zf, zb, z, lift).map(p => [p[0] + x, p[1], p[2], p[3], p[4]]), ROPE2, { seg: 6, sub: 2, fold: twist });
+    const kx = x + rx * 0.22, kz = z + zf * 0.98;
+    L.add([[kx, y + 0.02, kz, 0.012, 0.01], [kx, y, kz + 0.012, 0.024, 0.018], [kx, y - 0.022, kz, 0.01, 0.009]], ROPE2, { seg: 8, sub: 5 });
+    if (rx > 0.09) for (const [dx, len] of [[-0.022, 0.12], [0.03, 0.17]]) L.add([[kx, y - 0.008, kz + 0.008, 0.006, 0.006], [kx + dx, y - len * 0.5, kz + 0.022, 0.006, 0.006], [kx + dx * 1.7, y - len, kz + 0.012, 0.004, 0.004]], ROPE2, { seg: 6, sub: 5, fold: twist });
+  }
+  // pontas de pano desprendidas
+  for (const [path, color] of [
+    [[[-0.19, 1.49, -0.02, 0.034, 0.008], [-0.262, 1.33, -0.015, 0.038, 0.007], [-0.248, 1.12, 0.01, 0.028, 0.006], [-0.292, 0.93, 0.005, 0.004, 0.003]], '#766d5d'],
+    [[[0.16, 0.95, 0.02, 0.03, 0.008], [0.236, 0.78, 0.035, 0.036, 0.007], [0.232, 0.56, 0.06, 0.026, 0.006], [0.3, 0.36, 0.062, 0.004, 0.003]], '#847b69'],
+    [[[0.06, 0.93, -0.125, 0.04, 0.007], [0.075, 0.7, -0.14, 0.035, 0.006], [0.05, 0.44, -0.15, 0.006, 0.003]], '#6f6657'],
+  ]) L.add(path, color, { seg: 10, sub: 7, fold: (s, a) => 0.14 * Math.sin(s * 23 + a * 2) });
+  // fios que prendem o corpo ao chão
+  for (const [x0, y0, z0, x1, z1] of [[-0.2, 1.32, -0.02, -0.31, -0.09], [-0.12, 0.62, -0.03, -0.27, 0.14], [0.14, 0.82, 0.02, 0.31, -0.1], [0.11, 0.5, 0.05, 0.25, 0.2], [-0.03, 0.72, -0.11, -0.08, -0.3], [0.05, 0.34, -0.09, 0.19, -0.24]]) {
+    L.add([[x0, y0, z0, 0.0045, 0.0045], [(x0 + x1 * 1.4) / 2.4, y0 * 0.34, (z0 + z1 * 1.4) / 2.4, 0.0018, 0.0018], [x1, 0.004, z1, 0.005, 0.005]], THREAD, { seg: 4, sub: 5 });
+  }
+  return L.geometry(0);
+}
+
+/** Cabeça do vulto (mexe sozinha): o rosto aparece apertado sob o pano — órbitas, nariz e a boca aberta. Origem na nuca. */
+function wrappedHead() {
+  const L = loft();
+  const press = (p, x, y, r) => Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / r);
+  const hole = p => Math.max(press(p, -0.044, 0.16, 0.036), press(p, 0.044, 0.16, 0.036), press(p, 0.003, 0.072, 0.042));
+  const face = (s, a, p) => wrapFold(0.058)(s, a, p) * (p.z > 0.05 ? 0.3 : 0.7) + (p.z > 0.05 ? 0.16 * press(p, 0, 0.122, 0.032) + 0.1 * press(p, 0, 0.19, 0.075) - 0.22 * (press(p, -0.044, 0.16, 0.04) + press(p, 0.044, 0.16, 0.04)) - 0.26 * press(p, 0.003, 0.072, 0.046) : 0);
+  const base = shroud(0.058);
+  const skin = (s, a, p) => {
+    if (p.z <= 0.05) return base(s, a, p);
+    const h = hole(p), c = h > 0 ? new THREE.Color('#877e6c').lerp(new THREE.Color('#1d1712'), Math.min(1, h * 1.7)) : base(s, a, p);
+    return stain(c, '#43201a', p, 0.016, 0.052, 0.026, 0.9);
+  };
+  L.add([[0, -0.015, 0.004, 0.054, 0.054], [0, 0.028, 0.02, 0.07, 0.078], [0, 0.085, 0.012, 0.098, 0.106], [0, 0.15, 0.004, 0.114, 0.118], [0, 0.215, -0.004, 0.102, 0.108], [0, 0.256, -0.006, 0.064, 0.068], [0, 0.273, -0.006, 0.01, 0.01]], skin, { seg: 46, sub: 10, fold: face });
+  // mechas de cabelo escapando das faixas, caindo dos lados do rosto
+  for (const [x, z, x1, y1, z1, w] of [[-0.078, 0.066, -0.112, -0.05, 0.1, 0.016], [-0.108, 0.02, -0.146, -0.1, 0.04, 0.022], [-0.1, -0.05, -0.13, -0.12, -0.08, 0.026], [0.103, 0.04, 0.138, -0.06, 0.07, 0.018], [0.07, -0.072, 0.096, -0.12, -0.11, 0.024]]) {
+    L.add([[x * 0.35, 0.256, z * 0.45, w, 0.006], [x * 0.95, 0.21, z * 1.15, w, 0.005], [x * 1.18, 0.11, z * 1.4, w * 0.7, 0.004], [x1, y1, z1, 0.0015, 0.0015]], '#1c1611', { seg: 7, sub: 5, fold: (t, a) => 0.3 * Math.sin(a * 4 + t * 11) });
+  }
+  return L.geometry();
+}
+
 def('monster-hanged', {
-  label: 'Monstro: enforcado (balança)', category: 'Terror', icon: '🪢', collider: 'none',
+  label: 'Enforcado (balança)', category: 'Terror', icon: '🪢', collider: 'none',
   build: () => {
     const g = grp();
     const sw = part(grp()); sw.position.y = 2.9; g.add(sw);
-    CM(sw, 'mhang', (add, k) => {
-      k.cyl(0.012, 0.012, 0.6, '#8a7a5a', 0, -0.6, 0, 6); // corda
-      k.sph(0.11, '#a8b0a4', 0, -0.72, 0.02, 1, 1.05, 1); k.box(0.36, 0.62, 0.2, '#4a4038', 0, -1.45, 0); // cabeça e tronco
-      k.box(0.08, 0.55, 0.08, '#a8b0a4', -0.22, -1.45, 0); k.box(0.08, 0.55, 0.08, '#a8b0a4', 0.22, -1.45, 0);
-      k.box(0.12, 0.75, 0.12, '#2e2a26', -0.09, -2.2, 0); k.box(0.12, 0.75, 0.12, '#2e2a26', 0.09, -2.2, 0);
-      k.box(0.2, 0.3, 0.02, '#5a0a0e', 0.02, -1.35, 0.105);
-    }, 0.6);
+    M(sw, geo('mhang9', hangedBody), vcol(0.85));
     g.userData.animated = true;
     let t = Math.random() * 9;
     return { object: g, tick: dt => { t += dt; sw.rotation.z = Math.sin(t * 0.9) * 0.07; sw.rotation.y = Math.sin(t * 0.35) * 0.6; } };
@@ -301,22 +494,20 @@ def('monster-dog', {
   },
 });
 def('monster-wrapped', {
-  label: 'Monstro: vulto enfaixado', category: 'Terror', icon: '🧟', collider: 'box',
+  label: 'Vulto enfaixado', category: 'Terror', icon: '🧟', collider: 'box',
   build: () => {
     const g = grp();
-    CM(g, 'mwrap', (add, k) => {
-      k.cone(0.32, 1.25, '#8e8676', 0, 0, 0, 12); // vestido manchado
-      k.box(0.34, 0.5, 0.2, '#9a9282', 0, 1.15, 0); k.box(0.3, 0.25, 0.012, '#6a1015', 0.02, 1.15, 0.105);
-      k.rod([-0.18, 1.6, 0], [-0.3, 1.0, 0.12], 0.04, '#cfc8b8'); k.rod([0.18, 1.6, 0], [0.32, 1.05, 0.18], 0.04, '#cfc8b8');
-      k.box(0.03, 0.45, 0.07, '#8a9097', 0.33, 0.62, 0.2); // lâmina
-    }, 0.75);
-    const head = part(grp()); head.position.set(0, 1.78, 0); g.add(head);
-    CM(head, 'mwraphead', (add, k) => { k.sph(0.13, '#d6cfbf', 0, 0, 0, 1, 1.15, 1); for (let i = 0; i < 6; i++) k.torus(0.125, 0.012, '#bfb6a2', 0, -0.1 + i * 0.04, 0, PI / 2 + (i % 2 ? 0.2 : -0.2)); k.box(0.12, 0.05, 0.02, '#5a0a0e', 0, -0.04, 0.12); }, 0.8);
+    M(g, geo('mwrap9', wrappedBody), vcol(0.9));
+    const head = part(grp()); head.position.set(0, 1.652, 0); g.add(head);
+    M(head, geo('mwraphead9', wrappedHead), vcol(0.9));
     g.userData.animated = true;
     let t = Math.random() * 9;
     return { object: g, tick: dt => { t += dt; const tw = Math.sin(t * 0.5) > 0.9; head.rotation.z = tw ? Math.sin(t * 40) * 0.25 : Math.sin(t * 0.4) * 0.1; head.rotation.y = Math.sin(t * 0.3) * 0.3; } };
   },
 });
+
+// V9 (3.3): colocar um destes pelo catálogo cria o token de terror (app.spawnPrimitive); o prop fica para mapas já salvos
+for (const [id, preset] of Object.entries(MONSTER_TOKEN)) DEFS[id].horrorPreset = preset;
 
 export const HORROR_IDS = Object.keys(DEFS);
 export const MONSTERS = ['monster-crawler', 'monster-tall', 'monster-flesh', 'monster-hanged', 'monster-dog', 'monster-wrapped'];

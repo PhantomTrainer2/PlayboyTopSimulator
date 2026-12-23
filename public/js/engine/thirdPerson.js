@@ -72,7 +72,7 @@ export function install(app) {
     const fv = cams.mode === 'follow' && !cams.spectate ? cams.followTarget : null;
     const stairsShown = document.querySelector('.stairs-hint')?.style.display === '' || document.querySelector('.climb-hint')?.style.display === ''; // V9 (2.2a): o aviso de Escalar (climb.js) só aparece quando o F vai escalar — um aviso só
     // morto (jogador) não interage: sem "E — …" (V5, 80)
-    if (!fv || !app.interaction.canControl(fv.e) || stairsShown || fv.e.vehicleId || (!app.store.isGM && app.scenes.isDead?.(fv.e))) { hint.style.display = 'none'; return; }
+    if (!fv || !app.interaction.canControl(fv.e) || stairsShown || fv.e.vehicleId || (fv.e.ride && app.metro?.hinting) || (!app.store.isGM && app.scenes.isDead?.(fv.e))) { hint.style.display = 'none'; return; }
     pos.copy(fv.displayPos);
     const f = fv.e.facing || 0;
     fwd.set(Math.cos(f), 0, Math.sin(f));

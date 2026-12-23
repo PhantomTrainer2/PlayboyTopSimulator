@@ -242,10 +242,12 @@ export function installWounds(app) {
     g.clearRect(0, 0, W, H);
     for (const w of list) drawWound(g, W, H, w);
     const box = lost ? (view._silBox ||= silhouetteBox(view)) : null;
-    if (!view._wHide) for (const l of LIMBS) if (view.e.limbs?.[l] && !limbCovered(view.e.limbs, l)) drawStump(g, W, H, l, (view.e.id.length * 977 + l.length * 31) | 0, box);
+    // V9 (3.3): boneco e monstro já pintam o próprio toco, no lado certo de cada direção (painter.js); a camada fixa punha outro no ombro que ainda tem braço
+    const drawn = view.e.media?.type === 'doll' || !!view.custom?.controller?.isDoll || !!view.custom?.controller?.paintedBody;
+    if (!view._wHide && !drawn) for (const l of LIMBS) if (view.e.limbs?.[l] && !limbCovered(view.e.limbs, l)) drawStump(g, W, H, l, (view.e.id.length * 977 + l.length * 31) | 0, box);
     view._wTex.needsUpdate = true;
     // recorte do membro: o pacote A já não desenha o membro no boneco ('doll'); nas imagens comuns, a máscara recorta
-    const useCut = !!lost && view.e.media?.type !== 'doll' && !view.custom?.controller?.isDoll; // V9 (3.3): monstro desenhado como boneco já perde o membro no desenho
+    const useCut = !!lost && !drawn;
     if (useCut && !view._cutTex) { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; view._cutTex = new THREE.CanvasTexture(cv); }
     // V5 (96): a mão do PNG animado não fica num lugar fixo da imagem — só o toco (sem máscara)
     const cutLimbs = view.e.media?.type === 'puppet' ? { ...view.e.limbs, handL: false, handR: false } : view.e.limbs;

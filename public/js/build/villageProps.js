@@ -8,6 +8,8 @@ import { registerPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
 import { colored, mat, vcol, rng, grp, M, part } from './kit3d.js';
 import { GM } from './glowKit.js';
+import { leafStrip, stem, grid, mossPatch, prng, shade } from './plantKit.js';
+import { addPlants, swayMat, fitPlants, plume, cabbageHead } from './stallGoods3d.js';
 
 const PI = Math.PI;
 const tmp = g => { g.userData.temp = true; return g; };
@@ -17,6 +19,9 @@ const hashStr = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.cha
 const r2 = v => Math.round(v * 100) / 100;
 const V = (g, key, fill, rough = 0.9, metal = 0) => M(g, colored(key, fill), vcol(rough, metal));
 const NOSHADOW = m => { m.castShadow = false; return m; };
+// V9 (4.1): objetos com planta usam o material que balança os vértices marcados (o resto fica parado). Todos os vv-prop e os
+// postes do varal dividem o mesmo material: dentro do tower-decor eles continuam numa malha só.
+const PV = (g, key, fill) => M(g, colored(key, fill), swayMat(0.9, 0, 'under'));
 
 /** Segmentos de colisão de um polígono local (pts [x,z]) com o matrixWorld da raiz. */
 function polySegs(e, root, pts, y0, y1) {
@@ -229,7 +234,7 @@ function runBuild(p, kind) {
   if (pts.length < 2) return g;
   const key = `vvrun:${kind}:${hh}:${pts.map(q => r2(q[0]) + ',' + r2(q[1])).join(';')}:${ys.map(r2).join(',')}`;
   V(g, key, (add, k) => {
-    const R = rng(hashStr(key));
+    const R = rng(hashStr(key)), moss = [];
     for (let i = 1; i < pts.length; i++) {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i], ay = ys[i - 1] ?? 0, by = ys[i] ?? 0, len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(-(bz - az), bx - ax);
       const n = Math.max(2, Math.round(len / (kind === 'wattle' ? 0.32 : 0.55)));
@@ -240,13 +245,17 @@ function runBuild(p, kind) {
           k.box(0.05, hh * (0.9 + R() * 0.25), 0.05, WOOD[q % 4], x, y - 0.05, z, ang, (R() - 0.5) * 0.06, (R() - 0.5) * 0.06);
         } else {
           for (let r = 0; r < 3; r++) k.box(len / n * 1.05, hh / 3 + 0.02, 0.42 - r * 0.04, mixc(STONE[Math.floor(R() * 5)], '#6a645a', R() * 0.25), x + (R() - 0.5) * 0.04, y + r * hh / 3, z, ang);
-          if (R() < 0.35) k.sph(0.2, ['#5f7a3a', '#6d8a45'][q % 2], x, y + hh + 0.02, z, 1.3, 0.35, 0.9, 6, 3);
+          if (R() < 0.35) {
+            const sl = Math.atan2(by - ay, len), ux = (bx - ax) / len, uz = (bz - az) / len;   // V9 (4.1): manta de musgo na capa
+            moss.push({ at: [x, y + hh + 0.078, z], normal: [-Math.sin(sl) * ux, Math.cos(sl), -Math.sin(sl) * uz], color: ['#5f7a3a', '#6d8a45'][q % 2], seed: i * 101 + q });
+          }
         }
       }
       if (kind === 'wattle') for (let r = 0; r < 5; r++) { const y0 = 0.12 + r * hh / 5.4, off = r % 2 ? 0.04 : -0.04; k.rod([ax, ay + y0, az - off * Math.cos(ang)], [bx, by + y0 + (R() - 0.5) * 0.04, bz - off * Math.cos(ang)], 0.022, mixc('#9a7a4a', '#6b4a28', R()), 4); }
       else k.box(len + 0.05, 0.08, 0.5, '#8f887a', (ax + bx) / 2, (ay + by) / 2 + hh, (az + bz) / 2, ang, 0, Math.atan2(by - ay, len));
     }
     for (let i = 0; i < pts.length; i++) if (kind === 'wattle') k.box(0.1, hh + 0.2, 0.1, DARK, pts[i][0], (ys[i] ?? 0) - 0.05, pts[i][1]);
+    if (moss.length) addPlants(add, out => { for (const m of moss) mossPatch(out, { ...m, rx: 0.21, rz: 0.19, n: 6, h: 0.028, both: false }); });
   }, 0.95, 0);
   return g;
 }
@@ -301,6 +310,43 @@ registerPrimitive('pack:vv-puddle', {
   },
 });
 
+// ---------------------------------------------------------------- horta (V9 4.1): repolho, cenoura, alho-poró e abóbora de verdade
+function pumpkin(out, x, y, z, r, seed) {
+  const R = prng(seed), turn = R() * PI, col = R() < 0.5 ? '#e07b1f' : '#c8601a';
+  const prof = [[0.02, 0.4], [0.2, 0.92], [0.6, 1.0], [0.9, 0.66], [0.86, 0.1]];   // [altura, raio]: achatada, com covinha no alto
+  grid(out, prof.map(([h, k]) => Array.from({ length: 10 }, (_, j) => { const g = turn - j / 10 * PI * 2, rr = r * k * (j % 2 ? 0.8 : 1); return [x + Math.cos(g) * rr, y + h * r * 1.35, z + Math.sin(g) * rr]; })),
+    prof.map(([h]) => Array.from({ length: 10 }, (_, j) => shade(col, (j % 2 ? 0.72 : 1.06) * (0.8 + 0.25 * h)))), { closed: true });
+  const top = y + r * 1.16;
+  stem(out, { pts: [[x, top, z], [x + 0.008, top + 0.04, z], [x + 0.035, top + 0.062, z + 0.012]], r0: 0.018, r1: 0.009, sides: 4, color: '#6f7a3a' });
+}
+/** folha de abóbora: larga, com cinco lóbulos */
+const lobed = s => s <= 0 ? 0.15 : s >= 1 ? 0.2 : (0.62 + 0.38 * Math.abs(Math.sin(s * PI * 2.5))) * Math.sin(Math.min(1, s * 1.15) * PI * 0.8 + 0.3);
+/** Canteiro 2,2 × 1,3 m: quatro fileiras sobre a terra (y = 0,28), na ordem sorteada pela variante. */
+function vegBed(out, sway, v, R) {
+  for (let r = 0; r < 4; r++) {
+    const z = -0.42 + r * 0.28, type = (r + v) % 4, from = out.pos.length / 3, jit = () => (R() - 0.5) * 0.05;
+    if (type === 0) for (let i = 0; i < 4; i++) cabbageHead(out, [-0.8 + i * 0.53 + jit(), 0.28, z + jit()], 0.122 + R() * 0.012, i * 13 + r + v * 71);
+    else if (type === 1) for (let i = 0; i < 5; i++) {
+      const x = -0.9 + i * 0.45 + jit(), zz = z + jit();
+      stem(out, { pts: [[x, 0.27, zz], [x, 0.317, zz]], r0: 0.03, r1: 0.024, sides: 5, color: '#e8772a', cap: true });
+      for (let q = 0; q < 4; q++) plume(out, [x, 0.31, zz], q * 1.57 + R(), 1.0 + R() * 0.4, 0.24 + R() * 0.06, 0.9, q % 2 ? '#4d8f3a' : '#5aa044', 3, false);
+    } else if (type === 2) for (let i = 0; i < 5; i++) {
+      const x = -0.9 + i * 0.45 + jit(), zz = z + jit(), yaw = R() * PI;
+      stem(out, { pts: [[x, 0.27, zz], [x, 0.37, zz]], r0: 0.026, r1: 0.019, sides: 4, color: '#eef0e0', tip: '#b8c8a0' });
+      for (let q = 0; q < 5; q++) leafStrip(out, { base: [x, 0.33 + q * 0.008, zz], yaw: yaw + (q % 2) * PI + (R() - 0.5) * 0.35, el: 1.42 - (q >> 1) * 0.17, len: 0.26 + R() * 0.07, width: 0.042, droop: 0.35 + (q >> 1) * 0.35, segs: 3, cols: 2, color: q % 2 ? '#4f7f6a' : '#5f8f76', dark: 0.2 });
+    } else {
+      for (const [x, rr] of [[-0.55, 0.12], [0.35, 0.095]]) pumpkin(out, x + jit(), 0.275, z + jit(), rr, r * 7 + v * 11 + Math.round(x * 10) + 40);
+      stem(out, { pts: [[-0.98, 0.29, z], [-0.55, 0.3, z + 0.05], [-0.1, 0.295, z - 0.04], [0.35, 0.3, z + 0.04], [0.95, 0.29, z - 0.02]], r0: 0.012, r1: 0.006, sides: 3, color: '#5f7a34' });
+      for (let i = 0; i < 5; i++) {
+        const x = -0.88 + i * 0.42 + jit(), yaw = (i % 2 ? 1 : -1) * (PI / 2) + (R() - 0.5) * 1.4;
+        leafStrip(out, { base: [x, 0.35 + R() * 0.05, z], yaw, el: 0.35 + R() * 0.3, len: 0.14 + R() * 0.03, width: 0.17, droop: 0.7, fold: 0.18, segs: 5, color: i % 2 ? '#4c7a35' : '#5a8a3e', dark: 0.25, profile: lobed, both: false });
+      }
+    }
+    sway(from, 0.28, 0.32);
+  }
+  fitPlants(out, 0, { y0: 0.28, top: 0.583, x: [-1.12, 1.12], z: [-0.66, 0.66] });
+}
+
 // ---------------------------------------------------------------- objetinhos da vila (uma primitiva, vários tipos)
 // k: firewood, sign:smith|baker|tailor|cobbler|potter (placa pendurada num braço de ferro), lamp (poste com lampião), horsetrough, veg, beehive, coop, ladder, bench
 const SIGNS = new Set(['smith', 'baker', 'tailor', 'cobbler', 'potter', 'herbs']);
@@ -309,7 +355,7 @@ registerPrimitive('pack:vv-prop', {
   build(p) {
     const kind = String(p.k || 'firewood'), sg = SIGNS.has(p.s) ? p.s : 'smith', v = (p.v | 0) % 4, g = grp();
     const key = `vvp:${kind}:${kind === 'sign' ? sg : ''}:${v}`;
-    V(g, key, (add, k) => {
+    PV(g, key, (add, k) => {
       const R = rng(hashStr(key));
       switch (kind) {
         case 'firewood': {
@@ -347,7 +393,7 @@ registerPrimitive('pack:vv-prop', {
         case 'veg': {
           // horta: canteiro de ripas com fileiras (repolho, cenoura, alho-poró, abóbora) — cor da variante
           k.box(2.2, 0.28, 1.3, '#4a3420', 0, 0, 0); k.box(2.3, 0.08, 0.08, WOOD[1], 0, 0.26, 0.64); k.box(2.3, 0.08, 0.08, WOOD[1], 0, 0.26, -0.64); k.box(0.08, 0.08, 1.3, WOOD[1], 1.13, 0.26, 0); k.box(0.08, 0.08, 1.3, WOOD[1], -1.13, 0.26, 0);
-          for (let r = 0; r < 4; r++) for (let i = 0; i < 7; i++) { const x = -0.95 + i * 0.32 + (R() - 0.5) * 0.05, z = -0.42 + r * 0.28; if ((r + v) % 4 === 0) k.sph(0.13, R() < 0.5 ? '#6fa04a' : '#5c8c3c', x, 0.34, z, 1, 0.8, 1, 6, 4); else if ((r + v) % 4 === 1) { k.cone(0.07, 0.2, '#e08a30', x, 0.3, z, 5); k.sph(0.09, '#4f7a38', x, 0.52, z, 1, 0.7, 1, 5, 3); } else if ((r + v) % 4 === 2) k.sph(0.1, '#7aa84a', x, 0.42, z, 1, 1.6, 1, 5, 3); else k.sph(0.14, '#d8782a', x, 0.35, z, 1, 0.7, 1, 6, 4); }
+          addPlants(add, (out, sway) => vegBed(out, sway, v, R));
           break;
         }
         case 'beehive': {
@@ -391,7 +437,7 @@ registerPrimitive('pack:vv-clothesline', {
   label: 'Varal', category: 'Medieval', icon: '🧺', collider: 'none', hidden: true, defaults: { len: 4, v: 0 },
   build(p) {
     const Ln = Math.max(2, Math.min(7, +p.len || 4)), v = (p.v | 0) % 4, g = grp();
-    V(g, `vvcl:${Ln}`, (add, k) => { for (const s of [-1, 1]) { k.box(0.1, 2.4, 0.1, WOOD[1], s * Ln / 2, 0, 0); k.rod([s * Ln / 2, 2.3, 0], [s * Ln / 2 - s * 0.35, 1.95, 0], 0.03, WOOD[1], 4); } k.rod([-Ln / 2, 2.2, 0], [Ln / 2, 2.1, 0], 0.012, '#c8b890', 4); }, 0.9, 0);
+    PV(g, `vvcl:${Ln}`, (add, k) => { for (const s of [-1, 1]) { k.box(0.1, 2.4, 0.1, WOOD[1], s * Ln / 2, 0, 0); k.rod([s * Ln / 2, 2.3, 0], [s * Ln / 2 - s * 0.35, 1.95, 0], 0.03, WOOD[1], 4); } k.rod([-Ln / 2, 2.2, 0], [Ln / 2, 2.1, 0], 0.012, '#c8b890', 4); });
     const cloths = [], R = rng(v * 13 + 5), pal = ['#e8e0cc', '#a83a2a', '#3f6b8a', '#c8a050', '#e8e0cc', '#6a8a4a'];
     const n = Math.max(3, Math.round(Ln * 1.1));
     for (let i = 0; i < n; i++) {

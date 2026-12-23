@@ -15,6 +15,8 @@ import { registerPrimitive, buildPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
 import { colored, mat, vcol, rng, grp, M, part, ctex } from './kit3d.js';
 import { GM } from './glowKit.js';
+import { plantGeometry, leafStrip, stem, curve, heads, ovalLeaf } from './plantKit.js';
+import { crowGeometry, crowMaterial } from './crow.js';
 import { playG, hasSound } from './sounds.js';
 
 const PI = Math.PI;
@@ -227,36 +229,86 @@ registerPrimitive('pack:h3-gwin', {
   },
 });
 
-// ---------------------------------------------------------------- corvo (pousado; poucas malhas, fundido)
+// ---------------------------------------------------------------- corvo
+// V9 (4.3): corvo modelado (build/crow.js). Solto (tem entidade): material dos espantalhos, vira a cabeça, bica e sacode a cauda no
+// shader. Na decoração fundida (pack:tower-decor, sem entidade): cor por vértice com faces duplas, parado, sem desenho a mais.
 registerPrimitive('pack:h3-crow', {
   label: 'Corvo', category: 'Terror', icon: '🐦‍⬛', collider: 'none', hidden: true, defaults: { v: 0, fly: 0 },
-  build(p) {
-    const v = (p.v | 0) % 3, g = grp(), fly = !!p.fly;
-    V(g, `h3crow:${v}:${fly ? 1 : 0}`, (add, k) => {
-      const c = '#101114', c2 = '#1b1c20';
-      k.sph(0.09, c, 0, 0.17, 0, 1.0, 0.85, 1.55, 8, 6);                    // corpo
-      k.sph(0.055, c, 0, 0.24, 0.12, 1, 1, 1, 7, 5);                          // cabeça
-      k.cone(0.02, 0.1, '#25221d', 0, 0.235, 0.2, 4, PI / 2, 0);              // bico
-      if (fly) { for (const s of [-1, 1]) { k.box(0.34, 0.012, 0.13, c2, s * 0.19, 0.2, 0, 0, 0, s * 0.45); } k.box(0.05, 0.01, 0.16, c2, 0, 0.17, -0.18); }
-      else { for (const s of [-1, 1]) { k.box(0.015, 0.1, 0.12, c2, s * 0.085, 0.16, -0.02, 0, 0, s * 0.1); k.rod([s * 0.03, 0.1, 0.02], [s * 0.03, 0.0, 0.02], 0.008, '#2a2418', 3); } k.box(0.06, 0.012, 0.2, c2, 0, 0.14, -0.2, 0, -0.25); }
-    }, 0.55, 0.1);
+  build(p, ctx) {
+    const v = (p.v | 0) % 3, g = grp(), live = !!ctx?.entity;
+    M(g, crowGeometry({ pose: p.fly ? 'fly' : 'perched', v, double: !live }), live ? crowMaterial() : vcol(0.55, 0.1));
     return g;
   },
 });
 
-// ---------------------------------------------------------------- mato, arbusto raquítico e muda (para rachaduras, quintais e prédios abandonados)
+// ---------------------------------------------------------------- mato, cardo, muda e arbusto seco (para rachaduras, quintais e prédios abandonados)
+// V9 (4.3): nada de cone nem esfera — lâminas curvas, cardo de folhas dentadas com capítulo, muda com galhos e folhas em faixa,
+// arbusto de galhos tortos com folhas soltas (build/plantKit.js).
+const DRY = ['#6a7a3a', '#7d8a44', '#566a30', '#8a8a4a', '#9a9050', '#4f6030'];
+const serrated = s => s <= 0 || s >= 1 ? 0 : Math.sin(Math.min(1, s * 1.15 + 0.08) * PI) * (Math.round(s * 5) % 2 ? 1.25 : 0.5);
+function weedPlant(out, kind, v) {
+  const R = rng(v * 17 + kind.length * 5), col = i => DRY[(i + v) % 6];
+  if (kind === 'tuft') {
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * PI * 2 + R() * 0.7, r = R() * 0.07;
+      leafStrip(out, { base: [Math.cos(a) * r, -0.01, Math.sin(a) * r], yaw: a, el: 1.15 + R() * 0.38, len: 0.32 + R() * 0.36, width: 0.028 + R() * 0.018, droop: 0.3 + R() * 0.9, fold: 0.4, segs: 3, color: col(i), tip: i % 3 === 0 ? '#b0a060' : DRY[(i + v + 1) % 6], twist: (R() - 0.5) * 1.6, profile: s => s >= 1 ? 0 : s <= 0 ? 0.55 : 1 - s * s * 0.55 });
+    }
+    return;
+  }
+  if (kind === 'weed') {
+    const H = 0.72 + R() * 0.3, main = curve([[0, -0.01, 0], [0.03, H * 0.35, -0.02], [-0.02, H * 0.7, 0.015], [0.015, H, 0]], 6);
+    stem(out, { pts: main, r0: 0.018, r1: 0.007, sides: 3, color: '#77743f', tip: '#938c50' });
+    const tips = [main[main.length - 1]];
+    for (let i = 0; i < 2; i++) {
+      const from = main[2 + i], a = R() * PI * 2, end = [from[0] + Math.cos(a) * 0.19, from[1] + 0.2 + R() * 0.14, from[2] + Math.sin(a) * 0.19];
+      stem(out, { pts: [from, [(from[0] + end[0]) / 2 + Math.cos(a) * 0.04, (from[1] + end[1]) / 2 - 0.02, (from[2] + end[2]) / 2 + Math.sin(a) * 0.04], end], r0: 0.009, r1: 0.004, sides: 3, color: '#77743f' });
+      tips.push(end);
+    }
+    for (let i = 0; i < 10; i++) {
+      const y = i < 6 ? 0 : i - 5, a = i * 2.4 + R(), from = i < 6 ? [Math.cos(a) * 0.015, 0.02 + R() * 0.03, Math.sin(a) * 0.015] : main[y];
+      leafStrip(out, { base: from, yaw: a, el: 0.55 + R() * 0.6, len: (i < 6 ? 0.4 : 0.27) + R() * 0.12, width: i < 6 ? 0.17 : 0.12, droop: 1.0 + R() * 0.7, fold: 0.3, segs: 5, color: col(i), tip: '#8a8a4a', profile: serrated });
+    }
+    tips.forEach((t, i) => heads(out, { at: t, kind: 'capitulum', r: i ? 0.064 : 0.086, color: i === 2 ? '#9a8a68' : '#6a4a6a', heart: '#56602c', seed: v * 7 + i, bracts: 6, petals: 9, rings: 1 }));
+    return;
+  }
+  if (kind === 'sapling') {
+    const hh = 1.6 + v * 0.35, trunk = curve([[0, -0.02, 0], [0.05, hh * 0.3, 0.02], [0.015, hh * 0.62, -0.03], [0.09, hh, 0.03]], 8);
+    stem(out, { pts: trunk, r0: 0.038, r1: 0.008, sides: 4, color: '#6b5a40', tip: '#8a7650' });
+    const leavesAt = (p0, p1, n) => {
+      for (let k = 0; k < n; k++) {
+        const t = k === n - 1 ? 1 : 0.3 + 0.7 * k / n, a = R() * PI * 2;
+        leafStrip(out, { base: [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t], yaw: a, el: -0.1 + R() * 0.9, len: 0.17 + R() * 0.1, width: 0.08 + R() * 0.035, droop: 0.9, segs: 2, cols: 2, color: col(k), tip: '#9a9050' });
+      }
+    };
+    for (let i = 0; i < 5; i++) {
+      const at = trunk[2 + i], a = i * 2.3 + R(), l = 0.42 - i * 0.04;
+      const end = [at[0] + Math.cos(a) * l, at[1] + 0.18 + R() * 0.16, at[2] + Math.sin(a) * l], mid = [at[0] + Math.cos(a) * l * 0.55, at[1] + 0.16, at[2] + Math.sin(a) * l * 0.55];
+      stem(out, { pts: [at, mid, end], r0: 0.015, r1: 0.005, sides: 3, color: '#6b5a40' });
+      leavesAt(mid, end, 9);
+    }
+    leavesAt(trunk[6], trunk[8], 11);
+    return;
+  }
+  // arbusto seco: 7 galhos tortos que se abrem + 60 folhas soltas
+  const ends = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * PI * 2 + R() * 0.6, r = 0.22 + R() * 0.24, h = 0.4 + R() * 0.45;
+    const mid = [Math.cos(a) * r * 0.4 + (R() - 0.5) * 0.1, h * 0.62, Math.sin(a) * r * 0.4 + (R() - 0.5) * 0.1], end = [Math.cos(a) * r, h, Math.sin(a) * r];
+    stem(out, { pts: [[Math.cos(a) * 0.09, -0.02, Math.sin(a) * 0.09], mid, end], r0: 0.019, r1: 0.004, sides: 3, color: '#75634a', tip: '#948260' });
+    const b = a + (i % 2 ? 1.1 : -1.1), fork = [mid[0] + Math.cos(b) * 0.2, mid[1] + 0.14 + R() * 0.1, mid[2] + Math.sin(b) * 0.2];
+    stem(out, { pts: [mid, fork], r0: 0.009, r1: 0.003, sides: 3, color: '#7a6848' });
+    ends.push([mid, end], [mid, fork]);
+  }
+  for (let k = 0; k < 60; k++) {
+    const [p0, p1] = ends[k % ends.length], t = 0.35 + R() * 0.75, a = R() * PI * 2, e = -0.4 + R() * 1.3;
+    ovalLeaf(out, { base: [p0[0] + (p1[0] - p0[0]) * t + (R() - 0.5) * 0.09, p0[1] + (p1[1] - p0[1]) * t + (R() - 0.5) * 0.09, p0[2] + (p1[2] - p0[2]) * t + (R() - 0.5) * 0.09], dir: [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)], len: 0.11 + R() * 0.06, width: 0.065 + R() * 0.03, color: col(k % 5) });
+  }
+}
 registerPrimitive('pack:h3-tuft', {
   label: 'Mato', category: 'Terror', icon: '🌿', collider: 'none', hidden: true, defaults: { k: 'tuft', v: 0, s: 1 },
   build(p) {
     const kind = ['tuft', 'weed', 'sapling', 'shrub'].includes(p.k) ? p.k : 'tuft', v = (p.v | 0) % 4, g = grp();
-    const body = V(g, `h3tuft:${kind}:${v}`, (add, k) => {
-      const R = rng(v * 17 + kind.length * 5);
-      const GRN = ['#6a7a3a', '#7d8a44', '#566a30', '#8a8a4a', '#9a9050', '#4f6030'];
-      if (kind === 'tuft') { for (let i = 0; i < 9; i++) { const a = R() * PI * 2, r = R() * 0.1, h = 0.25 + R() * 0.4; k.cone(0.022, h, GRN[(i + v) % 6], Math.cos(a) * r, 0, Math.sin(a) * r, 3, (R() - 0.5) * 0.7, (R() - 0.5) * 0.7); } }
-      else if (kind === 'weed') { for (let i = 0; i < 6; i++) { const a = R() * PI * 2, r = R() * 0.14, h = 0.5 + R() * 0.7; k.cone(0.03, h, GRN[(i + v + 2) % 6], Math.cos(a) * r, 0, Math.sin(a) * r, 3, (R() - 0.5) * 0.5, (R() - 0.5) * 0.5); } for (let i = 0; i < 3; i++) k.sph(0.04, '#b0a060', (R() - 0.5) * 0.2, 0.7 + R() * 0.4, (R() - 0.5) * 0.2, 1, 1.6, 1, 5, 4); }
-      else if (kind === 'sapling') { const hh = 1.6 + v * 0.35; k.rod([0, 0, 0], [0.08, hh, 0.03], 0.035, '#4a3c2a', 5); for (let i = 0; i < 4; i++) { const y = 0.5 + i * (hh - 0.5) / 4, a = R() * PI * 2; k.rod([0.04, y, 0], [0.04 + Math.cos(a) * 0.35, y + 0.25, Math.sin(a) * 0.35], 0.014, '#4a3c2a', 4); k.sph(0.2, GRN[(i + v) % 4], 0.04 + Math.cos(a) * 0.32, y + 0.27, Math.sin(a) * 0.32, 1, 0.6, 1, 6, 5); } k.sph(0.26, GRN[v % 4], 0.08, hh, 0.03, 1, 0.8, 1, 6, 5); }
-      else { for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2 + R() * 0.5, r = 0.3 + R() * 0.2; k.sph(0.34 + R() * 0.12, GRN[(i + v) % 6], Math.cos(a) * r * 0.6, 0.35 + R() * 0.3, Math.sin(a) * r * 0.6, 1, 0.75, 1, 6, 5); } }
-    }, 1, 0);
+    const body = M(g, plantGeometry(`h3tuft:${kind}:${v}`, out => weedPlant(out, kind, v)), vcol(1, 0));
     body.castShadow = false;
     return g;
   },

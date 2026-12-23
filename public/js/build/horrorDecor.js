@@ -15,13 +15,16 @@ import { createEntity } from '../shared/entities.js';
 import { corpseToken, hangedToken, monsterSpawn, sceneTokens } from '../horror/acts.js';
 import { PACK_FOOTPRINTS as PACK, registerFootprints } from '../engine/generators.js';
 export const MONSTERS = ['monster-crawler', 'monster-tall', 'monster-flesh', 'monster-hanged', 'monster-dog', 'monster-wrapped'];
+// V9 (3.3): os que são monstro de verdade viram o token de terror equivalente (preset de horror/spec.js): anda, ataca, tem
+// ficha. Enforcado e vulto enfaixado não andam: continuam cenário. Props já salvos com estes ids seguem abrindo.
+export const MONSTER_TOKEN = { 'monster-crawler': 'rastejante', 'monster-tall': 'sem_rosto', 'monster-flesh': 'massa', 'monster-dog': 'cao' };
 
 registerFootprints({
   'grime-wall': [2, 0.03, 0, 'Sujeira na parede', 'none'], 'blood-smear': [1.6, 0.03, 0, 'Sangue na parede', 'none'], 'floor-stain': [1.6, 1.6, 0, 'Mancha no chão', 'none'],
   cobweb: [0.7, 0.7, 0, 'Teia de aranha', 'none'], 'gore-pile': [0.7, 0.6, 0, 'Vísceras', 'none'], corpse: [0.8, 1.6, 0, 'Cadáver', 'none'], 'body-part': [0.25, 0.6, 0, 'Membro decepado', 'none'],
   'flesh-growth': [1.6, 0.25, 0, 'Carne na parede', 'none'], flies: [0.8, 0.8, 0, 'Moscas', 'none'],
   'monster-crawler': [1.1, 1.5, 0, 'Monstro: rastejante'], 'monster-tall': [0.8, 0.5, 1, 'Monstro: alto sem rosto'], 'monster-flesh': [1.4, 1.4, 0, 'Monstro: massa de carne'],
-  'monster-hanged': [0.6, 0.6, 0, 'Monstro: enforcado', 'none'], 'monster-dog': [0.45, 1.3, 0, 'Monstro: cão esfolado'], 'monster-wrapped': [0.7, 0.7, 0, 'Monstro: vulto enfaixado'],
+  'monster-hanged': [0.6, 0.6, 0, 'Enforcado', 'none'], 'monster-dog': [0.45, 1.3, 0, 'Monstro: cão esfolado'], 'monster-wrapped': [0.7, 0.7, 0, 'Vulto enfaixado'],
 });
 
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -213,7 +216,11 @@ export function decorate(ents, rooms, opts = {}) {
         if (kind === 'feed') for (const e of sceneTokens('feed', s[0], room.y, s[1], face, R, { level: room.L, groupId: room.groupId })) token(room, e);
         else if (kind === 'monster') token(room, monsterSpawn(s[0], room.y, s[1], R, { level: room.L, groupId: room.groupId, facing: face }));
         else if (kind === 'hanged') token(room, hangedToken(s[0], room.y, s[1], room.y + Math.min(2.95, (walls[0]?.height || 3) - 0.05), R, { level: room.L, groupId: room.groupId }));
-        else { const id = R.pick(MONSTERS.filter(m => m !== 'monster-flesh')); prop(room, id, s[0], s[1], Math.atan2(cx - s[0], cz - s[1]), { collider: id === 'monster-hanged' ? 'none' : 'box', extra: { monster: true } }); }
+        else {
+          const id = R.pick(MONSTERS), preset = MONSTER_TOKEN[id]; // V9 (3.3)
+          if (preset) token(room, monsterSpawn(s[0], room.y, s[1], R, { level: room.L, groupId: room.groupId, facing: face, preset }));
+          else prop(room, id, s[0], s[1], Math.atan2(cx - s[0], cz - s[1]), { collider: id === 'monster-hanged' ? 'none' : 'box', extra: { monster: true } });
+        }
         if (opts.blood || R.chance(0.5)) prop(room, 'floor-stain', s[0], s[1], rot0(), { params: { v: 3, s: 2.2 } });
         if (kind === 'feed') prop(room, 'blood-pool', s[0] + Math.cos(face) * 0.6, s[1] + Math.sin(face) * 0.6, rot0(), { params: { v: 3, s: 2 } });
       }

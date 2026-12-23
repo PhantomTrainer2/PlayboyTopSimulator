@@ -688,3 +688,12 @@ Vi as folhas `out/y9_f3c_vivos/folha_direcoes_*.png`: movimento e direções apr
 - Múmia com faixas; carniçal com costelas e pele rasgada; capuz deixa ver o rosto (ou o escuro com olhos) de lado.
 - Mancha escura junto à cabeça em alguns mortos: achar a causa.
 Aceite: folha antes × depois das 4 direções, vista por mim.
+
+## Revisão do Opus após o F3C-2 (23/12): regras comuns dos pacotes 3 a 6
+Referência de qualidade APROVADA: `out/y9_f3c_nucleo/troll_direcoes.png` e `dragao-vermelho-jovem_direcoes.png`. As famílias novas têm de ficar no mesmo nível (contorno, luz e sombra, volume variável, detalhes próprios).
+- Contrato do núcleo (`creatures/core.js`, `spec.js`, `index.js`, `creatureMedia.js`) congelado: ninguém edita; quem precisar de algo relata. Cada pacote só mexe nos seus pintores e `data/*.js` e põe `ready: true` nas suas criaturas.
+- Cada criatura: 8 direções reais, parado vivo (respiração + um gesto próprio), andar/correr (ou deslizar/voar), 2 golpes, dano, morte com pose PRÓPRIA (tombado, encolhido, desfeito), nunca a pose em pé girada.
+- De frente, cada parte da cara se lê sem dúvida: olho é olho, narina é furo escuro pequeno na ponta do focinho, dentes brancos com contorno.
+- Pintura a 448 px: mediana até 20 ms com o PC livre. Nada na borda do quadro. Folhas olhadas e refeitas antes de entregar.
+- Testes: usar `y9_f3c_nucleo_folha.mjs` e `y9_f3c_nucleo.mjs` como modelo (ou por parâmetro), sem alterar o comportamento deles para troll e dragão.
+Retoques que passam ao pacote 3 (dono de `brute.js` e `dragon.js`): dragão de frente (narinas parecem outro par de olhos; focinho sem volume; dentes viram riscos cinza; hastes das asas retas), cauda embolada em 3/4 de costas-esq, morto sem asas visíveis; troll: nariz de perfil parece tromba (encurtar, engrossar, ponta caída), dreads mais grossos, morto com pose própria.

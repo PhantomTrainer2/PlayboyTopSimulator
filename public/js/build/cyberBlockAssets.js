@@ -6,10 +6,33 @@ import { registerPrimitive } from '../engine/primitives.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PI, glow, M, grp, CM, box, cyl, sph, geo, mat, rng, std, part, finishStatic } from './kit3d.js';
+import { leafStrip, stem, ovalLeaf, prng, shade } from './plantKit.js';
+import { addPlants, swayMat, fitPlants } from './stallGoods3d.js';
 
 const def = (id, d) => registerPrimitive('pack:' + id, { category: 'Cyberpunk', collider: 'box', ...d, label: d.label, icon: d.icon });
 const GLOW = (c, i = 2) => glow(c, i, '#111111');
 
+// V9 (4.1): bandejas da horta — alfaces de folha ondulada (bandejas 0, 2 e 4) e manjericão (1 e 3)
+function hydroCrops(out, sway) {
+  const R = prng(97), y = 0.79;
+  for (let i = 0; i < 5; i++) for (const sz of [-1, 1]) {
+    const x = -1.2 + i * 0.6 + (R() - 0.5) * 0.04, z = sz * 0.19 + (R() - 0.5) * 0.04, from = out.pos.length / 3;
+    if (i % 2 === 0) {
+      const col = i === 2 ? '#8a9e3e' : '#7ab04a';
+      for (let q = 0; q < 5; q++) leafStrip(out, { base: [x, y + 0.012, z], yaw: q * PI * 0.4 + R() * 0.6, el: 0.55 + R() * 0.35, len: 0.22 + R() * 0.04, width: 0.21, droop: 0.45, fold: 0.25, wave: 0.55, segs: 3, color: shade(col, 0.9 + R() * 0.2), vein: shade(col, 1.5), dark: 0.25 });
+      for (let q = 0; q < 3; q++) leafStrip(out, { base: [x, y + 0.02, z], yaw: q * PI * 0.667 + 0.4, el: 1.25, len: 0.17, width: 0.15, droop: 0.2, fold: 0.4, wave: 0.5, segs: 3, color: shade(col, 1.3), dark: 0.15 });
+    } else for (let q = 0; q < 3; q++) {
+      const a = q * PI * 0.667 + R(), h = 0.15 + R() * 0.08, top = [x + Math.cos(a) * 0.075, y + h, z + Math.sin(a) * 0.075];
+      stem(out, { pts: [[x, y, z], top], r0: 0.007, r1: 0.004, sides: 3, color: '#4f7a34' });
+      for (let l = 0; l < 5; l++) {
+        const t = l < 4 ? 0.35 + l * 0.18 : 1, g = a + l * 2.2;
+        ovalLeaf(out, { base: [x + (top[0] - x) * t, y + h * t, z + (top[2] - z) * t], dir: [Math.cos(g), l < 4 ? 0.25 : 0.9, Math.sin(g)], len: 0.115 + R() * 0.02, width: 0.082, color: shade('#3c9a4a', 0.9 + R() * 0.45) });
+      }
+    }
+    sway(from, y, 0.29);
+  }
+  fitPlants(out, 0, { y0: y, top: 1.076, x: [-1.45, 1.45], z: [-0.52, 0.52] });
+}
 def('cy-container', {
   label: 'Contêiner empilhado', icon: '📦', collider: 'box', defaults: { n: 1, c: '#8a2c22' },
   build: p => {
@@ -29,7 +52,11 @@ def('cy-hydro', {
   label: 'Horta hidropônica', icon: '🌿', collider: 'box', defaults: {},
   build: () => {
     const g = grp();
-    CM(g, 'cyhydro', (add, k) => { k.box(3, 0.6, 1.2, '#1d1f24', 0, 0, 0); k.box(2.8, 0.1, 0.9, '#23262d', 0, 0.6, 0); for (let x = -1.2; x <= 1.21; x += 0.6) k.sph(0.22, '#3c9a4a', x, 0.9, 0, 1, 0.8, 1, 8, 6); }, 0.8, 0);
+    CM(g, 'cyhydro', (add, k) => {
+      k.box(3, 0.6, 1.2, '#1d1f24', 0, 0, 0); k.box(2.8, 0.1, 0.9, '#23262d', 0, 0.6, 0);
+      for (let i = 0; i < 5; i++) { const x = -1.2 + i * 0.6; k.box(0.5, 0.09, 0.82, '#3a404a', x, 0.7, 0); k.box(0.44, 0.012, 0.76, '#14241c', x, 0.785, 0); }   // V9 (4.1): 5 bandejas
+      addPlants(add, hydroCrops);
+    }, 0.8, 0).material = swayMat(0.8, 0, 'under');
     M(g, box(2.8, 0.05, 0.12), GLOW('#2bffb8', 1.4), 0, 0.65, 0.5);
     M(g, box(2.8, 0.05, 0.12), GLOW('#2bffb8', 1.4), 0, 0.65, -0.5);
     return g;

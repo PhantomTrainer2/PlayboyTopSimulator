@@ -164,7 +164,7 @@ export function install(app) {
       horror: { id: d.id || null, sfx: d.sfx, nd: d.nd || 0, design: d }, // o servidor usa o projeto para a ficha e tira daqui
     };
   }
-  async function spawn(design, { position = null, count = 1, spacing = null, select = true } = {}) {
+  async function spawn(design, { position = null, count = 1, spacing = null, select = true, exact = false } = {}) {
     if (!st.isGM) throw new Error('Só o mestre cria monstros de terror');
     const d = normalizeDesign(design);
     const n = Math.max(1, Math.min(30, Math.floor(count) || 1));
@@ -177,7 +177,7 @@ export function install(app) {
     for (let i = 0; i < n; i++) {
       const x = pos[0] + ((i % cols) - (cols - 1) / 2) * sp, z = pos[2] + (Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2) * sp;
       let y = pos[1];
-      try { const sy = app.scenes.surfaceHeightAt?.(x, z, (pos[1] || 0) + 6); if (Number.isFinite(sy)) y = sy; } catch { /* chão */ }
+      if (!exact) try { const sy = app.scenes.surfaceHeightAt?.(x, z, (pos[1] || 0) + 6); if (Number.isFinite(sy)) y = sy; } catch { /* chão */ } // V9: exact = a altura clicada (dentro de casa não sobe no telhado)
       ents.push(createEntity('token', tokenFields(d, [x, y, z], i, n)));
     }
     const ids = [];

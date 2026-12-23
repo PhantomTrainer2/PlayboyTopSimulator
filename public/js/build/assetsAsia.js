@@ -10,6 +10,8 @@ import { surfaceMaterial } from '../engine/proceduralTextures.js';
 import { PI, geo, mat, std, glow, M, grp, colored, CM, ctex, rng, part, plane, box, cyl, sph } from './kit3d.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import './themeFootprints.js';
+import { buildRicePaddy } from './crops/field.js'; // V9 (4.3)
+import { newScareOut, scareGeometry, scareMaterial, addCrow } from './crow.js'; // V9 (4.3)
 import { signFont } from '../engine/signFonts.js';
 import { installJpFlora } from './assetsJpFlora.js'; // V8 (J-B): bambu/flores animados e alias das árvores antigas
 import { buildPagoda } from './assetsPagoda.js'; // V8 (J-A)
@@ -313,18 +315,15 @@ def('komodaru', {
 def('andon', { label: 'Andon (luminária de papel)', category: 'Japão', icon: '🏮', collider: 'none', build: () => { const g = grp(); CM(g, 'andonf', (add, k) => { for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.03, 0.75, 0.03, '#2a1a10', a * 0.16, 0, b * 0.16); k.box(0.36, 0.03, 0.36, '#2a1a10', 0, 0.2, 0); k.box(0.36, 0.03, 0.36, '#2a1a10', 0, 0.73, 0); }, 0.7); M(g, box(0.3, 0.5, 0.3), glow('#ffd9a0', 1.6, '#f2e6c8'), 0, 0.47, 0); return g; } });
 def('futon', { label: 'Futon', category: 'Japão', icon: '🛏️', collider: 'none', defaults: { color: '#3a5a8c' }, build: p => { const g = grp(); CM(g, 'futon' + (p.color || ''), (add, k) => { k.box(1.0, 0.1, 2.0, '#f2ead8', 0, 0, 0); k.box(0.98, 0.07, 1.4, p.color || '#3a5a8c', 0, 0.1, 0.25); k.box(0.5, 0.1, 0.3, '#e8e0cc', 0, 0.1, -0.78); }, 0.95); return g; } });
 
-/** V6 (25): arrozal alagado (tanbo) — lâmina d'água barrenta que reflete o céu, dique de terra e fileiras de mudas de arroz
- *  numa geometria fundida (cor de vértice) compartilhada por tamanho. */
+/** V6 (25): arrozal alagado (tanbo) — lâmina d'água barrenta que reflete o céu. V9 (4.3): diques de barro arredondados com
+ *  capim na crista e fileiras de arroz planta a planta (build/crops/field.js); stage 'verde' (padrão) ou 'maduro'. */
 def('rice-paddy', {
   label: 'Arrozal (tanbo)', category: 'Japão', icon: '🌾', collider: 'none', surface: 'dirt', defaults: { w: 8, d: 6 },
-  build: p => {
-    const g = grp(); const w = Math.max(3, Math.min(16, +p.w || 8)), d = Math.max(3, Math.min(16, +p.d || 6));
-    const water = M(g, plane(w - 0.5, d - 0.5), mat('ricewater', () => new THREE.MeshStandardMaterial({ color: '#5a5a3a', roughness: 0.12, metalness: 0.35 })), 0, 0.04, 0, -PI / 2);
+  build: (p, ctx) => {
+    const r = buildRicePaddy(p, ctx); const w = Math.max(3, Math.min(16, +p.w || 8)), d = Math.max(3, Math.min(16, +p.d || 6));
+    const water = M(r.object, plane(w - 0.5, d - 0.5), mat('ricewater', () => new THREE.MeshStandardMaterial({ color: '#5a5a3a', roughness: 0.12, metalness: 0.35 })), 0, 0.04, 0, -PI / 2);
     water.castShadow = false; water.receiveShadow = true;
-    CM(g, `ricedike${w}|${d}`, (add, k) => { k.box(w, 0.16, 0.3, '#6b5838', 0, 0, -d / 2 + 0.15); k.box(w, 0.16, 0.3, '#6b5838', 0, 0, d / 2 - 0.15); k.box(0.3, 0.16, d - 0.6, '#6b5838', -w / 2 + 0.15, 0, 0); k.box(0.3, 0.16, d - 0.6, '#6b5838', w / 2 - 0.15, 0, 0); }, 1);
-    const tufts = CM(g, `ricetuft${w}|${d}`, (add, k) => { const r = rng(31); for (let z = -d / 2 + 0.55; z < d / 2 - 0.4; z += 0.42) for (let x = -w / 2 + 0.55; x < w / 2 - 0.4; x += 0.36) { const h = 0.32 + r() * 0.16; k.cone(0.07, h, r() < 0.5 ? '#6f9a3a' : '#7fae44', x + (r() - 0.5) * 0.06, 0.03, z + (r() - 0.5) * 0.06, 3); } }, 0.9);
-    tufts.castShadow = false;
-    return g;
+    return r;
   },
 });
 
@@ -752,13 +751,12 @@ def('crows', {
   label: 'Corvos no fio', category: 'Tóquio', icon: '🐦', collider: 'none', defaults: { n: 4 },
   build: p => {
     const g = grp(); const n = Math.max(2, Math.min(6, +p.n || 4));
-    const cm = CM(g, 'crows' + n, (add, k) => {
-      for (let i = 0; i < n; i++) {
-        const x = (i - (n - 1) / 2) * 0.28, z = (i % 2) * 0.05;
-        k.sph(0.09, '#15151a', x, 0.1, z, 1.2, 1, 0.9, 6, 4);   // corpo
-        k.sph(0.045, '#15151a', x + 0.03, 0.2, z, 1, 1, 1, 5, 4); // cabeça
-      }
-    }, 0.8);
+    // V9 (4.3): corvos de verdade (bico, asas, cauda), o bando inteiro numa malha só; a cabeça mexe no shader
+    const cm = M(g, geo('crows-v9:' + n, () => {
+      const out = newScareOut(), r = rng(53 + n);
+      for (let i = 0; i < n; i++) addCrow(out, { x: (i - (n - 1) / 2) * 0.28, z: (i % 2) * 0.05, yaw: (i % 2 ? PI : 0) + (r() - 0.5) * 0.7, scale: 0.85 + r() * 0.2, v: i, phase: r() });
+      return scareGeometry(out, 0.1);
+    }), scareMaterial());
     cm.castShadow = false;
     return g;
   },

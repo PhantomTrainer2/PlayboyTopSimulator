@@ -639,7 +639,7 @@ const RESTING_POSES = new Set(['sit', 'sit_floor', 'lie', 'sleep']);
 /** V9 (2.2a): face que a tecla Escalar agarraria agora (de frente; no ar só no pulo, alcance menor) — ou null. */
 export function climbTarget(app, v, { ignoreFail = false } = {}) {
   const e = v.e, J = B.jumps.get(e.id);
-  if (B.climbs.has(e.id) || inVehicle(e) || e.mountId || e.carry?.id || B.carriers.has(e.id) || B.scripts.has(e.id)) return null;
+  if (B.climbs.has(e.id) || inVehicle(e) || e.ride || e.mountId || e.carry?.id || B.carriers.has(e.id) || B.scripts.has(e.id)) return null;
   if (e.pose === 'swim' || RESTING_POSES.has(e.pose || '') || app.scenes.isDead?.(e)) return null;
   if (J && (J.fall || J.t < 0.12)) return null;              // caindo não agarra (igual a antes)
   if (!ignoreFail && (FAIL_CD.get(e.id) || 0) > performance.now()) return null;

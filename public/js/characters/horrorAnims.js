@@ -264,8 +264,8 @@ export function horrorAnimFor(h, anim) {
   if (anim === 'walk' || anim === 'sneak' || anim === 'crouch_walk' || anim === 'drunk' || /^walk_/.test(anim)) return B ? B[1] : WALKS[h.walk] || 'hx_broken';
   if (anim === 'run' || /^run_/.test(anim)) return B ? B[2] : (RUNS[h.run] || 'hx_frenzy');
   if (anim === 'crouch') return crawler ? 'hx_crawl_idle' : anim;
-  if (ATTACK.has(anim)) return h.weapon && h.weapon !== 'nenhuma' && !B ? 'hx_smash' : 'hx_lunge';
-  if (anim === 'hurt') return 'hx_spasm';
+  if (ATTACK.has(anim) || /^atk_/.test(anim)) return h.weapon && h.weapon !== 'nenhuma' && !B ? 'hx_smash' : 'hx_lunge'; // V9 (F3C-7): golpes por arma também
+  if (/^(hurt|hurt_back|hurt_l|hurt_r|stagger)$/.test(anim)) return 'hx_spasm';
   if (anim === 'rage' || anim === 'cheer' || anim === 'hx_scream') return crawler && !B ? 'hx_scream4' : 'hx_scream';
   return anim;
 }

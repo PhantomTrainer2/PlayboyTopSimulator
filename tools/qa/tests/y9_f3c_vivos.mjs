@@ -160,7 +160,7 @@ const extras = `
     const id = await Y.make(mon, extra);
     const ok = await Y.ready(id, mon, null); await wait(300);
     const v = app.scenes.view(id), g = v.mesh.geometry.parameters, img = Y.img(id), h = Y.hash(id);
-    out[nome] = { ok, boneco: !!Y.ctl(id), media: v.e.media, size: v.e.size, pixels: h.n, planoAspecto: +((g.width * v.mesh.scale.x) / (g.height * v.mesh.scale.y)).toFixed(3), texturaAspecto: +(img.width / img.height).toFixed(3), texturaDoTipo: v.mesh.material.map === app.bestiary.texture(mon) };
+    out[nome] = { ok, boneco: !!Y.ctl(id), criatura: !!Y.ctl(id)?.base?.creature, media: v.e.media, size: v.e.size, pixels: h.n, planoAspecto: +((g.width * v.mesh.scale.x) / (g.height * v.mesh.scale.y)).toFixed(3), texturaAspecto: +(img.width / img.height).toFixed(3), texturaDoTipo: v.mesh.material.map === app.bestiary.texture(mon) };
     await Y.del(id);
   }
   return out;
@@ -227,7 +227,8 @@ export default async ({ page, base, outDir }) => {
     if (x.salvoOrc && !(x.salvoOrc.media.type === 'monster' && x.salvoOrc.media.id === 'orc' && x.salvoOrc.media.v === 1 && !x.salvoOrc.media.recipe)) f.push('mídia salva foi alterada');
     if (x.salvoOrc && Math.abs(x.salvoOrc.planoAspecto - x.salvoOrc.texturaAspecto) > 0.04 * x.salvoOrc.texturaAspecto) f.push('desenho deformado na mesa antiga');
     if (!(x.idDesconhecido?.pixels > 500)) f.push('id desconhecido não desenha');
-    if (x.lobo?.boneco || !x.lobo?.texturaDoTipo) f.push('fera (lobo) mudou');
+    // V9 (3.3, pacote 4): o lobo deixou de ser arte única — é criatura desenhada (nunca boneco de gente), sem deformar
+    if (!x.lobo?.criatura || !(x.lobo.pixels > 500) || Math.abs(x.lobo.planoAspecto - x.lobo.texturaAspecto) > 0.04 * x.lobo.texturaAspecto) f.push('fera (lobo) não é criatura desenhada');
     if (f.length) out.falhas.extras = f;
     const s = await mainEval(page, scene, 90000);
     await page.screenshot({ path: path.join(outDir, `cena_${OLD ? 'antes' : 'depois'}.png`) });

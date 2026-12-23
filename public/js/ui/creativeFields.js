@@ -104,6 +104,8 @@ export function terrainFields(app) {
     { section: '🏔️ Terreno' },
     { type: 'button', text: '🖌️ Pincel: relevo, estradas, pintura, cortar/repor grama (Y)', action: () => app.creative?.useTool?.('terrain') },
     { type: 'button', text: '📐 Tamanho da área do terreno…', action: () => app.terrain?.tool?.askArea?.() },
+    // V9 (4.2): aba "Flora" do mestre (zonas de cor e flores)
+    { type: 'button', text: '🌾 Editor de flora', action: () => { const i = app.sideTabs?.buttons.findIndex(b => b.title === 'Flora') ?? -1; if (i < 0) { app.toast?.('Editor de flora indisponível nesta mesa', 'info', 2500); return; } app.toggleSidebar?.(false); app.sideTabs.select(i); } },
     { path: 'maxHeight', label: 'Altura máxima do relevo (m)', type: 'number', step: 0.5, hint: 'Mudar aqui achata/estica o relevo pintado' },
     { section: '🌾 Grama e flores do chão' },
     { path: 'grass.enabled', label: 'Mostrar grama', type: 'checkbox', default: true },
@@ -135,6 +137,7 @@ export function dataFields(obj, { exclude = new Set(), skipTop = ['id', 'kind', 
     for (const [k, v] of Object.entries(o || {})) {
       const path = prefix ? prefix + '.' + k : k;
       if ((!prefix && skipTop.includes(k)) || k.startsWith('_') || /[.\s]/.test(k) || exclude.has(path)) continue;
+      if (path === 'grass.zones' || path === 'grass.flowerMix') continue; // V9 (4.2): têm editor próprio (aba Flora)
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const n = Object.keys(v).length;
         if (depth < maxDepth && n > 0 && n <= 40) {

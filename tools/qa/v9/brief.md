@@ -15,3 +15,9 @@ Leia primeiro `tools/qa/v8/brief.md`: valem as mesmas regras de projeto, desempe
 - Recursos: governor 50% já ligado; um teste de navegador por vez (trava do run.mjs, nunca QA_NOLOCK). Pare só os processos que você mesmo iniciou.
 - Arquivos compartilhados (app.js, sceneManager.js, engine/audio.js, engine/vfx.js): só Edits pequenos, relendo o trecho antes.
 - Relatório final curto: por item feito/parcial/não feito, causa raiz, arquivos alterados, testes com resultado (antes x depois), limitações.
+
+## Atualização de 23/12
+- "Último commit" agora é 6f62a47 (contém F3B-P0..P3, F3P, F3A e F3C-1). "Antes" de um pacote novo = HEAD; comparação com a Fase 2 = 126c3ed.
+- Nenhum caminho pessoal (C:\Users\...) em arquivo novo do repositório: use caminhos relativos.
+- Vários agentes trabalham ao mesmo tempo: só edite os arquivos do seu pacote. Um teste de navegador por vez (trava global): agrupe seus testes numa fila em segundo plano.
+- 23/12 07:55: Fase 4 iniciada em paralelo ao fecho da Fase 3 (plano_F4.md); quem recebeu um pacote F4 está autorizado. Governor em 75% enquanto o dono dorme.

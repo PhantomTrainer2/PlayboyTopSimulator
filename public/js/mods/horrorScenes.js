@@ -17,7 +17,7 @@ import { registerTokenAddon } from '../engine/entities/tokenView.js';
 import { logLimited } from '../core/util.js';
 import { reachOf, stepAlong, gridOf } from '../shared/npcRoute.js';
 import { ACTS, ACT_BY, SCENES, SCENE_BY, roleOf, RIGS, sceneTokens, hangedToken, corpseToken, rngOf } from '../horror/acts.js';
-import { randomDesign, normalizeDesign } from '../horror/spec.js';
+import { randomDesign, normalizeDesign, presetById } from '../horror/spec.js';
 import { playHorrorSynth } from '../horror/sounds.js';
 import { playGush, playCrack, playGlorySlash, playStomp } from '../gore/sounds.js';
 
@@ -46,8 +46,9 @@ export function install(app) {
       if (e?.kind !== 'token') continue;
       if (e.hxSpawn) {
         const sp = e.hxSpawn, need = sp.need || {};
-        let d = null;
-        for (let k = 0; k < 40; k++) {
+        const fixed = sp.preset ? presetById(sp.preset)?.design : null; // V9 (3.3): "Monstro: …" pede um predefinido
+        let d = fixed ? structuredClone(fixed) : null;
+        for (let k = 0; !d && k < 40; k++) {
           const c = randomDesign((sp.seed + k * 7919) % 1e9, sp.lv ?? 0.7);
           if (need.bodies && !need.bodies.includes(c.body)) continue;
           if (!need.bodies && c.body === 'fantasma' && k < 20 && (sp.seed + k) % 3) continue; // fantasma: menos comum

@@ -473,3 +473,116 @@ Fechamento: `smoke`, `x5_diag_progs_lib` (0 programas em jogo), `v5d_vehicles`, 
   A remoção dos `pack:traffic-light` decorativos de Tóquio está em `setupTraffic`, não em `planSignals`: repetir na conversão.
 - `api.trafficSim`: `release(room, sid, id, motivo)`, `speedOf(room, sid, id)`.
 - `api.npcReact` ainda não existe (chega com o F3A-P4): o motorista desce, mas não se afasta.
+
+---
+## 14. Contrato do P4a para o P4b (arte e cliente do metrô)
+
+### Interruptor
+`build/metroPlan.js` exporta `METRO = { on: false }`; `planMetro` também aceita a opção de geração `metro: true`. Desligado, o mapa é
+idêntico ao de 6f62a47 (`y9_f3b_metro_off_node.mjs`). **O P4b liga** (`METRO.on = true`) só quando `build/metroAssets.js` e
+`mods/metro.js` estiverem prontos, e então adapta `v8w2_A_station` e `x5_jc_tokyo_cyber` (os enfeites saem do mapa).
+
+### `shared/metroLine.js` (puro)
+- `SPEC`: medidas e tempos (`H 6.2`, `FLOOR 7.15`, `CAR_LEN 8.4`, `CAR_W 2.7`, `CAR_H 2.5`, `CAR_PITCH 8.8`, `BOGIE 2.9`, `IN_X 4.1`, `IN_Z 1.25`,
+  `DOOR_X [-2.1, 2.1]`, `DOOR_W 1.3`, `PLAT_LEN 18.4`, `PLAT_W 3.2`, `PLAT_EDGE 1.42`, `DECK_HALF 1.9`, `WALK_R 0.25`, portas: abre 0–1 s,
+  sinal 14 s, fecha 15,5–16,5 s, parte 18 s).
+- Traçado: `buildPath(rect, R, turn)`, `pathLength`, `pieceLength`, `poseAt(line, s, out)`, `nearestS(line, x, z, straight)`.
+- Relógio: `timetable(line)`, `clockMs`, `stoppedByGM`, `stopRun`, `goRun`, `doorsAt(tau)`,
+  `trainAt(line, run, i, now, out)` → `{ s, v, dir, station, side, dwell, tau, doors, chime, left, lap }`, `nextArrival(line, run, st, now)`
+  (s; 0 = parado nela; null = linha parada). `now` no cliente = `app.socket.serverNow()`. Passe sempre o mesmo `out` no laço por quadro
+  (`timetable` é guardada por objeto `line`: não mute a linha).
+- Vagão: `carS`, `carPose(line, s, c, out)` → `{ x, y, z, dx, dz, yaw }`, `toWorld`, `toLocal`, `facingWorld`, `facingLocal`,
+  `ridePose(line, run, ride, now, out)` → `{ x, y, z, facing, pose }`, `doorPoints(side)`.
+- Interior: `INNER { segs: [{a:[x,z], b, kind:'wall'|'bench'}], doors: [{side,k,a,b,x}], poles: [{x,z,r}] }`, `SEATS` (16, `{x,z,f}`),
+  `innerFree(x, z, r, openSide)`, `innerCrosses(x0, z0, x1, z1, openSide)` (`openSide` 0 = fechadas, ±1 = lado aberto, 2 = os dois).
+- Entidades: `isLine`, `linesOf(entities)`, `stationPose(line, i)`, `lineOfStation(entities, stationEntity)`, `trainCount(line)`.
+
+Eixos: x local = sentido crescente de s (o vagão NÃO vira no vai e vem); z local lateral, mundo = `(x + dx*lx - dz*lz, z + dz*lx + dx*lz)`;
+`rotation.y = yaw = atan2(-dz, dx)`; `facing` do token = `atan2(dz, dx)`; `side` = sinal de z local onde fica a plataforma (é o lado cujas
+portas abrem).
+
+### Entidades geradas (todas `kind: 'prop'`, `collider: 'none'`, `noCompanions`, ordem: linha, trechos, estações, gente)
+- `pack:metro-line`, posição [0,0,0], sem malha: `metro: { v: 1, line, run: { on, t0, off } }`,
+  `line = { style, h, floor, loop, R, path, len, cars, trains, st: [{ s, side, name }] }`. Id `tv…` aleatório.
+- `pack:metro-deck` (um por trecho ≤ 36 m), posição = meio do trecho (y 0), rotação 0, `level 2, roof: true`:
+  `params = { style, path: [1 peça 'l'|'a' relativa à posição], pillars: [[x, z, yaw]] relativos, y: 7.15, h: 6.2, w: 3.8 }`.
+- `pack:metro-station`, posição = centro da parada no eixo (y 0), `rotation.y = yaw`, `level 0` (nunca é cortada):
+  `params = { style, name, st (índice em line.st), side, floor, len 18.4, w 3.2, edge 1.42, doorW 1.3, doors: [x local dos 4 vãos],
+  stair: { x0 (topo), x1 (pé), z (centro, com sinal), w 1.6, n 24, rise ~0.298, tread 0.4 }, walk: null | { x0, x1, z0, z1 } (passarela) }`.
+- `pack:metro-cover` (cobertura, separada para o corte), mesma posição/rotação, `level 3, roof: true`:
+  `params = { style, side, floor, len, w, edge, h: 3.2 (acima do piso) }`.
+- Passageiros: `kind: 'token'`, `npc.role 'commuter'`, `level 2`; esperando (sem `ride`, y = 7.15) ou sentado (`ride`, `pose 'sit'`).
+  Cidade fantasma: ninguém. `style` = `'moderno'|'toquio'|'cyber'|'fantasma'`.
+- Token a bordo: `ride = { line: id, t, c, x, z, f, seat: null|n }`.
+
+### Primitivas que a arte cria (`build/metroAssets.js`, registrar `metro-*` e `pack:metro-*`)
+- `metro-line`: grupo vazio.
+- `metro-deck`: laje de `h` a `floor` (topo dos trilhos ≤ `floor` do vagão), largura `w`, guarda-corpo, trilhos, pilares em `pillars`
+  (seção ≤ 0,7 m: em rua de 7,5 m sobra 0,92 m do eixo para os carros); fundido. `segments(e)`: guarda-corpo e pilares.
+- `metro-station`: plataforma de z = `side*edge` a `side*(edge+w)`, topo em `floor`, comprimento `len`; portões de vidro de 1,2 m na borda
+  com vãos de `doorW` nos `doors`; bancos; placa com `name`; escada conforme `stair` (degraus do pé `x1` ao topo `x0`, patamar até
+  `x = ±len/2`); passarela `walk`. `segments(e)`: laterais da escada, pilares, portões; os dos vãos com `dyn: true` e
+  `gate: { st, k }` (linha achada por `lineOfStation`). Degraus e plataforma precisam de gancho de altura (`app.scenes.heightHooks`)
+  ou malha que valha como chão, como as escadas de `engine/levels.js`.
+- `metro-cover`: telhado a `floor + h`, sobre a plataforma, com os apoios na borda de fora.
+- `buildWagon(style)`: 8,4 × 2,7 × 2,5 m, piso em 0 local (posto em `y = floor`), truques a ±2,9, vãos em `DOOR_X` dos dois lados,
+  bancos em `INNER`/`SEATS`, barras em `INNER.poles`. Casca de fora e de dentro separadas (para quem viaja, some a de fora e o teto).
+- Os trens não são entidades: o corte de telhados não os esconde sozinho (`mods/metro.js` deve escondê-los quando `app.levels.manual` cortar
+  o andar 2, se quiser).
+
+### Mensagens (servidor: `server/mods/metro.js`)
+| Cliente → servidor | Regra |
+|---|---|
+| `metro.board { sceneId, id, line, train, car, x?, z? }` (o `t, c` do rascunho da seção 7 não serve: `t` é o tipo da mensagem) | dono ou mestre; vivo, livre; porta aberta (±600 ms); ≤ 2,5 m de um vão do lado da plataforma; `|y − floor| ≤ 1,2`; responde `{ ok, ride }` |
+| `metro.walk { sceneId, id, x, z, f, final }` | até ~8 Hz; dentro de `INNER`, ≤ 8 m/s; responde `{ ok, reason?, x?, z? }`; `final` grava |
+| `metro.sit { sceneId, id, seat|null }` | lugar livre e a ≤ 1,2 m; grava `pose 'sit'` |
+| `metro.leave { sceneId, id, position }` | porta aberta ou linha parada; posição a ≤ 1,5 m do vão, do lado de fora; grava y = floor |
+| `metro.ctl { sceneId, line, op: 'stop'|'go' }` | só mestre |
+| `metro.stats` | só mestre: `{ ticks, avgMs, maxMs, riders, lines, hits }` |
+
+| Servidor → clientes | |
+|---|---|
+| `metro.walk { sceneId, id, x, z, f }` | repasse para os OUTROS; atualizar `ride` local (só o `final` vem como `entity.updated`) |
+| `metro.walk { …, correction: true }` | só para quem andou e foi recusado: voltar para `x, z` |
+| `entity.updated` | todo o resto (`ride`, `position`, `pose`, `metro.run`) |
+
+Do cliente, a bordo: usar só `metro.*`. `token.move`, `drag` e posição por `entity.update` do jogador são ignorados; do mestre, soltam e movem
+(menos `drag` com `foot`/`audit` e o movimento que vinha a caminho até 1,5 s após o embarque). Porta fechando: quem está dentro da caixa do
+vagão sem `ride` ganha `ride` pelo servidor. Corpo carregado leva cópia do `ride`. A posição do passageiro gravada no servidor é atualizada a
+cada 500 ms sem aviso: o cliente calcula a posição dele (`ridePose`) a cada quadro e a escreve em `tok.position`/`displayPos` (P4, 4b).
+
+Recusas e casos de borda (o cliente precisa tratar):
+- Jogador morto/caído ou sendo carregado: `metro.walk`, `metro.sit` e `metro.leave` recusados. Sentar carregando alguém: recusado.
+- Jogador a bordo: `vehicleId`, `mountId`, `furniture` e `climbing` em `entity.update` são descartados (como `position`); `interact`
+  `enter`/`seat` com o token dele dá "Saia do trem primeiro".
+- Quem sai do trem por qualquer caminho leva junto o corpo que carrega.
+- `gore.ragdoll` de token a bordo responde `{ ok: false, riding: true }` e não grava nada (posição e sangue ficariam no ar sobre a via):
+  no cliente, o corpo a bordo não deve ser arremessado.
+- `ride` de linha que não existe mais é limpo no primeiro movimento.
+- `actions.carry` do jogador entre dentro e fora do trem só com a porta aberta ("As portas estão fechadas"); entre dois a bordo, só no
+  mesmo vagão.
+
+Para o P4b ainda:
+- Os pilares fazem parte do `metro-deck` (`roof`): somem com o corte, mas a colisão deles continua.
+- `ridePose` reaproveita `out.pose`: use um `out` por passageiro se for guardar a pose.
+- `y9_f3b_metro_srv` usa Tóquio média, semente 3 (o trem chega a 10 m/s), e leva 698 s (medido, com a volta): não cortar com `timeout` curto.
+
+### Passo 0 (viaduto na visão de cima do mestre): resolvido sem código novo
+Medido em Tóquio com o `jp-viaduct` (`y9_f3b_metro_corte.mjs`, prints em `tools/qa/out/y9_f3b_metro/`): com `level: 2, roof: true`, o botão
+"T" do seletor de andar e o `roofHidden` (botão de telhados do mestre) o escondem; em "Auto" ele fica. Por isso trechos e cobertura são
+`roof` e a estação (plataforma e escada) não. Não medido: a bolha transparente (`engine/xray.js`) com o tabuleiro novo.
+Atenção: `roofHidden` vale para todos os clientes, e com o passageiro seguido pela câmera o "T"/"1" também esconde o tabuleiro (só visual).
+
+### Arquivos alheios: linhas propostas (não editadas)
+1. `public/js/mods/npcWalkers.js:99`: acrescentar `|| e.ride` à condição de parar (garçom/barista levado no trem não deve sair andando).
+2. `public/js/mods/groundGuard.js` e `engine/physics.js`: já isentam `ride` (P0).
+
+### Desvios do plano e o que ficou fora (P4a)
+- Sem laço (vai e vem) leva 1 trem só (2 na via única bateriam). Nos 120 mapas medidos, 119 laços e 1 vai e vem (Tóquio pequeno semente 8).
+- `metro.board` usa `train`/`car` (não `t`/`c`). `traffic.mid` é um booleano (é o que `cyberTraffic.js` lê): com pilar, o trânsito do mapa
+  todo deixa de ultrapassar pelo centro.
+- Atropelamento na via só com o mestre conectado (dano por `destr.hurt` e arremesso por `api.runoverThrow`); o trânsito sem mestre desconta
+  o PV no servidor, o metrô não.
+- Pilar a cada 12 m, deslizado até 4,5 m ou pulado em cruzamento, faixa, rio ou objeto: vãos maiores existem.
+- Testes: `y9_f3b_metro_off_node.mjs`, `y9_f3b_metro_node.mjs [sementes]`, `y9_f3b_metro_srv.mjs <porta> [0 = sem a volta]`,
+  `y9_f3b_metro_corte.mjs` (navegador). Falta para o P4b: `y9_f3b_metro_viagem.mjs`.

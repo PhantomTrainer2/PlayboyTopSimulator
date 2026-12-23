@@ -1508,6 +1508,9 @@ export class App {
 
   /** Coloca um objeto do catálogo (com luz/efeito companheiros, se tiver). */
   async spawnPrimitive(id, pos, opts = {}) {
+    // V9 (3.3): "Monstro: …" do catálogo vira o token de terror equivalente (props já salvos continuam abrindo como prop)
+    const preset = getPrimitive(id)?.horrorPreset;
+    if (preset && this.horror) return (await this.horror.spawn(this.horror.PRESETS.find(p => p.id === preset).design, { position: pos, exact: true }))[0];
     const ents = primitiveEntities(id, pos, opts);
     const r = await this.store.createEntities(ents);
     this.interaction.select([r.ids[0]]);

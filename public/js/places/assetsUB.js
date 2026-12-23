@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { PI, grp, CM, M, mat, box, cyl, ctex, std, plane, basinSegments } from '../build/kit3d.js';
 import { GM, glowPlane } from '../build/glowKit.js';
 import { registerFootprints } from '../engine/generators.js';
+import { leafStrip, twigCluster, patch, grid, prng, shade } from '../build/plantKit.js';
+import { addPlants, swayMat, fitPlants, bloom } from '../build/stallGoods3d.js';
 
 export const UB_DEFS = {};
 const def = (id, d) => { UB_DEFS[id] = { category: 'Prédios', collider: 'none', defaults: {}, ...d }; };
@@ -16,6 +18,76 @@ const GRAN = '#8d8f93', GRAN_D = '#6f7378', STEEL = '#aab0b7', DARK = '#2b2f33',
 const wm = (key, mk) => mat(key, mk);
 /** Triângulo/polígono extrudado (frontões, arcos): shape 2D em (x, y), profundidade em z. */
 const extr = (pts, depth) => { const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))); return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }); };
+
+// ------------------------------------------------------------------ plantas (V9 4.1)
+/** Jardineira: torrões, moitas de folhas largas, flores nas cores da peça e folhas caindo pela borda. */
+function planterPlants(out, sway, w, d, flowers) {
+  const R = prng(Math.round(w * 100) + 7), n = Math.max(2, Math.round(w / 0.4)), y = 0.54, green = ['#3f8a3f', '#2f6e35', '#4a9a48'];
+  for (let i = 0; i < 14; i++) {
+    const x = (R() - 0.5) * (w - 0.16), z = (R() - 0.5) * (d - 0.14), s = 0.018 + R() * 0.018;
+    patch(out, [[x, y + s * 0.8, z], [x + s, y - 0.004, z + s * 0.3], [x - s * 0.6, y - 0.004, z + s], [x - s * 0.5, y - 0.004, z - s]], [[0, 2, 1], [0, 3, 2], [0, 1, 3]], shade('#4a3526', 0.8 + R() * 0.6), { up: [0, 1, 0] });
+  }
+  const from = out.pos.length / 3;
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + (i + 0.5) * w / n;
+    for (let q = 0; q < 7; q++) leafStrip(out, { base: [x + (R() - 0.5) * 0.16, y - 0.01, (R() - 0.5) * d * 0.4], yaw: q * PI * 2 / 7 + R(), el: 0.85 + R() * 0.55, len: 0.33 + R() * 0.2, width: 0.13 + R() * 0.04, droop: 0.9 + R() * 0.6, segs: 3, color: shade(green[(i + q) % 3], 0.9 + R() * 0.2), dark: 0.3 });
+    for (let q = 0; q < 3; q++) bloom(out, ['daisy', 'buttercup', 'cosmos'][(i + q) % 3], q === 1 ? '#ffd23f' : flowers, x + (q - 1) * 0.11 + (R() - 0.5) * 0.05, y, (R() - 0.5) * d * 0.5, R() * PI * 2, 1.05 + R() * 0.4, [(q - 1) * 0.03, (R() - 0.5) * 0.08], 2.1);
+  }
+  sway(from, y, 0.5);
+  for (let i = 0; i < 8; i++) {
+    const front = i % 2 ? 1 : -1, x = ((i + 0.5) / 8 - 0.5) * (w - 0.12);
+    leafStrip(out, { base: [x, y + 0.01, front * (d / 2 - 0.02)], yaw: front * PI / 2 + (R() - 0.5) * 0.8, el: 0.65, len: 0.18 + R() * 0.12, width: 0.085, droop: 2.3, segs: 3, cols: 2, color: shade(green[i % 3], 1.1), dark: 0.1 });
+  }
+  fitPlants(out, 0, { y0: y, top: 1.084, x: [-(w / 2 + 0.045), w / 2 + 0.075], z: [-(d / 2 + 0.03), d / 2 + 0.055] });
+}
+/** Palmeira: tronco anelado levemente curvo e 11 folhas pinadas (raque curva + 14 pares de folíolos). */
+function palmPlant(out, sway, H) {
+  const R = prng(Math.round(H * 100) + 3), y0 = 0.55, top = H - 0.25, span = top - y0;
+  // um gomo por cicatriz de folha: estreito embaixo, aberto e claro na beirada de cima
+  for (let i = 0; i < 13; i++) {
+    const ring = (t, k) => { const r = (0.145 - 0.05 * t) * k, cx = 0.18 * Math.pow(t, 1.6); return Array.from({ length: 8 }, (_, j) => { const g = -j / 8 * PI * 2; return [cx + Math.cos(g) * r, y0 + span * t, Math.sin(g) * r]; }); };
+    grid(out, [ring(Math.max(0, i / 13 - 0.025), 0.9), ring((i + 1) / 13, 1.12)], [Array(8).fill(shade('#7a5a3a', 0.72)), Array(8).fill(shade('#7a5a3a', 1.12))], { closed: true });
+  }
+  patch(out, [[0.18, top + 0.02, 0], ...Array.from({ length: 8 }, (_, j) => [0.18 + Math.cos(j / 8 * PI * 2) * 0.106, top, Math.sin(j / 8 * PI * 2) * 0.106])], Array.from({ length: 8 }, (_, j) => [0, 1 + j, 1 + (j + 1) % 8]), shade('#7a5a3a', 0.8), { up: [0, 1, 0] });   // tampa do tronco
+  sway(0, y0, span);
+  const crown = [0.18, top, 0], from = out.pos.length / 3;
+  for (let j = 0; j < 11; j++) {
+    const yaw = j / 11 * PI * 2 + (R() - 0.5) * 0.3, len = 1.55 + R() * 0.25, el = [0.95, 0.6, 0.25][j % 3], droop = 1.35 + R() * 0.45;
+    const c = Math.cos(yaw), s = Math.sin(yaw), side = [-s, 0, c], col = j % 2 ? '#2f8a3a' : '#3d9d45', pts = [crown];
+    for (let i = 0; i < 6; i++) { const e = el - droop * Math.pow((i + 0.5) / 6, 1.3), q = pts[i]; pts.push([q[0] + Math.cos(e) * c * len / 6, q[1] + Math.sin(e) * len / 6, q[2] + Math.cos(e) * s * len / 6]); }
+    const at = t => { const f = t * 6, i = Math.min(5, f | 0), u = f - i; return pts[i].map((v, k) => v + (pts[i + 1][k] - v) * u); };
+    // raque em fita afilada
+    const P = [], T = [];
+    for (let i = 0; i < 6; i++) { const hw = 0.022 * (1 - i / 7), q = pts[i]; P.push([q[0] - side[0] * hw, q[1], q[2] - side[2] * hw], [q[0] + side[0] * hw, q[1], q[2] + side[2] * hw]); }
+    P.push(pts[6]);
+    for (let i = 0; i < 5; i++) T.push([i * 2, i * 2 + 1, i * 2 + 2], [i * 2 + 1, i * 2 + 3, i * 2 + 2]);
+    T.push([10, 11, 12]);
+    patch(out, P, T, shade('#6a8a34', 1), { both: true, up: [0, 1, 0] });
+    for (let i = 0; i < 14; i++) {
+      const t = 0.1 + 0.86 * i / 14, a = at(t), b = at(t + 0.07), l = 0.42 * Math.sin(PI * (0.14 + 0.72 * t)) + 0.05;
+      for (const sd of [-1, 1]) {
+        const tip = [a[0] + side[0] * sd * l * 0.78 + c * l * 0.5, a[1] - l * (0.2 + R() * 0.2), a[2] + side[2] * sd * l * 0.78 + s * l * 0.5];
+        patch(out, [a, b, tip], [[0, 1, 2]], [shade(col, 0.68), shade(col, 0.9), shade(col, 1.2 + R() * 0.2)], { both: true, up: [0, 1, 0] });
+      }
+    }
+  }
+  // bainhas secas em volta do olho da palmeira
+  for (let j = 0; j < 6; j++) leafStrip(out, { base: [crown[0], crown[1] - 0.12, 0], yaw: j * PI / 3, el: 1.15, len: 0.3, width: 0.11, droop: 0.6, segs: 2, color: '#5a4028', tip: '#8a7440', dark: 0.1 });
+  // a copa anda junto com o alto do tronco; as pontas andam um pouco mais
+  for (let i = from; i < out.pos.length / 3; i++) { out.uv[i * 2] = 1 + 0.22 * Math.min(1, Math.hypot(out.pos[i * 3] - crown[0], out.pos[i * 3 + 2]) / 1.5); out.uv[i * 2 + 1] = 100 + span; }
+  fitPlants(out, 0, { y0, top: H + 0.025, x: [-1.14, 1.313], z: [-1.25, 1.384] });
+}
+/** Vaso da escada: arbusto de raminhos e folhas (sem bola). */
+function vaseShrub(out, sway, x, z, side) {
+  const y = 1.205;
+  patch(out, [[x, y + 0.025, z], ...Array.from({ length: 8 }, (_, j) => [x + Math.cos(j / 8 * PI * 2) * 0.22, y, z + Math.sin(j / 8 * PI * 2) * 0.22])], Array.from({ length: 8 }, (_, j) => [0, 1 + (j + 1) % 8, 1 + j]), '#3a2a1e', { up: [0, 1, 0] });
+  const from = out.pos.length / 3, colors = ['#3f7f3f', '#356b36', '#4f9048'];
+  twigCluster(out, { at: [x, y + 0.02, z], r: 0.19, n: 5, leaves: 5, leafLen: 0.14, leafW: 0.095, colors, up: 0.35, seed: 11 + side });
+  twigCluster(out, { at: [x, y + 0.09, z], r: 0.16, n: 4, leaves: 5, leafLen: 0.13, leafW: 0.09, colors, up: 0.9, seed: 23 + side });
+  for (let q = 0; q < 6; q++) leafStrip(out, { base: [x, y + 0.03, z], yaw: q * PI / 3 + side, el: 0.75, len: 0.34, width: 0.13, droop: 1.7, segs: 3, cols: 2, color: colors[q % 3], dark: 0.2 });
+  sway(from, y, 0.3);
+  fitPlants(out, 0, { y0: y, top: 1.51, x: [-0.25, 0.25], z: [-0.25, 0.25], cx: x, cz: z });
+}
 
 // ------------------------------------------------------------------ fachada / calçada
 /** Marquise de concreto/aço sobre a entrada, com tirantes e faixa de LED na borda. Origem: parede (z = 0), y = chão. */
@@ -55,13 +127,8 @@ def('planter-box', {
     const g = grp(), w = Math.max(0.6, +p.w || 1.6), d = Math.max(0.35, +p.d || 0.55);
     CM(g, `ub-plb${w},${d},${p.color},${p.flowers}`, (add, k) => {
       k.box(w, 0.5, d, p.color, 0, 0, 0); k.box(w + 0.06, 0.05, d + 0.06, '#3a2a1e', 0, 0.5, 0); k.box(w - 0.1, 0.04, d - 0.1, '#2e2118', 0, 0.5, 0);
-      const n = Math.max(2, Math.round(w / 0.4));
-      for (let i = 0; i < n; i++) {
-        const x = -w / 2 + (i + 0.5) * w / n, c = i % 3 === 1 ? '#3f8a3f' : i % 3 === 2 ? '#2f6e35' : '#4a9a48';
-        k.sph(0.24 + (i % 2) * 0.05, c, x, 0.78, (i % 2 - 0.5) * 0.08, 1, 1.05, 1, 8, 6);
-        if (i % 2 === 0) { k.sph(0.06, p.flowers, x + 0.1, 0.98, 0.1, 1, 1, 1, 6, 4); k.sph(0.06, '#ffd23f', x - 0.1, 0.93, -0.08, 1, 1, 1, 6, 4); }
-      }
-    }, 0.9);
+      addPlants(add, (out, sway) => planterPlants(out, sway, w, d, p.flowers));
+    }, 0.9).material = swayMat(0.9, 0, 'under');
     return g;
   },
 });
@@ -72,15 +139,8 @@ def('palm-planter', {
     const g = grp(), H = Math.max(2, +p.h || 3.6), r = Math.max(0.4, +p.r || 0.7);
     CM(g, `ub-palm${H},${r}`, (add, k) => {
       k.cyl(r, r * 0.92, 0.55, '#d9d6cf', 0, 0, 0, 20); k.cyl(r * 0.88, r * 0.88, 0.04, '#3a2a1e', 0, 0.55, 0, 20); k.cyl(r + 0.05, r + 0.05, 0.06, '#b9b5ac', 0, 0.5, 0, 20);
-      // tronco levemente curvo (3 gomos) e folhas em leque
-      let x = 0, y = 0.55;
-      for (let i = 0; i < 4; i++) { const hh = (H - 0.8) / 4; k.cyl(0.11 - i * 0.012, 0.13 - i * 0.012, hh + 0.04, '#7a5a3a', x, y, 0, 8, 0, -0.06); x += 0.045; y += hh; }
-      for (let j = 0; j < 9; j++) {
-        const an = j / 9 * PI * 2, dx = Math.cos(an), dz = Math.sin(an), len = 1.25 + (j % 3) * 0.15;
-        add(new THREE.SphereGeometry(1, 6, 4), j % 2 ? '#2f8a3a' : '#3d9d45', x + dx * len * 0.45, y + 0.02 - (j % 3) * 0.04, dz * len * 0.45, 0, -an, -0.42, len * 0.5, 0.03, 0.17);
-      }
-      k.sph(0.12, '#5a4028', x, y - 0.05, 0, 1, 1, 1, 6, 4);
-    }, 0.85);
+      addPlants(add, (out, sway) => palmPlant(out, sway, H));
+    }, 0.85).material = swayMat(0.85, 0, 'pot');
     return g;
   },
 });
@@ -152,8 +212,9 @@ def('lib-stairs', {
     CM(g, `ub-stairs${w},${n}`, (add, k) => {
       for (let s = 0; s < n; s++) { const z = 1.8 - s * 0.36; k.box(w, 0.03 + 0.012 * (s + 1), 0.36, s % 2 ? GRAN : '#9a9ca0', 0, 0, z + 0.9); k.box(w, 0.012, 0.03, '#d7d9dc', 0, 0.035 + 0.012 * (s + 1), z + 0.74); }
       for (const sx of [-1, 1]) { k.box(0.5, 0.55, n * 0.36 + 0.5, GRAN_D, sx * (w / 2 + 0.25), 0, (n * 0.36 + 0.5) / 2 + 0.05); k.box(0.6, 0.1, n * 0.36 + 0.6, GRAN, sx * (w / 2 + 0.25), 0.55, (n * 0.36 + 0.5) / 2 + 0.05);
-        k.lathe([[0, 0], [0.22, 0], [0.28, 0.2], [0.18, 0.4], [0.24, 0.55], [0, 0.55]], '#9b8f84', sx * (w / 2 + 0.25), 0.65, 0.5, 14); k.sph(0.2, '#3f7f3f', sx * (w / 2 + 0.25), 1.35, 0.5, 1, 0.8, 1, 8, 6); }
-    }, 0.55, 0.05);
+        k.lathe([[0, 0], [0.22, 0], [0.28, 0.2], [0.18, 0.4], [0.24, 0.55], [0, 0.55]], '#9b8f84', sx * (w / 2 + 0.25), 0.65, 0.5, 14);
+        addPlants(add, (out, sway) => vaseShrub(out, sway, sx * (w / 2 + 0.25), 0.5, sx)); }
+    }, 0.55, 0.05).material = swayMat(0.55, 0.05, 'under');
     return g;
   },
 });

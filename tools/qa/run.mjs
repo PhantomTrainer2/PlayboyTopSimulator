@@ -10,14 +10,27 @@ const [base, scriptPath, outDir = path.join(here, 'out')] = process.argv.slice(2
 mkdirSync(outDir, { recursive: true });
 // Limite de recursos: só UM teste de navegador por vez em todo o computador (vários agentes rodam em paralelo).
 // Trava por pasta (tools/qa/out/.browser.lock) com o pid do dono; trava de processo morto é retomada. QA_NOLOCK=1 desliga.
-import { mkdirSync as _mk, writeFileSync as _wf, readFileSync as _rf, rmSync as _rm, existsSync as _ex } from 'node:fs';
+import { mkdirSync as _mk, writeFileSync as _wf, readFileSync as _rf, rmSync as _rm, existsSync as _ex, readdirSync as _ls } from 'node:fs';
 const lockDir = path.join(here, 'out', '.browser.lock');
 async function takeLock() {
   if (process.env.QA_NOLOCK === '1') return;
   mkdirSync(path.join(here, 'out'), { recursive: true });
   const t0 = Date.now(); let warned = false;
+  // V9: ordem de chegada. Cada execução deixa uma senha (hora-pid) em out/.fila; só a mais antiga ainda viva tenta pegar a trava.
+  const queue = path.join(here, 'out', '.fila'), mine = `${t0}-${process.pid}`;
+  mkdirSync(queue, { recursive: true }); _wf(path.join(queue, mine), '');
+  const leave = () => { try { _rm(path.join(queue, mine), { force: true }); } catch { } };
+  process.on('exit', leave);
+  const myTurn = () => {
+    for (const f of _ls(queue).sort((x, y) => parseInt(x) - parseInt(y) || (x < y ? -1 : 1))) {
+      if (f === mine) return true;
+      try { process.kill(Number(f.split('-')[1]), 0); return false; } catch { try { _rm(path.join(queue, f), { force: true }); } catch { } }
+    }
+    return true;
+  };
   for (;;) {
-    try { _mk(lockDir); _wf(path.join(lockDir, 'pid'), String(process.pid)); break; }
+    if (!myTurn()) { if (!warned) { console.error('[run] aguardando a vez (fila)...'); warned = true; } await new Promise(r => setTimeout(r, 1500)); continue; }
+    try { _mk(lockDir); _wf(path.join(lockDir, 'pid'), String(process.pid)); leave(); break; }
     catch {
       let alive = false;
       try { const pid = Number(_rf(path.join(lockDir, 'pid'), 'utf8')); if (pid) { process.kill(pid, 0); alive = true; } } catch { }

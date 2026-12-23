@@ -14,6 +14,10 @@ import { registerPrimitive } from '../engine/primitives.js';
 import { surfaceMaterial } from '../engine/proceduralTextures.js';
 import { registerFootprints } from '../engine/generators.js';
 import { PI, mat, M, grp, colored, vcol, rng, part, basinSegments } from './kit3d.js';
+import { buildCropField, buildHaystack } from './crops/field.js'; // V9 (4.3)
+import { buildScarecrow } from './scarecrow.js'; // V9 (4.3)
+import * as K from './plantKit.js'; // V9 (4.1)
+import { addPlants, swayMat, bloom, cabbageHead } from './stallGoods3d.js'; // V9 (4.1)
 
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
@@ -305,6 +309,114 @@ function tentStock(k, goods, c) {
   }
 }
 
+// ---------------------------------------------------------------- V9 (4.1, P5a): plantas de verdade (build/plantKit.js)
+/** Folha em losango (2 triângulos) saindo de `base` na direção `d`, com a face virada para o lado de `face`. */
+function leaf2(out, base, d, len, wid, face, color, both = false) {
+  const { add, norm, cross } = K.vec, sd = norm(cross(face, d)), mid = add(base, d, len * 0.5);
+  return K.patch(out, [base, add(mid, sd, wid / 2), add(base, d, len), add(mid, sd, -wid / 2)], [[0, 1, 2], [0, 2, 3]], [K.shade(color, 0.72), color, K.shade(color, 1.2), color], { up: face, both });
+}
+/** Maço de ervas amarrado pelo cabo em (x, y0, z): pendurado (up = -1) ou em pé dentro de um barril (up = 1). */
+function herbBunch(out, x, y0, z, color, len, seed, up = -1) {
+  const R = K.prng(seed), { add, norm } = K.vec, n = 7;
+  for (let i = 0; i < n; i++) {
+    const a = (i + R() * 0.7) / n * PI * 2, c = Math.cos(a), sn = Math.sin(a), spread = (up > 0 ? 0.075 : 0.055) * (0.45 + R() * 0.55), l = len * (0.76 + R() * 0.26);
+    const P0 = [x, y0, z], end = [x + c * spread, y0 + up * l, z + sn * spread * 0.7];
+    K.patch(out, [[x - 0.004, y0, z], [x + 0.004, y0, z], end], [[0, 1, 2]], K.shade(color, 0.6), { both: true, up: [c, 0, sn] });
+    for (let k = 0; k < 5; k++) {
+      const t = 0.3 + 0.68 * k / 4, q = add(P0, K.vec.sub(end, P0), t), t2 = a + (k % 2 ? 1.3 : -1.3) + (R() - 0.5);
+      leaf2(out, q, norm([Math.cos(t2) * 0.55, up * (k === 4 ? 1.4 : 0.6), Math.sin(t2) * 0.45]), 0.055 + R() * 0.035, 0.026, [c, 0.25, sn], K.shade(color, 0.85 + R() * 0.45), true);
+    }
+  }
+}
+/** Raminhos soltos num cesto: folhas em ponta saindo do miolo. */
+function herbHeap(out, x, y, z, r, colors, seed) {
+  const R = K.prng(seed), { norm } = K.vec;
+  for (let i = 0; i < 28; i++) {
+    const a = i * 2.39996, d = r * 0.75 * Math.sqrt((i + 0.5) / 28), yaw = a + (R() - 0.5) * 2;
+    leaf2(out, [x + Math.cos(a) * d, y + (1 - d / r) * r * 0.45 + R() * 0.035, z + Math.sin(a) * d], norm([Math.cos(yaw), 0.3 + R() * 0.8, Math.sin(yaw)]), r * (0.55 + R() * 0.35), r * 0.24, [0, 1, 0], K.shade(colors[i % colors.length], 0.8 + R() * 0.45), true);
+  }
+}
+const HEDGE_GREEN = ['#2f5a2a', '#3a6b30', '#355f2c', '#44762f'];
+/** Buxo aparado: miolo fechado e irregular e raminhos de 5 folhas viradas para fora, topo levemente irregular (≈660 tri/m). */
+function boxHedge(out, sway, L) {
+  const R = K.prng(Math.round(L * 10) + 7), { add, norm, cross } = K.vec;
+  const sec = [[-0.27, 0], [-0.3, 0.45], [-0.28, 0.9], [-0.15, 1.05], [0.15, 1.05], [0.28, 0.9], [0.3, 0.45], [0.27, 0]];   // [z, y] do miolo
+  const n = Math.max(3, Math.ceil(L / 0.4)), rows = [], cols = [];
+  for (let i = 0; i <= n; i++) {
+    const end = i === 0 || i === n, x = -L / 2 + L * i / n + (end ? 0 : (R() - 0.5) * 0.1), k = end ? 0.93 : 1;
+    rows.push(sec.map(([z, y]) => [x + (end ? 0 : (R() - 0.5) * 0.05), y ? y * k + (R() - 0.5) * 0.08 : 0, z * k + (R() - 0.5) * 0.06]));
+    cols.push(sec.map(([, y]) => K.shade(HEDGE_GREEN[(R() * 4) | 0], 0.35 + 0.25 * y + R() * 0.4)));
+  }
+  K.grid(out, rows, cols, { closed: true });
+  for (const [i, s] of [[0, -1], [n, 1]]) K.patch(out, [...rows[i], [s * L / 2, 0.55, 0]], sec.map((_, j) => [8, j, (j + 1) % 8]), [...cols[i], cols[i][3]], { up: [s, 0, 0] });
+  const from = out.pos.length / 3;
+  const top = L * 0.58, cap = 0.62, total = 2 * L + top + 2 * cap;   // áreas: duas faces, topo e as duas pontas
+  const count = Math.floor((665 * L - out.idx.length / 3) / 10);
+  for (let c = 0; c < count; c++) {
+    let a = (c + R()) / count * total;
+    const v = (c * 0.618034) % 1;
+    let o, N;
+    if (a < 2 * L) {
+      const s = a < L ? 1 : -1, y = 0.07 + v * 0.95;
+      o = [-L / 2 + (a % L), y, s * (0.3 - Math.max(0, y - 0.9) * 0.9)]; N = norm([0, Math.max(0, y - 0.85) * 4, s]);
+    } else if ((a -= 2 * L) < top) {
+      const x = -L / 2 + a / 0.58;
+      o = [x, 1.06 + Math.sin(x * 5.3) * 0.018 + (R() - 0.5) * 0.04, (v - 0.5) * 0.36]; N = [0, 1, 0];
+    } else {
+      const s = a - top < cap ? -1 : 1;
+      o = [s * L / 2, 0.07 + v * 0.97, (R() - 0.5) * 0.36]; N = [s, 0, 0];
+    }
+    const t1 = norm(cross(N, Math.abs(N[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), t2 = norm(cross(N, t1));
+    const green = HEDGE_GREEN[(R() * 4) | 0];
+    for (let j = 0; j < 5; j++) {
+      const q = add(add(o, t1, (R() - 0.5) * 0.08), t2, (R() - 0.5) * 0.08), th = j / 5 * PI * 2 + R();
+      const lift = 0.08 + R() * 0.22, d = norm(add(add([N[0] * lift, N[1] * lift, N[2] * lift], t1, Math.cos(th)), t2, Math.sin(th)));
+      q[1] = Math.max(0.05, q[1]);
+      if (q[1] + d[1] * 0.17 < 0.005) d[1] = -d[1];
+      const ids = leaf2(out, q, d, 0.125 + R() * 0.045, 0.1, N, K.shade(green, 0.75 + R() * 0.75));
+      const m = norm([N[0] * 0.75 + (R() - 0.5) * 0.3, N[1] * 0.75 + 0.55, N[2] * 0.75 + (R() - 0.5) * 0.3]);   // luz macia
+      for (const id of ids) { out.nor[id * 3] = m[0]; out.nor[id * 3 + 1] = m[1]; out.nor[id * 3 + 2] = m[2]; }
+    }
+  }
+  sway(from, 0.7, 0.4);   // só o alto mexe; o miolo fica parado
+}
+/** Canteiro: terra com torrões, 14 flores (bakeFlower) nas cores do canteiro e folhagem caindo pela beirada. */
+function bedPlants(out, sway, seed) {
+  const R = K.prng(seed * 97 + 5), NX = 9, NZ = 5, rows = [], cols = [];
+  for (let j = 0; j < NZ; j++) {
+    rows.push([]); cols.push([]);
+    for (let i = 0; i < NX; i++) {
+      const edge = i === 0 || j === 0 || i === NX - 1 || j === NZ - 1;
+      rows[j].push([-0.93 + 1.86 * i / (NX - 1) + (edge ? 0 : (R() - 0.5) * 0.1), edge ? 0.222 : 0.232 + R() * 0.034, -0.43 + 0.86 * j / (NZ - 1) + (edge ? 0 : (R() - 0.5) * 0.09)]);
+      cols[j].push(K.shade('#3a2a1c', edge ? 0.75 : 0.75 + R() * 0.65));
+    }
+  }
+  K.grid(out, rows, cols, { up: [0, 1, 0] });
+  for (let i = 0; i < 7; i++) K.clod(out, [-0.84 + R() * 1.68, 0.236, -0.36 + R() * 0.72], 0.022 + R() * 0.022, '#4a3524');
+  const pal = [['#e63946', '#f4a261', '#e9c46a'], ['#c77dff', '#ffffff', '#ff8fab'], ['#ffd166', '#ef476f', '#ffffff'], ['#4cc9f0', '#f72585', '#ffd60a']][seed];
+  const kinds = [['poppy', 'buttercup', 'daisy'], ['lavender', 'daisy', 'cosmos'], ['buttercup', 'poppy', 'daisy'], ['cosmos', 'poppy', 'daisy']][seed];
+  const size = { poppy: 0.94, buttercup: 1.0, daisy: 1.0, cosmos: 1.0, lavender: 0.6 };
+  let n = 0;
+  for (const [count, z] of [[5, -0.23], [4, 0], [5, 0.23]]) for (let i = 0; i < count; i++, n++) {   // três fileiras desencontradas
+    const k = (n + (n / 3 | 0)) % 3, x = (i - (count - 1) / 2) * 0.34 + (R() - 0.5) * 0.12, from = out.pos.length / 3;
+    bloom(out, kinds[k], pal[k], x, 0.232, z + (R() - 0.5) * 0.08, R() * PI * 2, size[kinds[k]] * (0.8 + R() * 0.24), null, 1.8);
+    sway(from, 0.232, 0.36);
+    for (let j = 0; j < 4; j++) {   // roseta de folhas no pé de cada flor, cobrindo a terra
+      const a = j * PI / 2 + n + R() * 0.8;
+      leaf2(out, [x, 0.248 + R() * 0.012, z], K.vec.norm([Math.cos(a), 0.18 + R() * 0.45, Math.sin(a)]), 0.14 + R() * 0.05, 0.095, [0, 1, 0], K.shade('#3d7a2f', 0.7 + R() * 0.6));
+    }
+  }
+  const { norm } = K.vec, green = () => K.shade('#3d7a2f', 0.75 + R() * 0.6);
+  for (let i = 0; i < 12; i++) {   // tufos na beirada, caindo por cima da moldura
+    const a = (i + R() * 0.6) / 12 * 5.2;
+    const [x, z, yaw] = a < 1.8 ? [-0.9 + a, 0.42, PI / 2] : a < 2.6 ? [0.92, 0.4 - (a - 1.8), 0] : a < 4.4 ? [0.9 - (a - 2.6), -0.42, -PI / 2] : [-0.92, -0.4 + (a - 4.4), PI];
+    for (let j = 0; j < 3; j++) {
+      const w = yaw + (j - 1) * 0.85 + (R() - 0.5) * 0.4, c = Math.cos(w), sn = Math.sin(w), el = j === 1 ? -0.2 - R() * 0.25 : 0.2 + R() * 0.5;
+      leaf2(out, [x, 0.255, z], norm([c, el, sn]), 0.12 + R() * 0.04, 0.08, [c * 0.3, 1, sn * 0.3], green(), true);
+    }
+  }
+}
+
 // W4 (estabelecimentos): peças pequenas de feira (tudo dentro de um fill de colored(): UMA malha por tenda/monte).
 const WOODC = '#7a5230', HOOP = '#3a3a3a', WICKER = '#b88a50';
 const mrow = (n, x0, x1, f) => { for (let i = 0; i < n; i++) f(n === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (n - 1), i); };
@@ -318,7 +430,7 @@ const TAVERN_PAL = ['#3f6b2a', '#6a3a1a', '#d8b060', '#8a3a7a'];
 
 /** W4 (estabelecimentos): mercadoria em 3 níveis (prateleira de fundo, degrau na bancada, barra de pendurar) + itens no chão em
  *  frente, coerentes com o tipo da tenda. Frente +Z; tampo da bancada em y 0.88; vendedor em z ≈ -0.2; freguês em z ≈ 1.75. */
-function tentTiers(k, goods) {
+function tentTiers(k, goods, add) {
   // estrutura comum: prateleira de fundo (2 tábuas), degrau do 2º nível sobre a bancada e barra de pendurar na frente
   k.box(2.7, 0.04, 0.3, WOOD2, 0, 0.95, -1.05); k.box(2.7, 0.04, 0.3, WOOD2, 0, 1.5, -1.05);
   for (const s of [-1, 1]) k.box(0.05, 1.6, 0.3, WOOD2, s * 1.35, 0, -1.05);
@@ -329,7 +441,10 @@ function tentTiers(k, goods) {
   if (goods === 'fruit') {
     mrow(4, -1.0, 1.0, x => { mcrate(k, x, S1, -1.05, 0.4, 0.14, 0.26); mheap(k, x, S1 + 0.14, -1.05, 0.07, 5, ['#c0262b', '#6fa04a', '#e8a020']); });
     mrow(5, -1.1, 1.1, (x, i) => k.cyl(0.08, 0.08, 0.2, ['#8a3a7a', '#c88a1a', '#a02a2a'][i % 3], x, S2 + 0.04, -1.05, 8));
-    mrow(5, -1.0, 1.0, (x, i) => k.sph(0.13, ['#e0801a', '#6fa04a', '#c8d040', '#e0801a', '#a8c050'][i], x, T2 + 0.12, 0.3, 1, 0.9, 1, 8, 6));
+    mrow(5, -1.0, 1.0, (x, i) => {   // V9 (4.1): as verdes viram repolhos (roseta); as laranja continuam frutas
+      if (i === 0 || i === 3) k.sph(0.13, '#e0801a', x, T2 + 0.12, 0.3, 1, 0.9, 1, 8, 6);
+      else addPlants(add, out => cabbageHead(out, [x, T2, 0.3], 0.12, i + 3, [null, '#6fa04a', '#8fae48', null, '#7fa850'][i]));
+    });
     mrow(6, -1.2, 1.2, (x, i) => { mrope(k, x, 1.55, 1.95, HZ); mheap(k, x, 1.5, HZ, 0.05, 3, i % 2 ? ['#d8c8a0'] : ['#8a3a7a'], 1); });
     mcrate(k, L, 0, GZ, 0.55, 0.32, 0.45, 0.2); mheap(k, L, 0.32, GZ, 0.1, 7, ['#c0262b', '#d85a20']);
     mbasket(k, L + 0.62, 0, GZ + 0.15, 0.22, 0.28, ['#e0801a', '#e8a020']); mbasket(k, Rr, 0, GZ, 0.25, 0.3, ['#6fa04a', '#7ab04a', '#c8d040']); mcrate(k, Rr + 0.45, 0, GZ + 0.35, 0.4, 0.22, 0.34, -0.3);
@@ -373,10 +488,11 @@ function tentTiers(k, goods) {
     mrow(6, -1.15, 1.15, (x, i) => { k.cyl(0.07, 0.08, 0.2, jars[i], x, S1, -1.05, 8); k.sph(0.045, '#c8b890', x, S1 + 0.22, -1.05, 1, 1, 1, 6, 4); });
     mrow(5, -1.1, 1.1, (x, i) => k.cyl(0.1, 0.1, 0.26, jars[(i + 2) % 6], x, S2, -1.05, 9));
     mrow(7, -1.1, 1.1, (x, i) => k.cyl(0.04, 0.05, 0.2, jars[(i + 1) % 6], x, T2, 0.3, 7));
-    mrow(6, -1.2, 1.2, (x, i) => { mrope(k, x, 1.62, 1.95, HZ); k.cone(0.08, 0.3, ['#4f8a3a', '#7a6aa8', '#8aa850'][i % 3], x, 1.3, HZ, 6, PI); });
-    mbarrel(k, L, 0, GZ, 0.24, 0.5, '#6a5a3a'); mrow(3, L - 0.1, L + 0.1, (x, i) => k.cone(0.08, 0.34, ['#4f8a3a', '#7a6aa8', '#8aa850'][i], x, 0.5, GZ, 6));
+    const herbs = ['#4f8a3a', '#7a6aa8', '#8aa850'];   // V9 (4.1): maços de raminhos
+    mrow(6, -1.2, 1.2, (x, i) => { mrope(k, x, 1.62, 1.95, HZ); addPlants(add, out => herbBunch(out, x, 1.62, HZ, herbs[i % 3], 0.3, i + 1)); });
+    mbarrel(k, L, 0, GZ, 0.24, 0.5, '#6a5a3a'); mrow(3, L - 0.1, L + 0.1, (x, i) => addPlants(add, out => herbBunch(out, x, 0.5, GZ, herbs[i], 0.3, i + 11, 1)));
     mcrate(k, L + 0.6, 0, GZ + 0.15, 0.45, 0.28, 0.36); mrow(3, L + 0.48, L + 0.72, (x, i) => k.cyl(0.07, 0.08, 0.2, jars[i], x, 0.28, GZ + 0.15, 8));
-    k.lathe([[0, 0], [0.2, 0], [0.3, 0.2], [0.26, 0.42], [0.14, 0.52], [0, 0.52]], '#5a8a6a', Rr, 0, GZ, 10); mbasket(k, Rr + 0.5, 0, GZ + 0.2, 0.2, 0.22, ['#4f8a3a', '#8aa850', '#7a6aa8'], 7);
+    k.lathe([[0, 0], [0.2, 0], [0.3, 0.2], [0.26, 0.42], [0.14, 0.52], [0, 0.52]], '#5a8a6a', Rr, 0, GZ, 10); mbasket(k, Rr + 0.5, 0, GZ + 0.2, 0.2, 0.22, herbs, 0); k.cyl(0.18, 0.18, 0.006, '#5a4020', Rr + 0.5, 0.218, GZ + 0.2, 9); addPlants(add, out => herbHeap(out, Rr + 0.5, 0.21, GZ + 0.2, 0.2, herbs, 31));
     return;
   }
   if (goods === 'fish') {
@@ -448,7 +564,7 @@ def('market-tent', {
       // bancada com mercadorias (frente +Z)
       k.box(W - 0.3, 0.08, 0.8, WOOD, 0, 0.8, 0.6); k.box(W - 0.3, 0.8, 0.06, WOOD2, 0, 0, 0.98);
       tentStock(k, goods, c);   // V8-W2 C: mostruário por tipo de loja (açougue, ferraria, boticário, taverna...)
-      if (tiers) tentTiers(k, goods);   // W4 (estabelecimentos): 2º e 3º níveis, itens pendurados e itens no chão em frente (params.tiers)
+      if (tiers) tentTiers(k, goods, add);   // W4 (estabelecimentos): 2º e 3º níveis, itens pendurados e itens no chão em frente (params.tiers)
       k.box(0.5, 0.45, 0.4, WOOD, -1.1, 0, -0.6); k.box(0.5, 0.45, 0.4, WOOD2, 0.9, 0, -0.75);   // caixotes atrás
     }, 0.85);
     return g;
@@ -482,11 +598,7 @@ def('hedge', {
   build: p => {
     const L = Math.max(1, Math.min(20, Math.round((+p.length || 4) * 2) / 2));
     const g = grp();
-    CM(g, 'hedge:' + L, (add, k) => {
-      k.box(L, 1.0, 0.7, '#2f5a2a', 0, 0, 0);
-      const n = Math.max(2, Math.round(L / 0.6));
-      for (let i = 0; i < n; i++) k.sph(0.36, i % 2 ? '#3a6b30' : '#355f2c', -L / 2 + (i + 0.5) * (L / n), 0.98, 0, 1, 0.55, 1, 7, 5);
-    }, 0.95);
+    M(g, colored('hedge:' + L, add => addPlants(add, (out, sway) => boxHedge(out, sway, L))), swayMat(0.95, 0, 'under'));   // V9 (4.1)
     return g;
   },
 });
@@ -496,63 +608,30 @@ def('flower-bed', {
   build: p => {
     const seed = (p.seed | 0) % 4;
     const g = grp();
-    CM(g, 'fbed:' + seed, (add, k) => {
-      const R = rng(seed * 97 + 5);
-      k.box(2.0, 0.22, 1.0, '#6b4e30', 0, 0, 0); k.box(1.86, 0.03, 0.86, '#3a2a1c', 0, 0.2, 0);
-      const pal = [['#e63946', '#f4a261', '#e9c46a'], ['#c77dff', '#ffffff', '#ff8fab'], ['#ffd166', '#ef476f', '#ffffff'], ['#4cc9f0', '#f72585', '#ffd60a']][seed];
-      for (let i = 0; i < 34; i++) { const x = -0.85 + R() * 1.7, z = -0.38 + R() * 0.76, h = 0.15 + R() * 0.22; k.box(0.02, h, 0.02, '#3f7a2a', x, 0.22, z); k.sph(0.05, pal[i % 3], x, 0.24 + h, z, 1, 0.7, 1, 6, 4); }
-    }, 0.9);
+    M(g, colored('fbed:' + seed, (add, k) => {   // V9 (4.1): a moldura continua; terra, flores e folhagem vêm do kit
+      k.box(2.0, 0.22, 1.0, '#6b4e30', 0, 0, 0);
+      addPlants(add, (out, sway) => bedPlants(out, sway, seed));
+    }), swayMat(0.9, 0, 'flower'));
     return g;
   },
 });
 
 // ======================== PLANTAÇÃO, ESPANTALHO, MEDA DE FENO
+// V9 (4.3): plantas de verdade, uma a uma (build/crops) e espantalho com pano, palha e corvos (build/scarecrow.js).
 def('crop-field', {
   label: 'Plantação', category: 'Cidade medieval', icon: '🌾', collider: 'none', surface: 'dirt',
   defaults: { w: 10, d: 8, kind: 'wheat' },
-  build: p => {
-    const W = Math.max(2, Math.min(24, Math.round(+p.w || 10))), D = Math.max(2, Math.min(24, Math.round(+p.d || 8)));
-    const kind = ['wheat', 'cabbage', 'corn'].includes(p.kind) ? p.kind : 'wheat';
-    const g = grp();
-    CM(g, `crop:${W}:${D}:${kind}`, (add, k) => {
-      const R = rng(W * 31 + D * 7 + kind.length);
-      k.box(W, 0.06, D, '#5a4028', 0, 0, 0);
-      const rowGap = kind === 'cabbage' ? 0.7 : kind === 'wheat' ? 0.5 : 0.6, step = kind === 'cabbage' ? 0.6 : kind === 'corn' ? 0.55 : 0.34;
-      for (let z = -D / 2 + rowGap / 2; z < D / 2; z += rowGap) {
-        k.box(W - 0.2, 0.08, 0.22, '#4a3420', 0, 0.04, z);
-        for (let x = -W / 2 + step / 2; x < W / 2; x += step) {
-          const jx = x + (R() - 0.5) * 0.08;
-          if (kind === 'wheat') { const h = 0.75 + R() * 0.3; k.box(0.14, h, 0.14, R() < 0.5 ? '#d8b850' : '#c8a640', jx, 0.06, z + (R() - 0.5) * 0.12, R() * 0.8); }
-          else if (kind === 'cabbage') k.sph(0.2, R() < 0.5 ? '#6fa04a' : '#5c8c3c', jx, 0.2, z, 1, 0.8, 1, 5, 3);
-          else { const h = 1.5 + R() * 0.4; k.box(0.06, h, 0.06, '#6f9a3a', jx, 0.06, z); k.box(0.4, 0.04, 0.08, '#7aa84a', jx, 0.06 + h * 0.5, z, R() * 3); k.box(0.08, 0.22, 0.08, '#e8c840', jx + 0.05, 0.06 + h * 0.62, z); }
-        }
-      }
-    }, 0.95);
-    return g;
-  },
+  build: (p, ctx) => buildCropField(p, ctx),
 });
 def('scarecrow', {
   label: 'Espantalho', category: 'Cidade medieval', icon: '🎃', collider: 'none', surface: 'wood',
   defaults: {},
-  build: () => {
-    const g = grp();
-    CM(g, 'scarecrow', (add, k) => {
-      k.cyl(0.05, 0.06, 2.0, WOOD2, 0, 0, 0, 6); k.box(1.4, 0.07, 0.07, WOOD2, 0, 1.45, 0);
-      k.box(0.55, 0.6, 0.3, '#6a3a3a', 0, 1.05, 0); for (const s of [-1, 1]) k.box(0.5, 0.18, 0.18, '#6a3a3a', s * 0.4, 1.38, 0);
-      k.sph(0.18, '#d8c090', 0, 1.82, 0, 1, 1.05, 1, 8, 6); k.cone(0.34, 0.3, '#b89a50', 0, 1.9, 0, 10); k.cyl(0.36, 0.36, 0.03, '#b89a50', 0, 1.9, 0, 10);
-      for (const s of [-1, 1]) k.box(0.08, 0.12, 0.05, '#d8b850', s * 0.68, 1.36, 0.05);
-    }, 0.95);
-    return g;
-  },
+  build: (p, ctx) => buildScarecrow(p, ctx),
 });
 def('haystack', {
   label: 'Meda de feno', category: 'Cidade medieval', icon: '🌾', collider: 'box', surface: 'grass',
   defaults: {},
-  build: () => {
-    const g = grp();
-    CM(g, 'haystack', (add, k) => { k.lathe([[0, 0], [1.0, 0], [1.05, 0.5], [0.85, 1.2], [0.45, 1.75], [0, 1.95]], '#d2b860', 0, 0, 0, 12); rod(add, [0, 1.6, 0], [0, 2.3, 0], 0.03, WOOD2); }, 1);
-    return g;
-  },
+  build: (p, ctx) => buildHaystack(p, ctx),
 });
 
 // ======================== W4 (estabelecimentos): MERCADORIAS SOLTAS DA FEIRA (uma malha por peça; sem luz, sem animação)

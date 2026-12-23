@@ -21,11 +21,6 @@ export const WIND_U = {
   uWindTurb: { value: 0 },   // vento aleatório 0..1 (só uniform: ligar/desligar não recompila)
 };
 
-/** Plantas soltas (props do pacote de assets) que balançam: altura de referência (m) e amplitude no topo (m por unidade de vento). */
-export const PLANT_SWAY = {
-  bush: { h: 0.9, amp: 0.1 }, flowers: { h: 0.4, amp: 0.07 }, fern: { h: 0.65, amp: 0.12 }, reeds: { h: 1.4, amp: 0.22 },
-};
-
 /** GLSL: vento (direção × força) num ponto do mundo e rajada animada. Inclua uma vez por shader. */
 export const WIND_GLSL = /* glsl */`
 uniform vec2 uWindGlobal; uniform float uWindGust; uniform float uWindTime;
@@ -90,6 +85,46 @@ vec2 vttWaves(vec2 p, vec2 d, float ph) {
 }
 `;
 
+/**
+ * V9 (4.1): vento único da vegetação. Cada entrada é [flex, ângulo máximo da ponta (rad)] para vttLean.
+ * Quem usa interpola estes valores no próprio GLSL (ou passa por uniform, se o programa for comum a vários tipos).
+ */
+export const SWAY = {
+  grass: [1.30, 1.25], tall: [1.10, 1.10], reed: [0.80, 0.90], flower: [0.36, 0.50], under: [0.20, 0.26],
+  wheat: [0.95, 0.95], corn: [0.32, 0.38], cornLeaf: [0.75, 0.80], cloth: [1.30, 1.30], pot: [0.12, 0.16],
+};
+
+/** V9 (4.1): funções GLSL do balanço (inclua depois de WIND_GLSL e WAVE_GLSL). */
+export const SWAY_GLSL = /* glsl */`
+// inclinação da haste (rad) no plano xz: x,y do vetor = direção no mundo, módulo = ângulo da PONTA. ph = fase 0..1 da planta
+vec2 vttLean(vec2 p, float ph, float flex, float mx) {
+  vec3 w = vttWindAt(p); float L = length(w.xy); if (L < 1e-4) return vec2(0.0);
+  vec2 d = w.xy / L; float g = vttGust(p, w.xy, w.z); vec2 wv = vttWaves(p, d, ph);
+  float f = flex * L / mx;
+  float me = 0.56 * mx * (1.0 - exp(-1.6 * f)), os = 0.44 * mx * (1.0 - exp(-2.0 * f));
+  float k = smoothstep(0.12, 0.88, 0.8 * wv.x + 0.2 * min(g, 1.0)) * 2.0 - 1.0;
+  return d * (me + os * k) + vec2(-d.y, d.x) * (os * 0.22 * sin(uWindTime * 2.1 + ph * 6.2832 + p.x * 0.7));
+}
+// arco de curvatura constante e comprimento preservado: deslocamento do ponto s (0..1) de uma haste de altura h
+vec3 vttArc(vec2 lean, float h, float s) {
+  float a = length(lean); if (a < 1e-4) return vec3(0.0);
+  vec2 d = lean / a; float th = a * s, x = h * (1.0 - cos(th)) / a;
+  return vec3(d.x * x, h * sin(th) / a - h * s, d.y * x);
+}
+// copa: deslocamento (m) no topo de uma árvore de altura H, na MESMA onda da grama
+float vttCrown(vec2 p, float ph, float H, float mul) {
+  vec3 w = vttWindAt(p); float L = length(w.xy) * mul; vec2 d = L > 1e-4 ? normalize(w.xy) : vec2(1.0, 0.0);
+  float a = 0.15 * vttGust(p, w.xy, w.z) + 0.95 * vttWaves(p, d, ph).x + 0.08 * sin(uWindTime * 1.1 + ph * 6.2832) + 0.05 * sin(uWindTime * 2.7 + ph * 10.0);
+  float c = max(0.13 * H, 1e-4); return c * (1.0 - exp(-max(a, 0.0) * L * H * 0.0665 / c));
+}
+`;
+
+/** V9 (4.1): plantas soltas (props do pacote de assets) que balançam: altura de referência (m) e tipo de balanço (chave de SWAY). */
+export const PLANT_SWAY = {
+  bush: { h: 0.9, sway: 'under' }, flowers: { h: 0.4, sway: 'flower' }, fern: { h: 0.65, sway: 'under' }, reeds: { h: 1.4, sway: 'reed' },
+  pot: { h: 0.9, sway: 'pot' },
+};
+
 const DEG = Math.PI / 180;
 const _v = new THREE.Vector2();
 
@@ -147,7 +182,8 @@ export class WindField {
 /**
  * Material que balança com o vento (plantas soltas: arbusto, flores, samambaia, juncos). Cópia por material de
  * origem e tipo de planta, criada na construção do objeto (antes do pré-aquecimento) — nunca troca a variante de
- * um material já na tela. O deslocamento cresce com a altura local do vértice (0 na base presa ao chão).
+ * um material já na tela. V9 (4.1): a mesma função de vento de toda a vegetação (vttLean + vttArc): a base fica
+ * presa e a haste se curva sem esticar.
  */
 const _sway = new WeakMap();
 export function windSwayMaterial(src, kind) {
@@ -159,30 +195,24 @@ export function windSwayMaterial(src, kind) {
   if (m) return m;
   m = src.clone();
   m.userData = { ...src.userData, sway: kind };
-  const u = { uSwayH: { value: cfg.h }, uSwayAmp: { value: cfg.amp } };
+  const u = { uSwayH: { value: cfg.h }, uSwayK: { value: new THREE.Vector2(...SWAY[cfg.sway]) } };   // uniforms: um programa para todos os tipos
   m.onBeforeCompile = (sh, r) => {
     THREE.Material.prototype.onBeforeCompile.call(m, sh, r); // remendos globais (chuva/neve, cel-shading)
     Object.assign(sh.uniforms, WIND_U, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform float uSwayAmp;\n' + WIND_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uSwayH; uniform vec2 uSwayK;\n' + WIND_GLSL + WAVE_GLSL + SWAY_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       {
         vec3 swB = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        vec4 swP = modelMatrix * vec4(transformed, 1.0);
         float swH = clamp(position.y / uSwayH, 0.0, 1.6);
-        vec3 swW = vttWindAt(mix(swB.xz, swP.xz, 0.35));
-        float swL = min(length(swW.xy), 3.0);
-        vec2 swD = length(swW.xy) > 1e-4 ? normalize(swW.xy) : vec2(1.0, 0.0);
-        float swG = vttGust(swB.xz, swW.xy, swW.z);
-        float swPh = dot(swB.xz, vec2(0.37, 0.61)) + dot(position.xz, vec2(3.1, 2.3));
-        float sw = (0.6 * swG + 0.25 * sin(uWindTime * 1.9 + swPh) + 0.15 * sin(uWindTime * 4.3 + swPh * 2.1)) * swL;
-        vec2 swO = swD * sw + vec2(-swD.y, swD.x) * sin(uWindTime * 1.4 + swPh * 1.7) * 0.25 * swL;
-        float swK = swH * swH * uSwayAmp * VTT_SWAY;
+        // fase: sorteio por objeto + termo contínuo dentro dele (salto por vértice rasgaria as folhas)
+        float swPh = vttWH(swB.xz) + dot(position.xz, vec2(0.49, 0.37));
+        vec2 swLn = vttLean(swB.xz, swPh, uSwayK.x, uSwayK.y);
         mat3 swM = mat3(modelMatrix); float swS = max(dot(swM[0], swM[0]), 1e-6);
-        transformed += transpose(swM) * vec3(swO.x * swK, -abs(sw) * swK * 0.15, swO.y * swK) / swS;
+        transformed += transpose(swM) * vttArc(swLn, uSwayH * length(swM[1]), swH) / swS;
       }`);
   };
-  m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|sway1';
+  m.customProgramCacheKey = () => THREE.Material.prototype.customProgramCacheKey.call(m) + '|sway2';
   per.set(kind, m);
   return m;
 }

@@ -83,6 +83,7 @@ export function jump(app, tokenId = null) {
   if (cams.mode === 'free' && !tokenId) return false; // câmera livre usa Espaço para subir
   const follow = cams.mode === 'follow' ? cams.followTarget : null;
   const v = tokenId ? app.scenes.view(tokenId) : follow;
+  if (v?.e.ride) return true; // V9 (3.2g): dentro do trem do metrô não se pula
   if (v && v === follow && !inVehicle(v.e) && app.interaction.canControl(v.e) && B.hooks.waterExit?.(v)) return true; // V9 (2.2f): na água, de frente para a margem, o Espaço sai pulando
   if (v && (inVehicle(v.e) || v.e.pose === 'swim')) return false; // o Espaço é do veículo (freio de mão / pulo da montaria) ou do nado
   if (v && v === follow && app.interaction.canControl(v.e)) {
@@ -373,7 +374,7 @@ export function crouch(app, tokenId = null) {
   let any = false;
   for (const id of ids) {
     const e = app.store.entity(id);
-    if (!e || app.scenes.isDead(e) || (!app.store.isGM && app.scenes.isDown(e)) || B.carriers.has(id) || inVehicle(e) || e.pose === 'swim') continue; // V8 (2.1d): caído não agacha; // no veículo o C/Ctrl não mexe no assento; nadando é do pacote D
+    if (!e || app.scenes.isDead(e) || (!app.store.isGM && app.scenes.isDown(e)) || B.carriers.has(id) || inVehicle(e) || e.ride || e.pose === 'swim') continue; // V8 (2.1d): caído não agacha; // no veículo o C/Ctrl não mexe no assento; nadando é do pacote D
     if ((e.drunk || 0) >= 0.95 && !app.store.isGM) continue; // caído de bêbado
     if (B.climbs.has(id)) { B.hooks.letGo?.(id); any = true; continue; }          // escalando: solta
     if (B.scripts.has(id) || B.jumps.has(id)) continue;
