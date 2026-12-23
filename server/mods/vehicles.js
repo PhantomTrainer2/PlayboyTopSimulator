@@ -166,9 +166,10 @@ export function register(api) {
     if (impact < 3) return { ok: false, slow: true };
     const key = room.state.id + '|' + t.id;
     if (now - (runCool.get(key) || 0) < 3500) return { ok: false, cool: true }; // um atropelo por vez (a vítima ainda está voando/deslizando)
-    const dx0 = t.position[0] - e.position[0], dz0 = t.position[2] - e.position[2];
+    const tp = api.livePos?.(room, sid, t) || t.position; // V9 (3.2c): onde a vítima está agora
+    const dx0 = tp[0] - e.position[0], dz0 = tp[2] - e.position[2];
     const hd = Math.hypot(dx0, dz0);
-    if (hd > 7 || Math.abs(t.position[1] - e.position[1]) > 3) return { ok: false, far: true };
+    if (hd > 7 || Math.abs(tp[1] - e.position[1]) > 3) return { ok: false, far: true };
     runCool.set(key, now);
     // dano proporcional ao impacto (o mesmo de antes: 1,5 PV por m/s)
     const amount = Math.round(impact * 1.5);
@@ -194,7 +195,11 @@ export function register(api) {
     const maxD = Math.min(70, (v * tAir + (v * v) / 8) * 1.6 + 3); // alcance máximo do corpo (voo + deslize) — o ragdoll do cliente é validado contra isto
     const now = Date.now();
     api.runovers.set(room.state.id + '|' + t.id, { t: now, maxD, uid, sid, vid });
-    applyEntityChanges(SYS, room, sid, t, { pose: 'lie', furniture: null, anim: { name: 'lie', t: now } });
+    const ch = { pose: 'lie', furniture: null, anim: { name: 'lie', t: now } };
+    // V9 (3.2c): quem corria é deitado onde está (e o gore.ragdoll confere a posição final a partir daqui)
+    const at = api.livePos?.(room, sid, t);
+    if (at && Math.hypot(at[0] - t.position[0], at[1] - t.position[1], at[2] - t.position[2]) > 0.05) ch.position = [at[0], at[1], at[2]];
+    applyEntityChanges(SYS, room, sid, t, ch);
     broadcast(room, { t: 'fx', sceneId: sid, fx: { type: 'gore.fall', id: t.id, d: [Math.round(dx * 1000) / 1000, Math.round(dz * 1000) / 1000], s: Math.round(v * 100) / 100, w: Math.round((Math.random() * 3 - 1.5) * 100) / 100, vy: Math.round(vy * 100) / 100, live: true, owner: uid, from: from ? [from[0], from[1], from[2]] : null, vid }, by: 'sistema' });
     scheduleGetUp(room, sid, t.id, 4800); // volta a levantar (o ragdoll termina em ≤ 3,6 s; gore.ragdoll reagenda)
     return { v, vy, maxD };
@@ -295,6 +300,28 @@ export function register(api) {
         const vc = doom ? {} : { 'vehicle.doorPulse': { i: Math.floor(Number(value?.door ?? 0)) || 0, t: Date.now(), d: clamp(Number(value?.dur) || 1, 0.2, 3) } };
         if (seat === 0) { vc['vehicle.driverCid'] = null; if (hasEngine(e) && V.engine) vc['vehicle.engine'] = false; vc['vehicle.signal'] = null; }
         return { changes: vc, result: 'exited' };
+      }
+      case 'hijack': {
+        // V9 (3.2f): roubar um carro do trânsito (motorista NPC). Quem rouba entra depois pelo 'enter' normal
+        const t = tok(value?.tokenId);
+        if (room.state.settings?.traffic?.carjack === false) throw new Error('O mestre não permite roubar carros do trânsito.');
+        if (V.doom || V.wreck) throw new Error('Veículo em chamas/destruído');
+        const d = driverOf(scene, e.id);
+        const playerOwned = x => (x.ownerIds || []).some(uid => room.state.users?.[uid]?.role !== 'gm');
+        if (!V.traffic || !d?.npc || playerOwned(d) || t.id === d.id || t.vehicleId) return { changes: null, result: 'notraffic' };
+        const tp = api.livePos?.(room, sceneId, t) || t.position;
+        const dx = tp[0] - e.position[0], dz = tp[2] - e.position[2];
+        if (!gm && Math.hypot(dx, dz) > 3) return { changes: null, result: 'far' };
+        const sy = lastSync.get(room.state.id + '|' + e.id);
+        const speed = api.trafficSim?.speedOf?.(room, sceneId, e.id) ?? (sy && Date.now() - sy.t < 1500 ? sy.s : 0);
+        if (Math.abs(speed) >= 1.5) return { changes: null, result: 'moving' };
+        api.trafficSim?.release?.(room, sceneId, e.id, 'roubo');
+        // o motorista desce do lado oposto ao de quem roubou
+        const c = Math.cos(e.rotation?.[1] || 0), s = Math.sin(e.rotation?.[1] || 0);
+        const lx = -(Math.sign(dx * c - dz * s) || 1) * 1.9;
+        applyEntityChanges(SYS, room, sceneId, d, { vehicleId: null, seat: null, board: null, pose: null, position: [e.position[0] + lx * c, e.position[1], e.position[2] - lx * s] });
+        api.npcReact?.(room, sceneId, d.id, { k: 'roubado', by: t.id, from: tp });
+        return { changes: { 'vehicle.driverCid': null }, result: 'hijacked' };
       }
       case 'claim': {
         const d = driverOf(scene, e.id);
@@ -452,6 +479,25 @@ export function register(api) {
       broadcast(room, null, c => ((isGM(c) || sceneId === room.state.activeSceneId) && canSeeEntity(c, p) ? { t: 'entity.created', sceneId, entity: p, by: null } : null));
     } catch (err) { console.warn('[veículos] despejar carga', err); }
   }
+
+  // V9 (3.2c): token criado (Ctrl+D, colar, Ctrl+Z) já preso a um veículo que não existe, em chamas, destruído ou com o banco
+  // ocupado nasce solto. O carro pode vir no MESMO lote (antes ou depois do motorista)
+  const origCreate = handlers['entity.create'];
+  if (origCreate) handlers['entity.create'] = (client, room, msg) => {
+    const list = msg?.entities || (msg?.entity ? [msg.entity] : []);
+    const scene = room.state.scenes[msg?.sceneId];
+    if (!scene || !list.some(x => x?.kind === 'token' && x.vehicleId)) return origCreate(client, room, msg);
+    const batch = new Map(list.filter(x => x?.id).map(x => [x.id, x]));
+    const taken = new Set(Object.values(scene.entities).filter(t => t.kind === 'token' && t.vehicleId).map(t => `${t.vehicleId}|${t.seat ?? 0}`));
+    const entities = list.map(raw => {
+      if (raw?.kind !== 'token' || !raw.vehicleId) return raw;
+      const v = scene.entities[raw.vehicleId] || batch.get(raw.vehicleId);
+      const key = `${raw.vehicleId}|${raw.seat ?? 0}`;
+      if (v?.kind === 'prop' && !v.vehicle?.doom && !wrecked(v) && !taken.has(key)) { taken.add(key); return raw; }
+      return { ...raw, vehicleId: null, seat: null, board: null, pose: raw.pose === 'dead' ? 'dead' : null };
+    });
+    return origCreate(client, room, { ...msg, entities, entity: undefined });
+  };
 
   // veículo criado sem o bloco `interact` do catálogo (script, cópia antiga, importação): mesmo tratamento
   const NOT_VEHICLE = new Set(['veh:gas-station', 'veh:fuel-pump', 'veh:jerrycan', 'veh:ramp']);

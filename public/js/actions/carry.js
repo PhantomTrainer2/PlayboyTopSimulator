@@ -105,21 +105,21 @@ export async function strike(app, attackerId, targetId, kind = 'punch') {
   try {
     app.strikeStamina?.(attackerId); // V8 (2.1e): soco/tapa escalando também gasta fôlego
     const r = Math.max(0.3, tv.e.collider?.radius ?? 0.35);
-    let d = Math.hypot(tv.displayPos.x - av.displayPos.x, tv.displayPos.z - av.displayPos.z) - r;
+    let d = Math.hypot(tv.root.position.x - av.displayPos.x, tv.root.position.z - av.displayPos.z) - r; // V9 (3.1): root = onde o alvo está desenhado (garçom)
     if (d > 1.05) {
-      const dir = new THREE.Vector3(tv.displayPos.x - av.displayPos.x, 0, tv.displayPos.z - av.displayPos.z).normalize();
-      const stop = tv.displayPos.clone().addScaledVector(dir, -(0.65 + r));
+      const dir = new THREE.Vector3(tv.root.position.x - av.displayPos.x, 0, tv.root.position.z - av.displayPos.z).normalize();
+      const stop = tv.root.position.clone().addScaledVector(dir, -(0.65 + r));
       const from = av.displayPos.toArray();
       let to = [stop.x, app.scenes.surfaceHeightAt(stop.x, stop.z, from[1] + 0.6, attackerId), stop.z];
       try { to = app.physics.constrain(av.e, from, to).pos || to; } catch { }
       try { await app.store.moveToken(attackerId, to.map(r3), Math.atan2(dir.z, dir.x)); } catch (err) { return app.toast(err.message, 'error'); }
       await sleep(Math.min(1100, 250 + d * 110));
-      d = Math.hypot(tv.displayPos.x - to[0], tv.displayPos.z - to[2]) - r;
+      d = Math.hypot(tv.root.position.x - to[0], tv.root.position.z - to[2]) - r;
       if (d > 1.4) return app.toast('Caminho bloqueado — não alcançou o alvo.', 'error');
     }
-    const f = Math.atan2(tv.displayPos.z - av.displayPos.z, tv.displayPos.x - av.displayPos.x);
+    const f = Math.atan2(tv.root.position.z - av.displayPos.z, tv.root.position.x - av.displayPos.x);
     av.e.facing = f;
-    app.store.updateEntity(attackerId, { facing: r3(f), anim: { name: kind, t: Date.now() } }).catch(() => { });
+    app.store.updateEntity(attackerId, { facing: r3(f), anim: { name: kind === 'shove' ? 'punch' : kind, t: Date.now() } }).catch(() => { });
     app.playFx({ type: 'act.strike', a: attackerId, t: targetId, kind });
     await sleep(230);
     const an = av.e.name || 'Alguém', tn = tv.e.name || 'alguém';
@@ -130,11 +130,15 @@ export async function strike(app, attackerId, targetId, kind = 'punch') {
       try { res = await app.applyDamage(targetId, dmg); } catch (err) { done = false; console.warn('[ações] dano do soco', err.message); }
       app.postChat?.({ type: 'system', text: `👊 **${an}** deu um soco em **${tn}**${done ? ` (${dmg} de dano)` : ' (sem ficha — o mestre aplica o dano)'}.` })?.catch?.(() => { });
       // sangue do pacote E (pouco: é um soco)
-      if (done) { try { app.blood?.hit?.(targetId, { from: av.displayPos.toArray(), point: tv.displayPos.clone().add(new THREE.Vector3(0, tokenH(tv.e) * 0.75, 0)), type: 'contundente', amount: 0.45 }); } catch { } }
+      if (done) { try { app.blood?.hit?.(targetId, { from: av.displayPos.toArray(), point: tv.root.position.clone().add(new THREE.Vector3(0, tokenH(tv.e) * 0.75, 0)), type: 'contundente', amount: 0.45 }); } catch { } }
       if (typeof res?.value === 'number' && res.value <= 0) await killTarget(app, targetId, an);
-    } else {
+    } else if (kind === 'slap') {
       app.postChat?.({ type: 'system', text: `✋ **${an}** deu um tapa em **${tn}**!` })?.catch?.(() => { });
-    }
+    } else { app.postChat?.({ type: 'system', text: `🫸 **${an}** empurrou **${tn}**!` })?.catch?.(() => { }); }
+    // V9 (3.1): o servidor decide se e como o NPC reage (depois do dano: morto não reage)
+    let push = null;
+    if (kind === 'shove') { const p = tv.root.position, d = Math.hypot(p.x - av.displayPos.x, p.z - av.displayPos.z) || 1, from = [p.x, tv.displayPos.y, p.z], to = [p.x + (p.x - av.displayPos.x) / d * 1.1, from[1], p.z + (p.z - av.displayPos.z) / d * 1.1]; try { push = app.physics.constrain(tv.e, from, to).pos; push[1] = app.scenes.surfaceHeightAt(push[0], push[2], from[1] + 0.4, targetId); } catch { push = null; } }
+    app.npcReact?.provoke(targetId, attackerId, kind, push);
   } finally { setTimeout(() => B.busy.delete(key), 450); }
 }
 
@@ -270,19 +274,19 @@ export function installCarry(app) {
   app.registerFx('act.strike', fx => {
     const av = app.scenes.view(fx.a), tv = app.scenes.view(fx.t);
     if (!av || !tv) return;
-    const punch = fx.kind === 'punch';
-    app.arms?.animator?.play(fx.a, punch ? 'attack-thrust' : 'attack-slash', { targetId: fx.t, duration: 0.42 });
+    const punch = fx.kind === 'punch', shove = fx.kind === 'shove'; // V9 (3.1): empurrão
+    app.arms?.animator?.play(fx.a, punch || shove ? 'attack-thrust' : 'attack-slash', { targetId: fx.t, duration: 0.42 });
     const a = av.displayPos.clone().add(new THREE.Vector3(0, tokenH(av.e) * 0.62, 0));
-    const b = tv.displayPos.clone().add(new THREE.Vector3(0, tokenH(tv.e) * (punch ? 0.68 : 0.82), 0));
-    flyIcon(app, punch ? '👊' : '✋', a, b, 0.2, punch ? 0.38 : 0.42);
+    const b = tv.root.position.clone().add(new THREE.Vector3(0, tokenH(tv.e) * (punch ? 0.68 : shove ? 0.62 : 0.82), 0));
+    flyIcon(app, punch ? '👊' : shove ? '🫸' : '✋', a, b, 0.2, punch ? 0.38 : 0.42);
     synth(app, 'throw', a.toArray(), 0.25);
     setTimeout(() => {
       if (!app.scenes.view(fx.t)) return;
       app.arms?.animator?.play(fx.t, punch ? 'hit' : 'hit', { targetId: fx.a, color: punch ? '#ff3a2a' : '#ff7a9a' });
-      popIcon(app, punch ? '💥' : '💢', b, punch ? 0.7 : 0.55);
-      synth(app, punch ? 'punch' : 'slap', b.toArray(), 1);
-      if (tv.act) tv.act.painT = 1.3;
-      showBubble(tv, punch ? '😵' : '😳', 1.8);
+      popIcon(app, punch ? '💥' : shove ? '💨' : '💢', b, punch ? 0.7 : 0.55);
+      synth(app, punch ? 'punch' : shove ? 'grab' : 'slap', b.toArray(), 1);
+      if (tv.act && !shove) tv.act.painT = 1.3;
+      showBubble(tv, punch ? '😵' : shove ? '😧' : '😳', 1.8);
       const mine = id => { const e = app.store.entity(id); return e && app.store.ownsEntityStrict?.(e); };
       if (mine(fx.a) || mine(fx.t) || app.cameras.followTarget?.e?.id === fx.t) app.cameras.shake?.(punch ? 0.12 : 0.06, 0.22);
     }, 200);

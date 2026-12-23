@@ -91,6 +91,7 @@ export class Engine extends Emitter {
     this.updaters = []; // { fn, order }
     this.preRender = [];
     this.paused = false;
+    this.pending = null; this.nextRatio = 1; // V9 (F3P-4): qualidade pedida e ainda em preparação (app.applyGraphics) e a razão de resolução dela
     this.overrideCamera = null;
 
     this.postfx = new PostFX(renderer, this.scene, this.camera, this.settings);

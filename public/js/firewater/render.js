@@ -9,7 +9,8 @@
 //     (iguais em todos os clientes) sobre terra/grama perto da câmera quando o chão está molhado; opacidade por uniform.
 import * as THREE from 'three';
 import { logLimited } from '../core/util.js';
-import { isTap, isHydrant, isFireTruck, hydrantLeak, TAP_SPOUT, hoseStart, sourcePoint, propPoint, jetEnds, jetTrace, fwCfg, HYD, MUD_SURF, mudHash, wetFade, wetRadius, WET_MAX } from './model.js';
+import { isTap, isHydrant, isFireTruck, isPipe, isLoose, hydrantLeak, TAP_SPOUT, hoseStart, sourcePoint, propPoint, jetEnds, jetTrace, fwCfg, HYD, MUD_SURF, mudHash, wetFade, wetRadius, WET_MAX } from './model.js';
+import { buildPipe } from './pipe.js'; // V9 (3.2d): registra 'pack:hydrant-pipe'
 import { SURF_U } from '../engine/groundCover.js';
 import { noPointShadow } from '../engine/optimize.js';
 
@@ -194,6 +195,52 @@ export function installFwRender(app) {
     if (e.kind === 'prop' && (isTap(e) || isHydrant(e) || isFireTruck(e)) && keys.some(k => FIELDS.test(k))) scan();
   });
 
+  // ---------------------------------------------------------------- V9 (3.2d): hidrante quebrado mostra o cano rasgado
+  // O cano é filho da RAIZ da vista (o conteúdo é o corpo arrancado, que fica escondido). Vale com ou sem o destruction/fire.js
+  // esconder o corpo (app.firewater.ownsLook).
+  const stubs = new Map(); // id do hidrante → { v, pipe, ready, hid, instOff }
+  function dropStub(id, S) {
+    stubs.delete(id);
+    S.pipe.removeFromParent();
+    if (S.hid) S.hid.visible = true;
+    delete S.v.pickables; // volta o do protótipo (só o conteúdo)
+    S.v._instOff = S.instOff;
+  }
+  function syncStubs() {
+    for (const [id, S] of stubs) {
+      const e = st.scene?.entities?.[id];
+      if (!e?.wreck || isLoose(e) || app.scenes.view(id) !== S.v) dropStub(id, S);
+    }
+    for (const e of hydrants) {
+      if (!e.wreck || isLoose(e) || isPipe(e)) continue;
+      let S = stubs.get(e.id);
+      if (!S) {
+        const v = app.scenes.view(e.id); // o aquecimento da cena pode atrasar a vista: tenta de novo no próximo quadro
+        if (!v?.root || !v.content) continue;
+        const pipe = buildPipe();
+        pipe.userData.part = true; pipe.visible = false;
+        v.root.add(pipe);
+        v.root.updateMatrixWorld(true);
+        stubs.set(e.id, S = { v, pipe, ready: false, hid: null, instOff: !!v._instOff });
+        v._instOff = true; // fora do agrupamento por instâncias (o corpo escondido continuaria desenhado pelo grupo)
+        // o corpo escondido não é clicável: sem o cano na lista o mestre não abre o menu do hidrante quebrado (como em mods/leaks.js)
+        Object.defineProperty(v, 'pickables', { configurable: true, get: () => [v.content, pipe].filter(Boolean) });
+        const show = () => { if (stubs.get(e.id) === S) { pipe.visible = true; S.ready = true; } };
+        Promise.resolve(app.scenes.warmObject?.(pipe)).then(show, show);
+      }
+      if (S.ready && S.v.content?.visible) { S.v.content.visible = false; S.hid = S.v.content; }
+    }
+  }
+  /** De onde a água sai: a raiz da vista (acompanha o arrasto do mestre); sem vista, a posição gravada. */
+  const _he = { position: [0, 0, 0], rotation: [0, 0, 0], scale: null };
+  function hydrantBase(e) {
+    const r = app.scenes.view(e.id)?.root;
+    if (!r) return e;
+    _he.position[0] = r.position.x; _he.position[1] = r.position.y; _he.position[2] = r.position.z;
+    _he.rotation[1] = r.rotation.y; _he.scale = e.scale;
+    return _he;
+  }
+
   // ---------------------------------------------------------------- jatos e partículas contínuas
   const _j = { from: [0, 0, 0], to: [0, 0, 0], d: 0 };
   const _je = { position: [0, 0, 0], facing: 0, collider: null, nozzle: null };
@@ -271,16 +318,17 @@ export function installFwRender(app) {
     for (const e of hydrants) {
       const k = hydrantLeak(e);
       if (!k) continue;
-      if (!near(e.position[0], e.position[1], e.position[2], 45)) continue;
+      const b = hydrantBase(e), floor = b.position[1] + 0.02;
+      if (!near(b.position[0], b.position[1], b.position[2], 45)) continue;
       if (k === 'broken') {
-        const p = propPoint(e, ...HYD.top);
+        const p = propPoint(b, ...HYD.stub); // V9 (3.2d): a coluna sai da boca do cano
         const n = Math.round(step * 240);
-        for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, sp = rnd(0.1, 1.0); emit(p[0] + rnd(-0.06, 0.06), p[1], p[2] + rnd(-0.06, 0.06), Math.cos(a) * sp, rnd(6, 8.5), Math.sin(a) * sp, e.position[1] + 0.02, COL.water, rnd(1.1, 1.9), 2.4); }
+        for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, sp = rnd(0.1, 1.0); emit(p[0] + rnd(-0.05, 0.05), p[1], p[2] + rnd(-0.05, 0.05), Math.cos(a) * sp, rnd(6, 8.5), Math.sin(a) * sp, floor, COL.water, rnd(1.1, 1.9), 2.4); }
       } else {
-        const p = propPoint(e, ...HYD.outlet), q = propPoint(e, 0, HYD.outlet[1] + 1.2, HYD.outlet[2] + 5);
+        const p = propPoint(b, ...HYD.outlet), q = propPoint(b, 0, HYD.outlet[1] + 1.2, HYD.outlet[2] + 5);
         const vx = (q[0] - p[0]) * 1.2, vy = 1.4, vz = (q[2] - p[2]) * 1.2;
         const n = Math.round(step * 200);
-        for (let i = 0; i < n; i++) emit(p[0], p[1], p[2], vx * rnd(0.85, 1.1) + rnd(-0.3, 0.3), vy * rnd(0.6, 1.4), vz * rnd(0.85, 1.1) + rnd(-0.3, 0.3), e.position[1] + 0.02, COL.water, rnd(1, 1.7), 1.6);
+        for (let i = 0; i < n; i++) emit(p[0], p[1], p[2], vx * rnd(0.85, 1.1) + rnd(-0.3, 0.3), vy * rnd(0.6, 1.4), vz * rnd(0.85, 1.1) + rnd(-0.3, 0.3), floor, COL.water, rnd(1, 1.7), 1.6);
       }
     }
     // jatos das mangueiras: tubo d'água + gotas soltas + respingos onde cai
@@ -482,7 +530,7 @@ export function installFwRender(app) {
   // ---------------------------------------------------------------- por quadro
   app.frameHooks.push(dt => {
     if (!st.state) return;
-    try { syncHoses(); frame(dt); updatePatches(dt); wetFrame(dt); } catch (err) { logLimited('warn', '[bombeiros] quadro', err); }
+    try { syncStubs(); syncHoses(); frame(dt); updatePatches(dt); wetFrame(dt); } catch (err) { logLimited('warn', '[bombeiros] quadro', err); }
   });
 
   // pré-compilação (§4): mangueira e manchas nascem invisíveis — aquecidas antes de aparecer
@@ -494,6 +542,11 @@ export function installFwRender(app) {
     writeTube(jets[0], 0.03); jets[0].m.visible = true;
     for (const o of [H.m, jets[0].m, patches]) { try { await app.scenes.warmObject?.(o); } catch { } }
     H.m.visible = false; H.sig = ''; jets[0].m.visible = false; patches.count = 0; patches.visible = false; center = null;
+    // V9 (3.2d): cano quebrado (hidrante levado/arrancado no meio do jogo) já nasce com o programa pronto
+    const wp = buildPipe();
+    wp.position.set(0, -9999, 0); scene.add(wp); wp.updateMatrixWorld(true);
+    try { await app.scenes.warmObject?.(wp); } catch { }
+    scene.remove(wp);
   }, 3200);
   scan();
 

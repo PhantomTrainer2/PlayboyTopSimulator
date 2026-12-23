@@ -27,7 +27,7 @@ export default async ({ page, base }) => {
     const t0 = performance.now();
     const loop = () => { const n = performance.now(); ts.push([n - last, Math.round(n - t0)]); last = n; if (!stop) requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
-    app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true });
+    await app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true });
     const watch = setInterval(() => { if (enabledAt == null && pf.volPass?.enabled && pf.dofPass?.enabled) enabledAt = Math.round(performance.now() - t0); }, 10);
     await new Promise(r => setTimeout(r, 7000));
     stop = true; clearInterval(watch);

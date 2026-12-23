@@ -104,11 +104,11 @@ async function phase(page, outDir, tag, mapType, seed, out, msgs) {
   // (fora da janela do PD: trocar o PRESET recompila pós-processamento, o que não é da flora)
   try {
   await step('baixa');
-  await ev(page, `const { QUALITY_PRESETS } = await import('/js/engine/renderer.js'); window.vtt.applyGraphics({ ...QUALITY_PRESETS.ultra, preset: 'ultra' }); return 1;`, 180000);
+  await ev(page, `const { QUALITY_PRESETS } = await import('/js/engine/renderer.js'); await window.vtt.applyGraphics({ ...QUALITY_PRESETS.ultra, preset: 'ultra' }); return 1;`, 180000);
   await sleep(7000);
   o.p2.presetUltraKeeps = await ev(page, `${FLORA} const s = fl.stats(); return { radius: s.radius, density: s.density, floraDensity: app.engine.settings.floraDensity, preset: app.engine.settings.preset };`);
   o.p2.auto = await step('auto');   // 'auto' com preset ultra => raio 100 / densidade 1.6
-  await ev(page, `const { QUALITY_PRESETS } = await import('/js/engine/renderer.js'); window.vtt.applyGraphics({ ...QUALITY_PRESETS.alta, preset: 'alta' }); return 1;`, 180000);
+  await ev(page, `const { QUALITY_PRESETS } = await import('/js/engine/renderer.js'); await window.vtt.applyGraphics({ ...QUALITY_PRESETS.alta, preset: 'alta' }); return 1;`, 180000);
   await sleep(7000);
   o.p2.persist = await ev(page, `const g = window.vtt.settings.graphics || {}; let ls = null; for (const k of Object.keys(localStorage)) { try { const j = JSON.parse(localStorage.getItem(k)); if (j && j.graphics && 'floraDensity' in j.graphics) ls = j.graphics.floraDensity; } catch { } } return { settingsGraphics: g.floraDensity, localStorage: ls };`);
   } catch (e) { o.p2.presetErr = String(e).slice(0, 300); }

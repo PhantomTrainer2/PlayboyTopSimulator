@@ -132,25 +132,55 @@ export function installWetness(app, world, fx, swim) {
     return { rain, snow };
   }
 
-  /** Há teto/objeto acima? (raio para cima; objetos ocultos por corte de andar também contam) */
-  function sheltered(v, s) {
+  // V9: numa cidade com chuva, todos os tokens refaziam o raio no MESMO quadro, contra todos os objetos do mapa (500-700 ms
+  // de travada a cada 4 s no cyberpunk). Agora: só objetos cujo raio horizontal alcança o token, e até SHELTER_MS por rodada.
+  const SHELTER_MS = 2, reach = new WeakMap(), near = [], box = new THREE.Box3(), at = new THREE.Vector3();
+  let measureQ = [], shelterMs = 0;
+  /** Mede (até 1 ms por quadro) a distância do eixo do objeto até a borda dele; vale para qualquer posição e giro no plano. */
+  function measureSome() {
+    const t0 = performance.now();
+    while (measureQ.length && performance.now() - t0 < 1) {
+      const o = measureQ.pop();
+      box.setFromObject(o); at.setFromMatrixPosition(o.matrixWorld);
+      const r = box.isEmpty() ? 0 : Math.hypot(Math.max(Math.abs(box.min.x - at.x), Math.abs(box.max.x - at.x)), Math.max(Math.abs(box.min.z - at.z), Math.abs(box.max.z - at.z)));
+      reach.set(o, { r: r + 0.1, n: o.children.length });
+    }
+  }
+  /** A resposta guardada ainda vale? (4 s, sem sair do lugar) */
+  function roofFresh(v, s) {
     const p = v.displayPos;
-    const now = app.engine.elapsed;
-    if (s.roofT !== undefined && now - s.roofT < 4 && Math.abs(p.x - s.roofX) + Math.abs(p.z - s.roofZ) < 0.5 && Math.abs(p.y - s.roofY) < 0.5) return s.roof;
+    return s.roofT !== undefined && app.engine.elapsed - s.roofT < 4 && Math.abs(p.x - s.roofX) + Math.abs(p.z - s.roofZ) < 0.5 && Math.abs(p.y - s.roofY) < 0.5;
+  }
+  /** Uma rodada: tokens de jogador sempre; os demais em rodízio até acabar o orçamento (ninguém fica sem vez). */
+  let turn = 0;
+  function checkRoofs() {
+    shelterMs = 0;
+    for (const v of views) if (v.e.ownerIds?.length && !v.e.concealed && !roofFresh(v, stateOf(v))) checkRoof(v, stateOf(v));
+    for (let i = 0; i < views.length && shelterMs < SHELTER_MS; i++) {
+      const v = views[turn = (turn + 1) % views.length];
+      if (!v.e.concealed && !roofFresh(v, stateOf(v))) checkRoof(v, stateOf(v));
+    }
+  }
+  /** Há teto/objeto acima? (raio para cima; objetos ocultos por corte de andar também contam) → s.roof */
+  function checkRoof(v, s) {
+    const p = v.displayPos, now = app.engine.elapsed, t0 = performance.now();
     s.roofT = now; s.roofX = p.x; s.roofZ = p.z; s.roofY = p.y;
     rc.set(tmp.set(p.x, p.y + WaterWorld.heightOf(v.e) + 0.08, p.z), UP);
     rc.far = 30;
-    s.roof = roofObjs.length ? rc.intersectObjects(roofObjs, true).length > 0 : false;
-    return s.roof;
+    near.length = 0;
+    for (const o of roofObjs) { const m = o.matrixWorld.elements, q = reach.get(o); if (!q || Math.hypot(m[12] - p.x, m[14] - p.z) <= q.r) near.push(o); }
+    s.roof = near.length ? rc.intersectObjects(near, true).length > 0 : false;
+    shelterMs += performance.now() - t0;
   }
 
   function refreshLists() {
     views = app.scenes.tokens();
     roofObjs = [];
     emitters = [];
+    measureQ.length = 0;
     for (const v of app.scenes.views.values()) {
       const k = v.e?.kind;
-      if ((k === 'prop' || k === 'model') && v.content) roofObjs.push(v.content);
+      if ((k === 'prop' || k === 'model') && v.content) { roofObjs.push(v.content); if (reach.get(v.content)?.n !== v.content.children.length) measureQ.push(v.content); }
       else if (k === 'emitter' && (v.e.effect === 'rain' || v.e.effect === 'snow') && !v.e.off && (v.e.intensity ?? 0.7) > 0) emitters.push(v.e);
     }
   }
@@ -158,6 +188,7 @@ export function installWetness(app, world, fx, swim) {
   /** Simulação (4 Hz). */
   function simulate(dt) {
     const W = weatherNow();
+    if (W.rain > 0.02 || W.snow > 0.02) checkRoofs();
     const gc = app.groundCover;
     const day = app.environment?.daylight ?? 1;
     for (const v of views) {
@@ -174,7 +205,7 @@ export function installWetness(app, world, fx, swim) {
           if (em.effect === 'rain') lRain = Math.max(lRain, em.intensity ?? 0.7); else lSnow = Math.max(lSnow, em.intensity ?? 0.7);
         }
       }
-      const outdoors = (rain > 0.02 || snow > 0.02) ? !sheltered(v, s) : true;
+      const outdoors = (rain > 0.02 || snow > 0.02) ? s.roof === false : true; // ainda não conferido: não molha
       if (!outdoors) { rain = 0; snow = 0; }
       rain = Math.max(rain, lRain); snow = Math.max(snow, lSnow);
       let gain = false;
@@ -223,6 +254,7 @@ export function installWetness(app, world, fx, swim) {
 
   app.frameHooks.push((dt, t) => {
     if ((listT += dt) > 2) { listT = 0; refreshLists(); }
+    if (measureQ.length) measureSome();
     if ((simAcc += dt) >= 0.25) { simulate(simAcc); simAcc = 0; }
     if ((syncAcc += dt) >= 2.5) { syncAcc = 0; sync(); }
     // visual (por quadro): uniforms suaves, patch preguiçoso, gotas

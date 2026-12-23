@@ -28,7 +28,7 @@ export function register(api) {
     const yaw = m.rotation?.[1] || 0, s = (seat ?? 0) % 2 ? -0.9 : 0.9;
     return [+(m.position[0] + Math.cos(yaw) * s).toFixed(3), m.position[1], +(m.position[2] - Math.sin(yaw) * s).toFixed(3)];
   };
-  function settle(room, sid, t, npcPose = false) {
+  function settle(room, sid, t, npcPose = false, keepPos = false) {
     if (!t || t.kind !== 'token' || t.glory || t.ko) return; // finalização em curso / desmaiado: caminho próprio (gore.js)
     const sc = room.state.scenes[sid]; if (!sc) return;
     const ch = {};
@@ -39,11 +39,20 @@ export function register(api) {
       if (m) ch.position = beside(m, t.seat);
       if (m && (t.seat ?? 0) === 0 && m.vehicle?.driverCid) applyEntityChanges(SYS, room, sid, m, { 'vehicle.driverCid': null });
     }
+    // V9 (F3P-6a): morreu em movimento (rolando, correndo): vale a última posição VIVA aceita, não a de quando parou pela última vez
+    // (sentado, escalando ou em pose social: a amostra é de antes disso e tiraria o corpo do lugar, como em livePos.flush)
+    if (!keepPos && !ch.position && !t.vehicleId && !t.mountId && !t.furniture && !t.climbing && !t.social) {
+      const s = api.livePosRaw?.(room, sid, t);
+      if (s?.foot && Date.now() - s.t < 1500 && Math.hypot(s.p[0] - t.position[0], s.p[2] - t.position[2]) > 0.3) {
+        ch.position = s.p.map(n => +n.toFixed(3));
+        drops.set(room.state.id + '|' + t.id, { t: Date.now(), y: s.p[1] });
+      }
+    }
     if (npcPose && t.pose !== 'dead' && isNpc(room, t)) { ch.pose = 'dead'; ch.expression = null; }
     if (Object.keys(ch).length) applyEntityChanges(SYS, room, sid, t, ch);
   }
   // (1) a morte sendo gravada (idempotente: na 2ª passada não sobra nada a limpar)
-  entityChangeHooks.push((client, room, sid, e, changes) => { if (e?.kind === 'token' && changes.pose === 'dead') settle(room, sid, e); });
+  entityChangeHooks.push((client, room, sid, e, changes) => { if (e?.kind === 'token' && changes.pose === 'dead') settle(room, sid, e, false, Array.isArray(changes.position)); });
   // (2) a ficha passou de viva a morta (dano de jogador no NPC, condição de morte aplicada)
   actorChangeHooks.push((room, before, actor, changes) => {
     if (!Object.keys(changes || {}).some(k => k === 'data' || k.startsWith('data.') || k.startsWith('effects'))) return;

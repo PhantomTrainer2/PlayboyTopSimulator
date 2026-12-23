@@ -2,7 +2,10 @@
 
 Leia primeiro `tools/qa/v8/brief.md`: valem as mesmas regras de projeto, desempenho e teste. O que muda na V9:
 - Pedidos: `tools/qa/v9/items.txt`. Comentários novos: prefixo "V9". Testes: `tools/qa/tests/y9_<assunto>.mjs`.
-- Só a FASE 1 está em andamento. Não adiante itens de outras fases.
+- Fases 1 e 2 estão no GitHub (126c3ed = "último commit"). Em andamento: FASE 3 e as pontas soltas das Fases 1 e 2. Não adiante itens de fases seguintes.
+- Texto original do pedido: `Caludio V6.txt` (raiz). Vale a letra do pedido: cada frase precisa de uma prova ou ser declarada parcial.
+- Teste que mede cena espera o cenário carregar (condição), nunca tempo fixo. FPS se compara com `tests/y9_f2_vila_custo.mjs` com GPU=1 (desenhos e JS por quadro, versões alternadas): FPS puro oscila quase 2x neste PC.
+- `physics.near()` reusa a mesma lista: quem consulta dentro de outra consulta passa a própria lista (4º parâmetro).
 - NUNCA commit, push, stash, reset ou checkout.
 - Reproduza o defeito ANTES de corrigir. O teste tem que FALHAR com o código do último commit (`routeSwap` de `tests/v6d_lib.mjs` serve o arquivo antigo) e passar com o novo.
   Se não conseguir reproduzir, diga isso no relatório: não declare corrigido o que não mediu.

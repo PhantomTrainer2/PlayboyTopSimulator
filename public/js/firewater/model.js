@@ -95,7 +95,15 @@ export const TAP_SPOUT = {
   'sink-kitchen': [0, 1.19, -0.05, 0.93], 'sink-bathroom': [0, 0.92, -0.08, 0.72], 'commercial-sink': [0, 1.14, 0.05, 0.86],
 };
 export const isTap = e => e?.kind === 'prop' && (!!TAP_SPOUT[prim(e)] || e.tap?.is === true);
-export const isHydrant = e => e?.kind === 'prop' && (prim(e) === 'fire-hydrant' || e.hydrant?.is === true);
+// V9 (3.2d): hidrante carregado/pego/guardado deixa um cano quebrado ('pack:hydrant-pipe') no ponto da instalação (é ele que
+// vaza) e vira um objeto solto e seco (prop.hydrant.loose), onde quer que seja largado.
+export const isPipe = e => e?.kind === 'prop' && (prim(e) === 'hydrant-pipe' || e.hydrant?.pipe === true);
+export const isHydrant = e => e?.kind === 'prop' && (prim(e) === 'fire-hydrant' || e.hydrant?.is === true || isPipe(e));
+export const isLoose = e => !!e?.hydrant?.loose;
+/** Hidrante instalado e inteiro: o único que abre, aceita mangueira e enche o caminhão. */
+export const hydrantUsable = e => isHydrant(e) && !isPipe(e) && !isLoose(e) && !e.wreck;
+/** Preso à rede e sem como levar: o cano e o hidrante quebrado no lugar. */
+export const hydrantFixed = e => isHydrant(e) && !isLoose(e) && (isPipe(e) || !!e.wreck);
 export const isFireTruck = e => e?.kind === 'prop' && e.primitive === 'veh:firetruck';
 const RX_SHOWER = /shower|chuveiro|bathtub|banheira/;
 export const isShowerish = e => e?.kind === 'prop' && RX_SHOWER.test(prim(e));
@@ -106,14 +114,15 @@ export const isStill = e => e?.kind === 'prop' && !!STILL[prim(e)];
 /** Medidas do caminhão (frente +Z, esquerda +X) — firetruck.js desenha com elas. */
 // V8 (B2): cannon = pivô do canhão (monitor) no teto, ao lado direito da escada; cannonSeat = onde o operador fica em pé
 export const FT = { L: 8.6, W: 2.5, reel: [0, 1.48, -4.36], pump: [1.31, 1.0, 0.62], tank: 3000, cannon: [0.85, 3.65, -1.0], cannonSeat: [-0.85, 2.94, -1.0], cannonReach: 2.4 };
-export const HYD = { outlet: [0, 0.42, 0.19], top: [0, 0.78, 0] };
+// V9 (3.2d): stub = boca do cano quebrado (origem da coluna d'água do cano e do hidrante quebrado)
+export const HYD = { outlet: [0, 0.42, 0.19], top: [0, 0.78, 0], stub: [0, 0.16, 0] };
 
 /** Ponto (mundo) onde se enche/bebe/acopla em cada fonte. */
 export function sourcePoint(e) {
   if (!e?.position) return null;
   const p = prim(e);
   if (TAP_SPOUT[p]) { const s = TAP_SPOUT[p]; return propPoint(e, s[0], s[1], s[2]); }
-  if (isHydrant(e)) return propPoint(e, ...HYD.outlet);
+  if (isHydrant(e)) return propPoint(e, ...(isPipe(e) ? HYD.stub : HYD.outlet));
   if (isFireTruck(e)) return propPoint(e, ...FT.pump);
   if (STILL[p]) return propPoint(e, ...STILL[p]);
   if (isShowerish(e)) return /bathtub|banheira/.test(p) ? propPoint(e, -0.68, 0.7, 0) : propPoint(e, -0.2, 1.4, -0.3);
@@ -128,7 +137,7 @@ export function hoseStart(e) {
 /** Tipo de fonte para filtrar/mostrar. */
 export function sourceKind(e) {
   if (isTap(e)) return 'tap';
-  if (isHydrant(e)) return 'hydrant';
+  if (isHydrant(e)) return isLoose(e) ? null : 'hydrant'; // V9 (3.2d): solto não tem água
   if (isFireTruck(e)) return 'truck';
   if (isStill(e)) return 'still';
   if (isShowerish(e)) return 'shower';
@@ -140,11 +149,10 @@ export const SOURCE_LABEL = { tap: 'na torneira', hydrant: 'no hidrante', truck:
 export const truckWater = (e, cfg) => clampN(e?.ftruck?.water, 0, cfg?.tankCap ?? FT.tank, cfg?.tankCap ?? FT.tank);
 /** Hidrante soltando água? 'broken' (quebrado, sem registro fechado) | 'open' (registro aberto) | null */
 export function hydrantLeak(e) {
-  if (!isHydrant(e)) return null;
+  if (!isHydrant(e) || isLoose(e)) return null;
   const h = e.hydrant || {};
-  if (e.wreck && !h.shut) return 'broken';
-  if (h.open && !e.wreck) return 'open';
-  return null;
+  if (e.wreck || isPipe(e)) return h.shut ? null : 'broken';
+  return h.open ? 'open' : null;
 }
 
 // ---------------------------------------------------------------- jato da mangueira

@@ -6,7 +6,7 @@ export default async ({ page, base, outDir }) => {
   const ids = await ev(page, `
     const app = window.vtt, st = app.store, C = app.characters;
     const { QUALITY_PRESETS } = await import('/js/engine/renderer.js');
-    app.applyGraphics({ ...QUALITY_PRESETS['ultra'], preset: 'ultra' });
+    await app.applyGraphics({ ...QUALITY_PRESETS['ultra'], preset: 'ultra' });
     const { createEntity } = await import('/js/shared/entities.js');
     const R = C.DEFAULT_RECIPE, f = Math.PI / 2;
     const doll = (name, x) => createEntity('token', { name, position: [x, 0, 0], facing: f, media: C.media(R), size: C.tokenSize(R), collider: { radius: 0.25, height: 1.7 } });

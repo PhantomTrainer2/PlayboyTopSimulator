@@ -16,7 +16,6 @@ import { registerPrimitive } from '../engine/primitives.js';
 import { registerFootprints, PACK_FOOTPRINTS as PACK, Builder, itemBox, overlap, makeRng, r3, clamp } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { PI, mat, M, grp, colored, vcol, geo, std } from './kit3d.js';
-import { GM } from './glowKit.js';
 import { libLanding, libFront } from './ubDecor.js'; // V8 (6.2/3, P6): área do patamar + escadaria da biblioteca
 
 const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
@@ -101,33 +100,78 @@ const HOUSING = '#232528', IRON = '#3b3e43';
 const DARK = ['#3a0e0b', '#3a2a08', '#0b3a16'], LIT = ['#ff2a1a', '#ffb020', '#30ff60'];
 const rotXZ = (px, pz, ry, lx, lz) => { const c = Math.cos(ry), s = Math.sin(ry); return [px + lx * c + lz * s, pz - lx * s + lz * c]; };
 const lensGeo = (r, h) => { const g = new THREE.CylinderGeometry(r, r, h, 12); g.userData.temp = true; return g; };
-/** Lente acesa de cada cabeça: A (frente +Z local) mostra vermelho ou verde pela fase; B (frente +X local) o contrário. */
-const litIndex = (face, ph) => (face === 'A' ? (ph ? 0 : 2) : (ph ? 2 : 0));
 const lensAt = (s, face, i) => { const A = face === 'A'; const [x, z] = rotXZ(s[0], s[1], s[2], A ? 0 : 0.305, A ? 0.305 : 0); return [x, 3.63 - i * 0.27, z]; };
+// V9 (3.2e): boneco de pedestre — uma caixa em cada face voltada para dentro do cruzamento (para quem vai atravessar)
+const PED_Y = 2.72; // acima das placas de rua (até 2,46) e abaixo da cabeça dos carros (de 2,9)
+const pedFaces = s => [...(s[0] ? [[-Math.sign(s[0]), 0]] : []), ...(s[1] ? [[0, -Math.sign(s[1])]] : [])]; // normais locais do objeto
 
-/** Poste, cabeças (caixa + lentes apagadas + palas) e, opcionalmente, só o poste (head=false). A lente acesa vai para a malha emissiva. */
+/** Poste, cabeças (caixa + 3 lentes apagadas + palas) e, opcionalmente, só o poste (head=false). V9 (3.2e): a lente acesa
+ *  não é mais geometria fixa: quem a desenha é mods/trafficLights.js, pelo relógio dos semáforos. */
 function fillSignalBody(add, k, s, head) {
-  const [px, pz, ry, ph] = s;
+  const [px, pz, ry] = s;
   k.cyl(0.13, 0.15, 0.3, IRON, px, 0, pz, 10);
   k.cyl(0.055, 0.07, 3.75, IRON, px, 0.3, pz, 10);
   k.sph(0.075, IRON, px, 4.08, pz);
   if (!head) return;
   for (const face of ['A', 'B']) {
-    const A = face === 'A', on = litIndex(face, ph);
+    const A = face === 'A';
     const [hx, hz] = rotXZ(px, pz, ry, A ? 0 : 0.19, A ? 0.19 : 0);
     k.box(A ? 0.3 : 0.22, 0.9, A ? 0.22 : 0.3, HOUSING, hx, 2.9, hz, ry);
     for (let i = 0; i < 3; i++) {
       const [lx, ly, lz] = lensAt(s, face, i), [vx, vz] = rotXZ(px, pz, ry, A ? 0 : 0.33, A ? 0.33 : 0);
-      if (i !== on) add(lensGeo(0.085, 0.03), DARK[i], lx, ly, lz, A ? PI / 2 : 0, 0, A ? 0 : PI / 2);
+      add(lensGeo(0.085, 0.03), DARK[i], lx, ly, lz, A ? PI / 2 : 0, 0, A ? 0 : PI / 2);
       k.box(A ? 0.22 : 0.1, 0.025, A ? 0.1 : 0.22, HOUSING, vx, ly + 0.1, vz, ry);
     }
   }
-}
-function fillSignalLamps(add, s) {
-  for (const face of ['A', 'B']) {
-    const A = face === 'A', on = litIndex(face, s[3]), [lx, ly, lz] = lensAt(s, face, on);
-    add(lensGeo(0.075, 0.04), LIT[on], lx, ly, lz, A ? PI / 2 : 0, 0, A ? 0 : PI / 2);
+  for (const [nx, nz] of pedFaces(s)) {
+    const a = Math.atan2(nx, nz);
+    k.box(0.26, 0.34, 0.1, HOUSING, px + nx * 0.1, PED_Y - 0.17, pz + nz * 0.1, a);
+    // silhueta escura à frente da lâmpada (a lâmpada acesa vai de 0,15 a 0,175 do eixo do poste)
+    const part = (w, h, side, y) => { const [x, z] = rotXZ(px + nx * 0.182, pz + nz * 0.182, a, side, 0); k.box(w, h, 0.008, '#101113', x, PED_Y + y, z, a); };
+    part(0.04, 0.04, 0, 0.035); part(0.05, 0.075, 0, -0.045); part(0.02, 0.06, -0.018, -0.105); part(0.02, 0.06, 0.018, -0.105);
   }
+}
+
+/** V9 (3.2e): transformação de um ponto local do objeto para o mundo (posição, giro em Y e escala). */
+function placer(e) {
+  const p = e.position || [0, 0, 0], ry = e.rotation?.[1] || 0, sc = e.scale || [1, 1, 1], c = Math.cos(ry), s = Math.sin(ry);
+  return { ry, at: (x, y, z) => ({ x: p[0] + x * (sc[0] ?? 1) * c + z * (sc[2] ?? 1) * s, y: p[1] + y * (sc[1] ?? 1), z: p[2] - x * (sc[0] ?? 1) * s + z * (sc[2] ?? 1) * c }) };
+}
+/** Eixo dos carros que veem a face virada para o ângulo `a` do mundo: face para ±X = eixo 0; para ±Z = eixo 1. */
+const axisOf = a => (Math.abs(Math.sin(a)) > Math.abs(Math.cos(a)) ? 0 : 1);
+
+/** Cabeças de semáforo de um objeto: { x, y (lente vermelha), z, ry (para onde a face olha), face, axis, step (distância
+ *  entre as lentes, para baixo), r (raio da lente acesa) }. O eixo sai do giro, não da letra (cantos NO e SE). */
+export function signalHeads(e) {
+  const out = [];
+  if (e.primitive === 'pack:traffic-light') {
+    const T = placer(e);
+    out.push({ ...T.at(0, 3.75, 0.25), ry: T.ry, face: 'A', axis: axisOf(T.ry), step: 0.28, r: 0.08 });
+  } else if (e.primitive === 'pack:street-corner') {
+    const T = placer(e);
+    for (const q of (Array.isArray(e.params?.sig) ? e.params.sig : []).slice(0, 4)) {
+      const s = [num(q[0]), num(q[1]), num(q[2])];
+      for (const face of ['A', 'B']) {
+        const [x, y, z] = lensAt(s, face, 0), a = T.ry + s[2] + (face === 'A' ? 0 : PI / 2);
+        out.push({ ...T.at(x, y, z), ry: a, face, axis: axisOf(a), step: 0.27, r: 0.075 });
+      }
+    }
+  }
+  return out;
+}
+/** Lâmpadas dos bonecos de pedestre: { x, y, z, ry, axisRua } — quem olha a face atravessa a rua do eixo `axisRua`. */
+export function pedHeads(e) {
+  const out = [];
+  if (e.primitive !== 'pack:street-corner') return out;
+  const T = placer(e);
+  for (const q of (Array.isArray(e.params?.sig) ? e.params.sig : []).slice(0, 4)) {
+    const s = [num(q[0]), num(q[1])];
+    for (const [nx, nz] of pedFaces(s)) {
+      const a = T.ry + Math.atan2(nx, nz);
+      out.push({ ...T.at(s[0] + nx * 0.165, PED_Y, s[1] + nz * 0.165), ry: a, axisRua: axisOf(a) ? 0 : 1 });
+    }
+  }
+  return out;
 }
 function fillFrame(k, x, z, axis) {
   const y = SIGN_Y[axis] - PLATE_H / 2 - 0.02, o = PLATE_T - 0.016;
@@ -142,15 +186,14 @@ function fillFrame(k, x, z, axis) {
 /** Objeto do cruzamento: p.sig = [[x, z, ry, fase]] (até 4 postes de semáforo), p.sign = { x, z, a, b, pole } (placas; pole = desenha o poste). */
 function buildCorner(p) {
   const g = grp();
-  const sig = (Array.isArray(p.sig) ? p.sig : []).slice(0, 4).map(s => [num(s[0]), num(s[1]), num(s[2]), num(s[3]) ? 1 : 0]);
+  const sig = (Array.isArray(p.sig) ? p.sig : []).slice(0, 4).map(s => [num(s[0]), num(s[1]), num(s[2])]);
   const sn = p.sign && (p.sign.a || p.sign.b) ? { x: num(p.sign.x), z: num(p.sign.z), a: String(p.sign.a || ''), b: String(p.sign.b || ''), pole: !!p.sign.pole } : null;
   if (!sig.length && !sn) return g;
   const key = JSON.stringify([sig, sn && [sn.x, sn.z, sn.pole, !!sn.a, !!sn.b]]);
   M(g, colored('sfc' + key, (add, k) => {
     for (const s of sig) fillSignalBody(add, k, s, true);
-    if (sn) { if (sn.pole) fillSignalBody(add, k, [sn.x, sn.z, 0, 0], false); if (sn.a) fillFrame(k, sn.x, sn.z, 'x'); if (sn.b) fillFrame(k, sn.x, sn.z, 'z'); }
+    if (sn) { if (sn.pole) fillSignalBody(add, k, [sn.x, sn.z, 0], false); if (sn.a) fillFrame(k, sn.x, sn.z, 'x'); if (sn.b) fillFrame(k, sn.x, sn.z, 'z'); }
   }), vcol(0.55, 0.2));
-  if (sig.length) GM(g, 'sfl' + key, (add) => { for (const s of sig) fillSignalLamps(add, s); }, 5.5);
   if (sn) {
     const out = {};
     if (sn.a) plateQuads(out, sn.a, 'x', SIGN_Y.x);

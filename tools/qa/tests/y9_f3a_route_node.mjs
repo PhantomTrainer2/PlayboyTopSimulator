@@ -1,0 +1,24 @@
+// V9 F3A (3.1): rotas dos NPCs em Node. node tests/y9_f3a_route_node.mjs
+import assert from 'node:assert/strict'; import { loadGen, gen, imp } from './y9_f3a_lib.mjs';
+const { findRoute, fleeRoute, freeLen, along, trip } = await imp('shared/npcRoute.js'); const { SegGrid } = await imp('shared/segGrid.js'); const { rectSegments, sweepCircle } = await imp('shared/geometry.js'); const { propOBB } = await imp('build/validate.js');
+const box = (id, cx, cz, w, d) => rectSegments(cx, cz, w / 2, d / 2, 0, { id, bottom: 0, top: 1, move: true }), G1 = s => new SegGrid(s, { cell: 4, filter: q => q.move });
+// 1) contorna a mesa, não encosta em nada, comprimento razoável; 2) sala fechada → null; 3) objeto novo no caminho → freeLen acusa
+const g = G1([...box('mesa', 3, 0, 1.6, 3), ...box('caixa', 3, 3, 1, 1)]), R = findRoute(g, [0, 0], [6, 0]); assert(R && R.len > 6.5 && R.len < 9 && freeLen(g, R.pts) === Infinity);
+const w = (a, b) => ({ id: 'p' + a + b, a, b, bottom: 0, top: 3, thickness: 0.2, move: true }), room = [w([-2, -2], [2, -2]), w([2, -2], [2, 2]), w([2, 2], [-2, 2]), w([-2, 2], [-2, -2])]; assert.equal(findRoute(G1(room), [0, 0], [6, 0]), null);
+const half = R.len / 2, o = along(R, half), f = freeLen(G1([...g.segs, ...box('nova', o.x, o.z, 0.6, 0.6)]), R.pts); assert(f < half && f > half - 1.5, `freeLen ${f}`);
+// 3b) móvel grande (mesa comprida) abordado pelo lado curto e pelo comprido: o destino cai no miolo, a rota para fora dele
+const long = G1(box('longa', 0, -2, 2.8, 1));
+for (const [from, to] of [[[4.5, -2], [1, -2]], [[0, 2], [0, -1]], [[0, -2], [4, -2]]]) { const r = findRoute(long, from, to, { goalR: 1 }); assert(r, 'sem rota ' + from); const [x, z] = r.pts.at(-1); assert(Math.abs(x) > 1.4 + 0.2 || Math.abs(z + 2) > 0.5 + 0.2 || from[0] === 0 && from[1] === -2, `fim dentro da mesa ${x} ${z}`); assert(freeLen(long, r.pts, {}, from[1] === -2 && from[0] === 0 ? 2 : 1) === Infinity); }
+// 4) fuga: termina mais longe e não passa rente à ameaça; presa na sala, encosta no canto
+const F = fleeRoute(G1([]), [0, 0], [1, 0], { max: 12 }); assert(F && F.len > 10 && Math.hypot(F.pts.at(-1)[0] - 1, F.pts.at(-1)[1]) > 11); const Q = fleeRoute(G1(room), [0, 0], [1.2, 0]); assert(Q && Math.abs(Q.pts.at(-1)[0]) < 1.7);
+// 5) velocidade constante fora das rampas (a passada acompanha)
+const T = trip(8, 1.1); for (let t = 0.4; t < T.T - 0.4; t += 0.1) assert(Math.abs((T.at(t + 0.01) - T.at(t)) / 0.01 - 1.1) < 1e-6); assert(Math.abs(T.at(T.T) - 8) < 1e-9);
+// 6) garçons dos mapas: rota limpa quando existe, e o tempo de cálculo
+const G = await loadGen(), segs = E => E.flatMap((e, i) => { e.id ||= 'e' + i; if (e.kind === 'wall' || e.kind === 'window') return [{ id: e.id, a: e.a, b: e.b, bottom: e.bottom ?? 0, top: (e.bottom ?? 0) + (e.kind === 'window' ? 3 : e.height ?? 3), thickness: e.thickness ?? 0.2, move: true }]; if (e.kind === 'door') return e.state === 'locked' ? [{ id: e.id, a: e.a, b: e.b, bottom: e.bottom ?? 0, top: (e.bottom ?? 0) + 2.2, thickness: 0.08, move: true }] : []; const b = e.kind === 'prop' && propOBB(e); return b ? rectSegments(b.cx, b.cz, b.hw, b.hd, b.ry, { id: e.id, bottom: e.position[1], top: e.position[1] + 1.2, move: true }) : []; });
+const TB = /^pack:(restaurant-table|table-long|round-table|dining-table|low-table)$/, ms = []; let reta = 0, n = 0, com = 0;
+for (const t of ['restaurant', 'city', 'japan-modern', 'cyberpunk']) for (const size of ['small', 'medium']) { const E = gen(G, t, size, 1).entities, gr = G1(segs(E));
+  for (const k of E.filter(e => e.kind === 'token' && /^(waiter|barista)$/.test(e.npc?.role || ''))) { const [x, y, z] = k.position, tb = E.filter(e => TB.test(e.primitive || '') && Math.abs(e.position[1] - y) < 0.6 && Math.hypot(e.position[0] - x, e.position[2] - z) < 12 && Math.hypot(e.position[0] - x, e.position[2] - z) > 1.5).slice(0, 6); if (!tb.length) continue; n++; let ok = null;
+    for (const b of tb) { const L = Math.hypot(x - b.position[0], z - b.position[2]), to = [b.position[0] + (x - b.position[0]) / L, b.position[2] + (z - b.position[2]) / L]; if (b === tb[0] && sweepCircle(x, z, to[0], to[1], 0.25, gr.near(x, z, to[0], to[1], 1, []), y, y + 1.7).blocked) reta++; const t0 = performance.now(); ok = findRoute(gr, [x, z], to, { y, goalR: 1 }); ms.push(performance.now() - t0); if (ok) break; }
+    if (!ok) continue; com++; const first = Math.hypot(ok.pts[1][0] - x, ok.pts[1][1] - z) < 1.3 ? 2 : 1; assert.equal(freeLen(gr, ok.pts, { y }, first), Infinity, `${t}/${size} ${k.name}`); } }
+ms.sort((a, b) => a - b); console.log({ garcons: n, linhaRetaBatia: reta, comRota: com, ms_p50: +ms[ms.length >> 1].toFixed(2), ms_p95: +ms[Math.floor(ms.length * 0.95)].toFixed(2), ms_max: +ms.at(-1).toFixed(2) }); assert(com / n >= 0.75); assert(ms[Math.floor(ms.length * 0.95)] < 8);
+console.log('OK');

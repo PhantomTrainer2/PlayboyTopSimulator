@@ -22,6 +22,9 @@ export function registerPrimitive(id, def) {
 
 export function getPrimitive(id) { return REGISTRY.get(id) || null; }
 
+/** V9 (F3P-1): todos os ids registrados, inclusive os ocultos (gerador de shared/propBoxes.js). */
+export function primitiveIds() { return [...REGISTRY.keys()]; }
+
 /** Lista para a interface: [{ id, label, category, icon }] (sem as ocultas). */
 export function listPrimitives() {
   return [...REGISTRY.values()].filter(d => !d.hidden);

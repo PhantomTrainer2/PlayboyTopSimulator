@@ -14,7 +14,7 @@ export default async ({ page, browser, base, outDir, msgs }) => {
   out.ids = await ev(page, `
     const app = window.vtt, st = app.store, C = app.characters;
     const { QUALITY_PRESETS } = await import('/js/engine/renderer.js');
-    app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}' });
+    await app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}' });
     const { createEntity } = await import('/js/shared/entities.js');
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 512;
     const g = cv.getContext('2d'); g.fillStyle = '#7a2b2b';

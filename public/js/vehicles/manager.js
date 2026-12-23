@@ -21,6 +21,7 @@ import { engineGeometry, engineMaterial, engineWarmMaterial } from './engine.js'
 import { interferenceAt, lightFactor } from './flicker.js';
 import { getPrimitive } from '../engine/primitives.js';
 import { logLimited } from '../core/util.js';
+import { FAR_IN, FAR_OUT, farKey, farReady, prepareFar, farInstance, farLamps } from './farRep.js'; // V9 (3.2f): modelo de longe
 
 const SYNC_MS = 80;
 // V7 (X2-fix): faróis dos carros usam um pool FIXO de spots (criado com a cena, intensidade 0 quando livre).
@@ -66,6 +67,9 @@ export class VehicleManager {
     app.socket.on('veh.sync', m => this._onSync(m));
     app.store.on('interact', m => this._onInteract(m));
     app.engine.onUpdate((dt, t) => this.update(dt, t), 11);
+    // V9 (3.2f): corpos dentro de carros desenhados de longe; a visão (20) liga root.visible de novo, por isso escondem depois dela
+    this._farRiders = [];
+    app.engine.onUpdate(() => { const L = this._farRiders; for (let i = 0; i < L.length; i++) L[i].root.visible = false; }, 21);
     app.engine.onUpdate(dt => this._camera(dt), 12);
     // o recorte "raio-X" do núcleo não pode furar o veículo em que estou nem o corpo das montarias
     (app.engine.preRender ||= []).push(() => this._xrayGuard());
@@ -179,6 +183,10 @@ export class VehicleManager {
 
   _onSync(m) {
     if (m.sceneId !== this.app.store.viewSceneId) return;
+    this.feed(m);
+  }
+  /** V9 (3.2f): um quadro de movimento vindo do servidor: { id, ts, p, r, s, st, b, … } (também usado pelo trânsito). */
+  feed(m) {
     const e = this.entity(m.id);
     if (!e) return;
     const rt = this._rt(m.id);
@@ -186,7 +194,8 @@ export class VehicleManager {
     const local = now(), ts = (m.ts || 0) / 1000;
     const off = local - ts;
     if (rt.off === undefined || off < rt.off) rt.off = off; else rt.off += (off - rt.off) * 0.02;
-    rt.buf.push({ t: ts + rt.off, p: m.p, r: m.r, s: m.s || 0, st: m.st || 0, b: !!m.b, rpm: m.rpm || 0, x: m.x || null });
+    rt.buf.push({ t: ts + rt.off, p: m.p, r: m.r, s: m.s || 0, st: m.st || 0, b: !!m.b, rpm: m.rpm || 0, x: m.x || null, final: !!m.final });
+    rt.tbits = m.bits || 0; // V9 (3.2f): bits do trânsito (2 seta esquerda, 4 seta direita, 8 alerta); o freio vai em `b`
     if (rt.buf.length > 30) rt.buf.shift();
     rt.lastPacket = local;
     // mantém o espelho do estado coerente (sem disparar eventos)
@@ -229,6 +238,7 @@ export class VehicleManager {
         id, buf: [], sim: null, pulse: {}, doorA: {}, doorOpen: {}, hoodA: 0, trunkA: 0, tipA: 0, spin: 0, speed: 0, steer: 0, rpm: 0, brake: false,
         lastSend: 0, sentStill: true, handle: null, dentsRef: undefined, fx: 0, extra: {}, st: {}, others: [], nOthers: 0,
         segs: [], segList: [], surfList: null, glass: [], meshes: [], cargoDirty: true, engineEvt: null, gear: 1,
+        far: null, farOn: false, farKey: '', farHid: [], // V9 (3.2f)
       };
       this.rt.set(id, rt);
     }
@@ -272,6 +282,15 @@ export class VehicleManager {
         root.updateMatrixWorld(true);
         await this.app.scenes.warmObject(root);
       } catch (err) { logLimited('warn', '[veículos] modelo de aquecimento', err); }
+    }
+    // V9 (3.2f): modelos de longe dos veículos que estão na cena
+    const seen = new Set();
+    for (const e of Object.values(this.app.store.scene?.entities || {})) {
+      if (!isVehicleEntity(e)) continue;
+      const key = farKey(e.primitive, e.params);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await prepareFar(this.app, e.primitive, e.params, true);
     }
   }
 
@@ -381,6 +400,10 @@ export class VehicleManager {
       rt.meshes.push(o);
       if (o.material?.isMeshPhysicalMaterial && o.material.clearcoat > 0) rt.paint.push({ mesh: o, mat: o.material });
     });
+    // V9 (3.2f): modelo novo (params/cor mudaram): o de longe é refeito
+    rt.farHid.length = 0; rt.far = null; rt.farOn = false;
+    rt.farKey = farKey(view.e.primitive, view.e.params);
+    prepareFar(this.app, view.e.primitive, view.e.params);
     if (m.headlight) {
       // V7 (X2-fix): só âncoras (farol e alvo, presos ao carro); o spot é do pool (_assignHeadlights)
       const A = new THREE.Object3D(), T = new THREE.Object3D();
@@ -537,6 +560,7 @@ export class VehicleManager {
     if (mine) { const r = this.rt.get(mine.vehicleId); if (r) { const y = this.app.scenes.view(mine.vehicleId)?.root.rotation.y || 0; _lvel.set(Math.sin(y) * r.speed, 0, Math.cos(y) * r.speed); } }
     this._lvel = _lvel;
     this._lp = lp;
+    this._farRiders.length = 0;
     this._assignHeadlights(cam);
     for (const id of this.ids) {
       const view = this.app.scenes.view(id);
@@ -572,11 +596,48 @@ export class VehicleManager {
         }
       }
       this._updateSegs(rt, view);
+      this._farRestore(rt); // V9 (3.2f): a animação enxerga o modelo de perto como sempre; o de longe entra por cima no fim
       this._animate(rt, e, view, h, dt, t, cam);
       for (const fn of this.listeners) { try { fn(rt, e, view, h, dt, t); } catch (err) { console.warn('[veículos]', err); } }
+      this._farUpdate(rt, e, view, h, cam);
     }
     this._placeRiders(t);
     this._placeBoarding();
+  }
+
+  // ---------------------------------------------------------------- V9 (3.2f): modelo de longe (vehicles/farRep.js)
+  _farRestore(rt) {
+    const L = rt.farHid;
+    for (let i = 0; i < L.length; i++) L[i].visible = true;
+    L.length = 0;
+  }
+  /** Só com o carro "em repouso": nada aberto, amassado, quebrado, queimando, selecionado nem com token meu dentro. */
+  _farCan(rt, e, h) {
+    const V = e.vehicle || {};
+    if (e.burn || e.wreck || V.wreck || V.doom || V.dents?.length || V.siren || V.signal || V.tip || V.hood || V.trunk) return false;
+    if (rt.hoodA || rt.trunkA || rt.tipA > 0.001 || (rt.flashUntil || 0) > now()) return false;
+    for (const k in V.glass) if (V.glass[k]) return false;
+    for (const k in V.open) if (V.open[k]) return false;
+    for (const k in rt.doorA) if (rt.doorA[k] > 0) return false;
+    if (rt.cargo && !rt.cargo.trunk && rt.cargo.group.visible && rt.cargo.group.children.length) return false;
+    if (this.app.interaction.selected?.has(e.id) || this.myDriving()?.vehicleId === e.id) return false;
+    if (this.boarding.size) for (const b of this.boarding.values()) if (b.vid === e.id) return false;
+    const uid = this.app.store.user?.id;
+    for (const t of this.ridersOf(e.id)) if (t.ownerIds?.includes(uid) || h.meta.seats[t.seat ?? 0]?.cargoSeat) return false;
+    return true;
+  }
+  _farUpdate(rt, e, view, h, cam) {
+    const tpl = farReady(rt.farKey);
+    const lim = rt.farOn ? FAR_OUT : FAR_IN;
+    const want = !!tpl && cam.position.distanceToSquared(view.root.position) > lim * lim && this._farCan(rt, e, h);
+    if (want) {
+      if (!rt.far) { rt.far = farInstance(tpl, e.id); view.content.add(rt.far.g); rt.far.g.updateMatrixWorld(true); }
+      farLamps(rt.far, !!e.vehicle?.lights && h.meta.lights !== false);
+      const kids = view.content.children;
+      for (let i = 0; i < kids.length; i++) { const c = kids[i]; if (c !== rt.far.g && c.visible) { c.visible = false; rt.farHid.push(c); } }
+    }
+    if (rt.far) rt.far.g.visible = want;
+    rt.farOn = want;
   }
 
   _inputFor(e, meta) {
@@ -998,8 +1059,10 @@ export class VehicleManager {
     setM(L.tail, wreck ? 'tail0' : rt.brake ? 'tail2' : on ? 'tail1' : 'tail0');
     setM(L.rev, rt.reverse && !wreck ? 'rev1' : 'rev0');
     if (meta.signals !== false) {
-      setM(L.sigL, ((V.signal === 'L' || V.signal === 'H') && blink) || flash ? 'sig1' : 'sig0');
-      setM(L.sigR, ((V.signal === 'R' || V.signal === 'H') && blink) || flash ? 'sig1' : 'sig0');
+      // V9 (3.2f): setas e alerta do carro do trânsito ficam no estado local (e.vehicle.signal tiraria o modelo de longe)
+      const tb = V.traffic && rt.tbits && tn - (rt.lastPacket || 0) < 1 ? rt.tbits : 0;
+      setM(L.sigL, ((V.signal === 'L' || V.signal === 'H' || tb & 10) && blink) || flash ? 'sig1' : 'sig0');
+      setM(L.sigR, ((V.signal === 'R' || V.signal === 'H' || tb & 12) && blink) || flash ? 'sig1' : 'sig0');
     }
     if (L.lamp) setM(L.lamp, on && lf > 0.4 ? 'lamp1' : 'lamp0');
     if (L.beaconR && meta.siren) { const ph = (t * 3) % 1; setM(L.beaconR, V.siren && ph < 0.5 ? 'red1' : 'red0'); setM(L.beaconB, V.siren && ph >= 0.5 ? 'blue1' : 'blue0'); }
@@ -1063,9 +1126,6 @@ export class VehicleManager {
   }
 
   _damageFx(rt, e, view, h, dt, dist, wreck) {
-    const it = e.interact || {};
-    const max = it.maxHp || h.meta.hp || 100;
-    const r = Math.max(0, (it.hp ?? max) / max);
     const V = e.vehicle || {};
     // vidros (por janela)
     const gs = V.glass;
@@ -1093,12 +1153,12 @@ export class VehicleManager {
     rt.fx -= dt;
     if (rt.fx > 0) return;
     const wreckAge = wreck ? (Date.now() - (V.wreckAt || e.wreck?.t || 0)) / 1000 : 0;
-    const sp = h.meta.smoke || [0, 1, 1];
-    const p = view.root.localToWorld(_w.set(sp[0], sp[1], sp[2])).toArray();
-    if (wreck && wreckAge < 40) { this.app.vfx.spawn('fire', { position: p, duration: 2.2, scale: 0.9 }); rt.fx = 2; }
-    else if (r < 0.15 || wreck) { this.app.vfx.spawn('smoke', { position: p, duration: 1.4, scale: 0.8, color: '#2a2a2c' }); rt.fx = 1.3; if (r < 0.15 && !wreck) this.app.vfx.spawn('fire', { position: p, duration: 1.2, scale: 0.4 }); }
-    else if (r < 0.4) { this.app.vfx.spawn('smoke', { position: p, duration: 1.2, scale: 0.5, color: '#8a8a90' }); rt.fx = 1.6; }
-    else rt.fx = 1.5;
+    // V9 (3.2a): a fumaça e o fogo do carro danificado são do destruction/fire.js (presos ao veículo); aqui só o destroço parado
+    if (wreck && wreckAge < 40) {
+      const sp = h.meta.smoke || [0, 1, 1];
+      const p = view.root.localToWorld(_w.set(sp[0], sp[1], sp[2])).toArray();
+      this.app.vfx.spawn('fire', { position: p, duration: 2.2, scale: 0.9 }); rt.fx = 2;
+    } else rt.fx = 1.5;
   }
 
   /** Amassados: desloca os vértices perto de cada batida (geometria própria só quando há amassado). */
@@ -1280,6 +1340,7 @@ export class VehicleManager {
       view.root.updateWorldMatrix(true, false); // só a raiz (a malha inteira o three atualiza ao desenhar)
       const yaw = view.root.rotation.y;
       const facing = Math.atan2(Math.cos(yaw), Math.sin(yaw));
+      const far = !!this.rt.get(vid)?.farOn; // V9 (3.2f): o corpo do motorista some junto com o modelo de perto
       for (const tok of list) {
         const tv = this.app.scenes.view(tok.id);
         if (!tv) continue;
@@ -1327,7 +1388,8 @@ export class VehicleManager {
           const m = side * Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) * Math.min(1, k);
           tv.body.position.x = dx * m; tv.body.position.z = dz * m;
         } else if (tv.body.position.x || tv.body.position.z) { tv.body.position.x = 0; tv.body.position.z = 0; }
-        tv.root.visible = !seat.hidden;
+        tv.root.visible = !seat.hidden && !far;
+        if (far) this._farRiders.push(tv);
         if (tv.plate) tv.plate.visible = false;
         // piloto de moto/bicicleta/skate inclina junto
         if (seat.lean || h.meta.type === 'board') {

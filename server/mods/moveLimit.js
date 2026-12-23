@@ -15,7 +15,7 @@ export function register(api) {
   const cfg = room => room.state.settings?.moveLimit || {};
   const dist = (a, b) => Math.hypot((a[0] || 0) - (b[0] || 0), (a[2] || 0) - (b[2] || 0));
   const r3 = n => Math.round(n * 1000) / 1000;
-  const EXEMPT_KEYS = ['social', 'furniture', 'vehicleId', 'seat', 'mountId', 'climbing', 'carry'];
+  const EXEMPT_KEYS = ['social', 'furniture', 'vehicleId', 'seat', 'mountId', 'climbing', 'carry', 'ride'];
   /** m/s do jogador neste token (0 = sem limite). */
   function limitOf(room, tok) {
     const c = cfg(room);
@@ -49,7 +49,7 @@ export function register(api) {
   /** Limita a posição pedida pelo jogador (devolve a posição aceita). */
   function clamp(client, room, tok, pos, changes = null) {
     if (isGM(client) || !tok || tok.kind !== 'token' || !Array.isArray(pos) || pos.length < 3 || !pos.every(n => Number.isFinite(Number(n)))) return pos;
-    if (tok.vehicleId || tok.mountId || tok.climbing) return pos;
+    if (tok.vehicleId || tok.mountId || tok.climbing || tok.ride) return pos;
     if (changes && EXEMPT_KEYS.some(k => k in changes)) return pos;
     const lim = limitOf(room, tok);
     if (!lim) return pos;
@@ -91,6 +91,9 @@ export function register(api) {
   wrap('drag', (orig, client, room, msg) => {
     const tok = sceneOf(room, msg?.sceneId)?.entities[msg?.id];
     if (tok?.kind === 'token' && !isGM(client) && ownsEntity(client, room, tok)) msg.position = clamp(client, room, tok, msg.position);
+    // V9 (3.2c): posição viva de quem anda sem parar. Token travado do jogador não entra (o token.move dele seria recusado)
+    if (tok?.kind === 'token' && (isGM(client) || (ownsEntity(client, room, tok) && !tok.locked)) && !(api.isDeadTok || isDeadToken)?.(room, tok) && !api.combatMoveCheck?.(client, room, tok.id))
+      api.livePosNote?.(room, msg.sceneId, tok, msg.position, !!msg.foot);
     if (msg?.audit) return; // amostra do caminho enviada pelo P2P: só conferência, não repassa
     return orig(client, room, msg);
   });

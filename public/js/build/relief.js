@@ -143,6 +143,7 @@ export function reliefTiles(size, res, center, yAt) {
     if (y < lo) lo = y;
     if (y > hi) hi = y;
   }
+  const Q = new Float32Array(res * res); // V9 (3.1): altura já arredondada em 8 bits, a que o terreno desenha
   const mh = Math.max(3, hi + 0.3, -lo * 4 + 0.3);
   const hR = mh * 1.25, hO = -mh * 0.25 + 0.01;
   const tps = Math.ceil(res / TILE), tiles = {};
@@ -151,9 +152,30 @@ export function reliefTiles(size, res, center, yAt) {
     for (let jj = 0; jj < TILE; jj++) for (let ii = 0; ii < TILE; ii++) {
       const i = ti * TILE + ii, j = tj * TILE + jj;
       if (i >= res || j >= res) continue;
-      hb[jj * TILE + ii] = Math.round(Math.min(1, Math.max(0, (Y[j * res + i] - hO) / hR)) * 255);
+      const v = hb[jj * TILE + ii] = Math.round(Math.min(1, Math.max(0, (Y[j * res + i] - hO) / hR)) * 255); Q[j * res + i] = hO + hR * v / 255;
     }
     tiles[ti + '_' + tj] = { h: b64encode(hb) };
   }
-  return { maxHeight: mh, tiles };
+  // V9 (3.1): a MESMA conta do terreno desenhado (grade + interpolação bilinear); null fora da grade
+  const groundAt = (x, z) => {
+    const fx = (x - minX) / step, fz = (z - minZ) / step;
+    if (fx < 0 || fz < 0 || fx > res - 1 || fz > res - 1) return null;
+    const i = Math.min(res - 2, Math.floor(fx)), j = Math.min(res - 2, Math.floor(fz)), tx = fx - i, tz = fz - j;
+    const a = Q[j * res + i], b = Q[j * res + i + 1], c = Q[(j + 1) * res + i], d = Q[(j + 1) * res + i + 1];
+    return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+  };
+  return { maxHeight: mh, tiles, groundAt };
+}
+
+/** V9 (3.1): quem estava apoiado no relevo analítico `yAt` passa para o terreno desenhado; em piso, muralha ou móvel não mexe. → nº ajustados */
+export function snapTokens(ents, T, yAt) {
+  let n = 0;
+  for (const e of ents) {
+    if (e.kind !== 'token' || !Array.isArray(e.position) || e.furniture || e.vehicleId || e.mountId) continue;
+    const [x, y, z] = e.position;
+    if (Math.abs(y - (yAt(x, z) + 0.02)) > 0.035) continue;
+    const g = T.groundAt(x, z);
+    if (g !== null) { e.position[1] = Math.round((g + 0.02) * 1000) / 1000; n++; }
+  }
+  return n;
 }

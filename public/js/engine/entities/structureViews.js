@@ -364,6 +364,17 @@ export class WallView {
     if (len - cursor > 0.01) out.push({ ...base, a: at(cursor), b: at(len) });
     return out;
   }
+
+  /** V9 (F3P-2): verga e peitoril dos vãos, SÓ para a câmera de 3ª pessoa (segments() abre o vão do chão ao teto; colisão, visão e som ficam como estão). */
+  camSegments() {
+    const e = this.e;
+    if (!this.openings.length || e.state === 'destroyed' || e.state === 'open') return [];
+    const bottom = e.bottom || 0, top = bottom + (e.height ?? 3), { len } = segFrame(e.a, e.b), out = [];
+    const at = t => [e.a[0] + (e.b[0] - e.a[0]) * t / len, e.a[1] + (e.b[1] - e.a[1]) * t / len];
+    const add = (o, y0, y1) => { if (y1 - y0 > 0.01) out.push({ id: e.id, a: at(o.t0), b: at(o.t1), bottom: y0, top: y1, thickness: e.thickness ?? 0.2 }); };
+    for (const o of this.openings) { add(o, bottom, Math.min(o.bottom, top)); add(o, Math.max(o.top, bottom), top); }
+    return out;
+  }
   dispose() {
     this.e = null;
     this.ctx.staticLots?.()?.markDirty(this); // V7 (P3): sai do lote antes de as malhas serem descartadas

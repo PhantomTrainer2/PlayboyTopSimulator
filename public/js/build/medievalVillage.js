@@ -10,7 +10,7 @@
 // A6: o mapa liga `grid.baseOpacity = 0`: a grade branca some fora do modo construção/combate (mods/smartGrid.js lê a chave).
 // Segurança: `globalThis.__legacyVillage = true` devolve o gerador antigo (teste A/B sem recarregar). Casas: build/villageHouses.js.
 import { registerMapType, MAP_TYPES, makeRng, r3, clamp, terrainEntity, distToPoly, circlePts, vehicleEntity } from '../engine/generators.js';
-import { makeRelief, reliefTiles, RELIEF_AMP } from './relief.js';
+import { makeRelief, reliefTiles, snapTokens, RELIEF_AMP } from './relief.js';
 import { createEntity } from '../shared/entities.js';
 import {
   genVillageV5, VILLAGE_LAYOUTS, VILLAGE_COUNTS, CITY_KINDS, planCounts, autoCounts, makeItem, buildItem, populate, Folk, buildPark,
@@ -308,6 +308,7 @@ function furnishWorld(o, W, G) {
   const { si, layout, counts, amp, seed } = G;
   const { size, half, net, roads, rel, gY, bump, hill, hillY, SW, placed, used, bridgeAt, hillRec } = W;
   const R = makeRng(`${seed}-vv-furnish`);
+  let reliefT = null; // V9 (3.1)
   const ents = [];
   const ops = [{ op: 'fill', layer: 'grass' }];
   const terr = terrainEntity(size + 20, ops, { density: 5.5, height: 0.38 });
@@ -413,7 +414,7 @@ function furnishWorld(o, W, G) {
   for (const [x, z, r] of [[-2.8, 3.2, 0.3], [2.4, -3.0, 1.1]]) put('barrel-wine', x, z, r, {});
   ents.push(vehicleEntity('cart', [r3(-9.5), r3(gY(-9.5, 5)), 5], 0.4, {}));
   // aldeões na praça
-  for (let k = 0; k < [3, 4, 6][si] && !F.full; k++) { const a = R.range(0, PI * 2), r = R.range(2.5, 6); const x = Math.cos(a) * r, z = Math.sin(a) * r; F.talk([F.add(x - 0.5, gY(x, z), z, { role: 'villager' }), F.add(x + 0.5, gY(x, z), z, { role: 'villager' }), R.chance(0.3) ? F.add(x, gY(x, z), z + 0.9, { role: 'villager' }) : null]); }
+  for (let k = 0; k < [3, 4, 6][si] && !F.full; k++) { const a = R.range(0, PI * 2), r = R.range(2.5, 6); const x = Math.cos(a) * r, z = Math.sin(a) * r; F.talk([F.add(x - 0.5, gY(x - 0.5, z), z, { role: 'villager' }), F.add(x + 0.5, gY(x + 0.5, z), z, { role: 'villager' }), R.chance(0.3) ? F.add(x, gY(x, z + 0.9), z + 0.9, { role: 'villager' }) : null]); }
   // ---- quintais, hortas, cercas de vime e muros, varais
   let lines = 0;
   for (const b of built) {
@@ -487,7 +488,7 @@ function furnishWorld(o, W, G) {
   // ---- terreno com relevo (agora que todos os platôs foram registrados)
   if (rel) {
     const T = reliefTiles(terr.size, terr.res, terr.center, gY);
-    terr.maxHeight = T.maxHeight; terr.tiles = T.tiles;
+    terr.maxHeight = T.maxHeight; terr.tiles = T.tiles; reliefT = T;
   }
   for (const f of fields) {
     const y = gY(f.x, f.z);
@@ -566,7 +567,7 @@ function furnishWorld(o, W, G) {
   for (let k = 0; k < [2, 4, 6][si] && !F.full; k++) {
     const rd = R.pick(roads.slice(0, 2)), q = rd.pts[R.int(2, rd.pts.length - 3)], x = q[0] + R.range(-1, 1), z = q[1] + R.range(-1, 1);
     if (blocked(x, z, 0.5)) continue;
-    F.talk([F.add(x - 0.5, gY(x, z), z, { role: 'villager' }), F.add(x + 0.5, gY(x, z), z, { role: 'villager' }), R.chance(0.3) ? F.add(x, gY(x, z), z + 0.9, { role: 'villager' }) : null]);
+    F.talk([F.add(x - 0.5, gY(x - 0.5, z), z, { role: 'villager' }), F.add(x + 0.5, gY(x + 0.5, z), z, { role: 'villager' }), R.chance(0.3) ? F.add(x, gY(x, z + 0.9), z + 0.9, { role: 'villager' }) : null]);
   }
   for (const b of R.shuffle(built)) {
     if (b.kind === 'house') {
@@ -586,6 +587,7 @@ function furnishWorld(o, W, G) {
     buildPark({ x0: s.x - 11, x1: s.x + 11, z0: s.z - 9, z1: s.z + 9 }, ents, ops, R, F, { medieval: true, lights: o.lights, season: o.season, lake: false });
     for (let i = n0; i < ents.length; i++) { const e = ents[i]; if (e.position && e.kind !== 'light') e.position[1] = r3(e.position[1] + gY(e.position[0], e.position[2])); else if (e.position) e.position[1] = r3(e.position[1] + gY(e.position[0], e.position[2])); }
   }
+  if (reliefT) snapTokens(ents, reliefT, gY); // V9 (3.1): gente apoiada no terreno desenhado
   const B = size + 20;
   return {
     entities: ents,

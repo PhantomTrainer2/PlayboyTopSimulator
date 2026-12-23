@@ -12,6 +12,7 @@
 import { registerRoomType, registerFootprints, defaultLights, stairCore, bySize, snapTo, r3, pickCar, FLOOR_H } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { serviceRecipe } from '../characters/serviceOutfits.js';
+import { uid } from '../core/util.js';
 import { uniqueName } from './npcNames.js'; // W5: nomes únicos por mapa
 import './schoolAssets.js'; // W4 (estabelecimentos): cortina do palco
 
@@ -175,7 +176,7 @@ T('school-classroom', { label: 'Sala de aula', leaf: true, floor: { modern: 'par
   const desks = F.grid('school-desk', { ...g, rot: s.rot, gapX: 0.6, gapZ: 0.5, max: 20 });
   // V7 (W2g, 25): alunos sentados de frente para a lousa (até 4 por sala, espaçados; carteira a >= 3 m da lousa)
   const seats = desks.filter(d => (d.x - s.x) * fx + (d.z - s.z) * fz >= 3);
-  for (const d of seats.filter((_, k) => k % 3 === 1).slice(0, 4)) schoolNpc(ctx, d.x + fx * 0.42, d.z + fz * 0.42, Math.atan2(-fx, -fz), 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit: { id: d.ents[0].id, kind: 'chair', h: 0.48 }, anim: 'clin_write' });
+  for (const d of seats.filter((_, k) => k % 3 === 1).slice(0, 4)) schoolNpc(ctx, d.x + fx * 0.42, d.z + fz * 0.42, Math.atan2(-fx, -fz), 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit: { id: (d.ents[0].id ||= uid('seat')), slot: 0, kind: 'chair', h: 0.48 }, anim: 'clin_write' });
   wallMany(F, ['bookshelf-modern', 'globe'], 2);
 } });
 // sala dos professores: mesa de reunião com cadeiras (ou, sem espaço, armários nas paredes)
@@ -264,7 +265,7 @@ T('school-cafeteria', { label: 'Refeitório', hub: true, floor: { modern: 'tiles
   const tables = F.grid('sch-lunch-table', { x0: i.x0 + 0.8, x1: i.x1 - 0.8, z0: i.z0 + 3.6, z1: i.z1 - 0.6, rot: 0, gapX: 1.0, gapZ: 0.8, max: 16 });
   // V7 (W2g, 25): quatro alunos comendo na primeira mesa (dois de cada lado, sentados)
   const t0 = tables[0];
-  if (t0) { const sit = { id: t0.ents[0].id, kind: 'chair', h: 0.48 }; for (const [dx, dz, rot] of [[-0.8, -0.75, 0], [0.8, -0.75, 0], [-0.8, 0.75, Math.PI], [0.8, 0.75, Math.PI]]) schoolNpc(ctx, t0.x + dx, t0.z + dz, rot, 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit, anim: 'svc_eat' }); }
+  if (t0) { const sid = (t0.ents[0].id ||= uid('seat')); for (const [dx, dz, rot, slot] of [[-0.8, -0.75, 0, 0], [0.8, -0.75, 0, 1], [-0.8, 0.75, Math.PI, 2], [0.8, 0.75, Math.PI, 3]]) { const sit = { id: sid, slot, kind: 'chair', h: 0.48 }; schoolNpc(ctx, t0.x + dx, t0.z + dz, rot, 'Aluno ' + R.pick(SCHOOL_NAMES), 'student', { sit, anim: 'svc_eat' }); } }
   // W4 (estabelecimentos): fora da parede do balcão (a merendeira fica entre o balcão e essa parede)
   for (const id of ['vending-machine', 'trash-can', 'potted-plant']) F.wallItem(id, { sides: ['left', 'right', 'front'] });
 } });

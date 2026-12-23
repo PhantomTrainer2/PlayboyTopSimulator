@@ -6,7 +6,7 @@
 //    no morro, mas não flutua); ameias seguem a base do lanço; torres usam a menor altura da pegada;
 //  - todo o resto (árvores, poço, gente, cavalos, carroças, tochas): altura do relevo + altura relativa.
 // Sem three.js (roda também no servidor, via generators.js).
-import { reliefTiles } from './relief.js';
+import { reliefTiles, snapTokens } from './relief.js';
 
 const r3 = v => Math.round(v * 1000) / 1000;
 const ABS_PRIMS = new Set(['pack:city-quay', 'pack:city-pier', 'pack:city-boat', 'pack:city-bridge']);
@@ -147,5 +147,6 @@ export function fitMedievalRelief({ ents, rel, terr, castleHalf, castleY: castle
   const T = reliefTiles(terr.size, terr.res, terr.center, rel.at);
   terr.maxHeight = T.maxHeight;
   terr.tiles = T.tiles;
+  snapTokens(ents, T, rel.at); // V9 (3.1): guardas e gente apoiados no terreno desenhado
   return T;
 }

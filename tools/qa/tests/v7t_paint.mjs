@@ -16,7 +16,7 @@ export default async ({ page, base, outDir }) => {
     const { ANIMS, ANIM_NAMES } = await import('/js/characters/anims.js');
     const want = ${JSON.stringify((process.env.ANIMS || '').split(',').filter(Boolean))};
     const names = want.length ? want : ANIM_NAMES.filter(n => /^h[nsc]_/.test(n));
-    const rec = normalize({ ...randomRecipe(12345, { era: 'moderno', base: 'masc' }), weapons: [{ type: 'knife', mount: 'hand' }] });
+    const rec = normalize({ ...randomRecipe(12345, { era: 'moderno', base: 'masc' }), weapons: ${process.env.HELD ? '[]' : "[{ type: 'knife', mount: 'hand' }]"} });
     const P = prepare(rec);
     const views = ${JSON.stringify(views)}, FR = ${FR};
     const H = ${H}, W = Math.round(H * 0.72);
@@ -33,7 +33,7 @@ export default async ({ page, base, outDir }) => {
           views.forEach((deg, vi) => {
             const col = f * views.length + vi;
             const l = document.createElement('canvas'); l.width = W; l.height = H;
-            paintFrame(l.getContext('2d'), P, { theta: deg * Math.PI / 180, anim: an, frame, W, H, armed: /stab/.test(an) ? 'blade' : null });
+            paintFrame(l.getContext('2d'), P, { theta: deg * Math.PI / 180, anim: an, frame, W, H, armed: /stab/.test(an) ? 'blade' : null, held: ${JSON.stringify(process.env.HELD || '')} });
             g.fillStyle = (row + col) % 2 ? '#2e2a38' : '#36323f'; g.fillRect(col * W, row * H, W, H);
             g.drawImage(l, col * W, row * H);
           });

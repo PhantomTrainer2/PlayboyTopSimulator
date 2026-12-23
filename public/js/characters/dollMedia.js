@@ -28,6 +28,17 @@ function syncRate(track, anim, dur) {
   const at = (Math.round(def.contact * (def.frames - 1)) + 0.5) / def.fps;
   return Math.max(0.4, Math.min(2.3, at / ev)); // W4 (44): 0,4–2,3 cobre lança por cima (bruto 0,42 com contato q3) e heavy+thrust (2,20)
 }
+/**
+ * V9 (3.3): tempo de uma animação "de uma vez" quando ela é trocada por outra (ataque humano → bote do terror): o quadro de
+ * contato de `from` cai no contato de `to` (dois trechos; o syncRate continua alinhando o contato ao impacto).
+ */
+export function retimeShot(from, to, t) {
+  const a = ANIMS[from], b = ANIMS[to];
+  if (!a || !b) return t;
+  const u = Math.max(0, Math.min(1, t / (a.frames / a.fps)));
+  const c0 = a.contact ?? 0.45, c1 = b.contact ?? c0;
+  return (u < c0 ? u / c0 * c1 : c1 + (u - c0) / (1 - c0) * (1 - c1)) * (b.frames / b.fps);
+}
 const TRACK_MAP = { 'attack-slash': 'attack_slash', 'attack-thrust': 'attack_thrust', 'attack-overhead': 'attack_overhead', 'attack-ranged': 'shoot', cast: 'cast', hit: 'hurt', 'hit-heavy': 'hurt', dodge: 'dodge', victory: 'cheer', jump: 'jump', fear: 'hurt', bow: 'wave' };
 /** Animações de locomoção/estado que o próprio boneco escolhe (não são "de uma vez"). */
 const LOCOMOTION = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'climb', 'climb_idle', 'hang', 'fall']);
@@ -36,6 +47,25 @@ const _v = new THREE.Vector3();
 const LOD_NEAR = LODS[LODS.length - 1], NEAR_MAX = 4, _near = new Set(), HOLD_S = 1.2, KEEP_S = 0.4;
 const _v2 = new THREE.Vector3();
 const FLASH_LOCO = new Set(['idle', 'walk', 'run', 'sneak', 'crouch', 'crouch_walk', 'drunk', 'drunk_idle', 'talk', 'hold', 'carry_back', 'fall', 'land', 'jump']); // = LOCO do painter.js
+
+// V9 (3.3): hordas. Controladores com `shared` (monstros) dividem UMA textura por quadro desenhado (quadro do cache + espelho +
+// tamanho): 150 goblins enviam à placa no máximo as texturas diferentes, não uma por token. Sem uso por POOL_KEEP ms, sai.
+const POOL = new Map(), POOL_KEEP = 3600; // chave → { canvas, tex, refs, t0 }
+let _uid = 0, _swept = 0;
+function poolSweep(now = performance.now()) {
+  if (now - _swept < 500) return;
+  _swept = now;
+  for (const [k, p] of POOL) if (!p.refs && now - p.t0 > POOL_KEEP) { p.tex.dispose(); POOL.delete(k); }
+}
+function poolRelease(p) { p.refs--; p.t0 = performance.now(); }
+function dollTexture(cv) {
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
 
 /** Preferências locais (qualidade/memória) — por navegador. */
 export const prefs = (() => {
@@ -72,6 +102,9 @@ export class DollController {
     this.offsets = new Map();
     this.limbs = ''; this.flash = '';
     this.spec = BASE_SPEC; this._geoKey = ''; // V8 (4.1a): quadro atual (u × w, folga g do pé) e o da geometria da malha
+    this.hover = 0; this.hoverK = 1; this.hoverT = 0; // V9 (3.3): altura em que o corpo paira (monstros voadores; 0 = pés no chão)
+    this.shared = false; this.pooled = null; // V9 (3.3): texturas divididas entre cópias (POOL); parado em 4 degraus de fase
+    this.step = hashStr(view.e.id || 'x') % 4;
     this.setMedia(media);
     this._makeTexture(LODS[1]);
   }
@@ -136,13 +169,10 @@ export class DollController {
     const { W } = lodSize(H, spec.aspect);
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(W, H);
     cv.width = W; cv.height = H;
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.generateMipmaps = false;
+    const tex = dollTexture(cv);
     const old = this.tex;
     const oldCanvas = this.canvas;
+    const oldPooled = this.pooled; this.pooled = null;
     this.canvas = cv; this.ctx2d = cv.getContext('2d', { willReadFrequently: true }); this.tex = tex; this.lod = H;
     // mantém a imagem atual (escalada) até o quadro certo chegar
     if (oldCanvas) {
@@ -155,17 +185,24 @@ export class DollController {
       } catch { }
     }
     this.drawnKey = ''; this.fbKey = null; this.shown = null; // V9 (1.3): textura nova → o quadro pode ser redesenhado mesmo se for o mesmo
-    const mesh = this.view.mesh;
-    if (mesh && old) {
-      const mat = mesh.material;
-      if (mat.map === old) mat.map = tex;
-      if (mat.emissiveMap === old) mat.emissiveMap = tex;
-      if (mesh.customDepthMaterial?.map === old) mesh.customDepthMaterial.map = tex;
-      if (mesh.customDistanceMaterial?.map === old) mesh.customDistanceMaterial.map = tex;
-      if (this.view.tex === old) this.view.tex = tex;
-      old.dispose();
+    if (this.view.mesh && old) {
+      this._useTexture(tex, old);
+      if (!oldPooled) old.dispose();
     }
+    if (oldPooled) poolRelease(oldPooled);
     return tex;
+  }
+
+  /** Troca o mapa nos materiais da malha (mesmo formato e espaço de cor: a variante do shader não muda). */
+  _useTexture(tex, old) {
+    const mesh = this.view.mesh;
+    if (!mesh) return;
+    const mat = mesh.material;
+    if (mat.map === old) mat.map = tex;
+    if (mat.emissiveMap === old) mat.emissiveMap = tex;
+    if (mesh.customDepthMaterial?.map === old) mesh.customDepthMaterial.map = tex;
+    if (mesh.customDistanceMaterial?.map === old) mesh.customDistanceMaterial.map = tex;
+    if (this.view.tex === old) this.view.tex = tex;
   }
 
   /**
@@ -175,7 +212,7 @@ export class DollController {
   _applyGeometry(mesh) {
     const sp = this.spec;
     if (this._geoKey === sp.key) return;
-    const [w0, h0] = this._nominal || (this._nominal = [this.view.e.size?.[0] || 0.9, this.view.e.size?.[1] || 1.25]);
+    const [w0, h0] = this._nominal || (this._nominal = this.nominal?.() || [this.view.e.size?.[0] || 0.9, this.view.e.size?.[1] || 1.25]); // V9 (3.3): nominal() = medida própria da subclasse
     const w = w0 * sp.w / 0.9, h = h0 * sp.u / FRAME.units;
     const geo = new THREE.PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
@@ -344,6 +381,7 @@ export class DollController {
     if (!mesh) return;
     dt = Math.min(0.1, Math.max(0, dt));
     if (view._hitStop && performance.now() < view._hitStop) dt = 0; // V7 (44): "hit stop" no impacto
+    this.hoverT += dt;
     // velocidade (suavizada)
     const p = view.displayPos;
     if (this.lastPos && dt > 0) {
@@ -353,9 +391,16 @@ export class DollController {
       this.vy += (dy / dt - this.vy) * Math.min(1, dt * 10);
     } else this.lastPos = new THREE.Vector3();
     this.lastPos.copy(p);
+    if (this.shared) poolSweep();
     // animação
     const ch = this._chooseAnim(dt);
-    if (this.recipe?.horror) ch.anim = horrorAnimFor(this.recipe.horror, ch.anim); // V5 (W): andar quebrado, rastejar, flutuar…
+    let shotT = ch.t;
+    if (this.recipe?.horror) { // V5 (W): andar quebrado, rastejar, flutuar…
+      const hx = horrorAnimFor(this.recipe.horror, ch.anim);
+      // V9 (3.3): golpe trocado pelo do monstro: o tempo acompanha a duração e o contato da animação nova
+      if (hx !== ch.anim && shotT != null && !ANIMS[ch.anim]?.loop && !ANIMS[hx]?.loop) shotT = retimeShot(ch.anim, hx, shotT);
+      ch.anim = hx;
+    }
     if (this.app.condAnim) ch.anim = this.app.condAnim(view, ch.anim); // V5 (112): mancar/tremer/braço ferido… compostos sobre a animação
     if (ch.anim !== this.curAnim) { this.curAnim = ch.anim; this.clock = 0; }
     const def = ANIMS[this.curAnim];
@@ -363,9 +408,12 @@ export class DollController {
     const nat = def.speed ? def.speed * ((this.recipe?.body?.height || 1.76) / 1.76) : 0;
     const rate = nat ? Math.max(0.6, Math.min(1.7, this.speed / nat)) : 1;
     this.clock += dt * rate;
-    const at = ch.t != null ? ch.t : this.clock;
+    // V9 (3.3): nos `shared`, ciclos parados seguem o relógio do jogo em 4 fases (poucas texturas vivas, qualquer horda)
+    const sync = this.shared && def.loop && !def.speed && shotT == null;
+    const at = shotT != null ? shotT : sync ? t : this.clock;
+    const phase = sync ? this.step * def.frames / def.fps / 4 : this.phase;
     let frame;
-    if (def.loop) frame = Math.floor((at + (def.phase || this.curAnim === 'idle' || this.curAnim === 'sit' || this.curAnim === 'sit_arms' || this.curAnim === 'crouch' || this.curAnim === 'drunk_idle' ? this.phase : 0)) * def.fps) % def.frames;
+    if (def.loop) frame = Math.floor((at + (def.phase || this.curAnim === 'idle' || this.curAnim === 'sit' || this.curAnim === 'sit_arms' || this.curAnim === 'crouch' || this.curAnim === 'drunk_idle' ? phase : 0)) * def.fps) % def.frames;
     else frame = Math.min(def.frames - 1, Math.floor(at * def.fps));
     // muito longe: metade dos quadros nos ciclos longos (ninguém percebe a 100 px, economiza pintura)
     if (this.lod <= LODS[0] && def.loop && def.frames >= 12) frame -= frame % 2;
@@ -552,7 +600,31 @@ export class DollController {
     }
   }
 
+  /** V9 (3.3): mostra a textura dividida deste quadro (cria na primeira vez: um desenho e um envio para todos). */
+  _drawShared(e, flip) {
+    const W = this.canvas.width, H = this.canvas.height;
+    const key = (e.uid ||= ++_uid) + (flip ? '|f|' : '|') + W + 'x' + H;
+    let p = POOL.get(key);
+    if (!p) {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      if (flip) { g.translate(W, 0); g.scale(-1, 1); }
+      blitFrame(g, e, W, H);
+      POOL.set(key, p = { canvas: cv, tex: dollTexture(cv), refs: 0, t0: 0 });
+      p.tex.needsUpdate = true;
+    }
+    if (p !== this.pooled) {
+      const old = this.tex;
+      p.refs++;
+      this._useTexture(p.tex, old);
+      if (this.pooled) poolRelease(this.pooled); else old.dispose();
+      this.pooled = p; this.canvas = p.canvas; this.tex = p.tex;
+    }
+    this.srcH = e.h;
+  }
+
   _draw(e, flip) {
+    if (this.shared && this.view.mesh) return this._drawShared(e, flip);
     const c = this.ctx2d, W = this.canvas.width, H = this.canvas.height;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, W, H);
@@ -566,7 +638,7 @@ export class DollController {
   _chooseLod(view, camera, dt) {
     const h = (view.e.size?.[1] || 2.2) * (this.spec.u / FRAME.units); // V8 (4.1a): altura do quadro inteiro
     const r = this.app.engine?.renderer;
-    const vh = r?.domElement?.height || 900;
+    const vh = (r?.domElement?.height || 900) * (this.app.engine?.nextRatio || 1); // V9 (F3P-4): já pinta para a resolução da qualidade em preparação
     let px;
     if (camera.isPerspectiveCamera) {
       const d = Math.max(0.3, camera.position.distanceTo(view.displayPos));
@@ -617,8 +689,15 @@ export class DollController {
       if (mesh.rotation.x !== 0) mesh.rotation.x = 0;
       mesh.position.set(0, y, 0);
     }
+    // V9 (3.3): voadores pairam balançando; deitado ou morto, o corpo desce ao chão
+    let lift = 0;
+    if (this.hover) {
+      this.hoverK += ((/^dea(d|th)/.test(this.curAnim) ? 0 : 1) - this.hoverK) * Math.min(1, dt * 4);
+      lift = this.hover * this.hoverK * (1 - this.lie);
+      if (lift > 0.001) mesh.position.y += lift + 0.06 * Math.sin(1.7 * this.hoverT + this.phase) * (lift / this.hover);
+    }
     // placa do nome logo acima da cabeça (o addon reaplica depois dos outros pacotes)
-    this.plateTop = (this.lie > 0.5 ? 0.45 : (o.top != null ? o.top * bodyM + y + groundOff : bodyM * 1.03 + y + groundOff)) + 0.12;
+    this.plateTop = (this.lie > 0.5 ? 0.45 : (o.top != null ? o.top * bodyM + y + groundOff : bodyM * 1.03 + y + groundOff)) + 0.12 + lift;
     this.applyPlate(view);
   }
 
@@ -632,7 +711,11 @@ export class DollController {
     view.plate.scale.set(s, s * 0.375, 1);
   }
 
-  dispose() { this.disposed = true; _near.delete(this); this.tex?.dispose(); this.tex = null; this.canvas = null; }
+  dispose() {
+    this.disposed = true; _near.delete(this);
+    if (this.pooled) { poolRelease(this.pooled); this.pooled = null; setTimeout(poolSweep, POOL_KEEP + 600); } else this.tex?.dispose();
+    this.tex = null; this.canvas = null;
+  }
 }
 
 /** Tamanho do token (m) para uma receita: [largura, altura] do quadro. */

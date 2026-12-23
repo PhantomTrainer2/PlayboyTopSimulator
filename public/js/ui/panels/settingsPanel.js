@@ -44,7 +44,7 @@ export function renderSettingsPanel(app, el) {
   const st = app.store;
   function draw() {
     clear(el);
-    const g = { ...app.engine.settings };
+    const g = { ...(app.engine.pending || app.engine.settings) }; // V9 (F3P-4): durante a preparação o painel mostra a qualidade pedida
     const gform = buildForm(g, GFX_FIELDS, (path, value) => {
       if (path === 'preset' && QUALITY_PRESETS[value]) Object.assign(g, QUALITY_PRESETS[value], { preset: value });
       else if (path === 'preWarm' || path === 'floraDensity' || path === 'occlusion') g[path] = value; // Pacote K / P2 / V9: preferência própria, não muda a Qualidade

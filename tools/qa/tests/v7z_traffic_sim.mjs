@@ -2,6 +2,8 @@
 // com uma rua reta e tokens colocados à mão. Cenários: token parado na pista (carro tem de parar, sem dano); token que
 // entra na pista em velocidade (dano + carro para); token cruzando a rua; token jogador (com ficha); NPC (sem ficha).
 // Saída: JSON com pass por cenário. Uso: node tests/v7z_traffic_sim.mjs
+// V9 (3.2e/f): o carro é uma entidade veh:sedan com motorista NPC (contrato novo) e a faixa do sentido +x é a da direita
+// (z = +2,5); os limites de dano e de parada são os de antes.
 import { register } from '../../../server/mods/cyberTraffic.js';
 import { buildCyberGraph } from '../../../public/js/build/cyberGraph.js';
 
@@ -10,12 +12,13 @@ const api = {
   handlers: {}, isGM: c => c.user?.role === 'gm',
   broadcast: (room, msg) => { if (msg) sent.push({ kind: 'bc', msg }); },
   send: (c, msg) => sent.push({ kind: 'send', cid: c.cid, msg }),
-  applyChanges() {}, sendActorChange() {}, applyEntityChanges() {}, scheduleSave() {},
+  applyChanges() {}, sendActorChange() {}, scheduleSave() {},
+  applyEntityChanges: (c, room, sid, e, ch) => { for (const k in ch) { const p = k.split('.'); let o = e; for (let i = 0; i < p.length - 1; i++) o = (o[p[i]] ||= {}); o[p[p.length - 1]] = ch[k]; } },
 };
 register(api);
 const T = api.trafficSim;
 
-// avenida reta de 200 m no eixo x (z = 0), 16 m: sempre de mão dupla (faixas em z = ±2,5 e ±6)
+// avenida reta de 200 m no eixo x (z = 0), 16 m: sempre de mão dupla (faixas em z = ±2,5 e ±6; +x em z > 0)
 const graph = buildCyberGraph([{ axis: 'x', c: 0, w: 16, a: -100, b: 100 }]);
 
 function makeRoom(entities = {}, actors = {}) {
@@ -28,14 +31,16 @@ const tok = (id, x, z, extra = {}) => ({ id, kind: 'token', name: id, position: 
 function tick(r, now) { const st = T.sims.get(r); if (st) st.dirty = true; T.tickRoom(r, now); }
 const hurts = id => sent.filter(m => m.msg?.t === 'destr.hurt').flatMap(m => m.msg.list).filter(h => !id || h.id === id);
 
-function findEdge(st) { for (let i = 0; i < st.g.E; i++) if (st.g.eux[i] > 0 && st.g.el[i] > 150) return i; return -1; }
-/** Cria o carro na aresta +x (faixa de baixo), na posição x0, com velocidade v0. Devolve { st, car }. */
+/** Cria o carro (entidade + motorista) na faixa +x de dentro, na posição x0, com velocidade v0. Devolve { st, car }. */
 function setupCar(r, x0, v0, id) {
+  const ents = r.state.scenes.s1.entities;
+  ents[id] = { id, kind: 'prop', primitive: 'veh:sedan', position: [x0, 0.04, 2.5], rotation: [0, Math.PI / 2, 0], vehicle: { traffic: true }, interact: { type: 'vehicle', hp: 120, maxHp: 120 } };
+  ents['drv-' + id] = { ...tok('drv-' + id, x0, 2.5), npc: { role: 'driver' }, vehicleId: id, seat: 0, pose: 'sit' };
   T.tickRoom(r, 1e12);
   const st = T.sims.get(r);
-  const e = findEdge(st);
-  const car = { id, e, s: x0 - st.g.ex[e], v: v0, x: x0, z: st.g.ez[e], yaw: Math.atan2(st.g.eux[e], st.g.euz[e]), kind: 0, color: 0, next: -1, stunT: 0, idle: 0, yieldT: 0, vMax: 8 };
-  st.cars.push(car);
+  const car = st.cars.find(c => c.id === id);
+  // o 1º quadro já andou um pouco: volta para o ponto de partida do cenário
+  car.s = x0 - st.net.edges[car.e].x0; car.v = v0; car.x = x0; ents[id].position = [x0, 0.04, car.z];
   return { st, car };
 }
 const carNow = (st, id) => st.cars.find(c => c.id === id);
@@ -45,7 +50,7 @@ const results = {};
 // C4a: token PARADO 16 m à frente (x = x0+16), carro vindo a 8 m/s: deve parar antes, sem dano
 {
   sent.length = 0;
-  const r = makeRoom({ tk: tok('tk', -44, -2.5) }); // z = faixa do carro (-2,5)
+  const r = makeRoom({ tk: tok('tk', -44, 2.5) }); // z = faixa do carro (+2,5)
   const { st } = setupCar(r, -60, 8, 'carA');
   let now = 1e12 + 100, minDist = 1e9;
   for (let k = 0; k < 80; k++, now += 100) {
@@ -116,7 +121,7 @@ for (const [name, extra, actors] of [['C4c_token_jogador_com_ficha', { actorId: 
 // C4f: sem atropelar gente parada sem velocidade: token ao lado da faixa (2,5 m fora) não para nem fere o carro
 {
   sent.length = 0;
-  const ents = { lado: tok('lado', 60, 3.0) };
+  const ents = { lado: tok('lado', 60, -3.0) };
   const r = makeRoom(ents);
   const { st } = setupCar(r, 40, 8, 'carF');
   let now = 1e12 + 100;

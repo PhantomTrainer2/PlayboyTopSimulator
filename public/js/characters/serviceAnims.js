@@ -46,13 +46,13 @@ export function serviceAnims(A, K) {
   }, face: t => ({ mouth: Math.max(0, sin(t * TAU * 3)) * 0.4, expr: 'happy', blink: blinkAt(t, [0.25, 0.6, 0.9], 0.08) }) };
 
   // ------------------------------------------------------------------ em pé: salão, balcão e cozinha
-  // garçom servindo: bandeja apoiada na mão esquerda (altura do ombro)
+  // garçom servindo: bandeja nas duas mãos, na altura do peito (V9 3.1)
   A.svc_serve = { frames: 24, fps: 8, loop: true, ik: true, pose: t => {
     const b = sin(t * TAU) * 0.01;
     return stand({ root: { y: b }, spine: { pitch: 0.04 }, head: { pitch: -0.05 },
-      armL: { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1 },
+      armL: { pitch: 0.62, roll: 0.2, elbow: 1.05, twist: -0.45, wrist: -1.0, hand: 'flat', curl: 0.1 },
       // V8 W2 G6: as duas mãos sob a bandeja (o item 'tray' é desenhado na direita, handProps.js)
-      armR: { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1 } });
+      armR: { pitch: 0.62, roll: 0.2, elbow: 1.05, twist: -0.45, wrist: -1.0, hand: 'flat', curl: 0.1 } });
   }, face: t => ({ blink: blinkAt(t, [0.5], 0.05), expr: 'happy' }) };
   // W4 (garçom, item 34): garçom ANDANDO com a bandeja — pernas/quadril do ciclo de passada do walk, braços e mãos na
   // pose de svc_serve (as duas mãos sob a bandeja, item 'tray' em SVC_HELD) e tronco firme (pouco contra-giro) para a
@@ -60,7 +60,7 @@ export function serviceAnims(A, K) {
   // Sem 'speed': o ritmo é fixo (o addon npcWalkers move só o desenho; a velocidade do token fica em 0).
   A.svc_walk_tray = { frames: 16, fps: 13, loop: true, ik: true, pose: (t, c) => gait(t, c, { ...WALK, noArmed: true, pelvisYaw: 0.05, chest: 0.8, armSwing: 0, headPitch: -0.03,
     extra: p => {
-      const arm = { pitch: 1.5, roll: 0.2, elbow: 1.2, twist: -0.6, wrist: -1.0, hand: 'flat', curl: 0.1, shrug: 0 };
+      const arm = { pitch: 0.62, roll: 0.2, elbow: 1.05, twist: -0.45, /* V9 (3.1): na altura do peito (era na do rosto) */ wrist: -1.0, hand: 'flat', curl: 0.1, shrug: 0 };
       p.armL = { ...p.armL, ...arm };
       p.armR = { ...p.armR, ...arm };
     } }),

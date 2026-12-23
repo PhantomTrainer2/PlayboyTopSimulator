@@ -111,6 +111,7 @@ function otherTokenItems(app, e, actor) {
       if (!dead && isUnarmed(app, actor)) {
         items.push({ icon: '👊', label: 'Socar', action: () => strike(app, actor.id, e.id, 'punch') });
         items.push({ icon: '✋', label: 'Dar um tapa', action: () => strike(app, actor.id, e.id, 'slap') });
+        items.push({ icon: '🫸', label: 'Empurrar', action: () => strike(app, actor.id, e.id, 'shove') }); // V9 (3.1)
       }
       if (!actor.carry?.id && !B.carriers.has(e.id) && !e.carry?.id && !e.climbing) {
         if (!dead) items.push({ icon: '🤼', label: 'Agarrar (segurar)', action: () => carry(app, actor.id, e.id, 'grab') });
@@ -325,6 +326,7 @@ export function install(app) {
     release: carrierId => release(app, carrierId),
     punch: (a, t) => strike(app, a, t, 'punch'),
     slap: (a, t) => strike(app, a, t, 'slap'),
+    shove: (a, t) => strike(app, a, t, 'shove'), // V9 (3.1)
     grab: (a, t) => carry(app, a, t, 'grab'),
     breakFree: id => tryBreakFree(app, id),
     kill: (id, opts = { ask: false }) => kill(app, id, opts),

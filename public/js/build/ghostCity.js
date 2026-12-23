@@ -16,6 +16,7 @@ import { monsterSpawn } from '../horror/acts.js';
 import { SKY_PARAMS, SKY_PRESETS } from '../engine/sky.js';
 import './horrorProps3.js';
 import './garageAssets.js'; // tambor de óleo (oil-drum) do posto
+import { applyTransit } from './cityTransit.js'; // V9 (3.2): metrô depois de o mapa pronto (sem trânsito: cidade abandonada)
 
 const PI = Math.PI, SIZE_I = { small: 0, medium: 1, large: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -200,7 +201,7 @@ function genPripyat(o, R) {
   sc.ivy = { mode: 'off', density: 1.2 };
   const md = monsterDoors(out, o.seed ?? 'pripyat');
   out.city.pripyat = { park: st.park, gas: st.gas, lots: st.lots, facades: st.facades, monsterDoors: md, floors: '4-8', sky: '#6e7b8b' };
-  return out;
+  return applyTransit(out, o, { style: 'fantasma', traffic: false });
 }
 
 // ---------------------------------------------------------------- registro (despachante: 'silent' e 'silent:<formato>' = cidade fantasma antiga, sem recarregar)
@@ -211,7 +212,7 @@ registerMapType({
   desc: 'Cidade soviética abandonada, parada no tempo (estilo Pripyat): avenidas vazias, blocos de 4 a 8 andares com vidros sujos, parque de diversões enferrujado (roda-gigante parada, carrossel inclinado), posto de gasolina, escola e hospital vazios, asfalto rachado com mato, ferrugem escorrida, carros de portas abertas e hera nas paredes, sob céu cinza-chumbo. Portas com monstro atrás marcadas para o mestre. O estilo antigo (neblina/noite) continua em "Neblina / noite (antigo)"',
 }, (o, R) => {
   const L = String(o.layout || '');
-  if (L === 'silent' || L.startsWith('silent:')) return genCityV5({ ...o, layout: L.slice(7) || undefined, horror: true, powerOff: o.powerOff ?? false }, R);
+  if (L === 'silent' || L.startsWith('silent:')) return applyTransit(genCityV5({ ...o, layout: L.slice(7) || undefined, horror: true, powerOff: o.powerOff ?? false }, R), o, { style: 'fantasma', traffic: false });
   return genPripyat(o, R);
 });
 export { genPripyat };

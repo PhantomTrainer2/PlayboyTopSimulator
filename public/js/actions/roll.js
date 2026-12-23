@@ -55,14 +55,22 @@ function startRoll(app, v, { at, drop, flipFail, fall, hurt, sl }) {
       const { pos, blocked } = app.physics.constrain(body, [x, y, z], [to[0], ny, to[2]]);
       const mv = Math.hypot(pos[0] - x, pos[2] - z);
       x = pos[0]; z = pos[2]; y = ny; dist += mv;
-      place(app, view, x, y, z, facing);
+      place(app, view, x, y, z, facing, true);
       if (blocked && mv < step * 0.3) return true;                           // bateu em algo
       if (app.water?.world?.query(x, z, y)) return true;                     // entrou na água
       return t >= MAX_S || dist >= MAX_M || (deg < STOP_DEG && vel < MIN_VEL) || vel <= 0;
     },
     end(view) {
       app.playFx({ type: 'act.roll', id, dur: 0 });
-      if (app.scenes.isDead?.(view.e)) { view.dragging = false; B.suppressStand.delete(id); return; } // morto: sem relatório de queda
+      if (app.scenes.isDead?.(view.e)) {                                     // morto: sem relatório de queda
+        // V9 (F3P-6a): o corpo fica onde parou (antes a vista voltava ao começo da queda)
+        if (app.store.isGM) commitNow(app, view);
+        else {
+          app.socket.request('gore.ragdoll', { sceneId: app.store.viewSceneId, tokenId: id, position: [x, y, z].map(r3), facing: r3(facing) }).catch(() => { });
+          view.dragging = false;
+        }
+        B.suppressStand.delete(id); return;
+      }
       const metres = r3(dist);
       const pos = [x, y, z].map(r3);
       if (edge) startFall(app, view, { vx: dx * vel, vz: dz * vel });

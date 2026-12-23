@@ -7,6 +7,7 @@ import { B, r3, flatDist, sleep, synth, updateToken, tokenH, flushMove } from '.
 import { TINT_OUTFITS, showBubble } from './poses.js';
 import { structureBetween } from '../shared/reach.js'; // V9 (2.1h)
 import { distPointSegment } from '../shared/geometry.js';
+import { seatClash } from '../shared/seats.js'; // V9 (3.1): um lugar, uma pessoa
 
 // assentos: [x, z] locais (frente = +Z), altura do assento (m, antes da escala); camas: cabeceira em -Z
 const SPEC = {
@@ -83,14 +84,15 @@ function worldDir(view, x, z) {
   d.y = 0;
   return d.normalize();
 }
-const occupied = (app, propId, slot, exceptId) => Object.values(app.store.scene?.entities || {}).some(t => t.kind === 'token' && t.id !== exceptId && t.furniture?.id === propId && t.furniture.slot === slot);
+// V9 (3.1): vale também para quem foi gerado sem `slot` (conta a distância entre os corpos)
+const occupied = (app, propId, slot, exceptId, w) => Object.values(app.store.scene?.entities || {}).some(t => t.kind === 'token' && t.id !== exceptId && seatClash({ position: [w.x, w.y, w.z], furniture: { id: propId, slot } }, t));
 
 /** Escolhe o lugar livre mais perto do clique (ou do token). */
 function pickSlot(app, view, list, toLocal, near, tokenId) {
   let best = -1, bd = Infinity;
   list.forEach((p, i) => {
-    if (occupied(app, view.e.id, i, tokenId)) return;
     const w = toLocal(p);
+    if (occupied(app, view.e.id, i, tokenId, w)) return;
     const d = near ? Math.hypot(w.x - near[0], w.z - near[2]) : i;
     if (d < bd) { bd = d; best = i; }
   });

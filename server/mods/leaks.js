@@ -21,7 +21,7 @@ export function register(api) {
   function broken(e, now = Date.now()) {
     if (!e || e.kind !== 'prop') return false;
     if (isToilet(e) || isSink(e) || isCeramic(e)) return !!e.wreck || (isToilet(e) && Number(e.bath?.leak) > now);
-    if (isHydrant(e)) return !!e.wreck || !!e.hydrant?.shut || !!e.hydrant?.open;
+    if (isHydrant(e)) return !!e.wreck || !!e.hydrant?.shut || !!e.hydrant?.open || !!e.hydrant?.pipe; // V9 (3.2d): cano quebrado tem conserto
     return false;
   }
   /** Conserta de verdade (sem checar permissão — quem chama já checou). */

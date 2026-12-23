@@ -7,6 +7,8 @@
 // carregando, pequeno o bastante segundo o cliente), distância ≤ 3,2 m e parede no meio (guarda do server/mods/reach.js).
 // O "guardar o que está na mão" continua sendo inv.stow (server/mods/inventory.js); aqui ele ganha o peso estimado.
 
+import { hydrantFixed } from '../../public/js/firewater/model.js';
+
 const REACH = 3.2;
 
 export function register(api) {
@@ -52,6 +54,7 @@ export function register(api) {
     if (Object.values(sc.entities).some(t => t.kind === 'token' && t.carry?.id === p.id)) throw new Error('Alguém está carregando isso');
     if (!p.inventory?.dropped && p.inventory?.items?.length) throw new Error('🛍️ Esta sacola tem itens dentro — pegue-a nas mãos (E) em vez de guardá-la na mochila, ou esvazie-a antes.'); // V8 (2.4a)
     if (!gm && flat(tok.position, p.position) > REACH) throw new Error('Longe demais — chegue mais perto (até 3 m)');
+    if (hydrantFixed(p)) throw new Error('💥 Está preso ao cano da rua — não dá para levar.'); // V9 (3.2d)
     if (!I.get(room, msg.sceneId, tok.id)) I.commit(room, msg.sceneId, tok.id, [], client); // token sem mochila ainda: cria vazia
     const bag = I.get(room, msg.sceneId, tok.id);
     // saquinho largado: item por item
@@ -71,8 +74,10 @@ export function register(api) {
       return { ok: true, placed, left: left.length, bag: I.get(room, msg.sceneId, tok.id) && summary(room, msg.sceneId, tok.id) };
     }
     const meta = msg.meta && typeof msg.meta === 'object' ? msg.meta : {};
+    const hyd = api.firewater?.hydrantSnap?.(p); // V9 (3.2d): hidrante instalado → na mochila vai solto e fica o cano
     const snap = clone(p);
     delete snap.id; delete snap.position;
+    if (hyd) snap.hydrant = { is: true, loose: true };
     const comps = Object.values(sc.entities).filter(x => x.companionOf === p.id);
     const cons = cleanCons(meta.consumable);
     const item = {
@@ -86,6 +91,7 @@ export function register(api) {
     try { r = I.add(room, msg.sceneId, tok.id, item, client); } catch (e) { throw new Error(full(e, bag)); }
     if (!r?.placed) throw new Error(full('Sem espaço', bag));
     deleteIn(room, msg.sceneId, [p.id, ...comps.map(x => x.id)]);
+    if (hyd) api.firewater.uninstall(room, msg.sceneId, hyd);
     return { ok: true, placed: 1, id: r.id, name: item.name, bag: summary(room, msg.sceneId, tok.id) };
   };
 

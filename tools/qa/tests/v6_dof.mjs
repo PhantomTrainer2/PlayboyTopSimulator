@@ -21,7 +21,7 @@ export default async ({ page, base, outDir }) => {
   await ev(page, `
     const app = window.vtt, st = app.store, C = app.characters;
     const { QUALITY_PRESETS } = await import('/js/engine/renderer.js');
-    app.applyGraphics({ ...QUALITY_PRESETS.alta, preset: 'alta', dof: false });
+    await app.applyGraphics({ ...QUALITY_PRESETS.alta, preset: 'alta', dof: false });
     const { createEntity } = await import('/js/shared/entities.js');
     ${genMap('village', 7)}
     await st.updateScene(st.viewSceneId, { 'environment.timeOfDay': 11, 'environment.timeSpeed': 0, 'environment.weather': 'clear' });

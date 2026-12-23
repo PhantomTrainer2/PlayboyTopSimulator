@@ -44,7 +44,8 @@ export default async ({ page, base, outDir, msgs }) => {
     const torii = pk('torii').filter(t => (t.params?.w || 9) <= 2.2).map(t => [t.position[0], t.position[2]]);
     const signs = pk('jp-sign').length;
     const cw = pk('crosswalk').map(p => [p.position[0], p.position[2]]);
-    const tl = pk('traffic-light').map(p => [p.position[0], p.position[2]]);
+    // V9 (3.2e): os semáforos de Tóquio agora são os dos cruzamentos (pack:street-corner com sig)
+    const tl = pk('street-corner').filter(p => p.params?.sig?.length).map(p => [p.position[0] + p.params.sig[0][0], p.position[2] + p.params.sig[0][1]]);
     const pud = pk('puddle').map(p => [p.position[0], p.position[2]]);
     const cats = P.filter(p => /cat-jp|tanuki-stone|kitsune-stone/.test(p.primitive || '')).length;
     const chochin = pk('chochin').length;

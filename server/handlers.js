@@ -511,6 +511,25 @@ function clearRefsTo(client, room, sceneId, ids) {
   }
 }
 
+/**
+ * V9 (3.2): cena copiada ou importada ganha ids novos — os vínculos dos tokens (REF_KEYS) passam a apontar para os objetos
+ * da cópia (`idMap`: id antigo → novo). Sem par, o vínculo é solto (com vehicleId, também o assento e a pose).
+ */
+function relinkRefs(entities, idMap) {
+  for (const t of Object.values(entities)) {
+    if (t.kind !== 'token') continue;
+    for (const k of REF_KEYS) {
+      const v = getRef(t, k);
+      if (typeof v !== 'string' || !v) continue;
+      const path = k.split('.'), leaf = path.pop();
+      if (idMap.has(v)) { (path.length ? getRef(t, path.join('.')) : t)[leaf] = idMap.get(v); continue; }
+      const top = k.split('.')[0];
+      t[top] = null;
+      if (top === 'vehicleId') { t.seat = null; if (t.pose && t.pose !== 'dead') t.pose = null; }
+    }
+  }
+}
+
 handlers['drag'] = (client, room, msg) => {
   const e = room.state.scenes[msg.sceneId]?.entities[msg.id];
   if (!e) return;
@@ -752,12 +771,15 @@ handlers['scene.create'] = (client, room, msg) => {
   const sc = createScene(msg.scene || {});
   sc.id = newId('s');
   sc.entities = {};
-  for (const raw of Object.values(msg.scene?.entities || {})) {
+  const idMap = new Map(); // V9 (3.2): id antigo → novo, para refazer os vínculos (motorista → carro…)
+  for (const [key, raw] of Object.entries(msg.scene?.entities || {})) {
     if (!ENTITY_KINDS.includes(raw.kind)) continue;
     const e = createEntity(raw.kind, raw);
     e.id = newId('e');
     sc.entities[e.id] = e;
+    idMap.set(raw.id || key, e.id);
   }
+  relinkRefs(sc.entities, idMap);
   room.state.scenes[sc.id] = sc;
   scheduleSave(room);
   broadcast(room, null, c => (isGM(c) ? { t: 'scene.created', scene: sc } : null));
@@ -809,8 +831,9 @@ handlers['scene.duplicate'] = (client, room, msg) => {
   const sc = clone(src);
   sc.id = newId('s');
   sc.name = src.name + ' (cópia)';
-  const ents = {};
-  for (const e of Object.values(sc.entities)) { e.id = newId('e'); ents[e.id] = e; }
+  const ents = {}, idMap = new Map();
+  for (const e of Object.values(sc.entities)) { const old = e.id; e.id = newId('e'); ents[e.id] = e; idMap.set(old, e.id); }
+  relinkRefs(ents, idMap); // V9 (3.2): os vínculos apontam para os objetos da cópia
   sc.entities = ents;
   room.state.scenes[sc.id] = sc;
   scheduleSave(room);

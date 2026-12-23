@@ -143,7 +143,10 @@ export class App {
     this.cameras.wallFix = (ox, oy, oz, dx, dy, dz, len, stop) => {
       const segs = this.scenes.segments;
       let g = camGrids.get(segs);
-      if (!g) camGrids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.thickness > 0 && this.store.entity(s.id)?.render !== false }));
+      if (!g) {
+        const all = segs.slice(); for (const v of this.scenes.views.values()) if (v.camSegments && v.e) all.push(...v.camSegments()); // V9 (F3P-2): verga e peitoril também seguram a câmera
+        camGrids.set(segs, g = new SegGrid(all, { cell: 4, filter: s => s.thickness > 0 && this.store.entity(s.id)?.render !== false }));
+      }
       return g.camFix(ox, oy, oz, dx, dy, dz, len, 0.15, 0.9, stop);
     };
     this.cameras.wallStop = !!this.settings.camWallStop; // V9 (1.1a): Ajustes "Câmera para nas paredes (3ª pessoa)"
@@ -194,11 +197,49 @@ export class App {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)); } catch { }
   }
 
-  applyGraphics(g) {
-    this.engine.applyGraphics(g);
-    this.settings.graphics = { ...this.engine.settings };
+  /**
+   * V9 (F3P-4): se a qualidade nova muda a contagem de luzes/sombras (todos os programas seriam outros e o 1º quadro travava dezenas de
+   * segundos), prepara-os com o jogo rodando na atual e só então troca. As outras mudanças valem na hora, como antes.
+   */
+  async applyGraphics(g) {
+    const E = this.engine, S = this.scenes, next = { ...(E.pending || E.settings), ...g }; // com outra qualidade em preparação, a mudança soma-se a ela
+    const equal = o => ['shadows', 'maxLights', 'maxShadowLights'].every(k => next[k] === o[k]);
+    const ratioOf = o => Math.max(1, (Math.min(window.devicePixelRatio || 1, 2) * (o.pixelRatio ?? 1)) / E.renderer.getPixelRatio());
+    this.settings.graphics = { ...next };
     this.saveSettings();
-    this.weather?.setWeather({ ...(this.store.scene?.weather || { type: 'none' }), intensity: (this.store.scene?.weather?.intensity ?? 0.5) * (g.particles ?? 1) });
+    if (E.pending && equal(E.pending)) { // ajuste que não muda a contagem de luzes: vale já na tela e entra na qualidade em preparação, sem recomeçar a espera
+      const now = Object.fromEntries(Object.entries(g).filter(([k, v]) => k !== 'preset' && v !== E.pending[k]));
+      Object.assign(E.pending, g);
+      if (Object.keys(now).length) E.applyGraphics(now);
+      E.nextRatio = ratioOf(E.pending);
+      return;
+    }
+    const same = equal(E.settings);
+    S.cancelPrewarm();
+    clearTimeout(this._gfxNoteT);
+    if (!E.pending) this._gfxNoted = false; // espera nova (a anterior terminou ou foi cortada pela troca de cena)
+    E.pending = null; E.nextRatio = 1;
+    let ready = false;
+    if (!same) {
+      E.pending = next;
+      E.nextRatio = ratioOf(next);
+      // um aviso por espera (os controles deslizantes dos Ajustes pedem várias trocas seguidas)
+      if (!this._gfxNoted) this._gfxNoteT = setTimeout(() => { if (!E.pending) return; this._gfxNoted = true; this.toast('⚙️ Preparando a nova qualidade… o jogo continua enquanto isso.', 'info', 6000); }, 700);
+      let capT = 0;
+      try {
+        ready = await Promise.race([S.prewarmGraphics(next), new Promise(res => { capT = setTimeout(() => res(false), 300000); })]); // teto (já se mediu mais de 180 s): aplica assim mesmo
+      } catch (err) { logLimited('warn', '[gráficos] preparação', err); }
+      clearTimeout(capT);
+      if (E.pending !== next) return; // outro pedido (ou a troca de cena) assumiu
+      clearTimeout(this._gfxNoteT);
+      if (ready) S._nextGfx = null; else S.cancelPrewarm();
+      E.pending = null; E.nextRatio = 1;
+    }
+    S._gfxReady = ready;
+    try { E.applyGraphics(next); } finally { S._gfxReady = false; }
+    this.settings.graphics = { ...E.settings };
+    this.saveSettings();
+    this.weather?.setWeather({ ...(this.store.scene?.weather || { type: 'none' }), intensity: (this.store.scene?.weather?.intensity ?? 0.5) * (next.particles ?? 1) });
   }
 
   _initialCamera() {
@@ -494,6 +535,7 @@ export class App {
       lowFps = f < 20 ? lowFps + 1 : 0;
       if (lowFps < 4) return;
       lowFps = 0;
+      if (this.engine.pending) this.engine.pending.ssr = false; // V9 (F3P-4): a qualidade em preparação também entra sem SSR
       this.engine.applyGraphics({ ssr: false });
       this.toast('🪞 Reflexos em tela (SSR) desligados: esta cena está pesada para o computador. Dá para religar em ⚙️ Ajustes → Gráficos.', 'info', 8000);
     });
@@ -907,7 +949,7 @@ export class App {
   }
 
   /** amount > 0 = dano; < 0 = cura. */
-  async applyDamage(ref, amount, resource = null) {
+  async applyDamage(ref, amount, resource = null, src = null) { // V9 (F3P-6b): src = origem do golpe, para o servidor conferir a linha de visão
     const st = this.store;
     const { token, actor } = this._resolveTarget(ref);
     if (!actor && !token) throw new Error('Alvo não encontrado');
@@ -918,7 +960,7 @@ export class App {
       const eff = actor.stub ? null : this.scenes.getActorData(actor);
       const cur = eff ? getResource(actor, sys, res, eff) : null;
       const max = cur?.max;
-      result = await this.socket.request('actor.applyDelta', { id: actor.id, path: `data.${res}.value`, delta: -amount, max: amount < 0 && max ? max : undefined, min: sys?.allowNegativeHp ? undefined : (amount > 0 ? -9999 : undefined) });
+      result = await this.socket.request('actor.applyDelta', { id: actor.id, path: `data.${res}.value`, delta: -amount, max: amount < 0 && max ? max : undefined, min: sys?.allowNegativeHp ? undefined : (amount > 0 ? -9999 : undefined), ...(src ? { src } : {}) });
     } else if (token && st.isGM) {
       const hp = token.stats?.hp || { value: 10, max: 10 };
       const v = Math.min(hp.max, hp.value - amount);

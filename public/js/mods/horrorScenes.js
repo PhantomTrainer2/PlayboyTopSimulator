@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { contextMenu } from '../ui/dom.js';
 import { registerTokenAddon } from '../engine/entities/tokenView.js';
 import { logLimited } from '../core/util.js';
+import { reachOf, stepAlong, gridOf } from '../shared/npcRoute.js';
 import { ACTS, ACT_BY, SCENES, SCENE_BY, roleOf, RIGS, sceneTokens, hangedToken, corpseToken, rngOf } from '../horror/acts.js';
 import { randomDesign, normalizeDesign } from '../horror/spec.js';
 import { playHorrorSynth } from '../horror/sounds.js';
@@ -193,10 +194,10 @@ export function install(app) {
       o.t = Math.max(0, now() - (e.hscene.t || 0)) / 1000;
       return o;
     }
-    if (e.hact && actOk(view, e)) {
+    if (e.hact && !e.react && actOk(view, e)) {
       const A = ACT_BY[e.hact.k];
       o.t = null;
-      if (A.path) { o.anim = H.w?.moving ? 'walk_tired' : 'hn_stare'; return o; }
+      if (A.path) { o.anim = H.w?.moving ? 'walk_tired' : 'hn_stare'; if (H.w?.moving) o.t = H.w.m / 1.003; return o; } // V9 (3.1): passada pelos metros (walk_tired = 1,003 m/s)
       o.anim = A.anim;
       return o;
     }
@@ -363,22 +364,24 @@ export function install(app) {
   }
 
   // ---------------------------------------------------------------- andar sem rumo (deslocamento visual)
-  function wander(view, H, e) {
+  function wander(view, H, e, dt) {
     const w = e.hact.w;
     if (!w) return;
     const v = 0.75, pause = 2.4, len = w[2];
     const T = 2 * len / v + 2 * pause;
     const t = ((now() / 1000 + (hashStr(e.id || 'x') % 1000) / 37) % T + T) % T;
-    let s, moving = false, back = false;
+    let s;
     if (t < pause) s = 0;
-    else if (t < pause + len / v) { s = (t - pause) * v; moving = true; }
-    else if (t < 2 * pause + len / v) { s = len; back = true; }
-    else { s = len - (t - 2 * pause - len / v) * v; moving = true; back = true; }
-    const W = H.w || (H.w = { moving: false });
-    W.moving = moving;
-    view.root.position.x += w[0] * s;
-    view.root.position.z += w[1] * s;
-    if (moving) e.facing = Math.atan2(back ? -w[1] : w[1], back ? -w[0] : w[0]);
+    else if (t < pause + len / v) s = (t - pause) * v;
+    else if (t < 2 * pause + len / v) s = len;
+    else s = len - (t - 2 * pause - len / v) * v;
+    // V9 (3.1): só anda até onde a reta está livre de móvel e caixa; nunca salta (alcança o relógio a 1,3x)
+    const W = H.w || (H.w = { moving: false, s: 0, m: 0, lo: 0, hi: 0, chk: 0 });
+    if ((W.chk -= dt) <= 0) { const p = view.displayPos, c = e.collider || {}; W.chk = 0.5; reachOf(gridOf(app.physics), { pts: [[p.x, p.z], [p.x + w[0] * len, p.z + w[1] * len]], len }, W.s, { y: p.y, r: Math.min(0.3, c.radius ?? 0.25), h: c.height ?? 1.7 }, 0, W); }
+    const d = stepAlong(W, s, dt, v * 1.3); W.moving = Math.abs(d) > 0.15 * dt;
+    view.root.position.x += w[0] * W.s;
+    view.root.position.z += w[1] * W.s;
+    if (d) e.facing = Math.atan2(d < 0 ? -w[1] : w[1], d < 0 ? -w[0] : w[0]);
   }
 
   // ---------------------------------------------------------------- complemento de token
@@ -404,8 +407,8 @@ export function install(app) {
         return;
       }
       if (H.phys) { view.anim.position.set(0, 0, 0); view.anim.quaternion.identity(); H.phys = null; }
-      if (e.hact && actOk(view, e)) {
-        if (e.hact.k === 'wander') wander(view, H, e);
+      if (e.hact && !e.react && actOk(view, e)) { // V9 (3.1): reagindo, o corpo é do mods/npcReact.js
+        if (e.hact.k === 'wander') wander(view, H, e, dt);
         else if (H.w) { e.facing = H.f0; H.w = null; }
         if (d2 < FX_NEAR * FX_NEAR) actFx(view, H, e, dt);
         return;

@@ -1,6 +1,9 @@
 // V5 — pacote U (pedidos 63–65): bestiário de D&D e regras de raça.
-//  - Mídia de token 'monster' ({ type:'monster', id }): billboard pintado UMA vez por tipo de monstro (worker) e
-//    compartilhado por todas as cópias (50 goblins = 1 textura); vira para o lado em que anda, respira, voadores pairam.
+//  - Mídia de token 'monster' ({ type:'monster', id }). V9 (3.3): os humanoides (art.doll) são bonecos 2.5D de verdade
+//    (DollController: 8 direções pelo `facing`, parado respirando, andar, atacar, morrer; voadores pairam). Os quadros
+//    pintados são divididos entre as cópias; cada token tem o próprio canvas.
+//    Feras e amorfos (sem art.doll): billboard pintado UMA vez por tipo (worker) e compartilhado por todas as cópias;
+//    vira para o lado em que anda, respira, voadores pairam.
 //  - app.bestiary: spawn(id, { position, count, formation, spacing, disposition, rollHp }), spawnGroups(lista, …),
 //    encounter(opts), texture(id), ready(id), thumb(id, alturaPx), warm(id). Só o mestre cria; cada monstro ganha a
 //    própria ficha D&D no servidor (server/mods/dnd.js + fichas automáticas do pacote G).
@@ -14,6 +17,8 @@ import { MONSTERS, monsterById } from '../dnd/monsters.js';
 import { monsterTokenFields, formation, spaceOf, randomEncounter, encounterXp } from '../dnd/build.js';
 import { artAspect, artFrame, paintMonster } from '../dnd/monsterArt.js';
 import { ASI_RULES } from '../dnd/races.js';
+import { dollRecipe } from '../dnd/look.js';
+import { DollController, DOLL_POSES } from '../characters/dollMedia.js';
 import { logLimited } from '../core/util.js';
 
 export const MIME = 'application/x-vtt-monster';
@@ -104,6 +109,45 @@ async function warm(app, id) {
   } catch (err) { logLimited('warn', 'bestiário aquecer', err); }
 }
 
+// ---------------------------------------------------------------- mídia sem boneco (feras, dragões, amorfos)
+/** Textura do tipo (compartilhada), sem shader novo (mesmo material dos tokens de imagem). */
+function legacyMonster(view, media) {
+  const a = artFor(media.id);
+  const m = monsterById(media.id);
+  const st0 = { flip: 1, want: 1, phase: (view.e.id || '').length * 0.7 + Math.random() * 6, px: null, pz: null, float: !!m?.float };
+  return {
+    texture: a.tex,
+    aspect: a.aspect,
+    isMonster: true,
+    tick: (v, dt, t, camera) => {
+      const mesh = v.mesh;
+      if (!mesh) return;
+      const p = v.displayPos;
+      if (st0.px !== null) {
+        const dx = p.x - st0.px, dz = p.z - st0.pz;
+        if (dx * dx + dz * dz > 1e-5) {
+          // lado da tela para onde anda: componente na direita da câmera
+          const e = camera.matrixWorld.elements;
+          const right = dx * e[0] + dz * e[2];
+          if (Math.abs(right) > 0.002) st0.want = right > 0 ? 1 : -1;
+        }
+      }
+      st0.px = p.x; st0.pz = p.z;
+      st0.flip += (st0.want - st0.flip) * Math.min(1, dt * 10);
+      const f = Math.abs(st0.flip) < 0.08 ? Math.sign(st0.flip || 1) * 0.08 : st0.flip;
+      const breath = 1 + Math.sin(t * 2.1 + st0.phase) * 0.012;
+      // V8 (4.1a): monstro doll pintado no quadro da receita: o plano cresce por u/1,25 (mesma escala do corpo no mundo) e desce a folga dos pés
+      const fr = a.fr, sc = fr ? fr.s : 1;
+      mesh.scale.set(f * sc, breath * sc, sc);
+      if (fr) mesh.position.y = -fr.g * (v.e.size?.[1] || 1.25);
+      if (st0.float) mesh.position.y = 0.35 + Math.sin(t * 1.7 + st0.phase) * 0.06 - (fr ? fr.g * (v.e.size?.[1] || 1.25) : 0);
+      // placa do nome do tamanho de um token comum (o núcleo escala pela largura do billboard: dragões ficavam enormes)
+      if (v.plate) { const w = Math.min(1.3, Math.max(0.8, v.e.size?.[0] ?? 1)); if (v.plate.scale.x !== 2 * w) v.plate.scale.set(2 * w, 0.75 * w, 1); }
+    },
+    dispose() { /* textura compartilhada: fica no cache */ },
+  };
+}
+
 // ---------------------------------------------------------------- criar na cena (mestre)
 async function spawn(app, id, { position = null, count = 1, formation: kind = 'grade', spacing = null, disposition = 'hostile', rollHp = false, name = null, select = true } = {}) {
   const st = app.store;
@@ -115,12 +159,14 @@ async function spawn(app, id, { position = null, count = 1, formation: kind = 'g
   const sp = spacing || Math.max(1.2, spaceOf(m.size));
   const offs = formation(n, kind, sp);
   await warm(app, id);
+  const cam = app.engine?.camera?.getWorldPosition(new THREE.Vector3()); // V9 (3.3): o monstro nasce de frente para quem o criou
   const ents = offs.map(([dx, dz], i) => {
     const x = pos[0] + dx, z = pos[2] + dz;
     let y = pos[1];
     try { const sy = app.scenes.surfaceHeightAt?.(x, z, (pos[1] || 0) + 6); if (Number.isFinite(sy)) y = sy; } catch { }
     const f = monsterTokenFields(m, { position: [x, y, z], disposition, name: name || (n > 1 ? `${m.name} ${i + 1}` : m.name) });
     f.monster = { ...f.monster, rollHp: !!rollHp };
+    if (cam) f.facing = Math.atan2(cam.z - z, cam.x - x);
     return createEntity('token', f);
   });
   // lotes: nenhum pedido gigante (cada monstro ganha a ficha no servidor)
@@ -182,42 +228,24 @@ export function install(app) {
     },
   };
 
-  // ---- mídia 'monster': textura do tipo (compartilhada), sem shader novo (mesmo material dos tokens de imagem)
+  // ---- mídia 'monster'
   registerMediaType('monster', {
     build(view, media) {
-      const a = artFor(media.id);
-      const m = monsterById(media.id);
-      const st0 = { flip: 1, want: 1, phase: (view.e.id || '').length * 0.7 + Math.random() * 6, px: null, pz: null, float: !!m?.float };
+      const m = monsterById(media.id) || MONSTERS[0];
+      // V9 (3.3): humanoides são bonecos (8 direções, parado, andar, atacar); os demais seguem com a textura única do tipo
+      if (!m.art?.doll) return legacyMonster(view, media);
+      const ctl = new DollController(app, view, { recipe: dollRecipe(m.art.doll, m.name) });
+      ctl.hover = m.float ? 0.35 : 0;
+      ctl.shared = true; // hordas: cópias no mesmo quadro usam a mesma textura
       return {
-        texture: a.tex,
-        aspect: a.aspect,
+        texture: ctl.tex,
         isMonster: true,
-        tick: (v, dt, t, camera) => {
-          const mesh = v.mesh;
-          if (!mesh) return;
-          const p = v.displayPos;
-          if (st0.px !== null) {
-            const dx = p.x - st0.px, dz = p.z - st0.pz;
-            if (dx * dx + dz * dz > 1e-5) {
-              // lado da tela para onde anda: componente na direita da câmera
-              const e = camera.matrixWorld.elements;
-              const right = dx * e[0] + dz * e[2];
-              if (Math.abs(right) > 0.002) st0.want = right > 0 ? 1 : -1;
-            }
-          }
-          st0.px = p.x; st0.pz = p.z;
-          st0.flip += (st0.want - st0.flip) * Math.min(1, dt * 10);
-          const f = Math.abs(st0.flip) < 0.08 ? Math.sign(st0.flip || 1) * 0.08 : st0.flip;
-          const breath = 1 + Math.sin(t * 2.1 + st0.phase) * 0.012;
-          // V8 (4.1a): monstro doll pintado no quadro da receita: o plano cresce por u/1,25 (mesma escala do corpo no mundo) e desce a folga dos pés
-          const fr = a.fr, sc = fr ? fr.s : 1;
-          mesh.scale.set(f * sc, breath * sc, sc);
-          if (fr) mesh.position.y = -fr.g * (v.e.size?.[1] || 1.25);
-          if (st0.float) mesh.position.y = 0.35 + Math.sin(t * 1.7 + st0.phase) * 0.06 - (fr ? fr.g * (v.e.size?.[1] || 1.25) : 0);
-          // placa do nome do tamanho de um token comum (o núcleo escala pela largura do billboard: dragões ficavam enormes)
-          if (v.plate) { const w = Math.min(1.3, Math.max(0.8, v.e.size?.[0] ?? 1)); if (v.plate.scale.x !== 2 * w) v.plate.scale.set(2 * w, 0.75 * w, 1); }
-        },
-        dispose() { /* textura compartilhada: fica no cache */ },
+        isDoll: true,
+        controller: ctl,
+        poses: DOLL_POSES,
+        handlesPose: p => ctl.handlesPose(p),
+        tick: (v, dt, t, camera) => ctl.tick(v, dt, t, camera),
+        dispose: () => ctl.dispose(),
       };
     },
   });

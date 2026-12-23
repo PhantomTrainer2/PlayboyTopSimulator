@@ -82,7 +82,7 @@ export function register(api) {
     for (const t of Object.values(room.state.scenes[sid]?.entities || {})) if (t.kind === 'token' && t.id !== except && areaContains(area, t.position)) n++;
     return n;
   }
-  const CLEAR = ['furniture', 'climbing', 'vehicleId', 'seat', 'mountId', 'carry'];
+  const CLEAR = ['furniture', 'climbing', 'vehicleId', 'seat', 'mountId', 'carry', 'ride'];
 
   function moveInScene(room, sid, tok, pos, area) {
     const before = clone(tok);

@@ -9,7 +9,7 @@
 //   - árvores mortas retorcidas, espantalhos, poço lacrado com tábuas, corvos, lanternas balançando e portões que rangem;
 //   - 1–3 portas fechadas com um monstro atrás, marcadas só para o mestre (nota oculta + `gmNote` na porta e no monstro), sem disparo automático.
 import { registerMapType, MAP_TYPES, makeRng, r3, clamp, terrainEntity, distToPoly, generateHouse } from '../engine/generators.js';
-import { makeRelief, reliefTiles, RELIEF_AMP } from './relief.js';
+import { makeRelief, reliefTiles, snapTokens, RELIEF_AMP } from './relief.js';
 import { createEntity } from '../shared/entities.js';
 import { genVillageV5, VILLAGE_LAYOUTS, VILLAGE_COUNTS, planCounts, autoCounts, makeItem, buildItem, cityTree, cityItem, cityLight, cityLib, Folk, populate, haunt, cemetery, catacombs, macabre } from './city.js';
 import { horrorAfter } from './horrorCity.js';
@@ -443,7 +443,7 @@ function furnishWorld(o, W, G) {
     idx.forEach((i, k) => { ents[i] = toks[k]; });
   }
   // ---- relevo gravado no terreno e fusão dos objetinhos
-  { const T = reliefTiles(terr.size, terr.res, terr.center, gY); terr.maxHeight = T.maxHeight; terr.tiles = T.tiles; }
+  { const T = reliefTiles(terr.size, terr.res, terr.center, gY); terr.maxHeight = T.maxHeight; terr.tiles = T.tiles; snapTokens(ents, T, gY); } // V9 (3.1)
   fuseDecor(ents, decor);
   // ---- tudo o que for chão: assenta objetos soltos sem y (árvores já assentadas; luzes de lanterna calculadas com gY)
   const B = size + 20;

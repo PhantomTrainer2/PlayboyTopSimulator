@@ -55,13 +55,13 @@ def('table-setting', {
   defaults: {},
   build: () => {
     const g = grp();
-    CM(g, 'pp-tablesetting2', (a, k) => { // V8 (U-B): toalha branca sob o arranjo
+    CM(g, 'pp-tablesetting3', (a, k) => { // V8 (U-B): toalha branca sob o arranjo
       k.box(0.95, 0.012, 0.52, '#fbfbf8', 0.04, -0.008, 0.04); k.box(0.95, 0.03, 0.01, '#f1f1ec', 0.04, -0.032, 0.3);
       k.cyl(0.035, 0.04, 0.02, '#c9a227', 0, 0, 0, 12);       // castiçal
-      k.cyl(0.012, 0.012, 0.12, '#f4f0e6', 0, 0.07, 0, 8);    // vela
+      k.cyl(0.012, 0.012, 0.13, '#f4f0e6', 0, 0.02, 0, 8);    // vela (V9: encaixada no castiçal)
       k.box(0.2, 0.012, 0.14, '#ffffff', 0.32, 0.004, 0.02);  // guardanapo dobrado
       // taças de vinho (haste e cálice opacos, na mesma malha de cor: sem material extra = menos desenhos)
-      for (const x of [-0.22, 0.22]) { k.cyl(0.004, 0.004, 0.05, '#e6eef2', x, 0.025, 0.1, 6); k.cyl(0.035, 0.012, 0.08, '#dfe9ee', x, 0.065, 0.1, 10); }
+      for (const x of [-0.22, 0.22]) { k.cyl(0.028, 0.03, 0.004, '#e6eef2', x, 0.004, 0.14, 12); k.cyl(0.004, 0.004, 0.055, '#e6eef2', x, 0.006, 0.14, 6); k.cyl(0.035, 0.012, 0.08, '#dfe9ee', x, 0.06, 0.14, 10); } // V9: com pé, sobre a toalha
     });
     // chama: esfera emissiva pequena (sem luz real; um único material compartilhado)
     M(g, sph(0.014, 8, 6), glow('#ffb347', 3.2, '#ffd9a0'), 0, 0.15, 0);

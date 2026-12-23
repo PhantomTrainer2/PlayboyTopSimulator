@@ -461,8 +461,9 @@ def('traffic-light', {
     const g = grp(); const m = std('#2c2e31', 0.5, 0.6);
     C(g, 0.06, 0.08, 3.2, m, 0, 0, 0, 10);
     B(g, 0.3, 0.9, 0.25, m, 0, 3.0, 0.12);
-    const cols = [['#ff2a1a', 4], ['#ffb020', 0.4], ['#30ff60', 0.4]];
-    cols.forEach(([c, k], i) => P(g, cyl(0.09, 0.09, 0.03, 14), glow(c, k, '#111'), 0, 3.75 - i * 0.28, 0.25, PI / 2));
+    // V9 (3.2e): as 3 lentes apagadas; a acesa é desenhada por mods/trafficLights.js (signalHeads)
+    const cols = ['#3a0e0b', '#3a2a08', '#0b3a16'];
+    cols.forEach((c, i) => P(g, cyl(0.09, 0.09, 0.03, 14), std(c, 0.5), 0, 3.75 - i * 0.28, 0.25, PI / 2));
     return g;
   },
 });

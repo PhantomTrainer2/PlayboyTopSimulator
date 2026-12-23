@@ -12,6 +12,7 @@
 import { allLiveRooms, BUILTIN_SYSTEMS } from '../rooms.js';
 import { registerEntityKind } from '../../public/js/shared/entities.js';
 import * as R from '../../public/js/destruction/rules.js';
+import { isPipe, isHydrant, isLoose } from '../../public/js/firewater/model.js'; // V9 (3.2d): só funções puras
 
 const SYS = { user: { id: 'sistema', name: 'Sistema', role: 'gm' } }; // "cliente" das mudanças feitas pelo servidor
 const DEFAULT_CFG = {
@@ -28,6 +29,9 @@ const MAT_COLORS = {
 };
 const r2 = n => Math.round(n * 100) / 100;
 const r3 = n => Math.round(n * 1000) / 1000;
+// V9 (3.2b): veículo só pega fogo em estado crítico (mesma fração do modelo, vehicles/manager.js), nunca espalha e não detona em cadeia
+const VEH_CRIT = 0.15;
+const NOT_VEH = /^veh:(gas-station|fuel-pump|jerrycan|ramp)$/; // o perfil de explosivo '^veh:' também casa com o posto e a rampa
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 
@@ -304,6 +308,8 @@ export function register(api) {
     if (p.explosive) {
       // V8 (2.3c): veículo com PV 0 entra em "prestes a explodir" (vehicle.doom, gravado por server/mods/vehicles.js): pavio exato do explosivo
       if (hp <= 0) return e.vehicle?.doom ? armDoom(room, sid, e) : detonate(room, sid, e);
+      // V9 (3.2b): veículo só com PV crítico (sem o ramo 'fogo': chamaria ignite → dano → ignite sem fim)
+      if (isVehicle(e, p)) { if (!e.burn && vehCritical(e)) ignite(room, sid, e); return; }
       if (!e.burn && (type === 'fogo' || hp <= max * 0.6)) ignite(room, sid, e);
       return;
     }
@@ -335,6 +341,22 @@ export function register(api) {
     afterChange(room, sid, e, before, 'damage', type, from ? { from } : null);
   }
 
+  // ------------------------------------------------------------ V9 (3.2b): veículos
+  const isVehicle = (e, p = e?.kind === 'prop' ? R.propProfile(e) : null) => !!p?.explosive?.vehicle && !NOT_VEH.test(e.primitive || '');
+  const vehMax = e => e.interact?.maxHp || 100;
+  const vehCritical = e => !!e.vehicle?.doom || (e.interact?.hp ?? vehMax(e)) <= vehMax(e) * VEH_CRIT;
+  /** Carro de verdade (o pacote dos veículos dá o pavio no PV 0); o resto é carro só de cenário. */
+  const hasFuse = e => e.interact?.type === 'vehicle' || /^veh:/.test(e.primitive || '');
+  /** V9 (3.2d): cano quebrado (e o hidrante quebrado no lugar) é do pacote da água: não queima, não vira destroço nem some. */
+  const keepsLook = e => isPipe(e) || (isHydrant(e) && !isLoose(e) && e.wreck?.s === 'broken');
+  const heatAt = new WeakMap(); // entidade do veículo → último aquecimento
+  /** Fogo encostado num carro inteiro só o AQUECE (no máximo 1 vez por segundo); no estado crítico ele pega fogo (afterPropDamage). */
+  function heatVehicle(room, sid, e) {
+    const now = Date.now();
+    if (now - (heatAt.get(e) || 0) >= 900) { heatAt.set(e, now); damageEntity(room, sid, e, 6, 'fogo'); }
+    return false;
+  }
+
   // ------------------------------------------------------------ fogo
   function burnIndex(room) {
     if (room._destrBurn) return room._destrBurn;
@@ -348,6 +370,8 @@ export function register(api) {
     if (e.kind === 'wall' && e.state === 'destroyed') return false;
     const p = e.kind === 'wall' ? { flam: R.wallFlam(e), burn: 90 } : e.kind === 'door' ? { flam: R.doorFlam(e), burn: 60 } : R.propProfile(e);
     if (!p.flam && !p.explosive && !force) return false;
+    if (e.kind === 'prop' && keepsLook(e)) return false; // V9 (3.2d): nem "Incendiar (forçar)"
+    if (!force && e.kind === 'prop' && isVehicle(e, p) && !vehCritical(e)) return heatVehicle(room, sid, e); // V9 (3.2b)
     const sc = sceneOf(room, sid);
     const burn = { t0: Date.now(), dur: Math.round((p.burn || 40) * 1000 * (0.8 + Math.random() * 0.4) * (rainy(sc) ? 0.6 : 1)) };
     // V8 (2.3c): veículo só pega o pavio no PV 0 (armDoom); antes disso queima sem explodir de surpresa
@@ -400,8 +424,8 @@ export function register(api) {
       else acc.set(k, v);
     }
     if (!e.burn) return;
-    // espalha
-    if (cfg.fire.spread && age > 2500) {
+    // espalha (V9 3.2b: veículo queimando nunca espalha)
+    if (cfg.fire.spread && age > 2500 && !(e.kind === 'prop' && isVehicle(e))) {
       const reach = 1.6 + src.r * 0.8;
       for (const t of Object.values(sc.entities)) {
         if (t === e || t.burn || !['prop', 'wall', 'door'].includes(t.kind)) continue;
@@ -421,9 +445,10 @@ export function register(api) {
       const list = [];
       for (const t of Object.values(sc.entities)) {
         if (t.kind !== 'token' || t.hidden) continue;
-        const dy = t.position[1] - src.y;
+        const tp = api.livePos?.(room, sid, t) || t.position; // V9 (3.2c): onde ele está agora
+        const dy = tp[1] - src.y;
         if (dy < -1 || dy > 2.2) continue;
-        if (distTo(src, t) < src.r * 0.7 + 0.55) list.push({ id: t.id, amount: 1 + Math.floor(Math.random() * 3), type: 'fogo' });
+        if (distTo(src, { position: tp }) < src.r * 0.7 + 0.55) list.push({ id: t.id, amount: 1 + Math.floor(Math.random() * 3), type: 'fogo' });
       }
       hurt(room, sid, list);
     }
@@ -455,6 +480,7 @@ export function register(api) {
   // ------------------------------------------------------------ explosões
   function detonate(room, sid, e) {
     if (!e || e.wreck?.s === 'exploded' || e.wreck?.boom) return;
+    if (keepsLook(e)) return; // V9 (3.2d): o cano quebrado não vira destroço nem some ("Detonar")
     const p = R.propProfile(e);
     const ex = p.explosive || { radius: 4, power: 15 };
     // veículo explodido vira carcaça queimada (continua visível), marcado para não explodir de novo
@@ -523,7 +549,8 @@ export function register(api) {
       if (e.id === sourceId) continue;
       if (e.kind === 'token') {
         if (e.hidden && e.concealed) continue;
-        const c = [e.position[0], e.position[1] + 0.9, e.position[2]];
+        const tp = api.livePos?.(room, sid, e) || e.position; // V9 (3.2c): o raio vale para onde ele está AGORA
+        const c = [tp[0], tp[1] + 0.9, tp[2]];
         const d = Math.hypot(c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]);
         if (d > radius) continue;
         let k = 1 - Math.pow(d / radius, 1.4);
@@ -536,6 +563,15 @@ export function register(api) {
         if (d > radius) continue;
         const k = 1 - Math.max(0, d) / radius;
         const p = R.propProfile(e);
+        if (isVehicle(e, p)) {
+          // V9 (3.2b): veículo não detona em cadeia: leva dano comum (PV 0 → "prestes a explodir", com o pavio)
+          if (e.wreck || e.vehicle?.doom) continue;
+          const amount = power * 2.2 * k;
+          // carro só de cenário não tem pavio: se a pancada zera o PV, detona com o atraso da cadeia (nunca dentro deste laço)
+          if (!hasFuse(e) && amount * R.typeMul(p.cls, 'explosao') >= propHp(e, p)) chainList.push(e.id);
+          else damageEntity(room, sid, e, amount, 'explosao', pos);
+          continue;
+        }
         if (p.explosive && e.wreck?.s !== 'exploded' && !e.wreck?.boom) { chainList.push(e.id); continue; }
         if (e.wreck) continue;
         damageEntity(room, sid, e, power * 2.2 * k, 'explosao', pos);
@@ -709,7 +745,7 @@ export function register(api) {
     else if (e.kind === 'window') { delete e.state; delete e.glassHp; }
     else if (e.kind === 'prop') {
       if (e.wreck) { e.collider = e.wreck.c ?? e.collider; delete e.wreck; }
-      if (e.interact) { delete e.interact.hp; if (e.interact.type === 'destructible') e.interact.state = 'intact'; }
+      if (e.interact) { if (e.interact.maxHp > 0) e.interact.hp = e.interact.maxHp; else delete e.interact.hp; /* V9: sem isto o padrão repunha 10 (carro refeito com 10 de 100) */ if (e.interact.type === 'destructible') e.interact.state = 'intact'; }
     }
     return e;
   }
@@ -776,7 +812,7 @@ export function register(api) {
   };
 
   // V5 (47): o fogo na vegetação (server/mods/wildfire.js) usa o mesmo fogo dos objetos
-  api.destruction = { ignite, extinguish, hurt, cfgOf, rainy, burnIndex, repairEntity, addDecals, decal, explode, detonate, fuseOf, armDoom };
+  api.destruction = { ignite, extinguish, hurt, cfgOf, rainy, burnIndex, repairEntity, addDecals, decal, explode, detonate, fuseOf, armDoom, isVehicle };
 
   // ------------------------------------------------------------ handlers novos
   const H = api.handlers;

@@ -95,10 +95,13 @@ export function paintHandProp(ctx, id, px) {
       box(ctx, -0.02, -0.012, 0.02, -0.002, '#5a3c24', px);
       break;
     case 'tray':
-      ell(ctx, 0, -0.008, 0.045, 0.012, '#8d949c', px);
-      ell(ctx, -0.018, -0.01, 0.012, 0.004, '#f7f7f5', px);
-      ell(ctx, 0.02, -0.01, 0.012, 0.004, '#f7f7f5', px);
-      ell(ctx, 0, -0.02, 0.006, 0.006, '#bfe3ff', px);
+      ell(ctx, 0, 0, 0.1, 0.02, '#6f767e', px);
+      ell(ctx, 0, -0.004, 0.092, 0.016, '#b4bbc3', px);
+      ell(ctx, -0.045, -0.009, 0.03, 0.007, '#f7f7f5', px); // prato com comida
+      ell(ctx, -0.045, -0.014, 0.017, 0.008, '#c87a3a', px);
+      box(ctx, 0.018, -0.05, 0.036, -0.006, '#cfe8f5', px);  // copos
+      box(ctx, 0.019, -0.034, 0.035, -0.007, '#d9902f', px);
+      box(ctx, 0.047, -0.042, 0.063, -0.004, '#f4f1ea', px);
       break;
     case 'wrench':
       box(ctx, -0.003, -0.03, 0.003, 0.03, '#8a8f97', px);

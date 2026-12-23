@@ -222,7 +222,7 @@ export async function killTarget(app, targetId, attackerName = '') {
  * Aplica um acerto: dano (com tipo), reação, morte/quebra. Usado pelo modo ação e pelo "Atacar este alvo".
  * hit = { kind, id, point, material }
  */
-export async function applyHit(app, attacker, def, hit, { amount, crit = false, forceKill = false, forceBreak = false, heavy = false, share = 1, style = null } = {}) {
+export async function applyHit(app, attacker, def, hit, { amount, crit = false, forceKill = false, forceBreak = false, heavy = false, share = 1, style = null, src = null } = {}) {
   const dtype = getDamageType(def.damageType);
   const pt = hit.point ? hit.point.toArray() : null;
   const from = app.scenes.view(attacker.id)?.displayPos?.toArray();
@@ -241,7 +241,7 @@ export async function applyHit(app, attacker, def, hit, { amount, crit = false, 
     const gloryP = !forceKill && app.glory?.check
       ? app.glory.check(attacker, target, dmg, { def, from, point: pt }).catch(err => { console.warn('[glory]', err); return null; })
       : Promise.resolve(null);
-    const dmgP = app.applyDamage(target.id, dmg);
+    const dmgP = app.applyDamage(target.id, dmg, null, src); // V9 (F3P-6b): o servidor confere a linha de visão
     dmgP.catch(() => { }); // o erro é tratado logo abaixo (com a reação já mostrada)
     playTokenAnimation(app, target.id, heavy || crit ? 'hit-heavy' : 'hit', { targetId: attacker.id, color: dtype.color });
     const base = (app.scenes.view(target.id)?.displayPos || new THREE.Vector3(...target.position)).toArray();
@@ -249,13 +249,19 @@ export async function applyHit(app, attacker, def, hit, { amount, crit = false, 
     app.playFx({ type: 'weapon', act: 'impact', position: pt, base, targetId: target.id, from, damageType: dtype.id, impactFrame: crit || heavy ? 0.75 : 0, color: [1, 1, 1], ink: inkOf(def) || undefined, style: style || (def.kind === 'melee' ? 'slash' : undefined), atk: attacker.id });
     logHit(app, attacker.name, target.name, dmg, dtype.label, def.name, def.kind === 'melee' ? '⚔️' : def.kind === 'magic' ? '✨' : def.kind === 'bow' ? '🏹' : '💥');
     try { res = await dmgP; }
-    catch (err) { app.toast(err.message, 'error'); return; }
+    catch (err) {
+      app.toast(err.message, 'error');
+      // V9 (3.1): NPC sem ficha e jogador atacando: não há PV para tirar, mas o golpe aconteceu. Recusa do servidor (parede, permissão) não provoca.
+      if (/não tem ficha/.test(err?.message)) app.npcReact?.provoke(target.id, attacker.id, 'hit');
+      return;
+    }
     const glory = await gloryP;
     const hp = typeof res?.value === 'number' ? res.value : null;
     if (glory) { app.glory.prompt(glory); return; }
     // desmembramento (pacote E): só em quem o mestre liberou, golpe cortante/explosão forte e alvo morto ou quase
     try { app.gore?.maybeDismember?.(target.id, { type: dtype.id, amount: dmg, crit, heavy: heavy || forceKill, hpAfter: forceKill ? 0 : hp, from, point: pt }); } catch (err) { console.warn('[gore]', err); }
     if (forceKill || (hp !== null && hp <= 0)) await killTarget(app, target.id, attacker.name);
+    else app.npcReact?.provoke(target.id, attacker.id, 'hit'); // V9 (3.1)
   } else if (hit.kind === 'window') {
     app.playFx({ type: 'weapon', act: 'impact', position: pt, from, surface: 'glass-shatter', sound: 'glass', impactFrame: 0 });
     await app.store.interact(hit.id, 'damage', { amount: forceBreak ? 999 : Math.max(1, Math.round(amount * share)), type: dtype.id }).catch(() => { });
@@ -306,19 +312,21 @@ export async function meleeStrike(app, tokenId, opts = {}) {
   playTokenAnimation(app, tokenId, animName, hit?.kind === 'token' ? { targetId: hit.id } : { targetPoint });
   const dur = animDuration(animName);
   app.playFx({ type: 'weapon', act: 'swing', tokenId, style, dur, sound: def.fx?.sound || 'sword', trail: def.fx?.trail || '#ffffff', ink: inkOf(def), targetPoint, contact: CONTACT[animName] * dur });
+  // V9 (F3P-6b): o golpe em token já passou por losGate (meleeTarget ou o portão acima): declara a origem para o servidor
+  const src = hit?.kind === 'token' ? { sceneId: app.store.viewSceneId, attackerId: tokenId, targetId: hit.id, ranged: false } : null;
   await sleep(CONTACT[animName] * dur * 1000);
   if (!hit) return { hit: null };
   // V8 (2.1c): ação livre ligada → d20 + ataque contra a CA (estrutura = acerto automático); só se acertar rola o dano
   let d20 = null;
   if (rule === 'roll') {
-    d20 = await rollToHit(app, token, hit, { melee: true });
+    d20 = await rollToHit(app, token, hit, { melee: true, src });
     if (!d20.hit) {
       if (hit.kind === 'token') playTokenAnimation(app, hit.id, 'dodge', { targetId: tokenId });
       return { hit, damage: 0, missed: true };
     }
   }
   const roll = await rollDamage(app, opts.formula || def.damage, token, !!opts.visibleRoll, `${def.name} — dano`);
-  await applyHit(app, token, def, hit, { amount: roll.total, crit: roll.crit || !!d20?.crit, forceKill: opts.forceKill, forceBreak: opts.forceBreak, heavy: style === 'overhead', style });
+  await applyHit(app, token, def, hit, { amount: roll.total, crit: roll.crit || !!d20?.crit, forceKill: opts.forceKill, forceBreak: opts.forceBreak, heavy: style === 'overhead', style, src });
   // desgaste da arma branca
   if (def.durability && typeof eq.durability === 'number' && def.id !== 'unarmed' && def.id === eq.weaponId) {
     const nd = Math.max(0, eq.durability - (def.durability.perHit || 1));
@@ -372,7 +380,9 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
     let missed;
     if (rule === 'roll') {
       // ação livre: o d20 substitui o sorteio da chance — a penalidade de distância (e a precisão do token) viram modificador do d20
-      const d20 = await rollToHit(app, token, targetHit, { melee: false, mod: -Math.floor((dist / Math.max(5, def.range || 40)) * 7) + (opts.aimed ? 2 : 0) + Math.round((acc - 5) * 0.65) });
+      // V9 (F3P-6b): tiro dirigido passou por losGate acima; o tiro por raio (mais abaixo) não declara origem
+      const src = targetHit.kind === 'token' ? { sceneId: app.store.viewSceneId, attackerId: tokenId, targetId: targetHit.id, ranged: true } : null;
+      const d20 = await rollToHit(app, token, targetHit, { melee: false, mod: -Math.floor((dist / Math.max(5, def.range || 40)) * 7) + (opts.aimed ? 2 : 0) + Math.round((acc - 5) * 0.65), src });
       missed = !d20.hit;
       if (d20.hit) rolled.add(targetHit.kind + ':' + targetHit.id);
     } else missed = Math.random() > chance;
@@ -433,7 +443,9 @@ export async function fireShot(app, tokenId, aimPoint, opts = {}) {
   await sleep(Math.min(600, (maxDist / (def.kind === 'firearm' ? 300 : 18)) * 1000) + travel * 0.1);
   for (const g of groups.values()) {
     if (g.miss) continue; // errou no d20 (ação livre)
-    await applyHit(app, token, def, g.hit, { amount: roll.total, crit: roll.crit || !!g.crit, forceKill: opts.forceKill && g.hit.kind === 'token', forceBreak: opts.forceBreak, share: g.n / pellets });
+    // V9 (F3P-6b): só o tiro DIRIGIDO declara origem (não passou pelo raio, que já bate na parede)
+    const src = targetHit && g.hit === targetHit && targetHit.kind === 'token' ? { sceneId: app.store.viewSceneId, attackerId: tokenId, targetId: targetHit.id, ranged: true } : null;
+    await applyHit(app, token, def, g.hit, { amount: roll.total, crit: roll.crit || !!g.crit, forceKill: opts.forceKill && g.hit.kind === 'token', forceBreak: opts.forceBreak, share: g.n / pellets, src });
   }
   if (def.kind === 'bow' && def.magazine && !borrowed) app.arms?.action?.tryAutoReload(tokenId);
   return { results, damage: roll.total };

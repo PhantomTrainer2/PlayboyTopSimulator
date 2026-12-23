@@ -57,7 +57,7 @@ export class Interaction extends Emitter {
     this._setupGizmo();
     this._bindDom();
     this._bindNet();
-    this.sendDrag = throttle((id, position, facing, hover, walk) => this._sendDrag(id, position, facing, hover, walk), DRAG_SEND_MS);
+    this.sendDrag = throttle((id, position, facing, hover, walk, foot) => this._sendDrag(id, position, facing, hover, walk, foot), DRAG_SEND_MS);
     engine.onUpdate((dt, t) => this._tick(dt, t), 5);
   }
 
@@ -933,17 +933,18 @@ export class Interaction extends Emitter {
   }
 
   // ---------------------------------------------------------------- rede (arrasto em tempo real)
-  _sendDrag(id, position, facing, hover = false, walk = false) {
+  _sendDrag(id, position, facing, hover = false, walk = false, foot = false) {
     const e = this.scenes.view(id)?.e;
     if (!e) return;
-    const msg = { t: 'drag', sceneId: this.store.viewSceneId, id, position: position.map(n => +n.toFixed(3)), facing, hover: !!hover, walk: !!walk };
+    const msg = { t: 'drag', sceneId: this.store.viewSceneId, id, position: position.map(n => +n.toFixed(3)), facing, hover: !!hover, walk: !!walk, foot: !!foot }; // V9 (3.2c): foot = andando em 3ª pessoa (server/mods/livePos.js)
     const hidden = !!e.hidden;
     const toGMOnly = p => this.store.state.users[p.userId]?.role === 'gm';
     if (this.rtc?.allChannelsOpen()) {
       this.rtc.broadcast(msg, hidden ? toGMOnly : null);
       // V7 (12): pelo P2P o servidor não vê o caminho; uma amostra a cada ~0,4 s (só conferência, não é repassada)
       const now = performance.now();
-      if (!this.store.isGM && now - (this._auditT || 0) > 400) { this._auditT = now; this.socket.send('drag', { ...msg, audit: true }); }
+      // V9 (3.2c): o mestre também amostra (posição viva); `auditMs` encurta o intervalo perto de um veículo prestes a explodir
+      if (now - (this._auditT || 0) > (this.auditMs || 400)) { this._auditT = now; this.socket.send('drag', { ...msg, audit: true }); }
     } else this.socket.send('drag', msg);
   }
   /** Quanto o token pode subir ao ser arrastado (m acima da altura atual), pela levitação 1..10 do token. */
@@ -1001,6 +1002,7 @@ export class Interaction extends Emitter {
       const off = this.cell;
       if (c.position) c.position = [c.position[0] + off, c.position[1], c.position[2] + off];
       if (c.a) { c.a = [c.a[0] + off, c.a[1] + off]; c.b = [c.b[0] + off, c.b[1] + off]; }
+      if (c.kind === 'token') { c.vehicleId = c.seat = c.mountId = c.furniture = c.carry = c.ride = c.board = null; } // V9 (3.2c): a cópia não nasce presa ao carro/móvel do original
       return c;
     });
     if (ents.length) this.store.createEntities(ents).then(r => this.select(r.ids));
@@ -1056,7 +1058,7 @@ export class Interaction extends Emitter {
       const c = remapDeep(src);
       if (c.position) c.position = [c.position[0] + dx, c.position[1] + dy, c.position[2] + dz];
       if (c.a) { c.a = [c.a[0] + dx, c.a[1] + dz]; c.b = [c.b[0] + dx, c.b[1] + dz]; if (typeof c.bottom === 'number') c.bottom += dy; }
-      if (c.kind === 'token') { c.vehicleId = null; c.seat = null; c.furniture = null; c.carry = null; }
+      if (c.kind === 'token') { c.vehicleId = null; c.seat = null; c.furniture = null; c.carry = null; c.ride = null; c.mountId = null; c.board = null; }
       if (c.footprint) c.footprint = { ...c.footprint, minX: c.footprint.minX + dx, maxX: c.footprint.maxX + dx, minZ: c.footprint.minZ + dz, maxZ: c.footprint.maxZ + dz };
       return c;
     });
@@ -1094,7 +1096,7 @@ export class Interaction extends Emitter {
       v.targetPos.copy(v.displayPos);
       v.e.facing = this.faceDir?.(v, dir) ?? Math.atan2(dir.z, dir.x); // V7 (1): mirando, o corpo segue a mira (strafe)
       v.lastMoveTime = this.engine.elapsed;
-      this.sendDrag(v.e.id, [pos[0], y, pos[2]], v.e.facing, false, !run);
+      this.sendDrag(v.e.id, [pos[0], y, pos[2]], v.e.facing, false, !run, true);
       this._followMoving = true;
       clearTimeout(this._followCommit);
       this._followCommit = setTimeout(() => {

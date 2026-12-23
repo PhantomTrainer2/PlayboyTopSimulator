@@ -172,7 +172,7 @@ export function install(app) {
     if (!e || e.kind !== 'prop') return false;
     const now = app.socket?.serverNow?.() ?? Date.now();
     if (isToilet(e) || isSink(e) || isCeramic(e)) return !!e.wreck || (isToilet(e) && Number(e.bath?.leak) > now);
-    if (isHydrant(e)) return !!e.wreck || !!e.hydrant?.shut || !!e.hydrant?.open;
+    if (isHydrant(e)) return !!e.wreck || !!e.hydrant?.shut || !!e.hydrant?.open || !!e.hydrant?.pipe; // V9 (3.2d): cano quebrado tem conserto
     return false;
   };
   const myNearToken = e => {

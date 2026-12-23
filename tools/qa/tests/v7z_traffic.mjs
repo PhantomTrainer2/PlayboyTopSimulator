@@ -9,6 +9,9 @@
 //  C7 cena sem tráfego intacta: cena comum (sem grafo) não recebe quadro de tráfego.
 //  C8 voadores: aparecem em altura (>= 20 m).
 //  C9 desempenho: custo médio do tick no servidor < 2 ms; pior quadro do cliente < 100 ms; sobreposição de carros.
+// V9 (3.2e/f): contrato novo — os carros de chão são entidades veh:* com motorista (quadro 'traffic.v', 7 campos; id de
+// entidade), há semáforo, o número de carros é o alvo do mapa (teto 16) e desligar o trânsito PARA os carros (não os
+// apaga). C1 mede o movimento em até 25 s (um ciclo tem vermelho de ~18 s); C5 e C6 seguem o contrato novo.
 // Obs.: C3/C4 escolhem o carro na hora (o primeiro da lista); se ele virar numa esquina antes do alvo, o check falha e o
 // número aparece no JSON (c2/c34) para leitura.
 import { mainEval, joinAsGM } from '../lib.mjs';
@@ -19,9 +22,9 @@ const PAGE_LIB = `
   const R = window.__tr || (window.__tr = {});
   R.hurts = R.hurts || [];
   // by: id numérico do carro que bateu (o servidor manda 'tr<n>'); só para atribuir o dano a um carro no C3
-  if (!R.hooked) { R.hooked = true; app.socket.on('destr.hurt', m => { for (const h of m.list || []) R.hurts.push({ id: h.id, amount: h.amount, by: (h.by || '').slice(2) | 0, sceneId: m.sceneId, at: performance.now() }); }); }
+  if (!R.hooked) { R.hooked = true; app.socket.on('destr.hurt', m => { for (const h of m.list || []) R.hurts.push({ id: h.id, amount: h.amount, by: h.by, sceneId: m.sceneId, at: performance.now() }); }); }
   R.frames = R.frames || {};
-  if (!R.fhooked) { R.fhooked = true; app.socket.on('traffic.frame', m => { R.frames[m.sceneId] = (R.frames[m.sceneId] || 0) + 1; }); }
+  if (!R.fhooked) { R.fhooked = true; for (const ev of ['traffic.frame', 'traffic.v']) app.socket.on(ev, m => { R.frames[m.sceneId] = (R.frames[m.sceneId] || 0) + 1; }); }
   R.rows = () => app.trafficCyber.rows;
   R.ground = () => R.rows().filter(([, q]) => !q.fly);
   R.snap = () => new Map(R.ground().map(([id, q]) => [id, { x: q.x, z: q.z, yaw: q.yaw }]));
@@ -67,8 +70,10 @@ export default async ({ page, base, outDir, msgs }) => {
       const g = R.ground(); samples++;
       for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (Math.hypot(g[i][1].x - g[j][1].x, g[i][1].z - g[j][1].z) < 1.5) overlap++;
     }
-    const B = R.snap(); let common = 0, moved = 0;
-    for (const [id, a] of A) if (B.has(id)) { common++; if (R.dist(a, B.get(id)) > 0.5) moved++; }
+    const went = new Set();
+    for (let k = 0; k < 46; k++) { for (const [id, q] of R.snap()) if (A.has(id) && R.dist(q, A.get(id)) > 0.5) went.add(id); await R.sleep(500); }
+    const B = R.snap(); let common = 0; const moved = went.size;
+    for (const [id] of A) if (B.has(id)) common++;
     const fly = R.rows().filter(([, q]) => q.fly);
     return { common, moved, overlapPairs: overlap, samples, worstFrameMs: Math.round(worst), flyY: fly.map(([, q]) => q.y) };
   `, 120000);
@@ -81,7 +86,10 @@ export default async ({ page, base, outDir, msgs }) => {
   // ------------------------------------------------------------ C2 parede atravessando a rua à frente de um carro
   const runC2 = (c2Tried) => mainEval(page, PAGE_LIB + `
     const { createEntity } = await import('/js/shared/entities.js');
-    const g = R.ground();
+    // V9 (3.2f): agora há curvas e cruzamentos com semáforo: a parede só vale à frente de um carro numa reta, longe de um nó
+    const straight = q => Math.abs(Math.sin(2 * q.yaw)) < 0.05 && !R.graph.nodes.some(n => Math.hypot(n[0] - (q.x + Math.sin(q.yaw) * 9), n[1] - (q.z + Math.cos(q.yaw) * 9)) < 12);
+    for (let i = 0; i < 160 && !R.ground().some(([, q]) => q.v >= 5 && straight(q)); i++) await R.sleep(250);
+    const g = R.ground().filter(([, q]) => straight(q));
     // carro a 5-8 m/s: com 12 m/s a parede a 9 m é física e fisicamente impossível de parar (freio 5-7 m/s²: ~14 m);
     // um carro rápido que cruzasse seria falha do teste, não do tráfego
     // sorteia OUTRO carro (de 5-8 m/s) a cada tentativa; os já tentados ficam de fora
@@ -188,34 +196,39 @@ export default async ({ page, base, outDir, msgs }) => {
   out.checks.C4_atropelamento = !!(r34.c4 && r34.c4.moving && r34.c4.hurt > 0 && r34.c4.stoppedAfter >= 0 && r34.c4.stoppedAfter < 1.0);
   if (r34.cleanup) await mainEval(page, `await window.vtt.socket.request('entity.delete', { sceneId: window.__tr.sid, ids: ${JSON.stringify(r34.cleanup)} }).catch(() => null); return 1;`, 30000);
 
-  // ------------------------------------------------------------ C5 cap com densidade 1; C9 pior quadro no pico
+  // ------------------------------------------------------------ C5 frota = alvo do mapa e teto do mestre
   const c5 = await mainEval(page, PAGE_LIB + `
     await app.socket.request('room.settings', { changes: { 'cyberAtmos.traffic_int': 1 } }, 20000);
-    let maxG = 0, maxF = 0, grew = 0;
+    let maxG = 0, maxF = 0;
     const s0 = performance.now(); let worst = 0, last = performance.now();
     const fl = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (performance.now() - s0 < 12000) requestAnimationFrame(fl); };
     requestAnimationFrame(fl);
     for (let k = 0; k < 24; k++) { await R.sleep(500); const rows = R.rows(); const gN = rows.filter(([, q]) => !q.fly).length; maxG = Math.max(maxG, gN); maxF = Math.max(maxF, rows.length - gN); }
+    const target = R.graph.target;
+    await app.socket.request('room.settings', { changes: { 'traffic.max': 4 } }, 20000);
+    let low = 99; for (let k = 0; k < 40 && low > 4; k++) { await R.sleep(500); low = R.ground().length; }
+    await app.socket.request('room.settings', { changes: { 'traffic.max': null } }, 20000);
     const stats = await app.socket.request('traffic.stats', {}, 20000);
-    return { maxG, maxF, worstFrameMs: Math.round(worst), server: stats };
+    return { target, maxG, maxF, low, worstFrameMs: Math.round(worst), server: stats };
   `, 180000);
   out.c5 = c5.r || { e: String(c5.e || '').slice(0, 300) };
-  out.checks.C5_cap = !!(c5.r && c5.r.maxG <= 40 && c5.r.maxF <= 6 && c5.r.maxG >= 30);
+  out.checks.C5_cap = !!(c5.r && c5.r.maxG <= 16 && c5.r.maxG >= c5.r.target - 2 && c5.r.target > 0 && c5.r.low <= 4 && c5.r.maxF <= 6);
 
   // ------------------------------------------------------------ C6 desligar / ligar; C9 custo do tick no servidor
   const c6 = await mainEval(page, PAGE_LIB + `
     await app.socket.request('room.settings', { changes: { 'cyberAtmos.traffic_int': 0.25 } }, 20000);
     await app.socket.request('room.settings', { changes: { 'cyberAtmos.traffic': false } }, 20000);
     await R.sleep(1500);
-    const offRows = R.rows().length;
-    const offSrv = (await app.socket.request('traffic.stats', {}, 20000)).cars;
+    const A = R.snap(); await R.sleep(2500);
+    const offMoving = R.ground().filter(([id, q]) => q.v > 0 || (A.has(id) && R.dist(q, A.get(id)) > 0.05)).length;
+    const offFly = R.rows().filter(([, q]) => q.fly).length;
     await app.socket.request('room.settings', { changes: { 'cyberAtmos.traffic': true } }, 20000);
-    let back = 0; for (let k = 0; k < 30 && !back; k++) { await R.sleep(200); back = R.rows().length; }
+    let back = 0; for (let k = 0; k < 100 && !back; k++) { await R.sleep(250); back = R.ground().filter(([, q]) => q.v > 0.5).length; }
     const server = await app.socket.request('traffic.stats', {}, 20000);
-    return { offRows, offSrv, back, server };
+    return { offMoving, offFly, back, server };
   `, 120000);
   out.c6 = c6.r || { e: String(c6.e || '').slice(0, 300) };
-  out.checks.C6_desligar = !!(c6.r && c6.r.offRows === 0 && c6.r.offSrv === 0 && c6.r.back > 0);
+  out.checks.C6_desligar = !!(c6.r && c6.r.offMoving === 0 && c6.r.offFly === 0 && c6.r.back > 0);
   out.checks.C9_custo_servidor = !!(c6.r && c6.r.server.avgMs < 2);
 
   // ------------------------------------------------------------ C9 A/B de quadros (mesma rodada, após aquecimento)
@@ -260,7 +273,7 @@ export default async ({ page, base, outDir, msgs }) => {
     await app.socket.request('scene.activate', { id: plain.id }, 20000);
     await R.sleep(2500);
     const framesPlain = R.frames[plain.id] || 0;
-    const rowsPlain = R.rows().length;
+    const rowsPlain = R.rows().filter(([, q]) => q.v > 0).length; // os carros da outra cena ficam parados (entidades)
     await app.socket.request('scene.activate', { id: R.sid }, 20000);
     let back = 0; for (let k = 0; k < 30 && !back; k++) { await R.sleep(200); back = R.rows().length; }
     return { framesPlain, rowsPlain, back };

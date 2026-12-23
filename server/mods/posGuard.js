@@ -15,7 +15,7 @@ export function register(api) {
   const wrap = (name, fn) => { const orig = handlers[name]; if (orig) handlers[name] = (client, room, msg) => fn(orig, client, room, msg); };
   // veículo, montaria, assento e escalada têm controle próprio: não passam pela borda
   const guarded = (client, sc, tok, ch = tok) => tok?.kind === 'token' && !isGM(client) && sc?.physics?.tokenCollision !== false
-    && !ch.vehicleId && !tok.vehicleId && !ch.mountId && !tok.mountId && !ch.seat && !tok.seat && !ch.climbing && !tok.climbing;
+    && !ch.vehicleId && !tok.vehicleId && !ch.mountId && !tok.mountId && !ch.seat && !tok.seat && !ch.climbing && !tok.climbing && !ch.ride && !tok.ride;
   // postura recusada: os campos da postura ficam como estão no token (o eco ressincroniza quem pediu)
   const STANCE = ['pose', 'furniture', 'social', 'anim', 'facing', 'concealed', 'expression'];
   function refuse(tok, ch) {

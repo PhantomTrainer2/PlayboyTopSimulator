@@ -42,7 +42,7 @@ export function install(app) {
     for (const v of sc.tokens()) {
       const e = v.e;
       if (!e || e.hidden || e.rig || v.dragging || v.fall || v.displayPos.distanceToSquared(v.targetPos) > 0.0025 // ainda deslizando até o destino
-        || e.vehicleId || e.mountId || e.climbing || e.pose === 'swim' || e.dive) continue; // escondido pelo mestre / pendurado (horror/acts.js: a corda decide): fica onde está
+        || e.vehicleId || e.mountId || e.climbing || e.ride || e.pose === 'swim' || e.dive) continue; // escondido pelo mestre / pendurado (horror/acts.js: a corda decide): fica onde está
       if (sc.isDead?.(e) ? !(st.isGM && st.isAutomationHost !== false) : !responsible(e)) continue; // corpo: só o mestre anfitrião
       const p = v.displayPos, th = terrainAt(p.x, p.z);
       if (th === null || wet(p.x, p.z, th)) continue;

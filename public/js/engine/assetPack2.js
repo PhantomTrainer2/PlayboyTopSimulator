@@ -815,8 +815,8 @@ def('restaurant-table', {
     // V6 (2): set:false = mesa sem a louça/vela de enfeite (o gerador serve pratos de verdade no centro — antes a vela
     // atravessava a pizza e os pratos se sobrepunham)
     if (p.set !== false) {
-      CM(g, 'rtable-set', (add, k) => { for (const z of [-0.25, 0.25]) for (const x of [-0.3, 0.3]) { k.cyl(0.13, 0.11, 0.015, '#f8f8f4', x, 0.77, z, 20); k.box(0.015, 0.004, 0.16, '#c9ced6', x + 0.17, 0.772, z); k.cyl(0.03, 0.025, 0.12, '#eaf6fb', x - 0.12, 0.775, z * 0.6, 10); } k.cyl(0.03, 0.03, 0.1, '#f1e9d2', 0, 0.77, 0, 10); k.cyl(0.008, 0.008, 0.03, '#2a1a10', 0, 0.87, 0, 6); }, 0.35);
-      M(g, sph(0.02, 6, 6), glow('#ffb347', 3, '#ffe0a0'), 0, 0.9, 0);
+      CM(g, 'rtable-set', (add, k) => { for (const z of [-0.25, 0.25]) for (const x of [-0.3, 0.3]) { k.cyl(0.13, 0.11, 0.015, '#f8f8f4', x, 0.79, z, 20); k.box(0.015, 0.004, 0.16, '#c9ced6', x + 0.17, 0.79, z); k.cyl(0.03, 0.025, 0.12, '#eaf6fb', x - 0.12, 0.79, z * 0.6, 10); } k.cyl(0.03, 0.03, 0.1, '#f1e9d2', 0, 0.79, 0, 10); k.cyl(0.008, 0.008, 0.03, '#2a1a10', 0, 0.89, 0, 6); }, 0.35);
+      M(g, sph(0.02, 6, 6), glow('#ffb347', 3, '#ffe0a0'), 0, 0.92, 0);
     }
     return g;
   },

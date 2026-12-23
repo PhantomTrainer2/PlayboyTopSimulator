@@ -5,7 +5,7 @@ import { P_HELPERS } from './v5p_lib.mjs';
 export default async ({ page, base, outDir, msgs }) => {
   await joinAsGM(page, base);
   await mainEval(page, P_HELPERS);
-  if (process.env.Q) await mainEval(page, `window.vtt.applyGraphics({ ...window.vtt.settings.graphics, preset: '${process.env.Q}', quality: '${process.env.Q}' });`);
+  if (process.env.Q) await mainEval(page, `await window.vtt.applyGraphics({ ...window.vtt.settings.graphics, preset: '${process.env.Q}', quality: '${process.env.Q}' });`);
   const out = {};
   const shot = async (name) => { await page.waitForTimeout(500); await page.screenshot({ path: `${outDir}/${name}.png` }); };
   await mainEval(page, `await window.vtt.store.updateScene(window.vtt.store.viewSceneId, { 'vision.fogOfWar': false, 'environment.timeOfDay': 13, 'environment.timeSpeed': 0 });`);

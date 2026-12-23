@@ -241,6 +241,7 @@ export class SceneManager extends Emitter {
     this._gfxPreset = this.engine.settings?.preset;
     this._gfxSig = gfxProgramSig(this.engine.settings); // a assinatura inicial já existe (o 'graphics' inicial é anterior a este ouvinte)
     this.engine.on?.('graphics', (s) => {
+      this._lightsDirty = true; // V9 (F3P-4): orçamento de luzes refeito antes do 1º quadro da qualidade nova
       this._shKinds = null; if (this._lp) this._lp.t = -1e9; // V8 (P5): lista de luzes/sombras do aquecimento refeita com os enchimentos da qualidade nova
       // K3: com preWarm ligado, token-modelo e auxiliares entram na fila (progressive.request); timers só no modo antigo
       if (!this.progressive?.enabled) { if (this._tokTemplate) this._warmTokenTemplate(); this._warmStatic(); }
@@ -249,7 +250,7 @@ export class SceneManager extends Emitter {
       // que ficam são os mesmos (postfx.build incremental), nenhum programa novo — sem o overlay "Preparando gráficos…" no meio do jogo.
       // O preset anterior entra na comparação: 'ultra' → 'custom' com todas as outras chaves iguais não muda programa; qualquer outra chave muda
       const sig = gfxProgramSig(s), ssrOffOnly = !s.ssr && gfxProgramSig({ ...s, ssr: true, preset: this._gfxPreset }) === this._gfxSig;
-      if (this._gfxSig !== undefined && sig !== this._gfxSig && !ssrOffOnly) this.progressive.request('graphics');
+      if (this._gfxSig !== undefined && sig !== this._gfxSig && !ssrOffOnly) this.progressive.request('graphics', { overlay: !this._gfxReady || this.progressive.overlayMode }); // V9 (F3P-4): qualidade já aquecida não cobre a tela (mas nunca larga um overlay aberto)
       this._gfxSig = sig; this._gfxPreset = s.preset;
     });
     this.progressive = new ProgressiveWarm(this); // Pacote K (engine/progressiveWarm.js)
@@ -273,7 +274,9 @@ export class SceneManager extends Emitter {
 
   loadScene() {
     const sc = this.store.scene;
+    const nx = this.cancelPrewarm(); // V9 (F3P-4): trocou de cena durante a preparação: aplica direto (a entrada de cena já tem overlay)
     this.clear();
+    if (nx) { this.engine.pending = null; this.engine.nextRatio = 1; this.engine.applyGraphics(nx); }
     if (!sc) return;
     this.applySceneSettings(sc);
     for (const e of Object.values(sc.entities)) this.addEntity(e);
@@ -761,10 +764,11 @@ export class SceneManager extends Emitter {
     this.engine.postfx.setSSRSelects(ssr);
     this._reflObjs = rl; this._reflCapN = this._reflVisibleCount(); this._reflCapT = performance.now(); // o que a captura acima viu da sala (ver _reflNeedsRecapture)
     // envMap novo muda o programa do material: aquece ANTES de aparecer (o aquecimento já feito é por uuid do material e não o refaria)
-    if (changed.size && this._warmed) {
+    if (changed.size && this._warmSets) {
       const uuids = new Set();
       for (const o of changed) for (const m of [].concat(o.material || [])) if (m?.userData?.reflective) uuids.add(m.uuid);
-      for (const k of [...this._warmed]) for (const u of uuids) if (k.includes(u)) { this._warmed.delete(k); break; }
+      // V9 (F3P-4): os conjuntos de todas as épocas ficam guardados: a chave sai de todos
+      for (const set of this._warmSets.values()) for (const k of [...set]) for (const u of uuids) if (k.includes(u)) { set.delete(k); break; }
     }
     for (const o of changed) this._hideUntilWarm(o);
   }
@@ -1073,23 +1077,98 @@ export class SceneManager extends Emitter {
    * Compila os shaders de um objeto novo em paralelo (KHR_parallel_shader_compile) ANTES de ele entrar na
    * cena — senão o 1º quadro em que ele aparece compila na hora e trava todos os clientes.
    */
-  async warmObject(obj, { priority = false, gbuffer = false } = {}) {
+  async warmObject(obj, opts = {}) {
+    // V9 (F3P-4): durante a preparação de outra qualidade a placa recebe um lote por vez: o que nasce em jogo passa na frente
+    await this._warmObj(obj, this._nextGfx ? { ...opts, priority: true } : opts, null);
+    // qualidade pedida e ainda não aplicada: o que nasce agora também sai pronto para ela. Quem chamou não espera por isso (o objeto aparece
+    // na qualidade da tela); quem espera é a preparação, antes de trocar (_nxJobs)
+    const nx = this._nextGfx;
+    if (!nx) return;
+    const job = this._warmObj(obj, { ...opts, priority: true }, nx).catch(err => logLimited('warn', '[cena] preparação de objeto novo', err));
+    const jobs = (this._nxJobs ||= new Set());
+    jobs.add(job);
+    job.finally(() => jobs.delete(job));
+  }
+
+  /**
+   * V9 (F3P-4): compila tudo o que está na cena para a qualidade `next` com o jogo rodando na atual. Resolve true quando os programas estão
+   * prontos e false se o pedido foi cancelado (cancelPrewarm: outro pedido, troca de cena ou teto de tempo).
+   */
+  async prewarmGraphics(next) {
+    const R = this.engine.renderer, off = () => !!this._gfxCanceled?.has(next);
+    this.cancelPrewarm();
+    this._nextGfx = next;
+    await this._warmObj(this.engine.scene, {}, next);
+    if (!off()) await this.warmTokenNow?.();
+    for (const fn of this.warmers.values()) { if (off()) break; try { await fn(); } catch { /* um módulo não para os outros */ } }
+    while (!off() && this._nxJobs?.size) await Promise.all(this._nxJobs); // o que nasceu durante a preparação
+    // compileAsync confere material.currentProgram, que o quadro em andamento devolve ao programa atual: quem manda é a lista de programas
+    while (!off() && !R.info.programs.every(p => !p.isReady || p.isReady())) await new Promise(res => setTimeout(res, 30));
+    return !off();
+  }
+
+  /** V9 (F3P-4): desiste da preparação em andamento (os lotes ainda na fila saem sem compilar). Devolve a qualidade que estava sendo preparada. */
+  cancelPrewarm() {
+    const nx = this._nextGfx;
+    if (!nx) return null;
+    (this._gfxCanceled ||= new WeakSet()).add(nx);
+    this._nextGfx = null;
+    return nx;
+  }
+
+  /** V9 (F3P-4): espera os programas de um lote ficarem prontos (programa já descartado não conta; teto de 10 s por lote). */
+  async _programsReady(list, nx) {
+    const R = this.engine.renderer, end = performance.now() + 10000;
+    while (performance.now() < end && !this._gfxCanceled?.has(nx) && !list.every(p => !R.info.programs.includes(p) || !p.isReady || p.isReady())) await new Promise(res => setTimeout(res, 16));
+  }
+
+  /** V9 (F3P-4): "cena" de luzes com a CONTAGEM da qualidade `nx` (as atuais mais/menos enchimentos vazios), para o compile gerar o programa dela. */
+  _nextProxy(nx) {
+    const sc = this.engine.scene, st = this.engine.settings;
+    this._lightProxy();
+    const bud = s => { const p = s.shadows ? Math.min(MAX_SHADOW_LIGHTS, s.maxShadowLights ?? 2) : 0, m = s.maxLights ?? 12; return { sp: p, ss: Math.min(1, p), p: m, s: Math.max(2, Math.round(m / 3)) }; };
+    const A = bud(st), B = bud(nx), src = this._lp.lights, out = [];
+    let nP = 0, nS = 0, nPs = 0, nSs = 0;
+    for (const l of src) {
+      if (l.isPointLight) { nP++; if (l.castShadow) nPs++; } else if (l.isSpotLight) { nS++; if (l.castShadow) nSs++; }
+      else { const g = Object.create(l); g.castShadow = l.isDirectionalLight ? !!(nx.shadows && (l.castShadow || l.userData.wantsShadow)) : l.castShadow; out.push(g); }
+    }
+    const P = nP + B.p + B.sp - A.p - A.sp, PS = Math.max(0, nPs + B.sp - A.sp), S = nS + B.s + B.ss - A.s - A.ss, SS = Math.max(0, nSs + B.ss - A.ss);
+    const pool = (this._nxPool ||= { p: [], s: [] });
+    const mk = (k, i, sh) => {
+      const a = pool[k];
+      while (a.length <= i) { const l = k === 'p' ? new THREE.PointLight(0xffffff, 0, 0.01, 2) : new THREE.SpotLight(0xffffff, 0, 0.01, 0.3, 0, 2); l.position.set(0, -9999, 0); l.shadow.mapSize.set(16, 16); l.updateMatrixWorld(); a.push(l); }
+      a[i].castShadow = sh;
+      return a[i];
+    };
+    for (let i = 0; i < P; i++) out.push(mk('p', i, i < PS));
+    for (let i = 0; i < S; i++) out.push(mk('s', i, i < SS));
+    const px = Object.create(sc);
+    px.traverseVisible = cb => { for (const l of out) cb(l); };
+    return px;
+  }
+
+  /** Corpo do warmObject. nx = qualidade a preparar (null = a atual, na tela). */
+  async _warmObj(obj, { priority = false, gbuffer = false } = {}, nx = null) {
     const r = this.engine.renderer;
     if (!r.compileAsync || !obj) return;
-    this._ensurePads(); // K5: a contagem de luzes do programa precisa dos enchimentos (ver _ensurePads)
+    const cfg = nx || this.engine.settings, shOn = nx ? !!nx.shadows : r.shadowMap.enabled;
+    if (!nx) this._ensurePads(); // K5: a contagem de luzes do programa precisa dos enchimentos (ver _ensurePads)
     // Cada par (malha, material) vira um "fantasma" (Object.create: herda geometria, instâncias, ossos)
     // com o material a compilar. Também entram as variantes do passe de SOMBRA (profundidade para sol/
     // spots, distância para luzes pontuais), que o compileAsync não cobre e que senão compilam no 1º
     // quadro em que o objeto projeta sombra. Compila em lotes pequenos e cede a vez sempre que a tarefa passa
     // de ~6 ms: nenhum quadro longo (antes ~90 ms de uma vez num carro com vários materiais), e o que já está
     // em cache não atrasa o objeto.
-    const sh = this._shadowKindsCached();
+    const sh = nx ? { depth: shOn, dist: shOn && (nx.maxShadowLights ?? 2) > 0 } : this._shadowKindsCached();
     // V5 (T1): pares (material, variante) já compilados neste estado de sombras/luzes não passam de novo pelo
     // compileAsync — cada chamada dele varre a cena inteira atrás das luzes, e numa cidade gerada (milhares de
     // objetos com os mesmos materiais) isso virava O(N²): ~13 ms por objeto e minutos para criar/abrir a cena.
-    const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${r.shadowMap.enabled ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${this.engine.settings?.maxLights ?? ''}|${this._shadowBudgets().point}`;
-    if (this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = new Set(); this._variantTried = null; if (this._lp) this._lp.t = -1e9; } // (as variantes já tentadas valem só para a época em que foram aquecidas)
-    const done = this._warmed;
+    const epoch = `${sh.depth ? 1 : 0}${sh.dist ? 1 : 0}${shOn ? 1 : 0}|${r.shadowMap.type}|${r.toneMapping}|${cfg?.maxLights ?? ''}|${shOn ? Math.min(MAX_SHADOW_LIGHTS, cfg.maxShadowLights ?? 2) : 0}`;
+    const sets = (this._warmSets ||= new Map()); // V9 (F3P-4): um conjunto de "já aquecidos" por época (a qualidade preparada é outra época)
+    if (!sets.has(epoch)) sets.set(epoch, new Set());
+    if (!nx && this._warmEpoch !== epoch) { this._warmEpoch = epoch; this._warmed = sets.get(epoch); this._variantTried = null; if (this._lp) this._lp.t = -1e9; } // (as variantes já tentadas valem só para a época em que foram aquecidas)
+    const done = sets.get(epoch);
     const jobs = [], seen = new Set();
     const sig = warmSig;
     // V8 (P5): malha com ossos (montaria/veículo) no g-buffer (SSR e GTAO): normais e metal com `skinning` são programas próprios; sem este aquecimento
@@ -1142,13 +1221,15 @@ export class SceneManager extends Emitter {
       for (const t of texs) { try { r.initTexture(t); } catch { } if (performance.now() - slice > 6) { await yieldTask(); slice = performance.now(); } }
     }
     this._warmRT ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    const waits = [];
+    const waits = []; let proxy = null;
     for (let i = 0; i < jobs.length; i += 2) {
+      if (nx && this._gfxCanceled?.has(nx)) break;
       if (performance.now() - slice > 6) { await yieldTask(); slice = performance.now(); } // só cede a vez quando a tarefa pesou (lotes já em cache saem de graça)
       const batch = jobs.slice(i, i + 2);
       // V5 (T1): poucos lotes na placa de cada vez (fila de compilação curta). Com centenas de pedidos de uma vez, o 1º
       // shader que alguém usasse sem pré-aquecer (névoa, céu, sombra…) esperava a fila TODA — dezenas de segundos parados
       waits.push(this._compileGate(priority, () => {
+        if (nx && this._gfxCanceled?.has(nx)) return null; // V9 (F3P-4): pedido cancelado: o lote sai sem compilar
         const g = new THREE.Group();
         const temps = [];
         for (const [o, m, kind, src] of batch) {
@@ -1163,15 +1244,20 @@ export class SceneManager extends Emitter {
         const prev = r.getRenderTarget();
         r.setRenderTarget(this._warmRT); // variante do alvo HDR (cor linear, sem tonemapping), a que a cena usa
         let pr;
-        try { pr = Promise.resolve(r.compileAsync(g, this.engine.camera, this._lightProxy())).catch(() => { }); } catch { pr = Promise.resolve(); }
+        const en = r.shadowMap.enabled, nPr = r.info.programs.length;
+        if (nx) r.shadowMap.enabled = shOn; // sem nx vale o estado da hora, como antes
+        try { pr = Promise.resolve(r.compileAsync(g, this.engine.camera, nx ? (proxy ||= this._nextProxy(nx)) : this._lightProxy())).catch(() => { }); } catch { pr = Promise.resolve(); }
+        r.shadowMap.enabled = en;
         r.setRenderTarget(prev);
+        // V9 (F3P-4): o quadro em andamento devolve material.currentProgram ao programa atual e o compileAsync resolve cedo: a vez só passa quando ESTES programas ficam prontos
+        if (nx) { for (const j of batch) done.add(j[4]); pr = this._programsReady(r.info.programs.slice(nPr), nx); }
         // o espelho de sombra é reaproveitado: não segura texturas do objeto
         for (const t of temps) { t.map = t.alphaMap = t.displacementMap = null; t.clippingPlanes = null; }
         return pr;
       }));
     }
     await Promise.all(waits);
-    if (this._warmEpoch === epoch) for (const j of jobs) done.add(j[4]);
+    if (!nx && this._warmEpoch === epoch) for (const j of jobs) done.add(j[4]); // (com nx as chaves entram lote a lote, só as compiladas)
   }
 
   /**
@@ -1245,7 +1331,7 @@ export class SceneManager extends Emitter {
       try { p = fn(); } catch { p = null; }
       return Promise.resolve(p).finally(() => { q.busy--; const n = q.wait.shift(); if (n) n(); });
     };
-    if (q.busy < (this._gateMax || 2)) return run(); // Pacote K: 4 lotes durante o overlay de aquecimento
+    if (q.busy < (this._nextGfx ? 1 : (this._gateMax || 2))) return run(); // Pacote K: 4 lotes durante o overlay de aquecimento; V9 (F3P-4): 1 enquanto prepara outra qualidade
     return new Promise(res => { const go = () => res(run()); if (priority) q.wait.unshift(go); else q.wait.push(go); });
   }
 

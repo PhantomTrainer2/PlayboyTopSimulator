@@ -33,9 +33,18 @@ export class TokenPhysics {
     // por lista (WeakMap): a área travada do mestre (mods/gmAreas.js) troca a lista durante a chamada
     const grids = this._grids || (this._grids = new WeakMap());
     let g = grids.get(segs);
-    if (!g) grids.set(segs, g = new SegGrid(segs, { cell: 4, filter: s => s.move }));
+    if (!g) { // V9 (3.2f): veículo/porta de metrô mudam de lugar sem refazer a lista: ficam fora da grade e são testados um a um
+      g = new SegGrid(segs, { cell: 4, filter: s => s.move && !s.vehicle && !s.dyn });
+      g.dyn = segs.filter(s => s.move && (s.vehicle || s.dyn));
+      grids.set(segs, g);
+    }
     const pad = reach + g.maxThick + 0.6; // folga: o empurrão para fora da parede pode levar além do passo
-    return g.near(cx, cz, cx, cz, pad, out);
+    g.near(cx, cz, cx, cz, pad, out);
+    for (const s of g.dyn) {
+      if (Math.max(s.a[0], s.b[0]) < cx - pad || Math.min(s.a[0], s.b[0]) > cx + pad || Math.max(s.a[1], s.b[1]) < cz - pad || Math.min(s.a[1], s.b[1]) > cz + pad) continue;
+      out.push(s);
+    }
+    return out;
   }
 
   constrain(entity, from, to, bypass = false) {
@@ -68,7 +77,7 @@ export class TokenPhysics {
   /** V9 (2.1a): borda do mapa (mesma regra do servidor, server/mods/posGuard.js). Veículo/montaria: o próprio controle decide. Quem já está fora só pode voltar/deslizar. */
   edge(entity, from, pos) {
     const sc = this.store.scene;
-    if (!sc || entity.vehicleId || entity.mountId || inRect(boundsRect(sc), pos[0], pos[2])) return pos;
+    if (!sc || entity.vehicleId || entity.mountId || entity.ride || inRect(boundsRect(sc), pos[0], pos[2])) return pos;
     return clampToRect(walkRect(sc, (this.scenes.viewsOf?.('terrain') || []).map(v => v.e)), from, pos);
   }
 

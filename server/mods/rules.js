@@ -6,7 +6,7 @@ export function register(api) {
   const { handlers, broadcast, send, isGM, ownsEntity, applyEntityChanges, scheduleSave, newId, clone, postSystem } = api;
 
   // padrões iguais aos do cliente (public/js/rules/config.js)
-  const DEFAULT_ON = { destroy: true, steal: true, hide: true, climb: true, jump: false, drive: false, pilot: false, lockpick: true, drink: false, grab: true, breakfree: true, swim: false, sneak: false, throw: false, repair: true, lift: true }; // V9 (2.3f): lift
+  const DEFAULT_ON = { destroy: true, steal: true, hide: true, climb: true, jump: false, drive: false, pilot: false, lockpick: true, drink: false, grab: true, breakfree: true, swim: false, sneak: false, throw: false, repair: true, lift: true, push: true }; // V9 (2.3f): lift · V9 (F3P-1): push
   const FLIP_DEFAULTS = { allowed: false, radius: 8, tokens: true, knock: true, dice: true, power: 1, cooldown: 20 };
   const FLIP_KEYS = new Set(['position', 'rotation', 'facing', 'pose', 'furniture']);
   const MAX_UNDO = 10;
@@ -21,8 +21,9 @@ export function register(api) {
   const vec = (p, n = 3) => Array.isArray(p) && p.length === n && p.every(fin);
   const st = room => (room.__rules ||= { pending: new Map(), lastAt: {} });
 
-  /** Confere o teste no chat: mensagem do usuário, desta ação e token, com sucesso, recente e não usada. */
-  function verifyRoll(client, room, rollId, action, tokenId) {
+  /** Confere o teste no chat: mensagem do usuário, desta ação e token, com sucesso, recente e não usada.
+   *  V9 (F3P-6c): `minDc` = CD que o SERVIDOR calculou; rolagem feita contra uma CD menor é recusada (sem gastar). */
+  function verifyRoll(client, room, rollId, action, tokenId, minDc = null) {
     const m = room.state.chat.find(x => x.id === rollId);
     const r = m?.roll?.rules;
     if (!m || !r || m.userId !== client.user.id) throw new Error('Teste não encontrado');
@@ -30,6 +31,7 @@ export function register(api) {
     if (r.used) throw new Error('Esse teste já foi usado');
     if (Date.now() - m.ts > 3 * 60 * 1000) throw new Error('O teste expirou — tente de novo');
     if (!r.ok) throw new Error('O teste falhou');
+    if (minDc != null && !(Number(r.dc) >= minDc)) throw new Error('A dificuldade desse teste não confere — tente de novo.');
     r.used = true;
   }
   /** Token do usuário (ou do mestre). */
@@ -40,10 +42,10 @@ export function register(api) {
     return t;
   }
   const hasSheet = (room, t) => !!(t.actorId && room.state.actors[t.actorId]);
-  function requireCheck(client, room, msg, action, tok) {
+  function requireCheck(client, room, msg, action, tok, minDc = null) {
     if (isGM(client)) return;
     if (!wants(room, action) || (msg.skipped && !hasSheet(room, tok))) return;
-    verifyRoll(client, room, msg.rollId, action, tok.id);
+    verifyRoll(client, room, msg.rollId, action, tok.id, minDc);
   }
 
   // ---------------------------------------------------------------- 🗝️ forçar fechadura

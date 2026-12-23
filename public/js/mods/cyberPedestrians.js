@@ -13,6 +13,7 @@
 // Não bloqueia carros, não é atropelado, não colide: só aparece. Medição: app.cyberPedestrians.stats.
 import * as THREE from 'three';
 import { logLimited } from '../core/util.js';
+import { freeLen, gridOf } from '../shared/npcRoute.js';
 
 const MAX = 60;                       // teto de pedestres ao mesmo tempo
 const CULL = 60;                      // m: além disso o pedestre vira escala 0 (some)
@@ -22,7 +23,7 @@ const DEFAULT_ON = true;              // padrão do ajuste 'walk': ligado (a med
 const DEFAULT_DENS = 0.2;             // padrão da densidade (cfg.walk_int)
 const FLOOR_Y = 0.06;                 // altura do piso da calçada (build/city.js)
 const QUAD_W = 0.5, QUAD_H = 1.8;     // m: largura e altura do billboard
-const FRAME_HZ = 4;                   // troca de quadro de passada (vezes por segundo; 4 quadros = ciclo de 1 s)
+const STEP_M = 0.3375;                // V9 (3.1): metros por quadro de passada (4 quadros = 1,35 m, como A.walk)
 // W4 (cyber, item 2): atlas de 4 roupas × 4 quadros; células de 64×256 px
 const FRAMES = 4, OUTFITS = 4, CELL_W = 64, CELL_H = 256;
 const ATLAS_W = CELL_W * FRAMES, ATLAS_H = CELL_H * OUTFITS;
@@ -155,25 +156,65 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-/** Lista de pedestres da cena: anel, posição inicial no anel, velocidade, quadro, cor (fixos por índice). */
-function buildList(walks) {
-  const rings = walks.map(([x0, z0, x1, z1]) => ({ x0, z0, x1, z1, per: 2 * ((x1 - x0) + (z1 - z0)) }));
-  const total = rings.reduce((s, r) => s + r.per, 0);
+/** V9 (3.1): anel livre de objetos parados: o da calçada, ou 0,4 / 0,8 m para dentro ou para fora; nenhum → null. Lados em pedaços de até 4 m (a grade consulta quadrados). */
+function freeRing(grid, [x0, z0, x1, z1]) {
+  for (const d of [0, 0.4, -0.4, 0.8, -0.8]) {
+    const a = x0 + d, b = z0 + d, c = x1 - d, e = z1 - d, C = [[a, b], [c, b], [c, e], [a, e], [a, b]], P = [C[0]]; if (c <= a || e <= b) continue;
+    for (let i = 1; i < 5; i++) { const p = C[i - 1], q = C[i], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 4)); for (let k = 1; k <= n; k++) P.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]); }
+    if (freeLen(grid, P, { r: 0.24, y: FLOOR_Y, h: 1.7 }) === Infinity) return [a, b, c, e];
+  }
+  return null;
+}
+
+/** Posição no anel (perímetro do retângulo, sentido horário), para o parâmetro s em [0, per). */
+function ringPoint(R, s, out) {
+  const W = R.x1 - R.x0, D = R.z1 - R.z0;
+  if (s < W) { out[0] = R.x0 + s; out[1] = R.z0; return out; }
+  s -= W;
+  if (s < D) { out[0] = R.x1; out[1] = R.z0 + s; return out; }
+  s -= D;
+  if (s < W) { out[0] = R.x1 - s; out[1] = R.z1; return out; }
+  s -= W;
+  out[0] = R.x0; out[1] = R.z1 - s; return out;
+}
+
+const GAP = 0.5; // m: pedaço do anel conferido por vez
+/** V9 (3.1): calçada sem desvio possível: marca só os pedaços ocupados (o pedestre dá meia-volta diante deles; antes o quarteirão inteiro esvaziava).
+ *  Sobra livre com menos de 3 m conta como ocupada (ninguém fica indo e vindo num canto). */
+function gapsOf(grid, R) {
+  const n = Math.max(1, Math.ceil(R.per / GAP)), step = R.per / n, B = new Uint8Array(n), a = [0, 0], b = [0, 0];
+  for (let i = 0; i < n; i++) {
+    ringPoint(R, i * step, a); ringPoint(R, Math.min(R.per - 1e-6, (i + 1) * step), b);
+    if (freeLen(grid, [[a[0], a[1]], [b[0], b[1]]], { r: 0.24, y: FLOOR_Y, h: 1.7 }) !== Infinity) B[i] = 1;
+  }
+  const first = B.indexOf(1); if (first < 0) return null;
+  for (let k = 1, run = 0; k <= n; k++) { const i = (first + k) % n; if (!B[i]) { run++; continue; } if (run && run * step < 3) for (let q = 1; q <= run; q++) B[(i - q + n) % n] = 1; run = 0; }
+  return B;
+}
+
+/** Lista de pedestres da cena: anel, posição inicial no anel, velocidade, quadro, cor (fixos por índice).
+ *  prev = lista anterior da MESMA cena: cada um segue de onde estava (objeto movido não faz ninguém saltar). */
+function buildList(walks, physics, prev = null) {
+  const g = gridOf(physics), still = { near: (x0, z0, x1, z1, pad) => g.near(x0, z0, x1, z1, pad, []).filter(s => !s.vehicle && !s.dyn) }; // carro em movimento não fecha a calçada
+  const rings = walks.map(w => { const f = freeRing(still, w), [x0, z0, x1, z1] = f || w; const R = { x0, z0, x1, z1, per: 2 * ((x1 - x0) + (z1 - z0)), B: null }; if (!f) R.B = gapsOf(still, R); return R; });
+  const per0 = walks.map(([x0, z0, x1, z1]) => 2 * ((x1 - x0) + (z1 - z0))), total = per0.reduce((s, p) => s + p, 0); // sorteio pela calçada original: desvio não troca ninguém de quarteirão
   const peds = [];
   for (let i = 0; i < MAX; i++) {
     const target = H(i, 1) * total;
     let k = 0, acc = 0;
-    while (k < rings.length - 1 && acc + rings[k].per <= target) { acc += rings[k].per; k++; }
+    while (k < rings.length - 1 && acc + per0[k] <= target) { acc += per0[k]; k++; }
     const col = TINTS[Math.floor(H(i, 4) * TINTS.length)];
     // W4 (cyber, item 2): roupa e cor de neon fixas por índice
-    peds.push({ k, s0: H(i, 2) * rings[k].per, v: SPEED * (0.85 + 0.3 * H(i, 3)), ph: H(i, 5) * 10, col, outfit: Math.floor(H(i, 6) * OUTFITS), neon: NEONS[Math.floor(H(i, 7) * NEONS.length)] });
+    const old = prev?.peds[i], u = old ? old.s / prev.rings[old.k].per : H(i, 2);
+    peds.push({ k, s: Math.min(u, 0.999999) * rings[k].per, dir: old?.dir ?? 1, m: old?.m ?? 0, v: SPEED * (0.85 + 0.3 * H(i, 3)), ph: H(i, 5) * 10, col, outfit: Math.floor(H(i, 6) * OUTFITS), neon: NEONS[Math.floor(H(i, 7) * NEONS.length)] });
   }
   return { rings, total, peds };
 }
 
 export function install(app) {
+  app.scenes.on('segments', () => { S.dirty = true; }); // V9 (3.1): objeto movido: confere as calçadas de novo (no máx. a cada 5 s)
   const S = {
-    sid: null, key: '', list: null, N: 0, mesh: null, geo: null, mat: null, aFrame: null, aTint: null, aNeon: null,
+    sid: null, key: '', list: null, dirty: false, builtAt: -1e9, N: 0, mesh: null, geo: null, mat: null, aFrame: null, aTint: null, aNeon: null,
     msSum: 0, msN: 0, ms: 0, on: false, uAmb: new THREE.Color(0.2, 0.2, 0.3), uNight: { value: 1 }, lightT: -1e9,
   };
 
@@ -243,16 +284,13 @@ export function install(app) {
     S.N = 0; if (S.mesh) S.mesh.count = 0; S.on = false;
   }
 
-  /** Posição no anel (perímetro do retângulo, sentido horário), para o parâmetro s em [0, per). */
-  function ringPoint(R, s, out) {
-    const W = R.x1 - R.x0, D = R.z1 - R.z0;
-    if (s < W) { out[0] = R.x0 + s; out[1] = R.z0; return out; }
-    s -= W;
-    if (s < D) { out[0] = R.x1; out[1] = R.z0 + s; return out; }
-    s -= D;
-    if (s < W) { out[0] = R.x1 - s; out[1] = R.z1; return out; }
-    s -= W;
-    out[0] = R.x0; out[1] = R.z1 - s; return out;
+  /** Um quadro de caminhada: avança pelo anel e dá meia-volta diante de pedaço ocupado. Devolve false se está em cima de um (o objeto caiu ali): some até sair. */
+  function walkOn(p, R, dt) {
+    const B = R.B, cell = s => Math.min(B.length - 1, Math.floor(s / R.per * B.length)), d = p.v * dt, s = ((p.s + p.dir * d) % R.per + R.per) % R.per;
+    p.m += d;
+    if (B && B[cell(s)] && !B[cell(p.s)]) { p.dir = -p.dir; return true; }
+    p.s = s;
+    return !B || !B[cell(s)];
   }
 
   const _p = [0, 0];
@@ -263,7 +301,7 @@ export function install(app) {
     if (S.msN >= 120) { S.ms = S.msSum / S.msN; S.msSum = 0; S.msN = 0; }
   });
 
-  function tick() {
+  function tick(dt) {
     const st = app.store;
     const sc = st?.scene;
     const walks = sc?.traffic?.walks;
@@ -272,7 +310,7 @@ export function install(app) {
     if (!cyber || !on || !Array.isArray(walks) || !walks.length || dens <= 0 || !app.engine?.scene) { hide(); return; }
     // cena nova (ou anéis mudaram): monta a lista uma vez
     const key = (st.viewSceneId || '') + ':' + walks.length;
-    if (key !== S.key) { S.key = key; S.list = buildList(walks); }
+    if (key !== S.key || (S.dirty && performance.now() - S.builtAt > 5000)) { S.list = buildList(walks, app.physics, key === S.key ? S.list : null); S.key = key; S.dirty = false; S.builtAt = performance.now(); }
     preWarm(key);   // pré-compila o programa antes do 1º pedestre aparecer (não na 1ª vez que aparece)
     if (!S.ready) { hide(); return; }
     const { rings, total, peds } = S.list;
@@ -284,20 +322,20 @@ export function install(app) {
     const cam = app.engine.camera?.position;
     const now = performance.now();
     if (now - S.lightT >= LIGHT_MS) { S.lightT = now; updateLight(); }
-    const t = now / 1000;   // relógio do cliente: a posição é função pura de t
+    const step = Math.min(0.1, dt || 0); // V9 (3.1): cada um guarda onde está (só neste cliente, como antes)
     const M = S.mesh.instanceMatrix.array;
     for (let i = 0; i < N; i++) {
-      const p = peds[i], R = rings[p.k];
-      ringPoint(R, (p.s0 + p.v * t) % R.per, _p);
+      const p = peds[i], R = rings[p.k], clear = walkOn(p, R, step);
+      ringPoint(R, p.s, _p);
       const x = _p[0], z = _p[1];
       const d = cam ? Math.hypot(x - cam.x, z - cam.z) : 0;
-      const s = d > CULL ? 0 : 1;
+      const s = d > CULL || !clear ? 0 : 1;
       const o = i * 16;
       M[o] = s; M[o + 1] = 0; M[o + 2] = 0; M[o + 3] = 0;
       M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
       M[o + 8] = 0; M[o + 9] = 0; M[o + 10] = s; M[o + 11] = 0;
       M[o + 12] = x; M[o + 13] = FLOOR_Y; M[o + 14] = z; M[o + 15] = 1;
-      S.aFrame.array[i] = p.outfit * FRAMES + (Math.floor(t * FRAME_HZ + p.ph) % FRAMES);
+      S.aFrame.array[i] = p.outfit * FRAMES + (Math.floor(p.m / STEP_M + p.ph) % FRAMES); // V9 (3.1): a passada segue os metros andados
       S.aTint.array[i * 3] = p.col.r; S.aTint.array[i * 3 + 1] = p.col.g; S.aTint.array[i * 3 + 2] = p.col.b;
       S.aNeon.array[i * 3] = p.neon.r; S.aNeon.array[i * 3 + 1] = p.neon.g; S.aNeon.array[i * 3 + 2] = p.neon.b;
     }

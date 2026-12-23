@@ -330,7 +330,7 @@ export function register(api) {
       if (!spread) continue;
       const x = e.position[0], z = e.position[2], low = (e.position[1] ?? 0) < 3;
       const r = veg ? crownR(e) : R.propRadius(e);
-      if (S.cells && low && age > 1500) {
+      if (S.cells && low && age > 1500 && !D()?.isVehicle?.(e)) { // V9 (3.2b): veículo queimando não acende a grama
         fresh += igniteArea(room, sid, S, x, z, (veg ? Math.min(r, 1.2) : r) * 0.6 + 0.6, now, env, 0.35 * env.mul * env.speed);
         if (isTree(e) && prog > 0.25) fresh += igniteArea(room, sid, S, x + env.wx * env.ws, z + env.wz * env.ws, r, now, env, 0.06 * env.mul * env.speed);
       }
@@ -351,8 +351,10 @@ export function register(api) {
       S.hurtAt = now;
       const list = [];
       for (const t of Object.values(sc.entities)) {
-        if (t.kind !== 'token' || t.hidden || (t.position?.[1] ?? 0) > 3) continue;
-        const idx = cellOf(S, t.position[0], t.position[2]);
+        if (t.kind !== 'token' || t.hidden) continue;
+        const tp = api.livePos?.(room, sid, t) || t.position; // V9 (3.2c): onde ele está agora
+        if ((tp?.[1] ?? 0) > 3) continue;
+        const idx = cellOf(S, tp[0], tp[2]);
         if (idx >= 0 && S.burning.has(idx)) list.push({ id: t.id, amount: 1 + Math.floor(Math.random() * 3), type: 'fogo' });
       }
       if (list.length) D()?.hurt(room, sid, list);

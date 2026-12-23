@@ -28,6 +28,7 @@
 import {
   fwCfg, FW_DEFAULT, isVessel, vesselCap, waterIn, GULP, waterNutrition, isTap, isHydrant, isFireTruck, isStill, isShowerish,
   sourcePoint, sourceKind, hoseStart, truckWater, hydrantLeak, jetEnds, mudOf, propPoint, HYD, FT, cannonPoint, cleanDir, jetTrace, WET_MAX, wetFade,
+  isPipe, isLoose, hydrantUsable, hydrantFixed,
 } from '../../public/js/firewater/model.js';
 import { structureBetween } from '../../public/js/shared/reach.js';
 import { isWasher, insideWasher } from '../../public/js/bathroom/model.js';
@@ -36,6 +37,7 @@ import * as R from '../../public/js/destruction/rules.js';
 import { allLiveRooms } from '../rooms.js';
 
 const SYS = { user: { id: null, name: 'Sistema' }, cid: 'server' };
+const GMSYS = { user: { id: 'sistema', name: 'Sistema', role: 'gm' }, cid: 'server' }; // V9 (3.2d): criar/apagar o cano e o hidrante
 const r1 = n => Math.round(n * 10) / 10;
 const r2 = n => Math.round(n * 100) / 100;
 const r3 = n => Math.round(n * 1000) / 1000;
@@ -204,6 +206,7 @@ export function register(api) {
       const e = sc.entities[msg.id];
       const k = sourceKind(e);
       if (!k || k === 'truck') throw new Error('Não dá para beber daqui');
+      if (isPipe(e) && !hydrantLeak(e)) throw new Error('O registro geral está fechado.'); // V9 (3.2d)
       p = sourcePoint(e);
       near(client, tok, p, REACH);
     } else {
@@ -233,6 +236,7 @@ export function register(api) {
       src = sc.entities[msg.srcId];
       kind = sourceKind(src);
       if (!kind) throw new Error('Não sai água daí');
+      if (isPipe(src) && !hydrantLeak(src)) throw new Error('O registro geral está fechado.'); // V9 (3.2d)
       p = sourcePoint(src);
       near(client, tok, p, kind === 'truck' ? TRUCK_REACH : REACH, 'Chegue perto da água');
       if (src.wreck && kind !== 'hydrant') throw new Error('Está quebrado.');
@@ -299,8 +303,11 @@ export function register(api) {
   handlers['fw.hydrant'] = (client, room, msg) => {
     const sc = sceneOf(room, msg.sceneId);
     const e = sc.entities[msg.id];
-    if (!isHydrant(e)) throw new Error('Hidrante não encontrado');
     const op = String(msg.op || '');
+    // V9 (3.2d): "consertar" troca o cano por um hidrante novo (outro id): o "secar" que vem em seguida só limpa a poça
+    if (!e && op === 'dry' && isGM(client)) { api.bathroom?.dry?.(room, msg.sceneId, msg.id); return { ok: true }; }
+    if (!isHydrant(e)) throw new Error('Hidrante não encontrado');
+    if (isLoose(e) && op !== 'dry' && op !== 'detach') throw new Error('Este hidrante está solto: não há água.');
     const p = sourcePoint(e);
     const gmOps = ['shut', 'unshut', 'repair', 'dry'];
     if (gmOps.includes(op) && !isGM(client)) throw new Error('Só o mestre mexe no registro geral / conserta o hidrante.');
@@ -312,11 +319,13 @@ export function register(api) {
     }
     const h = e.hydrant || {};
     if (op === 'open' || op === 'close') {
+      if (isPipe(e)) throw new Error('💥 Sobrou só o cano quebrado — só o registro geral (mestre) segura a água.');
       if (e.wreck) throw new Error('💥 O hidrante está quebrado — só o registro geral (mestre) segura a água.');
       set(room, msg.sceneId, e, { 'hydrant.open': op === 'open' ? true : null });
       fx(room, msg.sceneId, { type: 'fw.fx', k: 'couple', p: p.map(r3) });
       if (tok && op === 'open') emote(room, tok, '🚒 abriu o registro do hidrante — a água jorra!');
     } else if (op === 'shut' || op === 'unshut') set(room, msg.sceneId, e, { 'hydrant.shut': op === 'shut' ? true : null });
+    else if (op === 'repair' && isPipe(e)) reinstall(room, msg.sceneId, e);
     else if (op === 'repair') {
       if (e.wreck) { if (api.destruction?.repairEntity) api.destruction.repairEntity(room, msg.sceneId, e); else set(room, msg.sceneId, e, { wreck: null }); }
       set(room, msg.sceneId, e, { 'hydrant.shut': null, 'hydrant.open': null });
@@ -342,6 +351,65 @@ export function register(api) {
       else set(room, sid, t, { nozzle: null });
     }
   }
+  // ---------------------------------------------------------------- V9 (3.2d): o hidrante sai, o cano fica
+  const loose = () => ({ is: true, loose: true });
+  /** Cópia do que o cano precisa, tirada ANTES de o hidrante ser carregado/apagado. null = não é hidrante instalado. */
+  function hydrantSnap(e) {
+    if (!hydrantUsable(e)) return null;
+    return {
+      id: e.id, position: e.position.slice(), rotation: (e.rotation || [0, 0, 0]).slice(), scale: (e.scale || [1, 1, 1]).slice(),
+      hydrant: { ...(e.hydrant || {}) },
+    };
+  }
+  /** O hidrante saiu do lugar: solta mangueiras e caminhões, seca a poça dele e deixa o cano. → id do cano */
+  function uninstall(room, sid, snap) {
+    const sc = snap && room.state.scenes[sid];
+    if (!sc) return null;
+    const e = sc.entities[snap.id];
+    if (e) { // carregado: continua na cena
+      if (e.hydrant?.hose) detachHose(room, sid, sc, e);
+      set(room, sid, e, { hydrant: loose() });
+    }
+    for (const id in sc.entities) {
+      const o = sc.entities[id];
+      if (o?.kind === 'token' && o.nozzle?.src === snap.id) set(room, sid, o, { nozzle: null });
+      else if (o?.ftruck?.link === snap.id) set(room, sid, o, { 'ftruck.link': null });
+    }
+    // a grade de inundação fica em cache no lugar antigo: a poça do id antigo some (a do cano cresce no mesmo ponto)
+    api.bathroom?.dry?.(room, sid, snap.id);
+    const r = handlers['entity.create'](GMSYS, room, { sceneId: sid, entities: [{
+      kind: 'prop', name: 'Cano quebrado', primitive: 'pack:hydrant-pipe', position: snap.position, rotation: snap.rotation, scale: snap.scale,
+      collider: 'none', noPickup: true, interact: { type: 'none', destructible: false },
+      hydrant: { is: true, pipe: true, shut: snap.hydrant?.shut || null },
+    }] });
+    dirty(room, sid);
+    return r.ids[0];
+  }
+  /** Mestre consertou o cano: volta um hidrante inteiro no mesmo lugar. */
+  function reinstall(room, sid, pipe) {
+    const { position, rotation, scale } = pipe;
+    api.bathroom?.dry?.(room, sid, pipe.id);
+    handlers['entity.delete'](GMSYS, room, { sceneId: sid, ids: [pipe.id] });
+    handlers['entity.create'](GMSYS, room, { sceneId: sid, entities: [{ kind: 'prop', name: 'Hidrante', primitive: 'pack:fire-hydrant', position, rotation, scale, collider: 'box' }] });
+  }
+  // carregar e pegar na mão (actions.js carrega antes; quem embrulha depois — trava de jogador, alcance — só chama se permitir)
+  for (const [type, key] of [['actions.carry', 'targetId'], ['actions.pickUp', 'propId']]) {
+    const orig = handlers[type];
+    if (!orig) continue;
+    handlers[type] = (client, room, msg) => {
+      const e = room.state.scenes[msg.sceneId]?.entities?.[msg[key]];
+      if (hydrantFixed(e)) throw new Error('💥 Está preso ao cano da rua — não dá para levar.');
+      const snap = hydrantSnap(e);
+      const r = orig(client, room, msg);
+      if (snap) {
+        uninstall(room, msg.sceneId, snap);
+        const tok = type === 'actions.pickUp' && room.state.scenes[msg.sceneId]?.entities?.[msg.tokenId];
+        if (tok?.held?.entity) set(room, msg.sceneId, tok, { 'held.entity.hydrant': loose() });
+      }
+      return r;
+    };
+  }
+
   // vazamento: a água se espalha pela grade do pacote Q1 (paredes e portas fechadas seguram)
   let hooked = false;
   function hookLeaks() {
@@ -393,6 +461,7 @@ export function register(api) {
         if (!isGM(client) && d > TRUCK_REACH) throw new Error('Chegue perto do carretel (traseira) ou da bomba do caminhão.');
         if (hosesFrom(sc, src.id) >= cfg.hoses) throw new Error(`🚒 As ${cfg.hoses} mangueiras do caminhão já estão em uso.`);
       } else if (isHydrant(src)) {
+        if (!hydrantUsable(src)) throw new Error('💥 Este hidrante está sem pressão (quebrado ou solto).');
         if (!src.hydrant?.hose) throw new Error('🧯 Este hidrante não tem mangueira acoplada — traga uma do caminhão de bombeiros.');
         near(client, tok, sourcePoint(src), REACH, 'Chegue perto do hidrante');
         if (hosesFrom(sc, src.id) >= 1) throw new Error('Alguém já está com esta mangueira.');
@@ -410,7 +479,7 @@ export function register(api) {
       const hyd = sc.entities[msg.hydrantId];
       if (!isHydrant(hyd)) throw new Error('Hidrante não encontrado');
       if (!isFireTruck(src)) throw new Error('Esta mangueira já está num hidrante.');
-      if (hyd.wreck) throw new Error('💥 Hidrante quebrado — não dá para acoplar.');
+      if (!hydrantUsable(hyd)) throw new Error('💥 Hidrante quebrado ou solto — não dá para acoplar.');
       if (hyd.hydrant?.hose) throw new Error('Este hidrante já tem uma mangueira acoplada.');
       near(client, tok, sourcePoint(hyd), REACH, 'Chegue perto do hidrante');
       set(room, msg.sceneId, hyd, { 'hydrant.hose': { from: src.id, t: Date.now() }, 'hydrant.open': null });
@@ -454,7 +523,7 @@ export function register(api) {
       if (on) {
         if (!src) throw new Error('A mangueira não está ligada a nada.');
         if (isFireTruck(src) && truckWater(src, cfg) < 1) throw new Error('🚒 O tanque do caminhão está vazio — ligue o caminhão a um hidrante para encher.');
-        if (isHydrant(src) && src.wreck) throw new Error('💥 O hidrante quebrou — sem pressão na mangueira.');
+        if (isHydrant(src) && !hydrantUsable(src)) throw new Error('💥 O hidrante quebrou — sem pressão na mangueira.');
       }
       ch['nozzle.on'] = !!on;
       set(room, msg.sceneId, tok, ch);
@@ -471,7 +540,7 @@ export function register(api) {
     if (!msg.hydrantId) { set(room, msg.sceneId, truck, { 'ftruck.link': null }); return { ok: true }; }
     const hyd = sc.entities[msg.hydrantId];
     if (!isHydrant(hyd)) throw new Error('Hidrante não encontrado');
-    if (hyd.wreck) throw new Error('💥 Hidrante quebrado.');
+    if (!hydrantUsable(hyd)) throw new Error('💥 Hidrante quebrado ou solto.');
     if (flat(sourcePoint(truck), sourcePoint(hyd)) > cfg.linkLen) throw new Error(`O caminhão precisa estar a até ${cfg.linkLen} m do hidrante.`);
     if (!isGM(client)) {
       const tok = msg.tokenId ? actor(client, room, sc, msg.tokenId) : nearestOwn(client, room, sc, sourcePoint(hyd), REACH + 1);
@@ -728,7 +797,7 @@ export function register(api) {
         const next = Math.max(0, w - cfg.jetFlow * dt);
         if (w <= 0.5) { ok = false; emote(room, tok, '🚒 o tanque do caminhão secou — o jato parou.'); }
         else set(room, sid, src, { 'ftruck.water': r1(next) }); // 2×/s só enquanto o jato está aberto
-      } else if (src.wreck) { ok = false; emote(room, tok, '💥 o hidrante quebrou — sem pressão.'); }
+      } else if (!hydrantUsable(src)) { ok = false; emote(room, tok, '💥 o hidrante quebrou — sem pressão.'); }
       if (!ok) ch['nozzle.on'] = false;
       else {
         const J = jetEnds(tok, cfg, _J, cannon ? src : null);
@@ -788,7 +857,7 @@ export function register(api) {
       for (const tr of L.trucks) {
         const hyd = sc.entities[tr.ftruck?.link];
         if (!hyd || !isHydrant(hyd) || flat(sourcePoint(tr), sourcePoint(hyd)) > cfg.linkLen + 2) { set(room, sid, tr, { 'ftruck.link': null }); continue; }
-        if (hyd.wreck) continue;
+        if (!hydrantUsable(hyd)) continue;
         const w = truckWater(tr, cfg);
         if (w >= cfg.tankCap) continue;
         set(room, sid, tr, { 'ftruck.water': r1(Math.min(cfg.tankCap, w + cfg.refill)) }); // 1×/s enquanto enche
@@ -839,5 +908,5 @@ export function register(api) {
   }, 500);
   timer.unref?.();
 
-  api.firewater = { cfg: cfgOf, soak, waterOnFire, bigWater, tick: tickRoom, mud: tok => mudOf(tok), HYD, FT };
+  api.firewater = { cfg: cfgOf, soak, waterOnFire, bigWater, tick: tickRoom, mud: tok => mudOf(tok), HYD, FT, hydrantSnap, uninstall };
 }

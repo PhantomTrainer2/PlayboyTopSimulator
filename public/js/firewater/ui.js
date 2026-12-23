@@ -11,7 +11,7 @@ import { myFocus } from '../needs/client.js';
 import { playItemSound } from '../items/sounds.js';
 import {
   fwCfg, FW_DEFAULT, isVessel, vesselCap, waterIn, litros, isTap, isHydrant, isFireTruck, isStill, isShowerish, sourcePoint, sourceKind,
-  hoseStart, truckWater, hydrantLeak, mudOf, SOURCE_LABEL, GULP, cannonPoint, FT,
+  hoseStart, truckWater, hydrantLeak, mudOf, SOURCE_LABEL, GULP, cannonPoint, FT, isPipe, isLoose, hydrantUsable,
 } from './model.js';
 import { SFX, playFw, loopUrl, sfxPreviews } from './sounds.js';
 import { COL } from './render.js';
@@ -302,21 +302,22 @@ export function installFwUI(app, R) {
       if (can) out.push({ icon: '💧', label: 'Beber da torneira', action: () => sip(tok, e) });
     } else if (k === 'still' && can) out.push({ icon: '💧', label: 'Beber água daqui', action: () => sip(tok, e) });
     else if (k === 'hydrant') {
-      const leak = hydrantLeak(e);
-      if (!e.wreck) out.push({ icon: '🚒', label: e.hydrant?.open ? 'Fechar o registro do hidrante' : 'Abrir o registro do hidrante (jorra água)', action: () => hydrantOp(e, e.hydrant?.open ? 'close' : 'open') });
+      const leak = hydrantLeak(e), pipe = isPipe(e), ok = hydrantUsable(e); // V9 (3.2d): cano quebrado = só registro geral/conserto/encher
+      if (pipe) out.push({ icon: '💥', label: leak ? 'Cano quebrado — jorrando água!' : 'Cano quebrado (registro geral fechado)', disabled: true, action: () => { } });
+      else if (!e.wreck) out.push({ icon: '🚒', label: e.hydrant?.open ? 'Fechar o registro do hidrante' : 'Abrir o registro do hidrante (jorra água)', action: () => hydrantOp(e, e.hydrant?.open ? 'close' : 'open') });
       else out.push({ icon: '💥', label: leak ? 'Hidrante quebrado — jorrando água!' : 'Hidrante quebrado (registro geral fechado)', disabled: true, action: () => { } });
       if (can && leak) out.push({ icon: '💧', label: 'Beber do jorro', action: () => sip(tok, e) });
-      if (can && tok.nozzle && isFireTruck(st.entity(tok.nozzle.src)) && !e.hydrant?.hose && !e.wreck) out.push({ icon: '🔗', label: 'Acoplar a mangueira neste hidrante', action: () => attachHose(tok, e) });
-      if (can && !tok.nozzle && e.hydrant?.hose && !R.tokens.some(t => t.nozzle?.src === e.id)) out.push({ icon: '🧯', label: 'Pegar a mangueira do hidrante', action: () => takeHose(tok, e) });
+      if (can && tok.nozzle && isFireTruck(st.entity(tok.nozzle.src)) && !e.hydrant?.hose && ok) out.push({ icon: '🔗', label: 'Acoplar a mangueira neste hidrante', action: () => attachHose(tok, e) });
+      if (can && !tok.nozzle && ok && e.hydrant?.hose && !R.tokens.some(t => t.nozzle?.src === e.id)) out.push({ icon: '🧯', label: 'Pegar a mangueira do hidrante', action: () => takeHose(tok, e) });
       if (e.hydrant?.hose && (st.isGM || tok?.nozzle?.src === e.id)) out.push({ icon: '⛓️', label: 'Desacoplar a mangueira', action: () => hydrantOp(e, 'detach') });
       for (const tr of trucksNear(sourcePoint(e), cfg().linkLen)) {
         if (tr.ftruck?.link === e.id) out.push({ icon: '⛓️', label: `Desligar ${tr.name || 'o caminhão'} do hidrante`, action: () => link(tr, null) });
-        else if (!e.wreck && (can || st.isGM)) out.push({ icon: '🚒', label: `Ligar ${tr.name || 'o caminhão'} a este hidrante (encher o tanque)`, action: () => link(tr, e) });
+        else if (ok && (can || st.isGM)) out.push({ icon: '🚒', label: `Ligar ${tr.name || 'o caminhão'} a este hidrante (encher o tanque)`, action: () => link(tr, e) });
       }
       if (st.isGM) {
         const gm = [];
-        if (e.wreck) gm.push({ icon: e.hydrant?.shut ? '🚰' : '🔧', label: e.hydrant?.shut ? 'Abrir o registro geral' : 'Fechar o registro geral (para o vazamento)', action: () => hydrantOp(e, e.hydrant?.shut ? 'unshut' : 'shut') });
-        if (e.wreck || e.hydrant?.shut) gm.push({ icon: '🛠️', label: 'Consertar o hidrante', action: () => hydrantOp(e, 'repair') });
+        if (e.wreck || pipe) gm.push({ icon: e.hydrant?.shut ? '🚰' : '🔧', label: e.hydrant?.shut ? 'Abrir o registro geral' : 'Fechar o registro geral (para o vazamento)', action: () => hydrantOp(e, e.hydrant?.shut ? 'unshut' : 'shut') });
+        if (e.wreck || pipe || e.hydrant?.shut) gm.push({ icon: '🛠️', label: 'Consertar o hidrante', action: () => hydrantOp(e, 'repair') });
         if (app.bathroom?.render?.layer?.floods?.[e.id]) gm.push({ icon: '🧽', label: 'Secar a água espalhada', action: () => hydrantOp(e, 'dry') });
         if (gm.length) out.push(sub('🛠️', 'Hidrante (mestre)', [{ header: '🚒 Hidrante' }, ...gm]));
       }
@@ -330,13 +331,13 @@ export function installFwUI(app, R) {
       if (op || (st.isGM && canOp(tok) && !tok?.nozzle)) out.push({ icon: '🎯', label: 'Operar o canhão do teto (o jato segue o mouse)', action: () => hose(tok, 'take', { srcId: e.id, cannon: true }) });
       if (tok?.nozzle?.cannon && tok.nozzle.src === e.id) out.push({ icon: '✋', label: 'Largar o canhão do teto', action: () => hose(tok, 'drop') });
       if (e.ftruck?.link) out.push({ icon: '⛓️', label: 'Desligar do hidrante', action: () => link(e, null) });
-      else { const hyd = hydrantsNear(sourcePoint(e), c.linkLen).find(x => !x.wreck); if (hyd && (can || st.isGM)) out.push({ icon: '🔗', label: `Ligar ao hidrante mais perto (${Math.round(flat(sourcePoint(e), sourcePoint(hyd)))} m) — enche o tanque`, action: () => link(e, hyd) }); }
+      else { const hyd = hydrantsNear(sourcePoint(e), c.linkLen).find(hydrantUsable); if (hyd && (can || st.isGM)) out.push({ icon: '🔗', label: `Ligar ao hidrante mais perto (${Math.round(flat(sourcePoint(e), sourcePoint(hyd)))} m) — enche o tanque`, action: () => link(e, hyd) }); }
       if (st.isGM) out.push(sub('🚒', `Tanque (${Math.round(w)}/${c.tankCap} L) (mestre)`, [{ header: '🚒 Tanque de água' },
         { icon: '🌊', label: 'Encher', action: () => req('fw.truck', { id: e.id, water: c.tankCap }).catch(toastErr) },
         { icon: '◐', label: 'Metade', action: () => req('fw.truck', { id: e.id, water: c.tankCap / 2 }).catch(toastErr) },
         { icon: '🕳️', label: 'Esvaziar', action: () => req('fw.truck', { id: e.id, water: 0 }).catch(toastErr) }]));
     }
-    if (can) {
+    if (can && !(isPipe(e) && !hydrantLeak(e))) {
       const f = fillItems(tok, { src: e }, SOURCE_LABEL[k] || 'aqui');
       if (f.length) out.push(...(f.length > 2 ? [sub('🫗', 'Encher recipiente', [{ header: '🫗 Encher' }, ...f])] : f));
     }
@@ -347,21 +348,21 @@ export function installFwUI(app, R) {
   app.defaultActions?.unshift(e => {
     if (e?.kind !== 'prop') return null;
     if (isTap(e)) return () => tapToggle(e);
-    if (isHydrant(e)) {
+    if (isHydrant(e) && hydrantUsable(e)) {
       const tok = actingNear(e.position, 12);
-      if (canAct(tok) && tok.nozzle && isFireTruck(st.entity(tok.nozzle.src)) && !e.hydrant?.hose && !e.wreck) return () => attachHose(tok, e);
+      if (canAct(tok) && tok.nozzle && isFireTruck(st.entity(tok.nozzle.src)) && !e.hydrant?.hose) return () => attachHose(tok, e);
       if (canAct(tok) && !tok.nozzle && e.hydrant?.hose) return () => takeHose(tok, e);
-      if (!e.wreck) return () => hydrantOp(e, e.hydrant?.open ? 'close' : 'open');
+      return () => hydrantOp(e, e.hydrant?.open ? 'close' : 'open');
     }
     return null;
   });
   app.interactLabelProviders?.unshift(e => {
     if (e?.kind !== 'prop') return null;
     if (isTap(e)) return e.tap?.on ? 'Fechar a torneira' : 'Abrir a torneira';
-    if (isHydrant(e)) {
+    if (isHydrant(e) && !isLoose(e) && !isPipe(e)) {
       const tok = focusTok();
       if (tok?.nozzle && isFireTruck(st.entity(tok.nozzle.src)) && !e.hydrant?.hose && !e.wreck) return 'Acoplar a mangueira';
-      if (tok && !tok.nozzle && e.hydrant?.hose) return 'Pegar a mangueira';
+      if (tok && !tok.nozzle && !e.wreck && e.hydrant?.hose) return 'Pegar a mangueira';
       return e.wreck ? 'Hidrante quebrado' : e.hydrant?.open ? 'Fechar o hidrante' : 'Abrir o hidrante';
     }
     return null;
@@ -513,7 +514,7 @@ export function installFwUI(app, R) {
     const want = (loops._want ||= new Map());
     want.clear();
     for (const e of R.taps) if (e.tap?.on) want.set('fwtap-' + e.id, { url: loopUrl('tap'), sid: SFX.tap, position: sourcePoint(e), volume: 0.4, refDistance: 1.2, maxDistance: 18 });
-    for (const e of R.hydrants) { const k = hydrantLeak(e); if (k) want.set('fwhyd-' + e.id, { url: loopUrl('leak'), sid: SFX.leak, position: [e.position[0], e.position[1] + 0.6, e.position[2]], volume: k === 'broken' ? 0.85 : 0.6, refDistance: 2, maxDistance: 40 }); }
+    for (const e of R.hydrants) { const k = hydrantLeak(e); if (k) { const r = app.scenes.view(e.id)?.root; const p = r ? [r.position.x, r.position.y + 0.6, r.position.z] : [e.position[0], e.position[1] + 0.6, e.position[2]]; want.set('fwhyd-' + e.id, { url: loopUrl('leak'), sid: SFX.leak, position: p, volume: k === 'broken' ? 0.85 : 0.6, refDistance: 2, maxDistance: 40, moving: true }); } }
     for (const e of R.tokens) if (e.nozzle?.on) { const v = app.scenes.view(e.id); const p = v ? [v.displayPos.x, v.displayPos.y + 1, v.displayPos.z] : e.position; want.set('fwjet-' + e.id, { url: loopUrl('jet'), sid: SFX.jet, position: p, volume: 0.7, refDistance: 2, maxDistance: 45, moving: true }); }
     for (const e of R.trucks) if (e.vehicle?.siren) { const v = app.scenes.view(e.id); const p = v?.root ? [v.root.position.x, v.root.position.y + 2.6, v.root.position.z] : e.position; want.set('fwsir-' + e.id, { url: loopUrl('siren'), sid: SFX.siren, position: p, volume: 0.9, refDistance: 6, maxDistance: 220, moving: true }); }
     for (const [k] of loops) if (!want.has(k)) { a.removeSpot(k); loops.delete(k); }
@@ -526,7 +527,9 @@ export function installFwUI(app, R) {
   });
   app.sfxPreviews = { ...(app.sfxPreviews || {}), ...sfxPreviews(app) };
 
-  return { fill, drink, pour, sip, takeHose, attachHose, jet, aimAt, hose, link, hydrantOp, tapToggle, vessels, nearestSource };
+  /** V9 (3.2d): o visual do hidrante quebrado é deste módulo (o cano) — destruction/fire.js consulta antes de esconder o objeto. */
+  const ownsLook = e => isHydrant(e) && !isLoose(e) && e.wreck?.s === 'broken';
+  return { fill, drink, pour, sip, takeHose, attachHose, jet, aimAt, hose, link, hydrantOp, tapToggle, vessels, nearestSource, ownsLook };
 }
 
 function injectStyle() {

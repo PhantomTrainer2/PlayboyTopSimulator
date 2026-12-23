@@ -20,8 +20,9 @@ const FLOOR_KEEP = /átrio|Escada rolante/;
 // V9 (1.1a): regra do dono — PAREDE VISÍVEL NUNCA SAI DO DESENHO.
 //  - parede externa e casca (fachada, enxaimel, portal, contraforte, cartões de janela, terraço): nunca entram em lista nenhuma. "Externa" é
 //    medida (a parede tem um lado livre), não lida do nome: casas da vila, taverna e catedral não usam 'Parede externa' e sumiam inteiras a 26 m;
-//  - parede INTERNA, piso e escada (g.struct): com a câmera dentro, sempre desenhados (sem corte por andar nem por distância); de fora, só saem
-//    quando a maior janela do prédio já mede poucos pixels (STRUCT_K × lado da janela: ~100 m para janela de 1,2 m);
+//  - parede INTERNA, piso e escada: com a câmera dentro, sempre desenhados (sem corte por andar nem por distância). De fora, V9 (F3P-2): cada
+//    parede interna sai pela distância DELA (WALL_C × √(comprimento × janela): parede longa aparece por várias janelas e soma pixels);
+//    piso e escada saem quando a maior janela do prédio já mede poucos pixels (FLOOR_K × lado da janela);
 //  - RECHEIO (móveis, portas internas, NPCs, luzes; g.ids): continua com corte por distância e por andar.
 const SHELL = /^pack:(bld-fakeint|bld-rooftop|vv-shell|vv-roofkit)/;
 // V9 (1.1b): distâncias (m) por preset. O objeto VOLTA a D e SAI a D × HYST (near 24 → sai a 26,4; veh 137 → sai a 151: como antes, só que sem piscar).
@@ -34,7 +35,8 @@ export const LOD_DIST = {
   alta: { near: 24, inFar: 32, door: 120, small: 160, veh: 137 },
   ultra: { near: 24, inFar: 36, door: 150, small: 200, veh: 137 },
 };
-const STRUCT_K = 80, FLOOR_K = 25; // V9: m por metro de janela; parede interna / piso e escada vistos de fora
+const WALL_C = 52; // V9 (F3P-2): parede interna vista de fora sai a WALL_C × √(comprimento × lado da janela); 44 ainda perdia paredes na cidade média
+const FLOOR_K = 25; // V9: m por metro de janela; piso e escada vistos de fora
 const HYST = 1.1;    // V9 (1.1c): histerese — sai a D×1,1 e volta a D: a câmera parada no limite não liga e desliga
 const BOXES = 80;     // V9: caixas de conteúdo medidas por passada (na 1ª vez são milhares: sem teto dava um quadro longo)
 const BUDGET = 60;   // V9 (1.1c): trocas por passada; enquanto houver fila a passada roda a cada 2 quadros (entra em parcelas, sem quadro longo)
@@ -138,7 +140,7 @@ export function install(app) {
       if (!e.groupId || !e.roof || !e.footprint) continue;
       const f = e.footprint, og = S.groups.get(e.groupId);
       if (og) { og.roofY = Math.max(og.roofY, e.position?.[1] ?? 0); if ((f.maxX - f.minX) * (f.maxZ - f.minZ) <= (og.x1 - og.x0) * (og.z1 - og.z0)) continue; og.x0 = f.minX; og.x1 = f.maxX; og.z0 = f.minZ; og.z1 = f.maxZ; continue; } // V9: vários telhados = a base mais alta e a maior pegada
-      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, roofY: e.position?.[1] ?? f.top ?? 3, skin: [], skinIds: new Set(), walls: [], floors: [], win: 1.2, wHid: false, fHid: false, ids: [], toks: [], hidden: false, span: 1, occl: !!e.lodOcclude, occlLevel: e.level ?? 0 });
+      S.groups.set(e.groupId, { id: e.groupId, roofId: e.id, x0: f.minX, x1: f.maxX, z0: f.minZ, z1: f.maxZ, y0: f.bottom ?? 0, y1: f.top ?? 3, wx0: Infinity, wx1: -Infinity, wz0: Infinity, wz1: -Infinity, roofY: e.position?.[1] ?? f.top ?? 3, skin: [], skinIds: new Set(), walls: [], wFar: [], floors: [], win: 1.2, wHid: false, fHid: false, ids: [], toks: [], hidden: false, span: 1, occl: !!e.lodOcclude, occlLevel: e.level ?? 0 });
     }
     // retângulo justo pelas paredes externas (o contorno do telhado tem beiral)
     const bands = new Map(); // V9: paredes por grupo e altura da base
@@ -182,6 +184,8 @@ export function install(app) {
       S.small.push({ id: e.id, x: e.position[0], y: e.position[1] || 0, z: e.position[2], k: Math.min(1.6, Math.max(0.6, Math.max(pk[0], pk[1]))), hidden: false }); // V9: alcance proporcional ao tamanho
     }
     for (const [k, g] of S.groups) if (!g.ids.length && !g.toks.length && !g.walls.length && !g.floors.length) S.groups.delete(k);
+    // V9 (F3P-2): distância de corte de cada parede interna (só aqui g.win já está completo)
+    for (const g of S.groups.values()) g.wFar = g.walls.map(id => { const e = st.scene.entities[id]; return WALL_C * Math.sqrt(Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) * g.win); });
     // V7 (W2d): prédio com mais de um andar (ids e NPCs de andares diferentes)
     for (const g of S.groups.values()) {
       let lo = Infinity, hi = -Infinity;
@@ -301,7 +305,19 @@ export function install(app) {
     return cut;
   }
 
-  /** V9: parede interna ou piso/escada do prédio inteiro (hide), em parcelas. Devolve true quando terminou. */
+  /** V9 (F3P-2): parede interna sai pela distância DELA (comprimento × janela), não a do prédio. true = alguma escondida. */
+  function syncWalls(g, gd, show) {
+    let hid = false;
+    for (let i = 0; i < g.walls.length; i++) {
+      const v = sm.view(g.walls[i]); if (!v) continue;
+      const was = !!v._lodHidden, hide = !show && gd > g.wFar[i] * (was ? 1 : HYST);
+      if (was !== hide || (hide && v.root.parent)) { if (S.left <= 0) { S.more = true; hid ||= was; continue; } S.left--; setView(v, hide); }
+      hid ||= hide;
+    }
+    return hid;
+  }
+
+  /** V9: piso/escada do prédio inteiro (hide), em parcelas. Devolve true quando terminou. */
   function syncStruct(g, list, hide) {
     let done = true, miss = false; // miss = modelo ainda carregando: tenta de novo na passada seguinte (3×/s)
     for (const id of list) {
@@ -364,10 +380,10 @@ export function install(app) {
         show = gd < D.near * (g.hidden === false ? HYST : 1);
       }
       if (!show) for (const p of pts) if (p.x > g.x0 - 0.5 && p.x < g.x1 + 0.5 && p.z > g.z0 - 0.5 && p.z < g.z1 + 0.5) { show = true; break; }
-      // V9 (1.1a): paredes internas e pisos: só de fora, e só quando a janela já é pequena demais na tela
-      { const wh = !show && gd > STRUCT_K * g.win * (g.wHid ? 1 : HYST), fh = !show && gd > FLOOR_K * g.win * (g.fHid ? 1 : HYST);
-        if (wh !== g.wHid) g.wHid = syncStruct(g, g.walls, wh) ? wh : null; // null = pela metade: continua (ou desfaz) na próxima
-        if (fh !== g.fHid) g.fHid = syncStruct(g, g.floors, fh) ? fh : null; }
+      // V9 (1.1a): paredes internas e pisos: só de fora, e só quando já são pequenos demais na tela
+      g.wHid = syncWalls(g, gd, show); // V9 (F3P-2): parede a parede
+      { const fh = !show && gd > FLOOR_K * g.win * (g.fHid ? 1 : HYST);
+        if (fh !== g.fHid) g.fHid = syncStruct(g, g.floors, fh) ? fh : null; } // null = pela metade: continua (ou desfaz) na próxima
       // V8 W2 D7: shopping (telhado com lodOcclude): com a câmera acima do telhado, o que está ABAIXO do telhado (interior)
       // fica coberto e sai do desenho; o que está na cobertura (carros, guarda-corpo, cabine) continua. Token em foco
       // dentro do prédio mantém o interior todo (roofCut = false).
@@ -384,7 +400,8 @@ export function install(app) {
     // V7 (U-perf): carros estacionados a mais de 150 m (no chão) saem do grafo (sem desenho e sem sombra)
     const farVeh = D.veh * D.veh, farVehOut = farVeh * HYST * HYST, shadowVeh = VEH_SHADOW * VEH_SHADOW;
     for (const s of S.veh) {
-      const dx = s.x - cp.x, dz = s.z - cp.z;
+      // V9 (3.2f): o carro anda (trânsito, jogador): a distância é pela posição atual da vista, não pela da varredura
+      const at = sm.view(s.id)?.root.position, dx = (at ? at.x : s.x) - cp.x, dz = (at ? at.z : s.z) - cp.z;
       const hide = S.on && dx * dx + dz * dz > (s.hidden ? farVeh : farVehOut); // só distância no chão: na visão de cima os carros perto continuam
       if (hide !== s.hidden) { s.hidden = hide; setView(sm.view(s.id), hide); }
       else if (hide) { const v = sm.view(s.id); if (v?.root.parent) setView(v, true); }

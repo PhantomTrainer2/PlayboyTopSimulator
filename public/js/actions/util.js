@@ -183,6 +183,7 @@ export function synth(app, name, position = null, volume = 1) {
     case 'throw': noise(t, 0.28, 'bandpass', 600, 2200, 0.35, 1.2); break;
     case 'land': tone(t, 0.12, 'sine', 120, 60, 0.5); noise(t, 0.1, 'lowpass', 1200, 200, 0.4); break;
     case 'pop': tone(t, 0.08, 'sine', 600, 900, 0.4); break;
+    case 'yell': tone(t, 0.42, 'sawtooth', 300, 210, 0.2); noise(t, 0.42, 'bandpass', 900, 700, 0.5, 4); noise(t, 0.42, 'bandpass', 2300, 1700, 0.25, 5); break; // V9 (3.1): grito de quem persegue
     // V8 (2.1g): sons dos ataques de animais (sintetizados, posicionais)
     case 'whinny': // relincho (dois gritos agudos que sobem e caem) + o impacto do coice
       tone(t, 0.34, 'sawtooth', 520, 1250, 0.22); tone(t + 0.3, 0.42, 'sawtooth', 1250, 640, 0.2); noise(t, 0.5, 'bandpass', 1800, 900, 0.07, 1.4);

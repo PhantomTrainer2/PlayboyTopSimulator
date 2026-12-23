@@ -34,6 +34,7 @@ import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo d
 import './castleAssets.js'; // V7 W3 (16): tenda de feira (market-tent) e pegada dela no city.js, sem depender do mod medieval
 import { streetNames, urbanize, tilesAround } from './streetFurniture.js'; // V8 (U-A): nomes de rua, faixas, semáforos, placas, mobiliário e pátios
 import { LIB_PODIUM, LIB_CITY_EXTW, SUPER_CITY_EXTW, libFront } from './ubDecor.js'; // V8 (6.2, P6/P8): pódio da biblioteca e faixas laterais dos lotes (fonte, doca)
+import { applyTransit } from './cityTransit.js'; // V9 (3.2): trânsito e metrô depois de o mapa pronto
 
 // ------------------------------------------------------------------ nomes
 const M_NAMES = ['Carlos', 'João', 'Pedro', 'Lucas', 'Rafael', 'Bruno', 'Marcos', 'Thiago', 'André', 'Felipe', 'Gustavo', 'Diego', 'Rodrigo', 'Paulo', 'Sérgio', 'Fábio', 'Henrique', 'Otávio', 'Caio', 'Renato'];
@@ -211,6 +212,7 @@ class Folk {
     this.n = 0;
     this.max = o.npcs === false ? 0 : (o.maxNpcs ?? [40, 90, 160][SIZE_I[o.size] ?? 1]);
     this.phaseMax = null; // teto parcial (praças/calçadas não comem a vaga dos moradores)
+    this.busy = new Set(); // V9 (3.1): lugares já ocupados por quem o prédio sentou (id|lugar)
     this.taken = new Map(); // assento ocupado: propId → Set(slot)
   }
   get full() { return this.n >= this.max || (this.phaseMax != null && this.n >= this.phaseMax); }
@@ -248,7 +250,7 @@ class Folk {
     const S = SEATS[prop?.primitive];
     if (!S || this.full) return null;
     const used = this.taken.get(prop) || new Set();
-    const slot = S.seats.findIndex((_, i) => !used.has(i));
+    const slot = S.seats.findIndex((_, i) => !used.has(i) && !(prop.id && this.busy.has(prop.id + '|' + i)));
     if (slot < 0) return null;
     used.add(slot); this.taken.set(prop, used);
     prop.id ||= uid('e');
@@ -311,6 +313,7 @@ const VENDOR_ROLES = /vendor|cashier|butcher|pharmacist|jeweler|gunsmith|barber|
 function populate(it, res, F, baseY) {
   if (!res) return;
   const R = F.R, ents = res.entities, gid = res.groupId;
+  for (const t of ents) if (t.kind === 'token' && t.furniture?.id) F.busy.add(t.furniture.id + '|' + (t.furniture.slot ?? 0)); // V9 (3.1)
   const rooms = roomsOf(res, baseY);
   const K = CITY_KINDS[it.kind];
   const people = [];
@@ -1486,7 +1489,7 @@ const LIB = { item, floor, light, tree, fenceLine, buildItem, makeItem, populate
 // ------------------------------------------------------------------ registro
 const CITY_DEF = { id: 'city', label: 'Cidade moderna', icon: '🏙️', desc: 'Bairros com hospital, escola, biblioteca, açougue, mercado, shopping, supermercado, restaurantes, lojas, casas, mansões, praças com lago e gente por toda parte', cat: 'mapa', layouts: CITY_LAYOUTS, counts: CITY_COUNTS };
 const VILLAGE_DEF = { id: 'village', label: 'Vila', icon: '🏘️', desc: 'Vila medieval com praça e feira, taverna, açougue, empório, igreja, casas, casarões e aldeões — vários formatos', cat: 'mapa', layouts: VILLAGE_LAYOUTS, counts: VILLAGE_COUNTS };
-registerMapType(CITY_DEF, genCityV5);
+registerMapType(CITY_DEF, (o, R) => applyTransit(genCityV5(o, R), o, { style: 'moderno' })); // V9: fora de genCityV5 (Tóquio, cyberpunk e cidade fantasma também a chamam)
 registerMapType(VILLAGE_DEF, genVillageV5);
 registerMapType({ id: 'horror-village', label: 'Vila assombrada', icon: '🏚️', desc: 'Vila inteira de terror: cemitério, igreja abandonada, catacumbas (masmorra), círculo ritual, árvore dos enforcados, vala comum e casas destruídas com sangue', cat: 'terror', layouts: VILLAGE_LAYOUTS, counts: VILLAGE_COUNTS }, (o, R) => genVillageV5({ ...o, horror: true }, R));
 registerMapType({ id: 'horror-city', label: 'Cidade fantasma', icon: '🌆', desc: 'Cidade moderna abandonada: ruas com carros largados, prédios destruídos, hospital e igreja macabros, cemitério e túneis (masmorra) — com névoa e luzes falhando', cat: 'terror', layouts: CITY_LAYOUTS, counts: CITY_COUNTS }, (o, R) => genCityV5({ ...o, horror: true, powerOff: o.powerOff ?? false }, R));

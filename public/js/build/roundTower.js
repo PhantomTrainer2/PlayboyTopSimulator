@@ -90,7 +90,8 @@ function fillStone(add, k, D, seed) {
   add(tube(rIn, DOOR_H, yPar, -thd, 2 * thd, true), INNER);
   // talude da base (aberto no vão da porta)
   add(tmp((() => { const g = new THREE.CylinderGeometry(R - 0.02, R + 0.45, 1.0, 40, 1, true, thd2, TAU - 2 * thd2); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * R * 3, uv.getY(i) * 0.5); g.translate(0, 0.5, 0); return g; })()), STONE2);
-  k.cyl(R + 0.06, R + 0.06, 0.16, STONE, 0, 0.96, 0, 40);     // cordão de pedra no alto do talude
+  // cordão de pedra no alto do talude. V9 (3.1): ANEL aberto na porta (era um disco fechado que cortava o térreo a 1,1 m do chão)
+  add(sector(rCore - 0.05, R + 0.06, thd2, TAU - thd2, 1.12, 0.16), STONE);
   // piso do térreo (laje de pedra) e soleira
   add(slab(rIn + 0.1, 0, null, 0.08, 0.2), '#a79f8e');
   k.box(DOOR_W + 0.2, 0.1, R - rIn + 0.55, STONE2, 0, 0, (R + rIn) / 2 + 0.15);
@@ -129,7 +130,8 @@ function fillStone(add, k, D, seed) {
   // mísulas (corbels) sob o parapeito, ameias no alto
   const nm = Math.max(8, Math.round(TAU * R / 1.5));
   for (let j = 0; j < nm * 2; j++) { const th = (j + 0.5) / (nm * 2) * TAU, r = R + 0.1; k.box(0.34, 0.36, 0.34, STONE2, r * Math.sin(th), yTop - 0.38, r * Math.cos(th), th); }
-  k.cyl(R + 0.14, R + 0.2, 0.16, STONE2, 0, yTop - 0.04, 0, 40);   // cordão da laje de cima
+  // cordão da laje de cima. V9 (3.1): ANEL (o disco fechado tapava o vão da escada e enterrava 12 cm os pés de quem está no terraço)
+  for (let q = 0; q < 2; q++) add(sector(rCore - 0.05, R + 0.17, q * PI, (q + 1) * PI, yTop + 0.12, 0.16), STONE2);
   // (as ameias agora são do coroamento: primitiva 'pack:round-tower-roof', a entidade `roof` da torre)
 }
 /** V8: degraus de pedra (setores) de UM lance — primitiva própria ('pack:round-tower-flight') para o lance ser uma entidade `stairs`. */
@@ -342,5 +344,5 @@ export function buildRoundTower(o, H) {
   const ents = fuseDecor(B.ents, groupId);
   // V8: o terraço é aberto (a quadrada tinha telhado por cima): o braseiro e a luz dele ficam à vista de fora e não podem sumir com o LOD da cidade (`cityLod` esconde o interior de longe)
   for (const e of ents) if ((e.level ?? 0) >= n && !e.roof) e.lodKeep = true;
-  return { ents, W: R * 2, D: R * 2, H: D.yPar + 1.2, floors: n, door, groupId, kind, shape: 'round', R };
+  return { ents, W: R * 2, D: R * 2, H: D.yPar + 1.2, floors: n, door, groupId, kind, shape: 'round', R, terraceY: y0(n) }; // V9 (3.1): piso do terraço
 }

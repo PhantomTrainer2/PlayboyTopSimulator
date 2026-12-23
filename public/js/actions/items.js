@@ -300,8 +300,9 @@ export async function throwHeld(app, tokenId, target) {
       const target = app.store.entity(hitId);
       let dmg = 1;
       try { dmg = Math.max(1, (await app.rollFormula('1d4', { tokenId, flavor: `🎯 ${item.name || 'Arremesso'} — dano`, silent: true })).total); } catch { }
-      let done = true;
-      try { await app.applyDamage(hitId, dmg); } catch (err) { done = false; console.warn('[ações] dano do arremesso', err.message); }
+      let done = true, provoked = false;
+      try { await app.applyDamage(hitId, dmg); } catch (err) { done = false; provoked = /não tem ficha/.test(err?.message); console.warn('[ações] dano do arremesso', err.message); }
+      if (done || provoked) app.npcReact?.provoke(hitId, tokenId, 'hit'); // V9 (3.1): recusa do servidor (parede, permissão) não provoca
       app.arms?.animate?.(hitId, 'hit', { targetId: tokenId });
       if (done) { try { app.blood?.hit?.(hitId, { from: from.toArray(), point: end.clone(), type: fragile ? 'cortante' : 'contundente', amount: fragile ? 0.7 : 0.5 }); } catch { } }
       app.postChat?.({ type: 'system', text: `🎯 **${tok.name}** acertou **${target?.name || 'alguém'}** com ${item.name || 'um objeto'}${done ? ` (${dmg} de dano)` : ' (sem ficha — o mestre aplica o dano)'}.` })?.catch?.(() => { });

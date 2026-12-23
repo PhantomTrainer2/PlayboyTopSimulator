@@ -16,7 +16,7 @@ export default async ({ page, base, outDir, msgs }) => {
     const app = window.vtt, st = app.store, C = app.characters;
     const { QUALITY_PRESETS } = await import('/js/engine/renderer.js');
     // em "alta" DoF/volumétrica vêm desligados por padrão: aqui ligados (como quem liga nos Ajustes)
-    app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true });
+    await app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true });
     const { createEntity } = await import('/js/shared/entities.js');
     ${genMap('village', 7)}
     const m = globalThis.__qaMap;

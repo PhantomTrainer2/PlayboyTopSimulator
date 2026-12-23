@@ -35,10 +35,25 @@ export function installDoom(app, mgr) {
     return banner;
   };
 
+  // V9 (3.2c): com um carro prestes a explodir a até 40 m de um token meu (ou do que eu sigo em 3ª pessoa), a posição viva é
+  // amostrada a cada 120 ms (interaction.js → server/mods/livePos.js)
+  const nearDoom = () => {
+    const mine = st.myTokens(), follow = app.cameras.followTarget;
+    for (const id of doomed.keys()) {
+      const v = app.scenes.view(id);
+      if (!v) continue;
+      const p = v.root.position;
+      if (follow?.displayPos && follow.displayPos.distanceTo(p) <= 40) return true;
+      for (const t of mine) if (app.scenes.view(t.id)?.displayPos.distanceTo(p) <= 40) return true;
+    }
+    return false;
+  };
+
   app.frameHooks.push(dt => {
-    if (!doomed.size) { if (banner && banner.style.display !== 'none') banner.style.display = 'none'; return; }
+    if (!doomed.size) { if (app.interaction.auditMs) app.interaction.auditMs = null; if (banner && banner.style.display !== 'none') banner.style.display = 'none'; return; }
     if ((tick += dt) < 0.1) return;
     tick = 0;
+    app.interaction.auditMs = nearDoom() ? 120 : null;
     const now = serverNow(), cam = app.engine.camera.position;
     let best = null, bestD = 1e9;
     for (const [id, d] of doomed) {

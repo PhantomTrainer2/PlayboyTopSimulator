@@ -179,7 +179,7 @@ function logRoll(app, attacker, target, line) {
  * comum tem CA 10; token usa a CA/Defesa da ficha (10 se não houver). Rola em silêncio (não espera a animação dos dados 3D) e
  * registra uma linha compacta no chat. `mod` soma/subtrai do d20 (distância, mira). → { hit, crit, auto, nat, total, ac }
  */
-export async function rollToHit(app, token, hit, { melee = true, mod = 0, name = '' } = {}) {
+export async function rollToHit(app, token, hit, { melee = true, mod = 0, name = '', src = null } = {}) {
   const kind = hit?.kind;
   if (!kind || kind === 'ground') return { hit: true, auto: true };
   if (kind === 'wall' || kind === 'door' || kind === 'structure' || kind === 'window') return { hit: true, auto: true };
@@ -195,10 +195,14 @@ export async function rollToHit(app, token, hit, { melee = true, mod = 0, name =
   let nat, total, ok;
   if (hidden) {
     try {
-      const r = await app.socket.request('combat.hitRoll', { sceneId: app.store.viewSceneId, targetId: hit.id, bonus });
+      const r = await app.socket.request('combat.hitRoll', { sceneId: app.store.viewSceneId, targetId: hit.id, bonus, ...(src ? { src } : {}) }); // V9 (F3P-6b)
       ({ nat, total, hit: ok } = r);
       if (!Number.isFinite(nat) || !Number.isFinite(total) || typeof ok !== 'boolean') throw new Error('resposta inválida');
-    } catch { hidden = false; nat = undefined; } // servidor sem o módulo / sem resposta: cai na CA 10 (comportamento antigo)
+    } catch (err) {
+      // V9 (F3P-6b): recusa por linha de visão (server/mods/attackSight.js) não é falta de resposta: o golpe não sai
+      if (Object.values(LOS_MSG).includes(err?.message)) { app.toast(err.message, 'error'); return { hit: false, blocked: true, nat: 0, total: 0 }; }
+      hidden = false; nat = undefined; // servidor sem o módulo / sem resposta: cai na CA 10 (comportamento antigo)
+    }
   }
   if (nat === undefined) {
     try { nat = (await app.rollFormula('1d20', { silent: true, actorId: token.actorId || null, tokenId: token.id })).total; }

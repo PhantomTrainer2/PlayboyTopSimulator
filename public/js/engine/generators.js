@@ -21,6 +21,7 @@ import { statueParams } from './assetStatues.js'; // V7 (W2c, 24)
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas (tipo pela posição)
 import { waterInfo } from './water.js';
 import { addBuildingExtras } from '../build/rooftops.js'; // V8 (U-B, 6.1): equipamento do teto + interiores falsos das janelas altas (só dados)
+import { oneSitterPerSeat } from '../shared/seats.js'; // V9 (3.1): um lugar, uma pessoa
 
 /** V8 (1.6g): o letreiro 'store-sign' já tem o painel a 2,45 m da sua origem; em deco() o `y` é DESLOCAMENTO da origem
  *  (room.y + y). Com y = -0.15 o centro do letreiro fica a 2,3 m do piso, abaixo do forro de 3 m (antes y = 2.3 punha a
@@ -144,6 +145,9 @@ export const FURNITURE_LABELS = { wardrobe: 'Guarda-roupa', locker: 'Armário', 
 
 /** V6 (2): mesas com louça/comida no próprio modelo (params.set = false tira) — ver Furnisher.tableSet. */
 export const TABLEWARE = new Set(['restaurant-table', 'round-table', 'low-table', 'table-long']);
+// V9 (3.1): altura real do tampo de cada mesa (medida na malha): louça e comida ficam em cima, não dentro
+export const TABLE_TOP = { 'restaurant-table': 0.79, 'round-table': 0.79, 'low-table': 0.38, 'table-long': 0.8, 'dining-table': 0.78, 'bistro-table': 0.75, 'uc-checker-table': 0.755 };
+export const tableTopY = (id, p = null) => (id === 'low-table' && p?.style === 'arab' ? 0.41 : TABLE_TOP[id] ?? 0.76);
 
 /** Aparelhos que dependem de energia (o circuito do cômodo liga/desliga o brilho). */
 export const POWERED = new Set(['tv-stand', 'floor-lamp', 'ceiling-lamp', 'ceiling-panel', 'fridge', 'display-fridge', 'freezer-chest', 'computer', 'microwave',
@@ -534,7 +538,7 @@ export class Furnisher {
       rec.ents.push(this.B.item(seatId, x, this.room.y, z, lr + (s.rot90 ? Math.PI / 2 : 0), { level: this.room.level, params: o.seatParams, extra: { castShadow: false } }));
     }
     if (o.food?.length) {
-      const top = o.tableTop ?? 0.76;
+      const top = TABLE_TOP[tableId] !== undefined ? tableTopY(tableId, tp) : (o.tableTop ?? 0.76); // V9 (3.1)
       o.food.slice(0, 3).forEach((fid, k, arr) => {
         const t = arr.length === 1 ? 0 : -long / 2 + 0.45 + (k / (arr.length - 1)) * (long - 0.9);
         const x = s.rot90 ? s.x : s.x + t, z = s.rot90 ? s.z - t : s.z;
@@ -2306,6 +2310,9 @@ export function generateMap(type, opts = {}) {
   const o = { size: 'medium', seed: 1, furnish: true, lights: true, traps: true, ...opts };
   const out = fn(o, makeRng(`${type}-${o.seed}`));
   // V7-P2: nenhum NPC/monstro nasce dentro d'água abaixo do nível (sem estar nadando): vai para a margem
+  // V9 (3.1): rede de segurança, um NPC por lugar (com os geradores certos não retira ninguém)
+  const dup = oneSitterPerSeat(out.entities || []);
+  if (dup) console.warn(`[mapa ${type}] ${dup} NPCs no mesmo assento, retirados`);
   const wet = keepOutOfWater(out.entities || []);
   if (wet.moved || wet.removed) console.warn(`[mapa ${type}] NPCs fora d'água: ${wet.moved} movidos, ${wet.removed} removidos`);
   out.scene ||= {};

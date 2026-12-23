@@ -19,12 +19,13 @@ import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import './themeFeudal.js'; // Japão feudal (vila)
 import './cyberTowers.js'; // V7 (U, 2): arranha-céu barato (uma malha por prédio)
-import { buildCyberGraph, buildCyberWalks } from './cyberGraph.js'; // V7 (item 26): grafo de ruas do tráfego
+import { buildCyberWalks } from './cyberGraph.js'; // V9 (W3): anéis das calçadas
+import { applyTransit } from './cityTransit.js'; // V9 (3.2): trânsito e metrô depois de o mapa pronto
 import { cyberAtmosStreet } from './cyberAtmos.js'; // V7 (U-atmosfera): hologramas, telões, letreiros, blimps, drones, carros ao longe
 import { CYBER_SHOP_AUTO } from './cyberShops.js'; // V7 (U, 3): lojas novas de rua (registram CITY_KINDS/EXTRA_BUILDINGS)
 import { cyberLotGarage } from './garage.js'; // V8 (w2E2): oficina cyber de lote, versão enxuta ('cy-garage' abaixo)
 import { tokyoAlleys, tokyoRoadExtras, tokyoTrafficLights, tokyoLife, tokyoStreetSigns, stationYard, mergeTokyoProps } from './tokyoAlleys.js'; // V7 (V4, 1): becos, poças e semáforos de Tóquio
-import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways, stationsAfter, mergeFx } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
+import { cyberFillBlock, cyberRegion, walkPlanFor, reserveWalkways, emitWalkways, mergeFx } from './cyberBlocks.js'; // V7 (U, 1-2): área livre das quadras vira lote por região (sem vazio)
 import { cyberRoofs } from './cyberRoofs.js'; // V7 (U, 1 e 3): telhados com caixa d'água, antenas, heliponto; escadas de incêndio
 import './assetsTokyoTower.js'; import './assetsTokyoBuildings.js'; // V8 (J-C): Torre de Tóquio, arranha-céus de vidro, yokochō e viaduto (registram sozinhos)
 import { tokyoFill, tokyoSkyline, tokyoViaduct } from './tokyoLandmarks.js'; // V8 (J-C): onde essas peças entram no mapa (RNG próprio)
@@ -653,6 +654,7 @@ function genTokyoV6(o, R) {
   s.weather = { type: night && R.chance(0.4) ? 'rain' : 'none', intensity: 0.4, ...(night ? { wetGround: 0.6 } : {}) };
   s.background = { color: '#2e3034' };
   res.entities.push(createEntity('note', { name: 'Entrada', title: R.pick(['Shimokitazawa', 'Kōenji', 'Yanaka', 'Sangenjaya', 'Nakano']), text: 'Ruas estreitas, fios cruzando o céu, konbini aberto 24 h e o zumbido das máquinas de bebidas.', icon: '🗼', position: [0, 0, r3(s.bounds.minZ + s.bounds.size - 30)], hidden: false, level: 0 }));
+  applyTransit(res, o, { style: 'toquio', left: true }); // V9 (3.2): antes de fundir os objetos (o planejador ainda vê cada um)
   // V8 (B, item 4): gatos, sacos e fios sem colisor viram conjuntos fundidos por célula (menos entidades e desenhos)
   res.entities = mergeTokyoProps(res.entities);
   return res;
@@ -663,12 +665,11 @@ function genCyberV6(o, R) {
   const res = genCityV5({ ...o, theme: 'cyber', night: true, road: 10, auto: AUTO_CYBER, names: THEME_NAMES.cyber, extraBlocks, hooks: { street: cyberStreet, park: cyberMarket, vacant: cyberTower, fill: cyberFill } }, R);
   const s = res.scene;
   s.name = 'Cyberpunk';
-  // V7 (item 26): grafo de ruas para o tráfego de carros (scene.traffic; sem aleatoriedade, o mapa não muda)
-  // W2-D: estações do metrô depois de todo o mapa (não muda o que já foi sorteado)
-  res.entities.push(...stationsAfter(res.entities, res.roadSegs, o.seed, { small: 0, medium: 1, large: 2 }[o.size] ?? 1));
-  s.traffic = buildCyberGraph(res.roadSegs); delete res.roadSegs;
+  // V7 (item 26) / V9 (3.2): grafo de ruas do tráfego (scene.traffic) e estações do metrô (build/cityTransit.js)
+  applyTransit(res, o, { style: 'cyber' });
   // V9 (W3): anéis das calçadas para os pedestres visuais (só números; o servidor ignora; mapas antigos não têm)
-  s.traffic.walks = buildCyberWalks(res.blocks); delete res.blocks;
+  if (s.traffic) s.traffic.walks = buildCyberWalks(res.blocks);
+  delete res.blocks;
   // V7 (U): névoa magenta mais forte (lit: a névoa de noite fica escura sem isso) e bloom por cena (V8 J-C, A5: limiar 2,0 e força 0,22; antes 0,85 e a força dos Ajustes: os prédios viravam manchas brancas; o néon passa do limiar pelos multiplicadores HDR dos materiais)
   s.environment = { vista: 'skyline', sky: true, skyPreset: 'night', timeOfDay: 23, ambient: 1.05, bloomThreshold: 2.0, bloomStrength: 0.22, fog: { enabled: true, color: '#3b1248', density: 0.009, height: 7, falloff: 0.25, noise: 0.6, lit: 3 },
     // V7 (U-atmosfera2): cor da névoa por quadrante (ciano/magenta/verde/laranja, sem custo extra) e cor da chuva ácida (só tinge a gota)

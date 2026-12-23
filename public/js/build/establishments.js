@@ -4,7 +4,7 @@
 // Registra tipos de mapa (registerMapType) e tipos de cômodo (registerRoomType) em engine/generators.js.
 import {
   buildFromPlan, registerRoomType, registerMapType, defaultLights, makeRng, snapTo, clamp, r3, bySize,
-  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar, registerFootprints, SIGN_Y_WALL,
+  boundsOf, terrainEntity, Builder, Occupancy, FLOOR_H, PACK_FOOTPRINTS, pickCar, registerFootprints, SIGN_Y_WALL, tableTopY,
 } from '../engine/generators.js';
 import { createEntity } from '../shared/entities.js';
 import { shopData, SHOPS } from './catalog.js';
@@ -417,7 +417,7 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: c => hallLights
   const maxDiners = ctx.area > 120 ? 20 : ctx.area > 70 ? 16 : 8; // W4: ~65% das cadeiras (antes: até 10, 1 por mesa)
   for (const [x, z, box] of spots) {
     const dishes = served < 5 && R.chance(0.8) ? [R.pick(DISHES[cul]), R.pick(DISHES[cul])].filter((v, k, arr) => arr.indexOf(v) === k) : [];
-    const tp = { style: cul };
+    const setting = ctx.modern && D.seat !== 'floor-cushion' && !dishes.length, tp = { style: cul, ...(setting ? { set: false } : {}) }; // V9 (3.1): uma louça só por mesa
     const m = { round: D.table === 'round-table', low: D.table === 'low-table' };
     F.reserve(box);
     const r = F.tableSet(D.table, roundT ? null : D.seat, 4, { x, z, rot: trot, rot90: use90 }, { tableParams: tp, seatParams: D.seat === 'floor-cushion' ? { color: R.pick(['#7a1f24', '#2f5d8c', '#c9a227', '#3a5a40']) } : undefined, food: dishes, tableTop: m.low ? 0.37 : 0.76 });
@@ -427,7 +427,7 @@ T('dining', { label: 'Salão do restaurante', hub: true, lights: c => hallLights
     }
     if (r && dishes.length) served++;
     // V7 (34/2, W1b): restaurante caro — mesa posta (vela acesa e taças) em cada mesa do salão moderno
-    if (r && ctx.modern && D.seat !== 'floor-cushion') F.deco('table-setting', x, z, trot, { y: m.low ? 0.37 : 0.76 });
+    if (r && setting) F.deco('table-setting', x, z, trot, { y: r3(tableTopY(D.table, tp) + 0.008) }); // V9 (3.1): sobre o tampo
     // V7 (34 / V8 D2 / D4) + W4: clientes sentados nas cadeiras (ou almofadas) de verdade da mesa, de frente para ela; cada lugar tem ~65%
     // de chance de estar ocupado (cadeira: pose sit com furniture.id e altura do assento; almofada: pose sit_floor). Banco medieval: ninguém.
     // O lugar é a entidade do assento gerado pelo tableSet; npc() recebe coordenadas de plano (inverso de B.P) e o NPC olha para a mesa.

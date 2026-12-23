@@ -117,7 +117,7 @@ export default async ({ page, browser, base, msgs }) => {
     L1_tilt: L1.maxDeg >= 15 && L1.maxDeg <= 20 && L1.endDeg < 0.5 && L1.endY < 0.001 && !L1.instOff,
     L1_sack: L1.sacks.length === 1 && L1.sacks[0].length === 1 && L1.sacks[0][0] === 'Chave QA' && L1.lifted,
     L2_failShake: L2.maxDeg > 0 && L2.maxDeg <= 6 && L2.endDeg < 0.5 && L2.sacks.length === 0 && !L2.lifted,
-    L3_dead: !L3.ok && /condi/i.test(L3.err || ''),
+    L3_dead: !L3.ok && /condi|morto/i.test(L3.err || ''),
     L4_programs: prep.stable && L4.programs === prep.programs,
   };
   return { S, prep, L1, L2, L3, L4, K, L5, L6, L7, pass, PASS: Object.values(pass).every(Boolean) };

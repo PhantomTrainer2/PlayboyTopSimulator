@@ -74,11 +74,15 @@ export default async ({ page, base, outDir, msgs }) => {
     return { clear, raised, pct: +(raised / Math.max(1, clear) * 100).toFixed(2), ex };`, 120000)).r;
   // FASE 2 — configuração do mestre do usuário: ULTRA/SSR, agrupamento DESLIGADO (padrão), modo de telhado padrão (xray),
   // câmera orbitando/aproximando de um prédio de vários andares e seguindo o token. (Sem GPU: SSR/artefatos visuais não aparecem aqui.)
-  await mainEval(page, `
+  // V9 (F3P-4): a qualidade nova é preparada em segundo plano (minutos numa cidade) e o jogo segue: mede a espera e os quadros dela
+  out.trocaUltra = (await mainEval(page, `
     const app = window.vtt, { QUALITY_PRESETS } = await import('/js/engine/renderer.js');
-    app.applyGraphics({ ...app.engine.settings, ...QUALITY_PRESETS.ultra, preset: 'ultra', staticLots: false });
+    const fr = []; let last = performance.now(), on = true; const t0 = last, loop = () => { if (!on) return; const n = performance.now(); fr.push(n - last); last = n; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+    await app.applyGraphics({ ...app.engine.settings, ...QUALITY_PRESETS.ultra, preset: 'ultra', staticLots: false });
+    const espera = performance.now() - t0, q = [...fr].sort((a, b) => a - b); fr.length = 0;
     app.settings.roofMode = 'xray'; app.levels.manual = null;
-    await new Promise(r => setTimeout(r, 3000)); return app.engine.settings.preset;`, 60000);
+    await new Promise(r => setTimeout(r, 3000)); on = false;
+    return { preset: app.engine.settings.preset, esperaS: +(espera / 1000).toFixed(1), quadros: q.length, p50: Math.round(q[q.length >> 1]), p99: Math.round(q[Math.floor(q.length * 0.99)]), pior: Math.round(q.at(-1)), acima200: q.filter(x => x > 200).length, piorDepois: Math.round(Math.max(...fr)) };`, 360000)).r;
   const tower = (await mainEval(page, `
     const st = window.vtt.store, g = {};
     for (const e of Object.values(st.scene.entities)) if (e.groupId && (e.kind === 'wall' || e.roof)) { const k = e.groupId; (g[k] ||= { n: 0, lv: new Set(), x: 0, z: 0 }); g[k].n++; g[k].lv.add(e.level ?? 0); const p = e.a || e.position; g[k].x += p[0]; g[k].z += (e.a ? p[1] : p[2]); }

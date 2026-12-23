@@ -21,7 +21,7 @@ register(api);
 const T = api.trafficSim;
 // duas avenidas em cruz (eixos x e z), 16 m; quadras de 40 m entre elas
 const roads = [{ axis: 'x', c: 0, w: 16, a: -120, b: 120 }, { axis: 'z', c: 0, w: 16, a: -120, b: 120 }, { axis: 'x', c: 60, w: 12, a: -120, b: 120 }, { axis: 'z', c: -60, w: 12, a: -120, b: 120 }];
-const graph = buildCyberGraph(roads);
+const graph = { ...buildCyberGraph(roads), fly: 1 }; // V9 (3.2f): no grafo v2, voadores só onde a cena pede (cyberpunk)
 // torres: grade irregular, alturas 14..150 m (algumas acima do teto), footprint 12..16 m, fora das ruas
 const towers = {};
 let nT = 0;

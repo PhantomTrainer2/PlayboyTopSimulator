@@ -398,12 +398,14 @@ function buildCastle(o, R, ents, ops, P, color) {
     }
   }
   const gate = B.door([-2.2, ch], [2.2, ch], { height: 4.2, doorType: 'gate', name: 'Portão do castelo', state: 'open', extra: { indestructible: true } });
+  const cornerT = []; // V9 (3.1): torres de canto do castelo (o arqueiro usa o terraço da torre do seu canto)
   sides.forEach(([a, b], i) => {
     // torre de canto i = início do lado i (alinhada a ele); a porta olha para dentro do castelo
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
     let nx = -uz, nz = ux; if (((a[0] + b[0]) / 2) * nx + ((a[1] + b[1]) / 2) * nz > 0) { nx = -nx; nz = -nz; }
     const t = buildTower({ kind: ['vigia', 'mago', 'vigia', 'mago'][i], size: 8, floors: 4, seed: `${o.seed}-castelo-${i}`, origin: [a[0], a[1]], facing: Math.atan2(nx, nz) * 180 / PI, banner: color, people: (px, py, pz, po) => P.add(px, py, pz, { ...po, force: true }) });
     ents.push(...t.ents);
+    cornerT.push({ x: a[0], z: a[1], t });
   });
   // V8-W2 C2: torres do portão entráveis (8 m, 4 andares, mobiliadas), do lado de FORA da muralha, de frente para o vão
   // do portão (porta no lado do vão; o vão fica livre entre elas e o portão)
@@ -479,7 +481,7 @@ function buildCastle(o, R, ents, ops, P, color) {
   P.add(fx + 0.9, 0, fz + 0.4, { role: 'smith', name: `${P.first(false)} (ferreiro)`, show: true, facing: Math.atan2(-0.4, -0.9), fem: false });
   P.talk([P.add(-6 + 1.1, 0, kz + KD / 2 + 7.2, { role: 'servant', dress: 'servant', name: `${P.first(true)} (criada)`, fem: true }), P.add(-6 - 1.0, 0, kz + KD / 2 + 7.4, { role: 'servant', dress: 'servant', name: `${P.first(false)} (criado)`, fem: false })]);
   // arqueiros no alto das torres do castelo
-  for (const [x, z] of [[-ch, ch], [ch, ch]]) P.add(x, 12.3, z, { role: 'guard', dress: 'guard', name: 'Arqueiro da torre', facing: PI / 2, force: true });
+  for (const [x, z] of [[-ch, ch], [ch, ch]]) { const c = cornerT.find(q => Math.hypot(q.x - x, q.z - z) < 1), t = c?.t; P.add(x, t?.terraceY ?? 12.3, z, { role: 'guard', dress: 'guard', name: 'Arqueiro da torre', facing: PI / 2, force: true, ...(t ? { groupId: t.groupId, level: t.floors } : {}) }); }
   populateKeep(keep, P, ents, R, color);
   return { keep, ch, knights, gate, horses };
 }
@@ -665,7 +667,7 @@ function genMedievalCity(o, R) {
     sg.len = sg.t1 - sg.t0 - sg.s0 - sg.s1;
   }
   // 3) emissão: parede, ameias, portão e torre de quebra (sempre criada, mesmo se o pedaço for curto)
-  const wallTowerObbs = [];
+  const wallTowerObbs = [], walks = []; // V9 (3.1): walks = lanços de muralha com adarve
   for (const sg of segs) {
     const { a, ux, uz, t0, t1, gateSeg } = sg;
     if (sg.len >= 0.3) {
@@ -680,6 +682,7 @@ function genMedievalCity(o, R) {
         Object.assign(battP, { walk: 1, gapSide: Math.sin(battRot) * nx + Math.cos(battRot) * nz >= 0 ? 1 : -1, caps: [!towerStart, !towerEnd] });
       }
       const battE = item(ents, 'battlement', (A[0] + Bp[0]) / 2, WH, (A[1] + Bp[1]) / 2, battRot, { params: battP, collider: 'none' });
+      if (!gateSeg) walks.push({ A, B: Bp, L: Math.hypot(Bp[0] - A[0], Bp[1] - A[1]), e: battE }); // V9 (3.1)
       // V8 (D3b): talude de pedra na base da muralha (a base de cada lanço = o menor nível do chão, ver medievalRelief.js)
       if (MON && !gateSeg) { sg.batt = battE; sg.talus = item(ents, 'city-talus', (A[0] + Bp[0]) / 2, 0, (A[1] + Bp[1]) / 2, battRot, { params: { length: r3(Math.min(40, Math.hypot(Bp[0] - A[0], Bp[1] - A[1]))), thick: WT, h: 2.6 }, collider: 'none' }); }
       if (gateSeg) {
@@ -946,11 +949,18 @@ function genMedievalCity(o, R) {
 
   // ---------------- gente: casas, lojas, ruas, portões
   for (const b of R.shuffle(built)) populateBuilding(b, P, ents, R);
+  // V9 (3.1): o arqueiro fica no adarve do lanço vizinho ao portão, a 1,4 m da ponta (não dentro da coroa da torre)
+  const archers = [];
+  const wallSpot = (g, side) => {
+    const ax = g.x + side[0] * 7.5, az = g.z + side[1] * 7.5; let best = null, bd = 1e9;
+    for (const w of walks) { if (w.L < 3) continue; for (const [p, q] of [[w.A, w.B], [w.B, w.A]]) { const d = Math.hypot(p[0] - ax, p[1] - az); if (d < bd) { bd = d; best = { x: p[0] + (q[0] - p[0]) / w.L * 1.4, z: p[1] + (q[1] - p[1]) / w.L * 1.4, batt: w.e }; } } }
+    return best || { x: ax, z: az, batt: null };
+  };
   for (const g of gates) {
     const side = [-g.out[1], g.out[0]];
     for (const s of [-1, 1]) P.add(g.x + g.out[0] * 3.2 + side[0] * s * 2.4, 0, g.z + g.out[1] * 3.2 + side[1] * s * 2.4, { role: 'guard', dress: 'guard', name: 'Guarda do portão', facing: Math.atan2(g.out[1], g.out[0]), force: true });
-    // arqueiro em cima de uma torre do portão
-    P.add(g.x + side[0] * 7.5, 11.3, g.z + side[1] * 7.5, { role: 'guard', dress: 'guard', name: 'Arqueiro da muralha', facing: Math.atan2(g.out[1], g.out[0]), force: true });
+    // V9 (3.1): arqueiro no adarve, ao lado do portão
+    { const s = wallSpot(g, side); archers.push([P.add(s.x, WH + 0.18, s.z, { role: 'guard', dress: 'guard', name: 'Arqueiro da muralha', facing: Math.atan2(g.out[1], g.out[0]), force: true }), s.batt]); }
   }
   // pedestres conversando nas ruas e na praça
   const groups = [4, 7, 10][si];
@@ -1285,6 +1295,7 @@ function genMedievalCity(o, R) {
     if (river.length) rel.addPath(river, MON ? PORT.width / 2 - 0.5 : 5, MON ? 3.5 : 5, MON ? PORT.bed : 0); // rio num vale plano, com margens em talude (V8 D3b: leito a −1 m no porto)
     if (X.moatPath) rel.addPath(X.moatPath, 1.8, 3, 0);
     fitMedievalRelief({ ents, rel, terr, castleHalf: ch, ...(MON ? { castleY: mac.HC, castleFall: 6 } : {}) });
+    for (const [t, b] of archers) if (t && b) t.position[1] = r3(b.position[1] + 0.2); // V9 (3.1): acompanha a altura final do lanço
     if (MON) X.adarve = monAdarve(X.adarveSpots, ents, rel);   // P5 (5.6): escadas de pedra do adarve (y absoluto, depois do relevo)
     if (MON) monGateGrade(ents);   // P5 (5.7): a grade levadiça fecha a passagem até a verga da barbacã (altura depois do relevo)
   }

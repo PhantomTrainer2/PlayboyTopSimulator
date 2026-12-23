@@ -1087,6 +1087,10 @@ function drawProp(S, A, prop, grip) {
     ctx.strokeStyle = 'rgba(235,235,235,0.7)'; ctx.lineWidth = S.px * 0.8; ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.quadraticCurveTo(tip.x + 0.02, tip.y + 0.2, tip.x + 0.01, Math.max(tip.y + 0.3, -0.01)); ctx.stroke();
     return;
   }
+  if (prop === 'tray') { // V9 (3.1): bandeja nivelada, apoiada nas DUAS mãos (antes: 15 cm, torta, só na direita: ninguém via)
+    const c = S.pr([0, grip[1] + 0.012, grip[2] + 0.03]);
+    ctx.save(); ctx.translate(c.x, c.y); paintHandProp(ctx, prop, S.px); ctx.restore(); return;
+  }
   const p = S.pr(grip);
   const up = S.pr.dir(app(A.Rw, [0, 0, 1]));
   const ang = Math.atan2(up.y, up.x) + Math.PI / 2;

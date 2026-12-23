@@ -98,15 +98,26 @@ export function installControls(app, mgr) {
     if (!meta) throw new Error('Veículo ainda carregando');
     if (mountDead(v)) { app.toast('💀 Este animal está morto — não dá para montar.', 'info'); return null; }
     if (!st.isGM && tokenPos(t).distanceTo(vehPos(vehicleId)) > reach(vehicleId) + 1) { app.toast('🚶 Chegue mais perto do veículo.', 'info'); return null; }
-    if (seat === null) seat = mgr.freeSeat(vehicleId, 0);
+    // V9 (3.2f): carro do trânsito com motorista NPC — sem escolher o lugar, o pedido vai para o banco do motorista
+    const jackable = () => !!v.vehicle?.traffic && !!mgr.driverOf(vehicleId)?.npc;
+    if (seat === null) seat = t.vehicleId !== vehicleId && jackable() ? 0 : mgr.freeSeat(vehicleId, 0);
     if (seat < 0) { app.toast('🚫 Não há lugar livre.', 'info'); return null; }
     const s = meta.seats[seat];
     const switching = t.vehicleId === vehicleId;
     const from = tokenPos(t).toArray().map(n => Math.round(n * 1000) / 1000);
-    const r = await st.interact(vehicleId, switching ? 'seat' : 'enter', {
+    const request = () => st.interact(vehicleId, switching ? 'seat' : 'enter', {
       tokenId, seat, pose: s.pose, door: s.door ?? (seat === 0 ? 0 : 1), cap: meta.fuel || 0, from,
       dur: switching ? 0.6 : meta.boardTime || 1.1, anim: switching ? null : (meta.boardAnim ?? 'enter_car'), keyed: !!meta.key, slots: meta.trunkSlots || 12, invName: meta.trunkLabel, noLid: !!meta.noLid,
     });
+    let r = await request();
+    if (r?.result === 'occupied' && seat === 0 && !switching && jackable()) { // V9 (3.2f): tira o motorista NPC e entra
+      const h = await st.interact(vehicleId, 'hijack', { tokenId });
+      if (h?.result !== 'hijacked') {
+        app.toast(h?.result === 'moving' ? '🚗 Espere o carro parar.' : h?.result === 'far' ? '🚶 Chegue mais perto do veículo.' : '🚫 Esse lugar está ocupado.', 'info');
+        return h;
+      }
+      r = await request();
+    }
     app.resetInputState?.('vehicle', { keepLook: true }); // V8 (1.6a): entrar não herda arrasto/teclas presas
     const msg = { occupied: '🚫 Esse lugar está ocupado.', locked: '🔒 Está trancado.', dead: '💀 Este animal está morto — não dá para montar.' }[r?.result];
     if (msg || r?.result === 'dead') { app.toast(msg || '☠️ Morto não interage com nada até ser revivido.', 'info'); return r; }
@@ -518,7 +529,8 @@ export function installControls(app, mgr) {
       const e = st.entity(id);
       const cid = e?.vehicle?.driverCid;
       const d = mgr.driverOf(id);
-      if (!d || cid === st.cid) continue;
+      // V9 (3.2f): carro do trânsito é dirigido pelo servidor; assumir aqui o tirava do trânsito
+      if (!d || cid === st.cid || (e?.vehicle?.traffic && d.npc)) continue;
       if (cid && st.peers?.has?.(cid)) continue;
       const mine = st.isGM ? !app.scenes.isPlayerOwned?.(d) || !cid : st.ownsEntityStrict(d);
       if (mine) st.interact(id, 'claim').catch(() => { });

@@ -143,6 +143,7 @@ export function register(api) {
     'water.fish.bite': null, 'water.fish.land': null, 'water.rod.take': null, 'power.set': null, 'power.fuse': m => m.tokenId, 'power.takeFuse': m => m.tokenId,
     'actions.helpUp': m => m.helperId, 'door.auto': m => m.tokenId, 'rules.steal': m => m.thiefId, 'rules.unlock': m => m.tokenId, 'rules.flip': null,
     'destr.damage': null, 'destr.explode': null, 'destr.ignite': null, 'destr.extinguish': null, 'paint.add': null,
+    'lift.try': m => m.tokenId, 'lift.push': m => m.tokenId, // V9 (F3P-1)
   };
   // armas e golpes: o token que ataca (vale até para o mestre)
   const WEAPON_MSG = { 'arms.blast': m => m.tokenId, 'arms.detonate': m => m.tokenId, 'arms.reload': m => m.tokenId, 'classes.effect': m => m.casterId };

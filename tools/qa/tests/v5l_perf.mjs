@@ -21,7 +21,7 @@ export default async ({ page, base, msgs }) => {
     await retry(() => st.createEntities([createEntity('prop', { name: 'Carro P', primitive: 'veh:sedan', position: [2, 0, 2], rotation: [0, 0.6, 0] }),
       createEntity('token', { name: 'Lanterna P', position: [0, 0, 0], facing: 0.4, gear: { flashlight: { on: true, onAt: Date.now(), battery: 1, life: 600, range: 14, angle: 0.45, mount: 'hand_r', durability: 10 } } })]));
     // os efeitos ligados (em "alta" DoF e volumétrica vêm desligados: mede o custo de quem liga nos Ajustes)
-    app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true, inkTrails: true });
+    await app.applyGraphics({ ...QUALITY_PRESETS['${Q}'], preset: '${Q}', dof: true, volumetric: true, lightBeams: true, inkTrails: true });
     // V7-P2: os passes ligam quando a compilação em segundo plano termina (postfx._prepPass): espera ligarem
     for (let i = 0; i < 200 && !(app.engine.postfx.volPass?.enabled && app.engine.postfx.dofPass?.enabled); i++) await new Promise(r => setTimeout(r, 300));
     await new Promise(r => setTimeout(r, 2000));

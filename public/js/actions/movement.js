@@ -16,13 +16,14 @@ const crouchBody = e => ({ ...e, collider: { ...(e.collider || {}), height: Math
 
 // ---------------------------------------------------------------- posição local + gravação
 /** Coloca o token (posição exibida + arrasto em tempo real para os outros). */
-export function place(app, v, x, y, z, facing = null) {
+// V9 (F3P-6a): `foot` = andando/rolando no chão (o servidor pode adotar a posição). Pulo e queda não: gravaria no ar
+export function place(app, v, x, y, z, facing = null, foot = false) {
   v.dragging = true;
   v.displayPos.set(x, y, z);
   v.targetPos.copy(v.displayPos);
   if (facing != null) v.e.facing = facing;
   v.lastMoveTime = app.engine.elapsed;
-  app.interaction.sendDrag(v.e.id, [x, y, z], v.e.facing);
+  app.interaction.sendDrag(v.e.id, [x, y, z], v.e.facing, false, false, foot);
 }
 
 /** Grava a posição no servidor depois que o movimento para (mesmo temporizador do núcleo em 3ª pessoa). */
@@ -55,7 +56,7 @@ function stepMove(app, v, dir, speed, dt, body = v.e) {
   // V9 (2.2d): agachado também cai da borda (mesma regra do andar)
   if (from[1] - y > Math.max(WALK_DROP, 1.5 * speed * dt) && !B.jumps.has(v.e.id) && !app.scenes.isDead?.(v.e)) { startFall(app, v, { vx: dir.x * speed, vz: dir.z * speed }); return; }
   const { pos } = app.physics.constrain(body, from, [to[0], y, to[2]]);
-  place(app, v, pos[0], y, pos[2], Math.atan2(dir.z, dir.x));
+  place(app, v, pos[0], y, pos[2], Math.atan2(dir.z, dir.x), true);
   scheduleCommit(app, v);
 }
 
