@@ -34,6 +34,7 @@ import { uid } from '../core/util.js';
 import { buildTower } from './towers.js';
 import './church.js';
 import './castleAssets.js';
+import { pickCrops, cropProps, cutUnder, findFieldSpot, obstaclesOf as cropObstacles, lineBoxes, pathBoxes } from './farmCrops.js'; // V9 (4.3)
 // V7-Y (1): relevo da cidade (morros sob o castelo e os prédios; rio num vale; muralha seguindo o chão)
 import { makeRelief, RELIEF_AMP } from './relief.js';
 import { fitMedievalRelief } from './medievalRelief.js';
@@ -1138,6 +1139,8 @@ function genMedievalCity(o, R) {
     }
     return false;
   };
+  // V9 (4.3): 2 culturas por fazenda, sem repetir, com sorteio próprio (o resto da cidade sai igual)
+  const FC = makeRng(`${o.seed}-culturas`), crops = pickCrops(FC, 'europa', 2 * farmAng.length);
   for (const a of farmAng) {
     // V7-Y7: o anel do fosso (≈ ri + 8,5) tirou as três fazendas da cidade grande (nenhuma nascia). Sem sorteio extra:
     // se ri + 27 está bloqueado, tenta raios fixos mais afastados.
@@ -1152,10 +1155,12 @@ function genMedievalCity(o, R) {
     farmSpots.push([cx, cz]);
     const F = new Builder({ groupId: uid('fazenda-'), origin: [cx, cz], rotation: (a - PI / 2) * 180 / PI });
     F.ents = ents;
-    const kinds = ['wheat', 'cabbage', 'corn'];
-    for (const [fx, fz, kind] of [[-7, -6, kinds[farmSpots.length % 3]], [6, -6, kinds[(farmSpots.length + 1) % 3]]]) {
-      F.item('crop-field', fx, 0, fz, 0, { params: { w: 10, d: 8, kind }, collider: 'none' });
+    const k0 = 2 * (farmSpots.length - 1);
+    for (const [fx, fz, kind] of [[-7, -6, crops[k0]], [6, -6, crops[k0 + 1]]]) {
+      const crop = cropProps(kind);
+      F.item('crop-field', fx, 0, fz, 0, { name: crop.name, params: { w: 10, d: 8, ...crop.params }, collider: 'none' });
       const [X, Z] = F.P(fx, fz);
+      ops.push(...cutUnder(X, Z, F.th, 10, 8)); // V9 (4.3): o corte antigo não acompanha o giro da fazenda
       ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[r3(X - 3), r3(Z)], [r3(X + 3), r3(Z)]], radius: 4.2, strength: 1 });
     }
     F.prop('fence', 0, 0, -10.6, 0, { name: 'Cerca', params: { length: 26, height: 1.1, style: 'wood' }, surface: 'wood' });
@@ -1315,6 +1320,24 @@ function genMedievalCity(o, R) {
     PS = new People(RS, ents, Math.max(list.length, P.max - P.n));   // teto: o que sobra do orçamento de NPCs (mínimo: 1 morador por casa)
     populateRows(list, PS, RS);
     X.sobrados = { open: list.length, closed, residents: PS.n, lit: [...lit].filter(h => h.e.groupId).length };
+  }
+  // V9 (4.3): cidade sem nenhum campo (nenhuma fazenda coube): no fim, um campo menor num vazio fora da muralha
+  if (!ents.some(e => e.primitive === 'pack:crop-field')) {
+    const obstacles = [...cropObstacles(ents), ...pathBoxes(ops)];
+    for (const rd of [...roads, ...outRoads]) obstacles.push(...lineBoxes(rd.pts, rd.half + 1.2));
+    for (const [w, d] of [[10, 8], [8, 6], [6, 5]]) {
+      const s = findFieldSpot(FC, {
+        half, w, d, obstacles, height: rel ? rel.at : null,
+        accept: b => { const rr = Math.hypot(b.hx, b.hz); return outsideWall(b.x, b.z, rr + 8) && riverDist(b.x, b.z) >= rr + 6 && moatDist(b.x, b.z) >= rr + 4; },
+      });
+      if (!s) continue;
+      const crop = cropProps(pickCrops(FC, 'europa', 1)[0]), y = (x, z) => (rel ? r3(rel.at(x, z)) : 0);
+      item(ents, 'crop-field', s.x, y(s.x, s.z), s.z, s.a, { name: crop.name, collider: 'none', params: { w, d, ...crop.params } });
+      const sx = r3(s.x + Math.cos(s.a) * 2), sz = r3(s.z - Math.sin(s.a) * 2);
+      item(ents, 'scarecrow', sx, y(sx, sz), sz, s.a);
+      ops.push(...cutUnder(s.x, s.z, s.a, w, d));
+      break;
+    }
   }
   return {
     entities: ents,

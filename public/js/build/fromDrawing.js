@@ -29,6 +29,7 @@ import {
   normalizeDrawing, emptyDrawing, ZONE_TYPES, COMMON_ROOMS, pointInPoly, polyArea, polyBox, polyCentroid, polyDist, polyLength, inEllipse, segHit, segDist,
 } from './drawingData.js';
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): tipo de feirinha pela mercadoria/posição
+import { pickCrops, cropProps } from './farmCrops.js'; // V9 (4.3)
 
 export { MONSTERS };
 const PI = Math.PI;
@@ -808,7 +809,7 @@ export function generateFromDrawing(drawing, o = {}) {
         zr.placed++;
         G.markPoly(z.pts, FEATURE);
       } else if (z.type === 'farm') {
-        farm(ents, ops, R, F, z.pts, box, O, G);
+        farm(ents, ops, R, F, z.pts, box, O, G, zi);
         zr.placed++;
         G.markPoly(z.pts, FEATURE);
       } else if (z.type === 'field') {
@@ -1000,11 +1001,11 @@ function travelCamp(ents, ops, R, F, poly, rect, cen, o) {
   F.talk(sitters);
   if (o.furnish !== false) B.item('food-stew', cx + 1.2, 0.02, cz + 1.1, 0, {});
 }
-/** Plantação: sulcos de terra com fileiras de grama alta (a "lavoura"), cerca no contorno, feno e um lavrador. */
-function farm(ents, ops, R, F, poly, box, o, G) {
+/** Plantação: sulcos de terra, a lavoura de verdade (V9: pack:crop-field), cerca no contorno, feno e um lavrador. */
+function farm(ents, ops, R, F, poly, box, o, G, zi) {
   const along = box.x1 - box.x0 >= box.z1 - box.z0 ? 'x' : 'z';
   ops.push(...hatch(poly, 'dirt', { radius: 0.55, step: 1.6, axis: along, shrink: 1 }));
-  ops.push(...hatch(poly, 'grass', { radius: 0.5, step: 1.6, axis: along, mode: 'tall', strength: 1, shrink: 1.2 }).map(op => ({ ...op, points: op.points.map(([x, z]) => (along === 'x' ? [x, r3(z + 0.8)] : [r3(x + 0.8), z])) })));
+  ops.push(...hatch(poly, 'grass', { radius: 1.2, step: 1.7, axis: along, mode: 'cut', shrink: 0.4 })); // V9 (4.3): sem grama dentro da lavoura
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i], b = poly[(i + 1) % poly.length];
     const gate = i === 0 ? (x, z) => Math.hypot(x - (a[0] + b[0]) / 2, z - (a[1] + b[1]) / 2) < 2 : null;
@@ -1013,6 +1014,81 @@ function farm(ents, ops, R, F, poly, box, o, G) {
   const cen = polyCentroid(poly);
   for (let k = 0; k < 2; k++) { const x = cen[0] + (k ? 2.2 : -2.2), z = cen[1] + 2.5; if (pointInPoly(x, z, poly) && polyDist([x, z], [...poly, poly[0]]) > 2) cityItem(ents, 'hay-bale', x, 0, z, 0, {}); }
   F.add(cen[0], 0, cen[1], { role: o.style === 'modern' ? 'farmer' : 'villager', name: `${F.first(R.chance(0.5))} (lavrador)` });
+  plantFarm(ents, poly, box, along, cen, o, G, zi);
+}
+/** Recorte do polígono por um retângulo (Sutherland–Hodgman). */
+function clipRect(poly, r) {
+  let out = poly;
+  for (const [axis, lim, sign] of [[0, r.x0, 1], [0, r.x1, -1], [1, r.z0, 1], [1, r.z1, -1]]) {
+    const src = out; out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i], b = src[(i + 1) % src.length], ina = (a[axis] - lim) * sign >= 0, inb = (b[axis] - lim) * sign >= 0;
+      if (ina) out.push(a);
+      if (ina !== inb) { const t = (lim - a[axis]) / (b[axis] - a[axis]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    if (out.length < 3) return [];
+  }
+  return out;
+}
+/**
+ * V9 (4.3): a área desenhada vira ladrilhos de crop-field de até 24 × 24 m, recortados pelo contorno (poly), com uma cultura
+ * só (sorteio próprio pela semente + índice da área) e um espantalho se couber (≥ 120 m²). Em cada quadro de até 24 m
+ * entram os maiores retângulos (lados inteiros, mínimo 4 m, no máximo 4) sem estrada, água ou construção na grade de G.
+ */
+function plantFarm(ents, poly, box, along, cen, o, G, zi) {
+  const FC = makeRng(`${o.seed}-culturas-${zi}`), region = o.horror ? 'terror' : 'europa';
+  const crop = cropProps(pickCrops(FC, region, 1)[0], region), yaw = along === 'x' ? 0 : r3(PI / 2);
+  const tiles = [];
+  // lado inteiro e centrado (a cerca fica fora da lavoura): [começo, fim] dos quadros num eixo
+  const cuts = (a, b) => {
+    const len = Math.max(2, Math.floor(b - a - 1.2)), start = (a + b - len) / 2, n = Math.ceil(len / 24);
+    return Array.from({ length: n }, (_, i) => [start + Math.round(len * i / n), start + Math.round(len * (i + 1) / n)]);
+  };
+  for (const [x0, x1] of cuts(box.x0, box.x1)) for (const [z0, z1] of cuts(box.z0, box.z1)) {
+    const nx = Math.round(x1 - x0), nz = Math.round(z1 - z0), min = Math.min(4, nx, nz);
+    const blocked = new Uint8Array(nx * nz), inside = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      for (const u of [0.02, 0.5, 0.98]) for (const v of [0.02, 0.5, 0.98]) { const c = G.code(x0 + i + u, z0 + j + v); if (c === ROAD || c === WATER || c === BUILT || c === FEATURE || c === OLD) blocked[j * nx + i] = 1; }
+      if (pointInPoly(x0 + i + 0.5, z0 + j + 0.5, poly)) inside[j * nx + i] = 1;
+    }
+    for (let k = 0; k < 4; k++) {
+      const W = nx + 1, B = new Int32Array(W * (nz + 1)), I = new Int32Array(W * (nz + 1));
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const q = (j + 1) * W + i + 1;
+        B[q] = blocked[j * nx + i] + B[q - 1] + B[q - W] - B[q - W - 1];
+        I[q] = (blocked[j * nx + i] ? 0 : inside[j * nx + i]) + I[q - 1] + I[q - W] - I[q - W - 1];
+      }
+      const sum = (S, i0, i1, j0, j1) => S[j1 * W + i1] - S[j0 * W + i1] - S[j1 * W + i0] + S[j0 * W + i0];
+      let best = null;
+      for (let i0 = 0; i0 < nx; i0++) for (let i1 = i0 + min; i1 <= nx; i1++) for (let j0 = 0; j0 < nz; j0++) for (let j1 = j0 + min; j1 <= nz; j1++) {
+        if (sum(B, i0, i1, j0, j1)) continue;
+        const n = sum(I, i0, i1, j0, j1), a = (i1 - i0) * (j1 - j0); // mais chão da área; no empate, o menor retângulo
+        if (n >= 8 && (!best || n > best.n || (n === best.n && a < best.a))) best = { i0, i1, j0, j1, n, a };
+      }
+      if (!best) break;
+      for (let j = best.j0; j < best.j1; j++) for (let i = best.i0; i < best.i1; i++) blocked[j * nx + i] = 1;
+      const rect = { x0: x0 + best.i0, x1: x0 + best.i1, z0: z0 + best.j0, z1: z0 + best.j1 }, piece = clipRect(poly, rect);
+      if (piece.length >= 3) tiles.push({ piece, box: rect });
+    }
+  }
+  const placed = [];
+  for (const { piece, box: b } of tiles) {
+    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    // local do campo: deitado (x) = mundo relativo; em pé (giro de 90°) = as fileiras acompanham o z
+    const local = piece.map(([x, z]) => (along === 'x' ? [r3(x - cx), r3(z - cz)] : [r3(cz - z), r3(x - cx)]));
+    const w = Math.round(along === 'x' ? b.x1 - b.x0 : b.z1 - b.z0), d = Math.round(along === 'x' ? b.z1 - b.z0 : b.x1 - b.x0);
+    cityItem(ents, 'crop-field', r3(cx), 0, r3(cz), yaw, { name: crop.name, collider: 'none', params: { w, d, ...crop.params, poly: local } });
+    placed.push(piece);
+  }
+  if (placed.length && polyArea(poly) >= 120) {
+    const spots = [[cen[0], cen[1] - 2.5], [cen[0] - 2.5, cen[1]], [cen[0] + 2.5, cen[1]]];
+    for (let x = box.x0 + 2; x < box.x1 - 2; x += 2) for (let z = box.z0 + 2; z < box.z1 - 2; z += 2) spots.push([x, z]);
+    // longe do lavrador (no centro) e dos dois fardos de feno
+    const clear = (x, z) => Math.hypot(x - cen[0], z - cen[1]) > 1.5 && Math.hypot(x - cen[0] - 2.2, z - cen[1] - 2.5) > 1.5 && Math.hypot(x - cen[0] + 2.2, z - cen[1] - 2.5) > 1.5;
+    const s = spots.find(([x, z]) => clear(x, z) && placed.some(p => pointInPoly(x, z, p) && polyDist([x, z], [...p, p[0]]) > 0.8));
+    const [x, z] = s || [(placed[0][0][0] + placed[0][1][0] + placed[0][2][0]) / 3, (placed[0][0][1] + placed[0][1][1] + placed[0][2][1]) / 3];
+    cityItem(ents, 'scarecrow', r3(x), 0, r3(z), r3(FC.range(0, 6.28)), { params: { seed: FC.int(0, 99999) } });
+  }
 }
 /** Campo: grama alta, flores e pedras (pasto: feno e cerca). */
 function field(ents, ops, R, poly, box, variant, o, G) {

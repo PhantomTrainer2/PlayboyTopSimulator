@@ -15,6 +15,7 @@ import { createEntity } from '../shared/entities.js';
 import { randomRecipe, applyOutfit, normalize } from '../characters/catalog.js';
 import { uid } from '../core/util.js';
 import { stallParamsAt } from '../places/stallGoods.js'; // V7 (W2c, 16): feirinhas japonesas (yatai)
+import { cropProps, cutUnder, findFieldSpot, obstaclesOf, lineBoxes, boxAt, pathBoxes, trimFields } from './farmCrops.js'; // V9 (4.3)
 
 export const FEUDAL_NAMES = {
   m: ['Hanzo', 'Musashi', 'Kojiro', 'Nobu', 'Kenshin', 'Saburo', 'Jubei', 'Gonbei', 'Heihachi', 'Kambei', 'Tadashi', 'Yoshio', 'Genji', 'Takezo', 'Ichiro', 'Jiro'],
@@ -221,6 +222,7 @@ function genFeudalV6(o, R) {
   const F = new Folk({ ...o, theme: 'feudal', names: FEUDAL_NAMES, maxNpcs: o.maxNpcs ?? [45, 90, 150][si] }, R, ents);
   let castle = null; // V8 (J-A): posição do castelo (neve, etc.)
   const used = []; // caixas ocupadas (construções, áreas especiais)
+  const open = []; // V9 (4.3): áreas que têm de ficar vazias (santuário, caminho dos torii, pátio da feira)
   const free = b => !used.some(u => overlap(b, u));
   const take = b => { if (!free(b)) return false; used.push(b); return true; };
   // ---- estradas
@@ -375,14 +377,14 @@ function genFeudalV6(o, R) {
   }
   // ---- santuário: honden, pagode, jardim zen, torii com lanternas, monge, miko e fiéis
   const shrine = jpHouse(o, { origin: [0, shrineZ], rotation: 0, seed: `${o.seed}-santuario`, W: 7.5, D: 6, kind: 'shrine' });
-  ents.push(...shrine.entities); used.push({ x0: -6, x1: 6, z0: shrineZ - 5, z1: shrineZ + 4.5 });
+  ents.push(...shrine.entities); used.push({ x0: -6, x1: 6, z0: shrineZ - 5, z1: shrineZ + 4.5 }); open.push(used.at(-1));
   ops.push({ op: 'stroke', layer: 'sand', mode: 'paint', points: circlePts(0, shrineZ + 1, 7, 14), radius: 3, strength: 1 });
   if (take({ x0: -13, x1: -8, z0: shrineZ - 4, z1: shrineZ + 2 })) item(ents, 'pagoda', -10.5, 0, shrineZ - 1, 0, {});
   if (take({ x0: 8, x1: 14.5, z0: shrineZ - 2.2, z1: shrineZ + 2.2 })) item(ents, 'zen-garden', 11.2, 0, shrineZ, 0, { params: { w: 6, d: 4 } });
   // V8 (J-A): karesansui — cascalho rastelado com anéis em volta de pedras musgosas na frente do santuário (sem sorteio do R: layout igual ao legado)
   if (!legacy) for (const [kx, kz] of [[11.2, shrineZ - 5.2], [-11.2, shrineZ - 5.2], [11.2, shrineZ + 6], [-11.2, shrineZ + 6], [0, shrineZ - 9.4], [11.2, shrineZ - 10], [-11.2, shrineZ - 10], [17, shrineZ], [-17, shrineZ]]) { if (take({ x0: kx - 3.5, x1: kx + 3.5, z0: kz - 2.5, z1: kz + 2.5 })) { item(ents, 'karesansui', kx, 0, kz, 0, { collider: 'none', params: { w: 6.4, d: 4.4, seed: RJ.int(1, 9) } }); ops.push({ op: 'stroke', mode: 'cut', layer: 'grass', points: [[kx - 2.4, kz], [kx + 2.4, kz]], radius: 2.6, strength: 1 }); break; } }
   const nTorii = clamp(Math.floor((crossZ - 4 - (shrineZ + 6)) / 6), 1, 4);
-  used.push({ x0: -4.2, x1: 4.2, z0: shrineZ + 4, z1: shrineZ + 9.5 + nTorii * 6 }); // caminho dos torii com as lanternas
+  used.push({ x0: -4.2, x1: 4.2, z0: shrineZ + 4, z1: shrineZ + 9.5 + nTorii * 6 }); open.push(used.at(-1)); // caminho dos torii com as lanternas
   for (let k = 0; k < nTorii; k++) {
     const z = shrineZ + 7 + k * 6;
     item(ents, 'torii', 0, 0, z, 0, { collider: 'markers' });
@@ -396,7 +398,7 @@ function genFeudalV6(o, R) {
   // ---- praça da feira no cruzamento: poço, barracas com feirantes e fregueses
   const px = 9, pz = crossZ + 9;
   ops.push({ op: 'stroke', layer: 'stone', mode: 'paint', points: circlePts(px, pz, 4, 14), radius: 2.8, strength: 1 });
-  used.push({ x0: px - 8.5, x1: px + 8.5, z0: pz - 7, z1: pz + 8.5 });
+  used.push({ x0: px - 8.5, x1: px + 8.5, z0: pz - 7, z1: pz + 8.5 }); open.push(used.at(-1));
   item(ents, 'well', px, 0, pz, 0, { name: 'Poço' });
   if (o.lights !== false) for (const s of [-1, 1]) { item(ents, 'stone-lantern', px + s * 3.4, 0, pz - 3.4, 0, {}); light(ents, px + s * 3.4, 1.3, pz - 3.4, { kelvin: 2000, intensity: 2.4, distance: 7, animation: 'flicker', animStrength: 0.3, name: 'Lanterna da feira' }); }
   const GOODS = [['Arroz e grãos', '🍚'], ['Peixe fresco', '🐟'], ['Tofu e missô', '🍲'], ['Cerâmica', '🏺'], ['Tecidos de seda', '🧵'], ['Leques e sombrinhas', '🪭']];
@@ -709,6 +711,33 @@ function genFeudalV6(o, R) {
     }
   }
   B.note(0, half - 3, { name: 'Entrada', title: 'Vila de ' + R.pick(['Kiyomizu', 'Hanamura', 'Takeshima', 'Kurokawa', 'Shirakawa', 'Tsumago']), text: 'Pétalas de cerejeira caem sobre a estrada de terra. Ao norte, os torii levam ao santuário; no cruzamento, a feira; nos arredores, os arrozais.', icon: '⛩️', hidden: false });
+  // ---- V9 (4.3): 1–2 hortas 8×6 (daikon, negi, hakusai) com kakashi, no fim e só em espaço livre (sorteio próprio: R não anda)
+  {
+    const FC = makeRng(`${o.seed}-culturas`), kinds = FC.shuffle(['daikon', 'negi', 'hakusai']);
+    const obstacles = [...obstaclesOf(ents), ...pathBoxes(ops), ...used.map(b => boxAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2, (b.z1 - b.z0) / 2))];
+    for (const rd of roads) obstacles.push(...lineBoxes(rd, 1.9 + 1.2));
+    const garden = (w, d, kind, list = obstacles, step = 2) => {
+      const s = findFieldSpot(FC, { half, w, d, obstacles: list, step });
+      if (!s) return false;
+      const crop = cropProps(kind, 'japao');
+      item(ents, 'crop-field', s.x, 0, s.z, s.a, { name: crop.name, collider: 'none', params: { w, d, ...crop.params } });
+      item(ents, 'scarecrow', r3(s.x + Math.cos(s.a) * 2), 0.01, r3(s.z - Math.sin(s.a) * 2), FC.range(0, 6.28), { params: { kind: 'kakashi', seed: FC.int(0, 99999) } });
+      ops.push(...cutUnder(s.x, s.z, s.a, w, d));
+      obstacles.push(boxAt(s.x, s.z, w / 2 + 1, d / 2 + 1, s.a));
+      return true;
+    };
+    let n = 0;
+    for (let k = 0; k < [1, 2, 2][si]; k++) if (garden(8, 6, kinds[k])) n++;
+    // vila sem arrozal nem horta: agora só contra o que existe de fato (objetos, caminhos, estradas e morros; as áreas
+    // reservadas de `used` não contam), de 1 em 1 m, encolhendo até caber
+    if (!n && !ents.some(e => e.primitive === 'pack:rice-paddy')) {
+      const real = [...obstaclesOf(ents), ...pathBoxes(ops), ...open.map(b => boxAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2, (b.z1 - b.z0) / 2))];
+      for (const rd of roads) real.push(...lineBoxes(rd, 1.9 + 0.6));
+      for (const op of ops) if (op.mode === 'raise') real.push(boxAt(op.points[0][0], op.points[0][1], op.radius * 0.85, op.radius * 0.85));
+      for (const [w, d] of [[8, 6], [6, 5], [5, 4]]) if (garden(w, d, kinds[0], real, 1)) break;
+    }
+  }
+  trimFields(ents, ops); // V9 (4.3): arrozal ou horta sobre estrada, caminho, água ou casa encolhe/anda um pouco
   const S = size + 16;
   return {
     // W3 (geradores): as almofadas (sem colisor, sem id de assento) de cada casa viram UM conjunto fundido por construção

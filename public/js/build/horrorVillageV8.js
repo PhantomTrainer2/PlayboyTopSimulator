@@ -22,6 +22,7 @@ import './villageProps.js';
 import './horrorProps3.js';
 import './tavernAssets.js'; // V8: pack:inn-decor (lanterna de parede do portão)
 import { buildVillageHouse, HOUSE_SCALES } from './villageHouses.js';
+import { cropProps, cutUnder, findFieldSpot, obstaclesOf, lineBoxes, pathBoxes } from './farmCrops.js'; // V9 (4.3)
 
 const PI = Math.PI, SIZE_I = { small: 0, medium: 1, large: 2 };
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -381,7 +382,8 @@ function furnishWorld(o, W, G) {
       const lx = gt[0] + 1.66, lz = gt[1] + 0.16, ly = gY(gt[0], gt[1]) + 1.9;
       ents.push(createEntity('prop', { name: 'Lanterna de parede do portão', primitive: 'pack:inn-decor', params: { kind: 'wall-lantern', seed: 1 }, position: [r3(lx), r3(ly), r3(lz)], rotation: [0, 0, 0], collider: 'none', noCompanions: true }));
       lights.n++; cityLight(ents, lx, ly - 0.2, lz + 0.42, { kelvin: 1900, intensity: 3, distance: 8, animation: 'flicker', animStrength: 0.7, name: 'Vela do portão' }); } }
-  for (let k = 0, t = 0; k < [4, 6, 9][si] && t < 80; t++) { const q = R.pick(roads.slice(0, 1))?.pts[R.int(2, roads[0].pts.length - 3)], a = R.range(0, 6.28), x = q[0] + Math.cos(a) * R.range(3.5, 7), z = q[1] + Math.sin(a) * R.range(3.5, 7); if (!free(x, z, 1.2, 2.5)) continue; put('scarecrow', x, z, R.range(0, 6.28), {}); used.push(obbOf(x, z, 0, { x0: -0.6, x1: 0.6, z0: -0.6, z1: 0.6 }, 0)); dec('pack:h3-crow', x, z, R.range(0, 6.28), { v: R.int(0, 2) }, 1.7); k++; }
+  const FC = makeRng(`${seed}-culturas`); // V9 (4.3): sorteio próprio das plantações e dos espantalhos
+  for (let k = 0, t = 0; k < [4, 6, 9][si] && t < 80; t++) { const q = R.pick(roads.slice(0, 1))?.pts[R.int(2, roads[0].pts.length - 3)], a = R.range(0, 6.28), x = q[0] + Math.cos(a) * R.range(3.5, 7), z = q[1] + Math.sin(a) * R.range(3.5, 7); if (!free(x, z, 1.2, 2.5)) continue; put('scarecrow', x, z, R.range(0, 6.28), { params: { seed: FC.int(0, 99999) } }); used.push(obbOf(x, z, 0, { x0: -0.6, x1: 0.6, z0: -0.6, z1: 0.6 }, 0)); R.range(0, 6.28); R.int(0, 2); k++; } // V9 (4.4): o corvo solto saiu (atravessava a cabeça; o espantalho tem os seus); os 2 sorteios ficam
   const nTrees = Math.round(size * size / 240), crowTrees = [];
   for (let k = 0, t = 0; k < nTrees && t < nTrees * 20; t++) {
     const x = R.range(-half + 2, half - 2), z = R.range(-half + 2, half - 2);
@@ -445,6 +447,19 @@ function furnishWorld(o, W, G) {
   // ---- relevo gravado no terreno e fusão dos objetinhos
   { const T = reliefTiles(terr.size, terr.res, terr.center, gY); terr.maxHeight = T.maxHeight; terr.tiles = T.tiles; snapTokens(ents, T, gY); } // V9 (3.1)
   fuseDecor(ents, decor);
+  // ---- V9 (4.3): milharais secos abandonados com o espantalho no meio — por último, só nos vazios (não consomem R)
+  { const obstacles = [...obstaclesOf(ents), ...pathBoxes(ops), ...used];
+    for (const rd of roads) obstacles.push(...lineBoxes(rd.pts, rd.half + 1.2));
+    const crop = cropProps('corn', 'terror');
+    for (let k = 0; k < [1, 2, 2][si]; k++) {
+      const s = findFieldSpot(FC, { half, w: 14, d: 10, obstacles, height: gY, maxSlope: 1.6, accept: b => Math.hypot(b.x - hill.x, b.z - hill.z) > hill.Rh });
+      if (!s) break;
+      ents.push(createEntity('prop', { name: crop.name, primitive: 'pack:crop-field', params: { w: 14, d: 10, ...crop.params }, position: [s.x, r3(gY(s.x, s.z)), s.z], rotation: [0, s.a, 0], collider: 'none', surface: 'dirt', noCompanions: true }));
+      put('scarecrow', s.x, s.z, FC.range(0, 6.28), { params: { seed: FC.int(0, 99999) } });
+      ops.push(...cutUnder(s.x, s.z, s.a, 14, 10));
+      obstacles.push(obbOf(s.x, s.z, s.a, { x0: -7, x1: 7, z0: -5, z1: 5 }, 1));
+    }
+  }
   // ---- tudo o que for chão: assenta objetos soltos sem y (árvores já assentadas; luzes de lanterna calculadas com gY)
   const B = size + 20;
   return {

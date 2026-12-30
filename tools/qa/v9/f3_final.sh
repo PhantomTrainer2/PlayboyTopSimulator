@@ -5,7 +5,7 @@ n() { local t=$1; shift; node tests/$t.mjs "$@" > $O/$t.txt 2>&1; echo "$t: exit
 if [ "$1" = node ]; then
   L=(y9_f3a_react_cli_node y9_f3a_react_node y9_f3a_route_node y9_f3a_seat_node y9_f3a_spawn_node y9_f3a_walk_node y9_f3b_dynseg_node y9_f3b_grafo_node y9_f3b_semaforo_node
      y9_f3b_transito_node y9_f3b_metro_node y9_f3b_metrocli_node y9_f3c_aranhas_node y9_f3c_arte_node y9_f3c_quadrupedes_node y9_f3c_vivos_node y9_f3c_limpeza_node y9_f3p_los_node y9_f3p_push_node y9_f3p_rolldeath_node)
-  for ((i = 0; i < ${#L[@]}; i += 4)); do for t in "${L[@]:i:4}"; do n $t & done; wait; done; echo FIM; exit 0
+  for ((i = 0; i < ${#L[@]}; i += 4)); do for t in "${L[@]:i:4}"; do case $t in y9_f3p_*) n $t $P & ;; *) n $t & ;; esac; done; wait; done; echo FIM; exit 0
 fi
 if [ "$1" = srv ]; then
   n y9_f3a_react_srv 3510

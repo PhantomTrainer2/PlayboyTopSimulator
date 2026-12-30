@@ -21,6 +21,7 @@ import { stallParamsAt } from '../places/stallGoods.js';
 import './castleAssets.js';
 import './villageProps.js';
 import { buildVillageHouse, HOUSE_SCALES } from './villageHouses.js';
+import { pickCrops, cropProps, cutUnder, findFieldSpot, obstaclesOf, pathBoxes, trimFields } from './farmCrops.js'; // V9 (4.3)
 
 const PI = Math.PI, SIZE_I = { small: 0, medium: 1, large: 2 };
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -480,9 +481,13 @@ function furnishWorld(o, W, G) {
   for (let k = 0; k < [2, 4, 6][si]; k++) {
     const w = R.pick([14, 18, 20]), d = R.pick([10, 12, 14]), s = site(w / 2, d / 2, 160, half * 0.42);
     if (!s) continue;
-    const kind = k % 4 === 3 ? 'cabbage' : k % 5 === 4 ? 'corn' : 'wheat';
-    fields.push({ ...s, w, d, kind });
+    fields.push({ ...s, w, d });
   }
+  // V9 (4.3): culturas com sorteio próprio (o resto da vila sai igual); com 2+ campos, pelo menos um é milharal
+  const FC = makeRng(`${seed}-culturas`);
+  { const crops = pickCrops(FC, 'europa', fields.length);
+    if (fields.length >= 2 && !crops.includes('corn')) crops[FC.int(0, fields.length - 1)] = 'corn';
+    fields.forEach((f, i) => { f.kind = crops[i]; }); }
   const mill = site(3.2, 3.2, 200, half * 0.5, 1.2);
   const stable = site(6, 5, 200, half * 0.4, 1.0);
   // ---- terreno com relevo (agora que todos os platôs foram registrados)
@@ -492,7 +497,9 @@ function furnishWorld(o, W, G) {
   }
   for (const f of fields) {
     const y = gY(f.x, f.z);
-    ents.push(createEntity('prop', { name: f.kind === 'wheat' ? 'Campo de trigo' : f.kind === 'corn' ? 'Campo de milho' : 'Horta de repolhos', primitive: 'pack:crop-field', params: { w: Math.min(24, f.w), d: Math.min(24, f.d), kind: f.kind }, position: [r3(f.x), r3(y), r3(f.z)], rotation: [0, r3(f.a), 0], collider: 'none', surface: 'dirt', noCompanions: true }));
+    const crop = cropProps(f.kind);
+    ents.push(createEntity('prop', { name: crop.name, primitive: 'pack:crop-field', params: { w: Math.min(24, f.w), d: Math.min(24, f.d), ...crop.params }, position: [r3(f.x), r3(y), r3(f.z)], rotation: [0, r3(f.a), 0], collider: 'none', surface: 'dirt', noCompanions: true }));
+    ops.push(...cutUnder(f.x, f.z, f.a, f.w, f.d)); // V9 (4.3): sem grama por dentro da plantação
     const [rx2, rz2] = [Math.cos(f.a), -Math.sin(f.a)];
     put('scarecrow', f.x + rx2 * 2, f.z + rz2 * 2, f.a, {});
     // cerca de vime baixa em duas faces do campo
@@ -587,6 +594,20 @@ function furnishWorld(o, W, G) {
     buildPark({ x0: s.x - 11, x1: s.x + 11, z0: s.z - 9, z1: s.z + 9 }, ents, ops, R, F, { medieval: true, lights: o.lights, season: o.season, lake: false });
     for (let i = n0; i < ents.length; i++) { const e = ents[i]; if (e.position && e.kind !== 'light') e.position[1] = r3(e.position[1] + gY(e.position[0], e.position[2])); else if (e.position) e.position[1] = r3(e.position[1] + gY(e.position[0], e.position[2])); }
   }
+  // V9 (4.3): vila sem nenhum campo (o sorteio de lugar não achou): no fim, com o sorteio próprio, um campo menor num vazio
+  if (!ents.some(e => e.primitive === 'pack:crop-field')) {
+    const obstacles = [...obstaclesOf(ents), ...pathBoxes(ops)];
+    for (const [w, d] of [[10, 8], [8, 6], [6, 5]]) {
+      const s = findFieldSpot(FC, { half, w, d, obstacles, height: gY, accept: b => W.fits(b, { roadGap: 1.2, streamGap: 3 }) });
+      if (!s) continue;
+      const crop = cropProps(pickCrops(FC, 'europa', 1)[0]);
+      ents.push(createEntity('prop', { name: crop.name, primitive: 'pack:crop-field', params: { w, d, ...crop.params }, position: [s.x, r3(gY(s.x, s.z)), s.z], rotation: [0, s.a, 0], collider: 'none', surface: 'dirt', noCompanions: true }));
+      put('scarecrow', s.x + Math.cos(s.a) * 2, s.z - Math.sin(s.a) * 2, s.a, {});
+      ops.push(...cutUnder(s.x, s.z, s.a, w, d));
+      break;
+    }
+  }
+  trimFields(ents, ops, { roads, height: gY }); // V9 (4.3): nenhum campo sobre estrada, caminho, água ou casa
   if (reliefT) snapTokens(ents, reliefT, gY); // V9 (3.1): gente apoiada no terreno desenhado
   const B = size + 20;
   return {
