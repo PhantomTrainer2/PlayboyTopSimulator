@@ -337,48 +337,118 @@ function herbHeap(out, x, y, z, r, colors, seed) {
   }
 }
 const HEDGE_GREEN = ['#2f5a2a', '#3a6b30', '#355f2c', '#44762f'];
-/** Buxo aparado: miolo fechado e irregular e raminhos de 5 folhas viradas para fora, topo levemente irregular (≈660 tri/m). */
+/**
+ * V9 (F4-P5c): buxo aparado. Miolo fechado quase preto-esverdeado, com manchas de folha na cor dos vértices, topo e quinas
+ * ondulados e pontas arredondadas; folhas ovais (4 triângulos) deitadas em escamas sobre a própria superfície do miolo (o pé
+ * fica 4 mm acima dele: nenhuma solta no ar). Até 1100 tri/m (1250 até 1,5 m). Miolo e folhas balançam pela mesma função da altura.
+ */
 function boxHedge(out, sway, L) {
-  const R = K.prng(Math.round(L * 10) + 7), { add, norm, cross } = K.vec;
-  const sec = [[-0.27, 0], [-0.3, 0.45], [-0.28, 0.9], [-0.15, 1.05], [0.15, 1.05], [0.28, 0.9], [0.3, 0.45], [0.27, 0]];   // [z, y] do miolo
-  const n = Math.max(3, Math.ceil(L / 0.4)), rows = [], cols = [];
-  for (let i = 0; i <= n; i++) {
-    const end = i === 0 || i === n, x = -L / 2 + L * i / n + (end ? 0 : (R() - 0.5) * 0.1), k = end ? 0.93 : 1;
-    rows.push(sec.map(([z, y]) => [x + (end ? 0 : (R() - 0.5) * 0.05), y ? y * k + (R() - 0.5) * 0.08 : 0, z * k + (R() - 0.5) * 0.06]));
-    cols.push(sec.map(([, y]) => K.shade(HEDGE_GREEN[(R() * 4) | 0], 0.35 + 0.25 * y + R() * 0.4)));
-  }
-  K.grid(out, rows, cols, { closed: true });
-  for (const [i, s] of [[0, -1], [n, 1]]) K.patch(out, [...rows[i], [s * L / 2, 0.55, 0]], sec.map((_, j) => [8, j, (j + 1) % 8]), [...cols[i], cols[i][3]], { up: [s, 0, 0] });
-  const from = out.pos.length / 3;
-  const top = L * 0.58, cap = 0.62, total = 2 * L + top + 2 * cap;   // áreas: duas faces, topo e as duas pontas
-  const count = Math.floor((665 * L - out.idx.length / 3) / 10);
-  for (let c = 0; c < count; c++) {
-    let a = (c + R()) / count * total;
-    const v = (c * 0.618034) % 1;
-    let o, N;
-    if (a < 2 * L) {
-      const s = a < L ? 1 : -1, y = 0.07 + v * 0.95;
-      o = [-L / 2 + (a % L), y, s * (0.3 - Math.max(0, y - 0.9) * 0.9)]; N = norm([0, Math.max(0, y - 0.85) * 4, s]);
-    } else if ((a -= 2 * L) < top) {
-      const x = -L / 2 + a / 0.58;
-      o = [x, 1.06 + Math.sin(x * 5.3) * 0.018 + (R() - 0.5) * 0.04, (v - 0.5) * 0.36]; N = [0, 1, 0];
-    } else {
-      const s = a - top < cap ? -1 : 1;
-      o = [s * L / 2, 0.07 + v * 0.97, (R() - 0.5) * 0.36]; N = [s, 0, 0];
+  const R = K.prng(Math.round(L * 10) + 7), { add, sub, norm, cross } = K.vec;
+  const sec = [[-0.28, 0], [-0.305, 0.35], [-0.31, 0.7], [-0.29, 0.92], [-0.232, 1.015], [-0.125, 1.065], [0, 1.078], [0.125, 1.065], [0.232, 1.015], [0.29, 0.92], [0.31, 0.7], [0.305, 0.35], [0.28, 0]];   // [z, y] do miolo
+  const S = [0];
+  for (let j = 1; j < sec.length; j++) S.push(S[j - 1] + Math.hypot(sec[j][0] - sec[j - 1][0], sec[j][1] - sec[j - 1][1]));
+  const P = S[S.length - 1], mid = Math.max(1, Math.ceil((L - 0.14) / 0.24)), xs = [-L / 2 - 0.022];
+  for (let i = 0; i <= mid; i++) xs.push(-L / 2 + 0.07 + (L - 0.14) * i / mid);
+  xs.push(L / 2 + 0.022);
+  const ph = [R() * 6.28, R() * 6.28, R() * 6.28], dark = ['#0b1709', '#102010', '#142610', '#1c3315', '#284520'];
+  const rows = xs.map((x, i) => {
+    const k = i === 0 || i === xs.length - 1 ? 0.84 : 1;   // último anel menor: a ponta arredonda
+    return sec.map(([z, y]) => {
+      const top = Math.max(0, Math.min(1, (y - 0.82) / 0.2)), side = Math.max(0, Math.min(1, (y - 0.4) / 0.4));
+      const wy = 0.038 * Math.sin(x * 5.3 + ph[0]) + 0.024 * Math.sin(x * 11.9 + ph[1] + z * 9);
+      const wz = 1 + side * (0.055 * Math.sin(x * 7.1 + ph[2] + (z < 0 ? 2 : 0)) + 0.025 * Math.sin(x * 15.3 + ph[0] + y * 8));
+      return [x, y ? (y + top * wy) * (k < 1 && y > 0.7 ? 0.965 : 1) : 0, z * k * wz];
+    });
+  });
+  const tone = y => K.shade(dark[(R() * dark.length) | 0], 0.55 + 0.45 * Math.min(1, y));
+  K.grid(out, rows, rows.map(r => r.map(q => tone(q[1]))));
+  const caps = [[0, -1], [xs.length - 1, 1]].map(([i, s]) => {
+    const pts = [...rows[i], [s * (L / 2 + 0.048), 0.7, 0]], T = sec.map((_, j) => [sec.length, j, (j + 1) % sec.length]);
+    K.patch(out, pts, T, pts.map(q => tone(q[1])), { up: [s, 0, 0] });
+    return { s, pts, T };
+  });
+  /** ponto e normal da lateral/topo em (x, s = comprimento de arco no perfil), exatamente sobre os triângulos do miolo */
+  const skin = (x, s) => {
+    x = Math.max(xs[0], Math.min(xs[xs.length - 1], x)); s = Math.max(0, Math.min(P, s));
+    let i = 0, j = 0;
+    while (i < xs.length - 2 && x > xs[i + 1]) i++;
+    while (j < S.length - 2 && s > S[j + 1]) j++;
+    const fx = (x - xs[i]) / (xs[i + 1] - xs[i]), fs = (s - S[j]) / (S[j + 1] - S[j]);
+    const a = rows[i][j], b = rows[i][j + 1], c = rows[i + 1][j], d = rows[i + 1][j + 1], low = fs + fx <= 1;
+    return low ? { p: add(add(a, sub(b, a), fs), sub(c, a), fx), n: norm(cross(sub(b, a), sub(c, a))) }
+      : { p: add(add(d, sub(c, d), 1 - fs), sub(b, d), 1 - fx), n: norm(cross(sub(d, b), sub(c, b))) };
+  };
+  /** o mesmo para as tampas, em (z, y); fora do contorno o ponto é puxado para dentro */
+  const capSkin = ({ s, pts, T }, z, y) => {
+    y = Math.max(0.005, y);
+    for (let t = 0; t < 40; t++, z *= 0.95, y = 0.6 + (y - 0.6) * 0.95) for (const [i, j, k] of T) {
+      const a = pts[i], b = pts[j], c = pts[k], den = (b[1] - c[1]) * (a[2] - c[2]) + (c[2] - b[2]) * (a[1] - c[1]);
+      const u = ((b[1] - c[1]) * (z - c[2]) + (c[2] - b[2]) * (y - c[1])) / den, v = ((c[1] - a[1]) * (z - c[2]) + (a[2] - c[2]) * (y - c[1])) / den;
+      if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+      let n = norm(cross(sub(b, a), sub(c, a)));
+      if (n[0] * s < 0) n = [-n[0], -n[1], -n[2]];
+      return { p: [u * a[0] + v * b[0] + (1 - u - v) * c[0], y, z], n };
     }
-    const t1 = norm(cross(N, Math.abs(N[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), t2 = norm(cross(N, t1));
-    const green = HEDGE_GREEN[(R() * 4) | 0];
-    for (let j = 0; j < 5; j++) {
-      const q = add(add(o, t1, (R() - 0.5) * 0.08), t2, (R() - 0.5) * 0.08), th = j / 5 * PI * 2 + R();
-      const lift = 0.08 + R() * 0.22, d = norm(add(add([N[0] * lift, N[1] * lift, N[2] * lift], t1, Math.cos(th)), t2, Math.sin(th)));
-      q[1] = Math.max(0.05, q[1]);
-      if (q[1] + d[1] * 0.17 < 0.005) d[1] = -d[1];
-      const ids = leaf2(out, q, d, 0.125 + R() * 0.045, 0.1, N, K.shade(green, 0.75 + R() * 0.75));
-      const m = norm([N[0] * 0.75 + (R() - 0.5) * 0.3, N[1] * 0.75 + 0.55, N[2] * 0.75 + (R() - 0.5) * 0.3]);   // luz macia
-      for (const id of ids) { out.nor[id * 3] = m[0]; out.nor[id * 3 + 1] = m[1]; out.nor[id * 3 + 2] = m[2]; }
+    return { p: pts[sec.length], n: [s, 0, 0] };
+  };
+  // área a cobrir e quantas folhas cabem no teto
+  const capArea = 0.53, area = P * L + 2 * capArea;
+  // as curtas (≤ 1,5 m) têm proporcionalmente mais ponta a cobrir: teto de 1250 tri/m
+  const max = Math.floor(((L <= 1.5 ? 1240 : 1090) * L - out.idx.length / 3) / 4), cell = area / max, len = Math.sqrt(1.6 * cell / 0.43), wid = len * 0.74;
+  /** folha oval dobrada sobre o miolo: `a` sob o pé, `m` sob a parte mais larga, `b` sob a ponta (que se levanta um pouco) */
+  const leaf = (a, m, b) => {
+    const N = m.n, base = add(a.p, a.n, 0.004), wide = add(m.p, N, 0.006 + R() * 0.012);
+    let d = sub(wide, base);
+    if (Math.hypot(...d) < 0.02) d = sub([0, 1, 0], add([0, 0, 0], N, N[1]));   // pé e meio presos na borda: aponta para cima
+    d = norm(d);
+    let tip = add(b.p, b.n, 0.012 + R() * 0.03);
+    if (Math.hypot(...sub(tip, wide)) < len * 0.35) tip = add(add(wide, d, len * 0.5), N, 0.01);   // na borda a ponta passa um pouco, fechando a quina
+    const w = norm(cross(N, sub(tip, base)));
+    const c = K.shade(HEDGE_GREEN[(R() * 4) | 0], (0.72 + R() * 0.62) * (0.8 + 0.3 * Math.min(1, a.p[1])));
+    // contorno oval de 6 pontos (4 triângulos); os pontos do contorno seguem os trechos pé-meio-ponta, por cima das curvas
+    const on = (t, v) => add(t < 0.4 ? add(base, sub(wide, base), t / 0.4) : add(wide, sub(tip, wide), (t - 0.4) / 0.6), w, wid * v);
+    const pts = [base, on(0.4, -0.46), on(0.4, 0.46), on(0.74, -0.39), on(0.74, 0.39), tip];
+    for (const q of pts) q[1] = Math.max(0.004, q[1]);
+    const ids = K.patch(out, pts, [[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4]], [K.shade(c, 0.6), K.shade(c, 1.12), K.shade(c, 0.78), K.shade(c, 1.24), K.shade(c, 0.88), K.shade(c, 1.36)], { up: N });
+    const soft = norm([N[0] * 0.8 + (R() - 0.5) * 0.3, N[1] * 0.8 + 0.4, N[2] * 0.8 + (R() - 0.5) * 0.3]);   // luz macia
+    // vinco: cada metade vira um pouco para o seu lado, e a luz desenha a nervura do meio
+    ids.forEach((id, i) => {
+      const k = i === 0 || i === 5 ? 0 : i % 2 ? -0.5 : 0.5, n = norm(add(soft, w, k));
+      out.nor[id * 3] = n[0]; out.nor[id * 3 + 1] = n[1]; out.nor[id * 3 + 2] = n[2];
+    });
+  };
+  // laterais e topo: fileiras desencontradas (escamas); nos lados a folha aponta para cima, no alto para qualquer rumo
+  const side = max - 2 * Math.round(max * capArea / area), nv = Math.max(1, Math.round(P / Math.sqrt(cell * (L <= 1.5 ? 1 : 1.15))));
+  for (let r = 0, done = 0; r < nv; r++) {
+    const nu = Math.floor((r + 1) * side / nv) - done, du = L / nu; done += nu;
+    for (let i = 0; i < nu; i++) {
+      const s = (r + 0.5 + (R() - 0.5) * 0.3) * P / nv;
+      const jx = (R() - 0.5) * 0.3;
+      let x = -L / 2 + ((i + (r % 2 ? 0.75 : 0.25) + jx) % nu) * du;
+      const onTop = Math.abs(s - P / 2) < 0.2;
+      let th = onTop ? R() * PI * 2 : (s < P / 2 ? 1 : -1) * PI / 2 + (R() - 0.5) * 1.3;
+      // a primeira e a última de cada fileira montam na quina vertical, em pé: sem fenda entre a lateral e a ponta
+      const edge = nu > 2 && (i === 0 ? -1 : i === nu - 1 ? 1 : 0);
+      if (edge) { x = edge * (L / 2 - 0.035); if (!onTop) th = (s < P / 2 ? 1 : -1) * PI / 2 + (R() - 0.5) * 0.35; }
+      else if (nu > 2) x = -L / 2 + 0.035 + (i + (r % 2 ? 0.2 : -0.2) + jx) * (L - 0.07) / (nu - 1);   // o miolo da fileira reparte o vão entre as duas quinas
+      const k = len * (0.86 + R() * 0.3), dx = Math.cos(th) * k, ds = Math.sin(th) * k;
+      leaf(skin(x - dx * 0.5, s - ds * 0.5), skin(x - dx * 0.12, s - ds * 0.12), skin(x + dx * 0.5, s + ds * 0.5));
     }
   }
-  sway(from, 0.7, 0.4);   // só o alto mexe; o miolo fica parado
+  // pontas
+  for (const cap of caps) {
+    const n = Math.round(max * capArea / area), nr = Math.max(1, Math.round(1.07 / Math.sqrt(cell * 1.15)));
+    for (let r = 0, done = 0; r < nr; r++) {
+      const nc = Math.floor((r + 1) * n / nr) - done; done += nc;
+      const y = (r + 0.5) / nr * 1.07, half = y > 0.95 ? 0.22 : 0.27;
+      for (let i = 0; i < nc; i++) {
+        const z = -half + ((i + (r % 2 ? 0.75 : 0.25) + (R() - 0.5) * 0.3) % nc) * 2 * half / nc, th = PI / 2 + (R() - 0.5) * 1.3;
+        const k = len * (0.86 + R() * 0.3), dz = Math.cos(th) * k, dy = Math.sin(th) * k;
+        leaf(capSkin(cap, z - dz * 0.5, y - dy * 0.5), capSkin(cap, z - dz * 0.12, y - dy * 0.12), capSkin(cap, z + dz * 0.5, y + dy * 0.5));
+      }
+    }
+  }
+  sway(0, 0.7, 0.4);   // só o alto mexe; miolo e folhas juntos, para o topo não descolar no vento
 }
 /** Canteiro: terra com torrões, 14 flores (bakeFlower) nas cores do canteiro e folhagem caindo pela beirada. */
 function bedPlants(out, sway, seed) {

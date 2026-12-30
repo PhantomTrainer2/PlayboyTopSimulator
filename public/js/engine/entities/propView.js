@@ -186,7 +186,7 @@ export class PropView {
     this.root.scale.set(...e.scale);
     // campo de flores: a altura de cada flor depende da posição e da rotação da entidade (relevo amostrado na origem),
     // então mover ou girar reconstrói a malha (só essa primitiva; os demais props não mudam)
-    const key = JSON.stringify([e.model, e.node, e.primitive, e.params, e.material, e.castShadow, e.receiveShadow, e.primitive === 'flowerfield' ? [e.position, e.rotation] : null]);
+    const key = JSON.stringify([e.model, e.node, e.primitive, e.params, e.material, e.castShadow, e.receiveShadow, ['flowerfield', 'pack:flower-field'].includes(e.primitive) ? [e.position, e.rotation, e.scale] : null]);
     if (key !== this.key) {
       this.key = key;
       await this._build();

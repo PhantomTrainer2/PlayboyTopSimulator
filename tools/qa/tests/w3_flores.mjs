@@ -1,8 +1,9 @@
 // V7 W3: campo de flores do mestre (primitiva 'flowerfield' + menu do chão + diálogo). Pass = todos os checks true.
-// Cria rect / round / oval e um campo 60×60 (teto de 4000 flores) e confere: 36 vértices por flor, flores só
-// dentro da forma, oval ≠ redondo, 1 desenho por campo (delta de renderer.info.render.calls), 0 programas novos,
-// material compartilhado com vcol(0.9,0), sem sombra e sem colisor, diálogo do menu, persistência após recarregar,
-// jogador não vê o item do menu e o servidor recusa a criação.
+// Cria rect / round / oval e um campo 60×60 (teto de 6000 flores) e confere: flores na quantidade pedida (menos a borda
+// suave) e só dentro da forma, oval ≠ redondo, 1 desenho por camada de flor de cada campo (delta de
+// renderer.info.render.calls), 0 programas novos, material compartilhado entre os campos, sem sombra e sem colisor,
+// diálogo do menu, persistência após recarregar, jogador não vê o item do menu e o servidor recusa a criação.
+// V9 (P2b): a cena não tem terreno, então o campo usa a malha instanciada própria ('flowerFieldBare', uma por camada).
 // node run.mjs http://localhost:3790 tests/w3_flores.mjs out/w3_flores
 import { mainEval, joinAsGM, joinAsPlayer } from '../lib.mjs';
 
@@ -13,8 +14,10 @@ const HELP = `
   const app = window.vtt, st = app.store, R = app.engine.renderer, cam = app.engine.camera;
   const T = await import('three');
   const { createEntity } = await import('/js/shared/entities.js');
-  const { vcol } = await import('/js/build/kit3d.js');
-  const { ffCount } = await import('/js/build/flowerField.js');
+  const { bareMaterial, ffArea, FF_MAX } = await import('/js/build/flowerField.js');
+  // flores esperadas: área × densidade (teto FF_MAX), menos as que a borda suave tira
+  const wanted = p => Math.min(FF_MAX, ffArea(p.shape, p.w, p.shape === 'round' ? p.w : p.d) * p.density);
+  const countOk = (n, p) => n >= 0.65 * wanted(p) && n <= 1.1 * wanted(p);
   const frames = async n => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(() => r())); };
   const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
   const sampleCalls = async () => { const v = []; R.info.autoReset = false; for (let i = 0; i < 5; i++) { R.info.reset(); await frames(2); v.push(R.info.render.calls / 2); } R.info.autoReset = true; return median(v); }; // soma os desenhos do render normal (composer), sem render direto
@@ -26,7 +29,10 @@ const HELP = `
   const progHist = () => { const h = {}; for (const p of R.info.programs) { const k = (p.name || '?') + ' u' + (p.usedTimes ?? '?'); h[k] = (h[k] || 0) + 1; } return h; };
   const progKeys = () => R.info.programs.map(p => String(p.cacheKey || p.name || "?"));
   const settle = async () => { let last = -1, same = 0; for (let i = 0; i < 600 && same < 15; i++) { await frames(1); const p = R.info.programs.length; same = p === last ? same + 1 : 0; last = p; } return last; };
-  const meshesOf = () => { const o = []; app.engine.scene.traverse(x => { if (x.isMesh && x.name === 'flowerField') o.push(x); }); return o; };
+  const meshesOf = () => { const o = []; app.engine.scene.traverse(x => { if (x.isMesh && x.name === 'flowerFieldBare') o.push(x); }); return o; };
+  const meshesFor = id => meshesOf().filter(m => m.userData.entityId === id);
+  const basesOf = ms => { const o = []; for (const m of ms) { const A = m.geometry.attributes.aOffset.array; for (let i = 0; i < m.geometry.instanceCount; i++) o.push([A[i * 4], A[i * 4 + 1]]); } return o; }; // posição local de cada flor
+  const withMesh = () => new Set(meshesOf().map(m => m.userData.entityId).filter(Boolean)).size; // campos com malha
 `;
 
 export default async ({ page, browser, base, msgs }) => {
@@ -62,7 +68,7 @@ export default async ({ page, browser, base, msgs }) => {
     await st.createEntities(list);
     await waitFor(() => fields().every(e => meshesOf().some(m => m.userData.entityId === e.id)));
     await settle();
-    return { got: fields().length, meshes: meshesOf().filter(m => m.userData.entityId).length, geoms: R.info.memory.geometries };
+    return { got: fields().length, meshes: withMesh(), geoms: R.info.memory.geometries };
   `);
   out.create.pass = out.create.got === 4;
 
@@ -73,17 +79,14 @@ export default async ({ page, browser, base, msgs }) => {
     await settle();
     const callsWith = await sampleCalls();
     const progWith = R.info.programs.length;
-    const ms = meshesOf();
-    const vcolMat = vcol(0.9, 0);
+    const mat = bareMaterial();
     app.engine.scene.updateMatrixWorld(true); cam.updateMatrixWorld(true);
     const fr = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const rows = [];
     for (const e of fields()) {
-      const m = ms.find(mm => mm.userData.entityId === e.id);
-      if (!m) { rows.push({ id: e.id, missing: true }); continue; }
-      const p = e.params, arr = m.geometry.attributes.position.array;
-      const flowers = ffCount(p);
-      const base = []; for (let i = 0; i < arr.length; i += 3) if (arr[i + 1] === 0) base.push([arr[i], arr[i + 2]]);
+      const ms = meshesFor(e.id);
+      if (!ms.length) { rows.push({ id: e.id, missing: true }); continue; }
+      const p = e.params, base = basesOf(ms);
       const W = p.w, D = p.d, tol = 0.05;
       let inside = 0, maxX = 0, maxZ = 0, maxR = 0; const quad = [0, 0, 0, 0];
       for (const [x, z] of base) {
@@ -94,34 +97,31 @@ export default async ({ page, browser, base, msgs }) => {
         if (ok) inside++;
         quad[(x >= 0 ? 1 : 0) + (z >= 0 ? 2 : 0)]++;
       }
-      m.geometry.computeBoundingSphere();
-      const bs = m.geometry.boundingSphere;
-      const wp = new T.Vector3(); m.getWorldPosition(wp);
-      const vis = fr.intersectsSphere(new T.Sphere(wp.clone().add(bs.center), bs.radius));
+      // desenhos deste campo na tela: cada malha (camada) é um, se a esfera dela cruza a câmera
+      const drawn = ms.filter(m => fr.intersectsSphere(m.geometry.boundingSphere.clone().applyMatrix4(m.matrixWorld))).length;
       rows.push({
-        shape: p.shape, w: W, d: D, flowers, verts: m.geometry.attributes.position.count,
-        vertsOk: m.geometry.attributes.position.count === 36 * flowers,
-        baseN: base.length, insideShare: base.length ? +(inside / base.length).toFixed(4) : 0,
+        shape: p.shape, w: W, d: D, flowers: base.length, countOk: countOk(base.length, p), layers: ms.length, drawn,
+        insideShare: base.length ? +(inside / base.length).toFixed(4) : 0,
         maxX: +maxX.toFixed(2), maxZ: +maxZ.toFixed(2), maxR: +maxR.toFixed(2), quadrants: quad,
-        vcolShared: m.material === vcolMat, castShadow: m.castShadow, inView: vis,
-        colliders: m.parent ? m.parent.children.filter(c => c.name.startsWith('COL_')).length : 0,
+        shared: ms.every(m => m.material === mat), castShadow: ms.some(m => m.castShadow),
+        colliders: ms.reduce((a, m) => a + (m.parent ? m.parent.children.filter(c => c.name.startsWith('COL_')).length : 0), 0),
       });
     }
     const byShape = s => rows.find(r => r.shape === s && r.w !== 60);
     const rect = byShape('rect'), round = byShape('round'), oval = byShape('oval');
     const big = rows.find(r => r.w === 60);
     const shapeOk = {
-      rect: !!rect && rect.insideShare === 1 && rect.maxX > 4 && rect.maxZ > 2.5 && rect.quadrants.every(q => q > 0.15 * rect.baseN),
-      round: !!round && round.insideShare === 1 && round.maxR > 3.4 && round.maxZ > 3.4,
-      oval: !!oval && oval.insideShare === 1 && oval.maxX > 5.4 && oval.maxZ <= 2.55 && oval.maxZ > 2.0,
+      rect: !!rect && rect.insideShare === 1 && rect.maxX > 4 && rect.maxZ > 2.3 && rect.quadrants.every(q => q > 0.15 * rect.flowers),
+      round: !!round && round.insideShare === 1 && round.maxR > 3.4 && round.maxZ > 3.2,
+      oval: !!oval && oval.insideShare === 1 && oval.maxX > 5.0 && oval.maxZ <= 2.55 && oval.maxZ > 1.9,
     };
-    const ovalNotRound = !!oval && !!round && oval.maxZ < round.maxZ - 0.8 && oval.maxX > round.maxX;
-    const visCount = rows.filter(r => r.inView).length;
-    return { callsWith, progWith, keys: progKeys(), hist: progHist(), vis: visMeshes(), rows, shapeOk, ovalNotRound, visCount, bigCapped: !!big && big.flowers === 4000 && big.verts === 144000 };
+    const ovalNotRound = !!oval && !!round && oval.maxZ < round.maxZ - 0.7 && oval.maxX > round.maxX;
+    const drawn = rows.reduce((a, r) => a + (r.drawn || 0), 0);
+    return { callsWith, progWith, keys: progKeys(), hist: progHist(), vis: visMeshes(), rows, shapeOk, ovalNotRound, drawn, bigCapped: !!big && big.flowers <= FF_MAX && big.flowers >= 0.8 * FF_MAX };
   `);
   {
     const sh = out.measure.shapeOk;
-    out.measure.pass = out.measure.rows.length === 4 && out.measure.rows.every(r => !r.missing && r.vertsOk && r.vcolShared && r.castShadow === false && r.colliders === 0)
+    out.measure.pass = out.measure.rows.length === 4 && out.measure.rows.every(r => !r.missing && r.countOk && r.shared && r.castShadow === false && r.colliders === 0 && r.layers <= 14)
       && sh.rect && sh.round && sh.oval && out.measure.ovalNotRound && out.measure.bigCapped;
   }
 
@@ -132,11 +132,11 @@ export default async ({ page, browser, base, msgs }) => {
     await settle();
     return { calls: await sampleCalls(), fields: fields().length, meshes: meshesOf().length, vis: visMeshes(), hist: progHist(), keys: progKeys(), geoms: R.info.memory.geometries };
   `);
-  // delta de desenhos = (com campos) - (sem campos): cada campo em vista soma exatamente 1 desenho
+  // delta de desenhos = (com campos) - (sem campos): 1 por camada de flor de cada campo em vista, nada além disso
   out.draw = {
     visWith: out.measure.vis, visWithout: removed.vis, histWithout: removed.hist, histWith: out.measure.hist, geomsWithout: removed.geoms,
     callsWithout: removed.calls, callsWith: out.measure.callsWith, delta: out.measure.callsWith - removed.calls,
-    inView: out.measure.visCount, programsNew: out.measure.progWith - out.base.programs, meshesAfterDelete: removed.meshes,
+    inView: out.measure.drawn, programsNew: out.measure.progWith - out.base.programs, meshesAfterDelete: removed.meshes,
   };
   out.draw.newKeys = out.measure.keys.filter(k => !out.base.keys.includes(k)).map(k => k.slice(0, 220));
   out.draw.newKeysAfterDelete = removed.keys.filter(k => !out.base.keys.includes(k)).map(k => k.slice(0, 220));
@@ -180,14 +180,12 @@ export default async ({ page, browser, base, msgs }) => {
     const e0 = fields().find(x => x.params.shape === 'rect' && x.params.w === 10);
     const np = { ...e0.params, shape: 'oval', d: 4 };
     await st.updateEntity(e0.id, { params: np });
-    const ok = await waitFor(() => { const ms = meshesOf().filter(m => m.userData.entityId === e0.id); return ms.length === 1 && ms[0].geometry.attributes.position.count === 36 * ffCount(np); });
-    const ms = meshesOf().filter(m => m.userData.entityId === e0.id);
-    const arr = ms[0] ? ms[0].geometry.attributes.position.array : [];
-    let inside = 0, bases = 0;
-    for (let i = 0; i < arr.length; i += 3) if (arr[i + 1] === 0) { bases++; const x = arr[i], z = arr[i + 2]; if ((x / 5) ** 2 + (z / 2) ** 2 <= 1.02 ** 2) inside++; }
-    return { rebuilt: ok, meshesForId: ms.length, verts: arr.length / 3, expectVerts: 36 * ffCount(np), basesInsideOval: bases > 0 && inside === bases, bases, geoms: R.info.memory.geometries };
+    const inOval = () => { const b = basesOf(meshesFor(e0.id)); return { bases: b.length, inside: b.filter(([x, z]) => (x / 5) ** 2 + (z / 2) ** 2 <= 1.02 ** 2).length }; };
+    const ok = await waitFor(() => { const v = inOval(); return v.bases > 0 && v.inside === v.bases && countOk(v.bases, np); }); // sem sobra da malha antiga
+    const v = inOval(), ms = meshesFor(e0.id), layers = new Set(ms.map(m => m.userData.flora)).size;
+    return { rebuilt: ok, meshesForId: ms.length, layers, flowers: v.bases, wanted: Math.round(wanted(np)), basesInsideOval: v.bases > 0 && v.inside === v.bases, geoms: R.info.memory.geometries };
   `);
-  out.edit.pass = out.edit.rebuilt === true && out.edit.meshesForId === 1 && out.edit.verts === out.edit.expectVerts && out.edit.basesInsideOval === true;
+  out.edit.pass = out.edit.rebuilt === true && out.edit.meshesForId === out.edit.layers && out.edit.basesInsideOval === true;
 
   // 5) persistência: estado antes, recarrega e entra de novo como mestre
   const beforeList = await ev(HELP + `return fields().map(e => JSON.stringify([e.params, e.position])).sort();`);
@@ -204,7 +202,7 @@ export default async ({ page, browser, base, msgs }) => {
   await sleep(3000);
   const afterRes = await ev(HELP + `
     await waitFor(() => fields().every(e => meshesOf().some(m => m.userData.entityId === e.id)));
-    return { list: fields().map(e => JSON.stringify([e.params, e.position])).sort(), meshes: meshesOf().filter(m => m.userData.entityId).length };
+    return { list: fields().map(e => JSON.stringify([e.params, e.position])).sort(), meshes: withMesh() };
   `);
   out.persist = { n: beforeList.length, nAfter: afterRes.list.length, same: JSON.stringify(beforeList) === JSON.stringify(afterRes.list), meshes: afterRes.meshes };
   out.persist.pass = out.persist.n === 5 && out.persist.same && out.persist.meshes === 5;
@@ -213,8 +211,8 @@ export default async ({ page, browser, base, msgs }) => {
   const P = await joinAsPlayer(browser, base, roomId, 'Jogadora', msgs);
   await sleep(1500);
   out.player = await mainEval(P.page, HELP + `
-    await waitFor(() => fields().length === 5 && meshesOf().filter(m => m.userData.entityId).length === 5, 600);
-    const syncFields = fields().length, syncMeshes = meshesOf().filter(m => m.userData.entityId).length;
+    await waitFor(() => fields().length === 5 && withMesh() === 5, 600);
+    const syncFields = fields().length, syncMeshes = withMesh();
     const items = app.contextMenuProviders.flatMap(f => { try { return f({ entity: null, point: new T.Vector3(0, 0, 0) }) || []; } catch (e) { return []; } });
     const hasItem = items.some(i => i && i.label && i.label.startsWith('Campo de flores'));
     let denied = false, err = '';

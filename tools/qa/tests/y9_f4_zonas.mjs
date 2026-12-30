@@ -337,6 +337,19 @@ async function sync({ page, browser, base, msgs }) {
   if (!out.jogador.startsWith('recusado')) fail.push('jogador não foi recusado');
   await same('depois da recusa', D);
 
+  // V9 (P2b): desfazer um ✂️ num bloco já pintado devolve a grama nos 3 clientes (bloco sem 'g' volta à base)
+  const GM0 = `const v = TV(), i = Math.round((0 - v.minX) / v.step); return v.gmask[i * v.res + i];`;
+  const grama = async () => [await run(page, GM0), await run(G2.page, GM0), await run(P.page, GM0)];
+  const pincel = o => run(page, `const tool = app.terrain.tool, v = TV(); let keys; for (let k = 0; k < 4; k++) keys = v.applyBrush(${JSON.stringify(o)}); tool._sendAll(keys); await wait(2000); return 1;`);
+  const corte = { antes: await grama() };
+  await pincel({ x: 0, z: 0, radius: 3, strength: 1, mode: 'paint', layer: 'dirt', relief: false });
+  await pincel({ x: 0, z: 0, radius: 2, strength: 1, mode: 'cut' });
+  corte.cortado = await grama();
+  await key('Control+z'); await page.waitForTimeout(1700);
+  corte.desfeito = await grama();
+  out.corte = corte;
+  if (!(corte.cortado.every((g, i) => g < corte.antes[i] - 50) && corte.desfeito.every((g, i) => g === corte.antes[i]))) fail.push('desfazer do corte de grama: ' + JSON.stringify(corte));
+
   // recarregar mantém
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.scene-canvas, .join-form', { timeout: 60000 });

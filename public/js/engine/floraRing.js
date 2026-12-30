@@ -9,7 +9,7 @@
 //  - Máscaras: camada de grama (splat) × máscara ✂️/🌱, retângulos sem grama (pisos/casas), água/buracos de lago (waterCoverAt/holeAtCPU).
 //  - Costura de bordas: junção parede-chão, beira de terra/estrada e margem de água ganham grama alta, ervas, arbustos e juncos.
 import * as THREE from 'three';
-import { LAYERS, LAYER_INDEX, LAYER_FADE, SPECIES, SPECIES_INDEX, FIELD_PALETTES, archetypeGeometry, biomeOf, zoneSpeciesAt, carpetAt, noise2, fbm2, sstep, hash3, mulberry } from '../build/floraArchetypes.js';
+import { LAYERS, LAYER_INDEX, LAYER_FADE, SPECIES, SPECIES_INDEX, FIELD_PALETTES, archetypeGeometry, biomeOf, zoneSpeciesAt, carpetAt, noise2, fbm2, sstep, hash3, mulberry, CATALOG_BY_ID, fieldSDF, fieldKeep, fieldSpecies, fieldIndex, fieldArea, fieldDepth } from '../build/floraArchetypes.js';
 import { FLORA_U, makeFloraMaterial, setFloraLook, forest } from './nature.js';
 import { COVER_CPU, waterCoverAt, holeAtCPU } from './waterHoles.js';
 
@@ -19,9 +19,13 @@ const G = 15, GC = 3;           // lattice 1 m: 15×15 nós (margem de 3 m) cobr
 const BAND_T = [0.2, 0.4, 0.62], BAND_F = [1, 0.5, 0.22, 0.09];
 const SCRATCH = 4096;           // instâncias máx. por camada por célula
 const DEAD = 1e7;
+const MAX_TRIS = 2e6;           // V9 (P2b): teto de triângulos de uma camada tomada por um campo/zona (densLimit)
+const FIELD_MAX_DENS = 12;      // V9 (P2b): maior densidade (flores/m²) que um campo pode pedir
+// V9 (P2b): piso de páginas (× células do alcance). Flores com folga para campos densos; só páginas usadas são desenhadas
+const PAGE_FLOOR = { cover: 1.8, cup: 2.2, spike: 2.2, bouquet: 2.2, jp: 2.2, small: 2.2 };
 // instâncias por m² (faixa 0, D = 1) e orçamento de capacidade por camada (D = 1, raio 80)
 const DENS = { ground: 18, tuft: 3.6, tall: 0.45, reed: 2.6, fern: 0.24, bush: 0.07, weed: 0.8, rock: 0.14, flower: 2.2, scatter: 0.75, lotus: 0.26, cover: 10 };
-const CAP0 = { ground: 34000, tuft: 24000, tall: 8000, reed: 3500, fern: 3800, bush: 2200, weed: 7500, rock: 2000, cup: 7000, spike: 4800, bouquet: 2000, jp: 4200, small: 6200, cover: 6000 };
+const CAP0 = { ground: 43500, tuft: 28000, tall: 8000, reed: 3500, fern: 3800, bush: 2200, weed: 7500, rock: 2000, cup: 7000, spike: 4800, bouquet: 2000, jp: 4200, small: 6200, cover: 6000 };
 const BERRY_C = ['#b3202a', '#2a3f7a', '#6a2a7a'], BUSHFLOWER_C = ['#f5f1e8', '#f0a0c0', '#f3d21a'];
 const SCATTER = [SPECIES_INDEX.dandelion, SPECIES_INDEX.dandelionSeeds, SPECIES_INDEX.wildwhite, SPECIES_INDEX.forgetmenot];
 /** P2: níveis do controle próprio de densidade da vegetação (Ajustes > Gráficos > floraDensity). 'auto' = segue o preset de Qualidade.
@@ -57,9 +61,10 @@ export class FloraRing {
     this._cv = new Int32Array(4);          // contadores por variante da célula em geração (trevo, musgo, folha, pétala)
     this._coverT = null;
     this.stat = { gen: 0, genMs: 0, maxCellMs: 0, uploads: 0 };
-    const terr = { heightTex: view.heightTex, splatTex: view.splatTex, tMin: view.tMin, tSize: view.tSize, hRange: view.hRange, hOffset: view.hOffset };
+    const terr = { heightTex: view.heightTex, splatTex: view.splatTex, tMin: view.tMin, tSize: view.tSize, hRange: view.hRange, hOffset: view.hOffset, zoneTex: view.zoneMap?.tex }; // V9 (P2b): a grama também muda de cor
     // V8: troca de preset reconstrói o anel mas REAPROVEITA o material (mesmo programa de shader: nada recompila e nada é descartado)
     this.material = opts.material || makeFloraMaterial({ color: cfg.color, height: cfg.height, wind: cfg.wind, variance: cfg.colorVariance, width: cfg.width ?? 1, terrain: terr });
+    if (terr.zoneTex && opts.material?.userData.u?.uZoneTex) opts.material.userData.u.uZoneTex.value = terr.zoneTex;
     this.group = new THREE.Group();
     this.group.name = 'flora';
     this.group.userData.noAO = true; this.group.userData.noDepth = true;
@@ -68,7 +73,7 @@ export class FloraRing {
       let pages = Math.max(8, Math.ceil(CAP0[name] * scale / PAGE));
       // camadas com poucas instâncias por célula (a página é de 32): o limite real é o nº de células dentro do alcance da camada. Sem esse piso, rock/tall/fern/small
       // ficavam sem páginas, perdiam instâncias e _victim forçava novo scan sem parar (regeneração contínua). Só páginas usadas entram em hwm/instanceCount.
-      { const rc = LAYER_FADE[name] * this.R + CELL; pages = Math.max(pages, Math.ceil(Math.PI * rc * rc / (CELL * CELL) * (name === 'cover' ? 1.8 : 1.3)) + 4); }
+      { const rc = LAYER_FADE[name] * this.R + CELL; pages = Math.max(pages, Math.ceil(Math.PI * rc * rc / (CELL * CELL) * (PAGE_FLOOR[name] || 1.3)) + 4); }
       const cap = pages * PAGE;
       const base = archetypeGeometry(name);
       const g = new THREE.InstancedBufferGeometry();
@@ -100,11 +105,12 @@ export class FloraRing {
     if (Array.isArray(list)) for (const p of list) this.patches.push({ x: +p.x, z: +p.z, r: Math.max(1.5, Math.min(12, +p.r || 5)), cols: (p.colors?.length ? p.colors : ['#ff2a1a']).map(rgbOf), hex: (p.colors?.length ? p.colors : ['#ff2a1a']) });
     this.invalidateAll();
   }
-  /** Campo de flores do mestre (prop flowerfield) sobre o terreno: { shape, w, d, density, palette, seed, x, z, yaw }. */
-  addField(id, f) { this.fields.set(id, f); const r = Math.hypot(f.w, f.d) / 2 + 2; this.invalidate(f.x - r, f.z - r, f.x + r, f.z + r); }
-  removeField(id) { const f = this.fields.get(id); if (!f) return; this.fields.delete(id); const r = Math.hypot(f.w, f.d) / 2 + 2; this.invalidate(f.x - r, f.z - r, f.x + r, f.z + r); }
+  /** Campo de flores sobre o terreno: { shape, w, d, density, palette, seed, x, z, yaw, soft?, mix?, scale? }. */
+  addField(id, f) { const old = this.fields.get(id); if (old) this._invalidateField(old); this.fields.set(id, f); this._invalidateField(f); this._fieldsDirty = true; }
+  removeField(id) { const f = this.fields.get(id); if (!f) return; this.fields.delete(id); this._fplans?.delete(id); this._invalidateField(f); this._fieldsDirty = true; }
+  _invalidateField(f) { const r = Math.hypot(f.w, fieldDepth(f)) / 2 + 2; this.invalidate(f.x - r, f.z - r, f.x + r, f.z + r); }
   setLook(look) { setFloraLook(this.material, look); }
-  setBiome(id) { if (id === this.biomeId) return; this.biomeId = id; this.biome = biomeOf(id); this.invalidateAll(); }
+  setBiome(id) { if (id === this.biomeId) return; this.biomeId = id; this.biome = biomeOf(id); this._fieldsDirty = true; this.invalidateAll(); }
 
   /** Marca as células que tocam o retângulo para refazer (pincel, escavação de lago, piso novo…). */
   invalidate(x0, z0, x1, z1) {
@@ -117,12 +123,140 @@ export class FloraRing {
 
   _key(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
 
+  // ------------------------------------------------------------ V9 (P2b): tetos de densidade
+  /**
+   * Maior densidade (plantas/m²) que a camada aguenta se uma mesma mistura cobrir o alcance inteiro: as células do anel,
+   * com a grade real de scan() por faixa, cabem em 85% das páginas do pool e em MAX_TRIS triângulos.
+   */
+  densLimit(arch) {
+    if (LAYER_INDEX[arch] === undefined) return 0;
+    this._dlim ||= new Map();
+    let r = this._dlim.get(arch);
+    if (r === undefined) this._dlim.set(arch, r = Math.floor(this._maxFit(24, d => this._fits(arch, this._usage(arch, d))) * 100 + 1e-3) / 100);
+    return r;
+  }
+
+  /** Células do alcance da camada em cada faixa de distância (câmera no meio de uma célula). */
+  _cellsOf(arch) {
+    this._ccells ||= new Map();
+    let c = this._ccells.get(arch);
+    if (c) return c;
+    const R = this.R, reach = LAYER_FADE[arch] * R, m = Math.ceil(R / CELL) + 1;
+    c = [0, 0, 0, 0];
+    for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) {
+      const d = Math.hypot(i, j) * CELL;
+      if (d <= R + CELL * 0.7 && d - CELL * 0.75 < reach) c[this._bandOf(Math.max(0, d - CELL * 0.5), -1)]++;
+    }
+    this._ccells.set(arch, c);
+    return c;
+  }
+
+  /**
+   * Páginas e instâncias que uma mistura de densidade `dens` gasta na camada, com a grade real de scan() por faixa.
+   * share = fração das plantas que vai para ela; box = { w, d, area } do que cobre (sem box = o alcance inteiro).
+   */
+  _usage(arch, dens, share = 1, box = null) {
+    const cells = this._cellsOf(arch);
+    let rem = Infinity, frac = 1;
+    if (box) {
+      const need = (Math.floor(box.w / CELL) + 2) * (Math.floor(box.d / CELL) + 2);
+      if (need < cells[0] + cells[1] + cells[2] + cells[3]) { rem = need; frac = Math.min(1, box.area / (need * CELL * CELL)); }
+    }
+    let pages = 0, inst = 0;
+    for (let b = 0; b < 4; b++) {
+      const c = Math.min(cells[b], rem); rem -= c;          // o que é menor que o anel fica nas faixas mais perto
+      if (c <= 0) continue;
+      const n = Math.min(64, Math.max(1, Math.ceil(CELL * Math.sqrt(Math.max(1e-4, dens * BAND_F[b])))));
+      const k = n * n * share * frac;
+      pages += c * Math.ceil(Math.max(1, k) / PAGE); inst += c * k;
+    }
+    return { pages, inst };
+  }
+  _tris(arch) { return this.layers[LAYER_INDEX[arch]].geo.index.count / 3; }
+  _fits(arch, u) { return u.pages <= 0.85 * this.layers[LAYER_INDEX[arch]].pages && u.inst * this._tris(arch) <= MAX_TRIS; }
+  /** Maior x em [0, hi] que ainda cabe (busca binária; fits é monótona). */
+  _maxFit(hi, fits) {
+    if (fits(hi)) return hi;
+    let lo = 0;
+    for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+    return lo;
+  }
+
+  /** Plano de um campo: lista de espécies, cores e densidade que ELE aguenta (pela área que cobre). */
+  _planField(f) {
+    const sp = fieldSpecies(f), share = new Map();
+    for (const e of sp.list) share.set(e.arch, (share.get(e.arch) || 0) + 1 / sp.list.length);
+    const box = { w: f.w, d: fieldDepth(f), area: fieldArea(f) };
+    let dens = Math.min(FIELD_MAX_DENS, Math.max(0, Number(f.density) || 3));
+    for (const [arch, part] of share) dens = this._maxFit(dens, d => this._fits(arch, this._usage(arch, d, part, box)));
+    return { f, ...sp, share, box, dens, cols: sp.hex.map(rgbOf), k: 1 };
+  }
+  _fieldPlan(id, f) {
+    this._fplans ||= new Map();
+    let p = this._fplans.get(id);
+    if (!p || p.f !== f) this._fplans.set(id, p = this._planField(f));
+    return p;
+  }
+  /** Densidade efetiva (flores/m²) que um campo teria neste anel, contando os campos vizinhos (diálogo do mestre). */
+  fieldDensity(f) {
+    const p = this._planField(f), plans = [...this.fields].filter(([id]) => id !== f.id).map(([id, g]) => this._fieldPlan(id, g));
+    plans.push(p);
+    return p.dens * this._kFor(p, plans);
+  }
+
+  /**
+   * Soma dos campos que o anel pode mostrar juntos: se passar do pool de alguma camada ou do teto de triângulos (todas as
+   * camadas), a densidade deles cai na mesma proporção (k). Só quando entra ou sai um campo.
+   */
+  _rebalance() {
+    this._fieldsDirty = false;
+    const plans = [...this.fields].map(([id, f]) => this._fieldPlan(id, f));
+    for (const p of plans) {
+      const k = this._kFor(p, plans);
+      if (Math.abs(k - p.k) > 1e-3) { p.k = k; this._invalidateField(p.f); }
+    }
+  }
+  _kFor(p, plans) {
+    const rad = f => Math.hypot(f.w, fieldDepth(f)) / 2;
+    const near = plans.filter(q => Math.hypot(q.f.x - p.f.x, q.f.z - p.f.z) < rad(p.f) + rad(q.f) + 2 * this.R);
+    return this._maxFit(1, s => {
+      const pages = new Map();
+      let tris = 0;
+      for (const q of near) for (const [arch, part] of q.share) {
+        const u = this._usage(arch, q.dens * s, part, q.box);
+        pages.set(arch, (pages.get(arch) || 0) + u.pages); tris += u.inst * this._tris(arch);
+      }
+      for (const [arch, n] of pages) if (n > 0.85 * this.layers[LAYER_INDEX[arch]].pages) return false;
+      return tris <= MAX_TRIS;
+    });
+  }
+
+  /** Lista de espécies, cores e densidade efetiva de uma FlowerMix (mono | mix | species). */
+  _mixPlan(mix) {
+    this._mixCache ||= new WeakMap();
+    let p = this._mixCache.get(mix);
+    if (p && p.biome === this.biomeId) return p;
+    let list = (mix.sp || []).map(id => CATALOG_BY_ID[id]).filter(e => e && !e.water); // lótus só na água
+    if (!list.length) list = [...new Set(this.biome.zones)].map(i => CATALOG_BY_ID[SPECIES[i].id]);
+    const share = new Map();
+    for (const e of list) share.set(e.arch, (share.get(e.arch) || 0) + 1 / list.length);
+    let dens = Math.max(0, Number(mix.dens) || 0);
+    for (const [arch, part] of share) {
+      const natural = arch === 'cover' || arch === 'fern' || arch === 'weed'; // camada que a vegetação natural também usa: meia folga
+      dens = Math.min(dens, this.densLimit(arch) * (natural ? 0.5 : 1) / part);
+    }
+    const cols = mix.mode === 'mono' || mix.mode === 'mix' ? (mix.cols || []).map(rgbOf) : [];
+    this._mixCache.set(mix, p = { biome: this.biomeId, list, dens, cols });
+    return p;
+  }
+
   // ------------------------------------------------------------ por quadro
   /** center (x,z) do anel, dir (fx,fz) para onde a câmera olha, orçamento em ms. */
   update(cx, cz, fx, fz, budgetMs, ry) {
     FLORA_U.uRingC.value.set(cx, cz); FLORA_U.uRingR.value = this.R; FLORA_U.uRingY.value = ry;
     this.fx = fx; this.fz = fz;
     if (COVER_CPU.version !== this._covV) { this._covV = COVER_CPU.version; this.invalidateAll(); }
+    if (this._fieldsDirty) this._rebalance();   // V9 (P2b): antes do scan, que refaz as células invalidadas
     const moved = Math.hypot(cx - this._lastScan.x, cz - this._lastScan.z);
     this.cx = cx; this.cz = cz;
     if (moved > 1.5 || (this.qi >= this.queue.length && this._lastScan.x > 1e8)) this._scan();
@@ -312,7 +446,16 @@ export class FloraRing {
     const F = this.F, hasWet = F.anyWet;
     for (const S of this.S) S.n = 0;
     const st = v.step, Rr = v.res, amt = Math.min(3, Math.max(0, (this.cfg.flowers ?? 0.05) * 20)) * bm.flowers;
-    const rr = mulberry(hash3(cell.cx, cell.cz, seed) * 4294967295 | 0);
+    let rr = mulberry(hash3(cell.cx, cell.cz, seed) * 4294967295 | 0);
+    // V9 (P2b): flores das zonas / do mapa inteiro. Candidatas = amostras de 2 m (mistura do mapa) + toda zona com flores que
+    // encosta na célula; quem decide é o ponto de cada planta (zona pequena não fica sem flor). null = regra de hoje
+    let mixes = null;
+    if (v.flowerMixAt) {
+      const add = m => { if (m && m.mode !== 'auto') (mixes ||= new Set()).add(m); };
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) add(v.flowerMixAt(x0 + i * 2 + 1, z0 + j * 2 + 1));
+      for (const q of v.zoneMap?.zones || []) if (q.z.fl && q.bx1 > x0 && q.bx0 < x0 + CELL && q.bz1 > z0 && q.bz0 < z0 + CELL) add(q.z.fl);
+    }
+    const mixAt = (x, z) => v.flowerMixAt(x, z);
     const inLayer = name => mid - CELL * 0.75 < LAYER_FADE[name] * this.R;
     const exactW = (x, z) => { const si = Math.max(0, Math.min(Rr - 1, Math.round((x - v.minX) / st))) + Math.max(0, Math.min(Rr - 1, Math.round((z - v.minZ) / st))) * Rr; return v._layerWeightAt(x, z, 0) * (v.gmask[si] / 255); };
     const IDX_JP = LAYER_INDEX.jp, IDX_REED = LAYER_INDEX.reed;
@@ -433,12 +576,16 @@ export class FloraRing {
       }
     }
     // --- flores: zonas cromáticas (tapetes/faixas por espécie), manchas do mapa e campos do mestre
-    if (amt > 0 || this.patches.length || this.fields.size) {
+    const natural = amt > 0 || this.patches.length > 0 || this.fields.size > 0;
+    if (natural || mixes) {
       const pLoc = this.patches.length ? this.patches.filter(p => p.x + p.r > x0 - 1 && p.x - p.r < x0 + CELL + 1 && p.z + p.r > z0 - 1 && p.z - p.r < z0 + CELL + 1) : null;
-      const putFlower = (x, z, spIdx, tint, density = 1) => {
-        const sp = SPECIES[spIdx], li = LAYER_INDEX[sp.arch];
-        const hm = (sp.h[0] + rr() * (sp.h[1] - sp.h[0])) * sizeK * kT(x, z) * (sp.arch === "small" ? 1.1 : 1.3); // V8: flor maior na escala do tabuleiro
+      // keep = flor pedida pelo mestre (campo ou zona). A natural que cai dentro de uma zona com flores próprias é desfeita
+      // depois do push: o sorteio gasta o mesmo de sempre e o resto da célula fica igual, planta a planta (V9).
+      const putFlower = (x, z, spIdx, tint, keep = false, k = 1) => {
+        const sp = SPECIES[spIdx], li = LAYER_INDEX[sp.arch], S = this.S[li], n0 = S.n;
+        const hm = (sp.h[0] + rr() * (sp.h[1] - sp.h[0])) * sizeK * kT(x, z) * (sp.arch === "small" ? 1.1 : 1.3) * k; // V8: flor maior na escala do tabuleiro
         push(li, x, z, -9999, false, hm, rr(), tint, sp.variant);
+        if (!keep && mixes && mixAt(x, z)) S.n = n0;
       };
       const tintOf = (sp, jitter) => { const k = (rr() * sp.colors.length) | 0; const c = rgbOf(sp.colors[k]), j = 0.92 + 0.16 * jitter; return [c[0] * j, c[1] * j, c[2] * j]; };
       if (amt > 0 && inLayer('cup')) {
@@ -479,23 +626,31 @@ export class FloraRing {
           return;
         }
       });
-      if (this.fields.size) for (const f of this.fields.values()) {
-        if (f.x + f.w < x0 - 1 || f.x - f.w > x0 + CELL + 1 || f.z + f.d < z0 - 1 || f.z - f.d > z0 + CELL + 1) continue;
-        const pal = FIELD_PALETTES[f.palette] || FIELD_PALETTES.mix, cy = Math.cos(f.yaw || 0), sy = Math.sin(f.yaw || 0);
-        const area = f.shape === 'round' ? Math.PI * f.w * f.w / 4 : f.shape === 'oval' ? Math.PI * f.w * f.d / 4 : f.w * f.d;
-        scan(Math.min(12, f.density || 3, 4000 / Math.max(1, area)), (x, z) => {
-          const dx = x - f.x, dz = z - f.z, lx = cy * dx - sy * dz, lz = sy * dx + cy * dz;
-          let inside;
-          if (f.shape === 'round') inside = Math.hypot(lx, lz) <= f.w / 2; else if (f.shape === 'oval') inside = (lx / (f.w / 2)) ** 2 + (lz / (f.d / 2)) ** 2 <= 1; else inside = Math.abs(lx) <= f.w / 2 && Math.abs(lz) <= f.d / 2;
-          if (!inside || this._bl(F.cov, x, z, x0, z0) < 0.1) return;
+      // uma planta pedida pelo mestre (campo ou zona): flor ou folhagem, com cor pedida (pick) ou natural
+      const plant = (x, z, e, pick, k = 1) => {
+        const j = pick ? 0.92 + 0.16 * rr() : 1, tint = pick ? [pick[0] * j, pick[1] * j, pick[2] * j] : null;
+        if (!e.leaf) { putFlower(x, z, SPECIES_INDEX[e.id], tint || tintOf(e, rr()), true, k); return; }
+        const hm = (e.h[0] + rr() * (e.h[1] - e.h[0])) * sizeK * (e.arch === 'cover' ? 1 : kT(x, z)) * k;
+        push(LAYER_INDEX[e.arch], x, z, -9999, false, hm, rr(), e.arch === 'cover' ? tint || tintOf(e, rr()) : GREEN, e.variant);
+      };
+      if (this.fields.size) for (const [id, f] of this.fields) {
+        const rad = Math.hypot(f.w, fieldDepth(f)) / 2 + 1;
+        if (f.x + rad < x0 || f.x - rad > x0 + CELL || f.z + rad < z0 || f.z - rad > z0 + CELL) continue;
+        const p = this._fieldPlan(id, f);
+        if (!p.list.length) continue;
+        const cy = Math.cos(f.yaw || 0), sy = Math.sin(f.yaw || 0);
+        scan(p.dens * p.k, (x, z) => {
+          const dx = x - f.x, dz = z - f.z, sdf = fieldSDF(f, cy * dx - sy * dz, sy * dx + cy * dz);
+          if (sdf > 0 || this._bl(F.cov, x, z, x0, z0) < 0.1) return;
           if ((hasNg || hasWet) && !exact(x, z)) return;
-          const zn = Math.max(0, Math.min(0.999, (fbm2(x * 0.16 + (f.seed || 1) * 3.1, z * 0.16, sd + 11) - 0.22) / 0.56 + (rr() - 0.5) * 0.1)); // estica o ruído (fica perto de 0,5) para usar a paleta toda
-          const si = pal[Math.max(0, Math.min(pal.length - 1, Math.floor(zn * pal.length)))];
-          putFlower(x, z, si, tintOf(SPECIES[si], rr()));
+          if (p.carpet && rr() > carpetAt(x, z, sd)) return;
+          const e = p.list[fieldIndex(p, f, x, z, sd, rr)], S = this.S[LAYER_INDEX[e.arch]], n0 = S.n;
+          plant(x, z, e, p.cols.length ? p.cols[p.mono ? 0 : (rr() * p.cols.length) | 0] : null, f.scale || 1);
+          if (!fieldKeep(f, sdf, x, z)) S.n = n0;   // borda suave: desfaz depois do sorteio, o miolo não muda
         }, true); // campo do mestre: densidade pedida em flores/m², sem o fator de densidade da grama do preset
       }
       // lótus: folhas e flores boiando em água rasa
-      if (hasWet && inLayer('jp') && (this.biomeId === 'japan' || this.biomeId === 'medieval')) {
+      if (natural && hasWet && inLayer('jp') && (this.biomeId === 'japan' || this.biomeId === 'medieval')) {
         const lk = this.biomeId === 'japan' ? 1 : 0.35;
         scan(DENS.lotus, (x, z) => {
           if (rr() > lk * sstep(0.45, 0.62, fbm2(x * 0.12, z * 0.12, sd + 13))) return;
@@ -503,9 +658,32 @@ export class FloraRing {
           const lvl = this._waterLevel(x, z); if (lvl === null || lvl - gy > 1.4 || lvl - gy < 0.05) return;
           if (this._bl(F.dW, x, z, x0, z0) < 1.2) return;
           if (hasNg && !exact(x, z)) return;
-          const sp = SPECIES[SPECIES_INDEX.lotus];
+          const sp = SPECIES[SPECIES_INDEX.lotus], S = this.S[IDX_JP], n0 = S.n;
           push(LAYER_INDEX.jp, x, z, lvl + 0.015, false, (0.8 + rr() * 0.5) * sizeK, rr(), tintOf(sp, rr()), sp.variant);
+          if (mixes && mixAt(x, z)?.mode === 'none') S.n = n0;
         });
+      }
+      // V9 (P2b): varredura própria das zonas, com semente separada (densidade em plantas/m², sem o fator do preset)
+      if (mixes) {
+        const rr0 = rr;
+        rr = mulberry(hash3(cell.cx, cell.cz, seed + 4099) * 4294967295 | 0);
+        for (const mix of mixes) {
+          if (mix.mode === 'none') continue;
+          const plan = this._mixPlan(mix), list = plan.list, K = list.length;
+          if (plan.dens <= 0 || !list.some(e => inLayer(e.arch))) continue;
+          scan(plan.dens, (x, z) => {
+            if (mixAt(x, z) !== mix) return;
+            const c = this._bl(F.cov, x, z, x0, z0); if (c < 0.25) return;
+            if (rr() > (mix.spread === 'carpet' ? carpetAt(x, z, sd) : c * 1.2)) return;
+            if ((hasNg || hasWet) && !exact(x, z)) return;
+            // 'even' = sorteio por planta; 'bands'/'carpet' = faixas de espécie que se fundem
+            const zn = mix.spread === 'even' ? rr() : (fbm2(x * 0.1, z * 0.1, sd + 31) - 0.25) / 0.5 + (rr() - 0.5) * 0.12;
+            const e = list[Math.max(0, Math.min(K - 1, Math.floor(zn * K)))];
+            if (!inLayer(e.arch)) return;
+            plant(x, z, e, plan.cols.length ? plan.cols[mix.mode === 'mono' ? 0 : (rr() * plan.cols.length) | 0] : null);
+          }, true);
+        }
+        rr = rr0;
       }
     }
     // --- P1: cobertura de solo (camada 1 estendida): trevo em manta, musgo de chão, folhas e pétalas caídas.

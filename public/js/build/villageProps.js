@@ -8,7 +8,7 @@ import { registerPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
 import { colored, mat, vcol, rng, grp, M, part } from './kit3d.js';
 import { GM } from './glowKit.js';
-import { leafStrip, stem, grid, mossPatch, prng, shade } from './plantKit.js';
+import { leafStrip, stem, patch, vec, grid, mossPatch, prng, shade } from './plantKit.js';
 import { addPlants, swayMat, fitPlants, plume, cabbageHead } from './stallGoods3d.js';
 
 const PI = Math.PI;
@@ -347,6 +347,78 @@ function vegBed(out, sway, v, R) {
   fitPlants(out, 0, { y0: 0.28, top: 0.583, x: [-1.12, 1.12], z: [-0.66, 0.66] });
 }
 
+// ---------------------------------------------------------------- V9 (F4-P5c): samambaia e junco de verdade (plantKit)
+const FERN_BOX = [[-0.88, 0.89, -0.86, 0.75], [-0.93, 0.94, -0.67, 0.94], [-0.74, 0.89, -0.835, 0.88], [-0.9, 0.93, -0.95, 0.81]];   // caixa de antes (x0, x1, z0, z1), por variante
+/**
+ * Fronde de samambaia: pecíolo curto e 13 pares de folíolos pontudos, inclinados para a ponta, encostados um no outro ao longo
+ * da raque (a própria linha onde os dois lados se encontram). Contorno em lança: maiores a um terço, miúdos na ponta. 112 tri.
+ */
+function fernFrond(out, yaw, el, len, droop, color) {
+  const { add, sub, norm } = vec, pairs = 13, side = [-Math.sin(yaw), 0, Math.cos(yaw)];
+  const pt = s => {   // raque arqueada: a elevação cai ao longo do comprimento
+    let p = [Math.cos(yaw) * 0.008, 0.02, Math.sin(yaw) * 0.008];
+    for (let i = 0; i < 8; i++) { const e = el - droop * Math.pow(s * (i + 0.5) / 8, 1.4); p = add(p, [Math.cos(e) * Math.cos(yaw), Math.sin(e), Math.cos(e) * Math.sin(yaw)], len * s / 8); }
+    return p;
+  };
+  stem(out, { pts: [pt(0), pt(0.16)], r0: len * 0.012, r1: len * 0.008, sides: 3, color: shade(color, 0.65) });
+  for (let k = 0; k < pairs; k++) {
+    const s = 0.14 + 0.82 * k / pairs, a = pt(s), b = pt(s + 0.82 / pairs), t = norm(sub(b, a)), ds = Math.hypot(...sub(b, a));
+    const size = len * 0.21 * (s < 0.36 ? 0.7 + (s - 0.14) * 1.36 : 1 - (s - 0.36) * 1.2);
+    for (const sd of [-1, 1]) {
+      const d = norm([side[0] * sd + t[0] * 0.4, t[1] * 0.4 - 0.16, side[2] * sd + t[2] * 0.4]);
+      const P = [a, add(add(a, d, size * 0.55), t, ds * 0.14), add(add(a, d, size), t, ds * 0.66), b];
+      patch(out, P, [[0, 1, 2], [0, 2, 3]], [shade(color, 0.66), color, shade(color, 1.3), shade(color, 0.8)], { both: true, up: [0, 1, 0] });
+    }
+  }
+  const end = pt(0.96), far = pt(1.06), w = len * 0.022;
+  patch(out, [add(end, side, -w), add(end, side, w), far], [[0, 1, 2]], shade(color, 1.25), { both: true, up: [0, 1, 0] });
+}
+/** Samambaia: frondes arqueadas saindo do mesmo pé (as de fora deitam, uma em cada três fica em pé no miolo). */
+function fernTuft(out, v, R) {
+  const n = 9 + v;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * PI * 2 + R() * 0.4, inner = i % 3 === 2;
+    const len = inner ? 0.62 + R() * 0.16 : 0.98 + R() * 0.3;
+    fernFrond(out, a, inner ? 1.3 + R() * 0.15 : 0.95 + R() * 0.3, len, inner ? 1.35 : 1.6 + R() * 0.3, shade(i % 2 ? '#3f7a3a' : '#4d8a42', 0.9 + R() * 0.25));
+  }
+  fitPlants(out, 0, { y0: 0.02, top: 0.66 });
+  // lados: cada um vai exatamente à medida de antes (o fitPlants só encolhe, e nem toda variante tem fronde para aquele lado)
+  const [x0, x1, z0, z1] = FERN_BOX[v];
+  for (const [j, lo, hi] of [[0, x0, x1], [2, z0, z1]]) {
+    let min = -1e-3, max = 1e-3;
+    for (let i = j; i < out.pos.length; i += 3) { min = Math.min(min, out.pos[i]); max = Math.max(max, out.pos[i]); }
+    for (let i = j; i < out.pos.length; i += 3) out.pos[i] *= out.pos[i] < 0 ? lo / min : hi / max;
+  }
+}
+const REED_BOX = [[1.04, 1.56, 1.09], [1.15, 1.66, 1.09], [1.15, 1.63, 0.89], [1.05, 1.68, 0.99]];   // medidas de antes, por variante
+/** Junco da margem: lâminas em faixa e 8 taboas (haste, espiga aveludada de perfil irregular e ponta fina). ≈ 700 tri. */
+function reedTuft(out, v, R) {
+  for (let i = 0; i < 22; i++) {
+    const a = i * 2.39996 + R() * 0.5, d = 0.3 * Math.sqrt((i + 0.5) / 22);
+    leafStrip(out, {
+      base: [Math.cos(a) * d, 0, Math.sin(a) * d], yaw: a + (R() - 0.5) * 1.2, el: 1.22 + R() * 0.3, len: 0.8 + R() * 0.75, width: 0.044 + R() * 0.024,
+      droop: 0.25 + R() * (i % 4 ? 0.5 : 1.3), fold: 0.3, segs: 3, cols: 2, twist: (R() - 0.5) * 1.6, color: i % 3 ? '#5f7f3a' : '#7d9446',
+      tip: i % 5 ? undefined : '#b0a25c', dark: 0.3, profile: s => s >= 1 ? 0 : s <= 0 ? 0.75 : 1 - s * s * 0.7,
+    });
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * PI * 2 + R() * 0.7, d = 0.05 + R() * 0.2, lean = 0.06 + R() * 0.2, h = 0.95 + R() * 0.38;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, tx = x + Math.cos(a) * lean, tz = z + Math.sin(a) * lean;
+    stem(out, { pts: [[x, 0, z], [x + Math.cos(a) * lean * 0.38, h * 0.52, z + Math.sin(a) * lean * 0.38], [tx, h, tz]], r0: 0.012, r1: 0.008, sides: 3, color: '#6a7a38', tip: '#8a8a48' });
+    const sl = 0.16 + R() * 0.06, sr = 0.026 + R() * 0.008, ux = Math.cos(a) * lean * 0.45, uz = Math.sin(a) * lean * 0.45, rows = [], cols = [];
+    // perfil torneado: gargalo, ombro, barriga irregular e fecho. O anel gira de +x para -z: a face sai para fora (ver grid)
+    for (const [t, k, shk] of [[0, 0.3, 0.75], [0.1, 0.94, 0.85], [0.52, 1.08, 1], [0.9, 0.9, 1.15], [1, 0.26, 1.3]]) {
+      rows.push(Array.from({ length: 5 }, (_, j) => { const q = j / 5 * PI * 2, rr = sr * k * (0.86 + R() * 0.28); return [tx + ux * t * sl + Math.cos(q) * rr, h + sl * t, tz + uz * t * sl - Math.sin(q) * rr]; }));
+      cols.push(Array.from({ length: 5 }, () => shade('#7a5030', shk * (0.8 + R() * 0.4))));
+    }
+    grid(out, rows, cols, { closed: true });
+    const top = [tx + ux * sl, h + sl, tz + uz * sl];
+    stem(out, { pts: [top, [top[0] + ux * 0.12, top[1] + 0.09 + R() * 0.05, top[2] + uz * 0.12]], r0: 0.008, r1: 0.001, sides: 3, color: '#9a8a50' });
+  }
+  const [w, h, dp] = REED_BOX[v];
+  fitPlants(out, 0, { y0: 0, top: h - 0.004, x: [-w / 2, w / 2], z: [-dp / 2, dp / 2] });
+}
+
 // ---------------------------------------------------------------- objetinhos da vila (uma primitiva, vários tipos)
 // k: firewood, sign:smith|baker|tailor|cobbler|potter (placa pendurada num braço de ferro), lamp (poste com lampião), horsetrough, veg, beehive, coop, ladder, bench
 const SIGNS = new Set(['smith', 'baker', 'tailor', 'cobbler', 'potter', 'herbs']);
@@ -410,18 +482,13 @@ registerPrimitive('pack:vv-prop', {
           break;
         }
         case 'reeds': {
-          // V8: tufo de juncos/taboas da margem do riacho (lâminas finas inclinadas; algumas com espiga marrom)
-          for (let i = 0; i < 16; i++) { const a = R() * 6.28, d = R() * 0.32, h = 0.9 + R() * 0.8, x = Math.cos(a) * d, z = Math.sin(a) * d, lean = 0.12 + R() * 0.3; k.rod([x, 0, z], [x + Math.cos(a) * lean, h, z + Math.sin(a) * lean], 0.012, i % 3 ? '#5f7f3a' : '#7d9446', 3); if (i % 5 === 0) k.rod([x + Math.cos(a) * lean * 0.8, h * 0.78, z + Math.sin(a) * lean * 0.8], [x + Math.cos(a) * lean, h * 0.97, z + Math.sin(a) * lean], 0.035, '#5a3a22', 4); }
+          // V9 (F4-P5c): tufo de juncos/taboas da margem do riacho; balança no vento como as outras plantas
+          addPlants(add, (out, sway) => { reedTuft(out, v, R); sway(0, 0, REED_BOX[v][1]); });
           break;
         }
         case 'fern': {
-          // V8: samambaia (estilo irlandês): frondes arqueadas em leque com folíolos
-          const n = 9 + v;
-          for (let i = 0; i < n; i++) {
-            const a = (i / n) * 6.28 + R() * 0.4, L = 0.55 + R() * 0.4, up = 0.45 + R() * 0.35, c = i % 2 ? '#3f7a3a' : '#4d8a42';
-            let px = 0, py = 0.04, pz = 0;
-            for (let s = 1; s <= 4; s++) { const t = s / 4, nx = Math.cos(a) * L * t, nz = Math.sin(a) * L * t, ny = 0.04 + up * Math.sin(t * 1.9) - t * t * 0.25; k.rod([px, py, pz], [nx, ny, nz], 0.012, c, 3); if (s > 1) { const sx = -Math.sin(a) * 0.1, sz = Math.cos(a) * 0.1; k.rod([nx, ny, nz], [nx + sx, ny - 0.03, nz + sz], 0.008, c, 3); k.rod([nx, ny, nz], [nx - sx, ny - 0.03, nz - sz], 0.008, c, 3); } px = nx; py = ny; pz = nz; }
-          }
+          // V9 (F4-P5c): samambaia com frondes do plantKit (raque arqueada e folíolos); balança no vento
+          addPlants(add, (out, sway) => { fernTuft(out, v, R); sway(0, 0.02, 0.63); });
           break;
         }
         default: k.box(1.4, 0.1, 0.4, WOOD[v % 4], 0, 0.45, 0); for (const s of [-1, 1]) k.box(0.1, 0.45, 0.36, DARK, s * 0.55, 0, 0);

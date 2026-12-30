@@ -99,7 +99,13 @@ export function patch(out, P, T, C, { both = false, up = null, uv = null } = {})
   return ids;
 }
 
-/** Superfície em grade: rows[i] = lista de pontos (mesmo comprimento em todas); colors[i][j] ou cor única. closed = fecha em volta. */
+/**
+ * Superfície em grade: rows[i] = lista de pontos (mesmo comprimento em todas); colors[i][j] ou cor única. closed = fecha em volta.
+ * V9 (F4-P5c): LADO DA FACE = cross(dj, di), com dj = passo dentro do anel (j → j+1) e di = passo entre anéis (i → i+1).
+ * Com os anéis subindo (+y), um anel que gira de +x para +z (x = cos a, z = sin a) sai com a normal PARA DENTRO; para fora, gire
+ * de +x para -z (z = -sin a) ou monte o anel nos eixos de frames(), na ordem (a, b), como faz o ribbed(). `up` corrige a peça
+ * inteira para um lado só (superfícies abertas). O comportamento não muda: várias peças já contam com esta ordem.
+ */
 export function grid(out, rows, colors, { closed = false, both = false, up = null, uvs = null } = {}) {
   const n = rows[0].length, P = [], C = [], U = [], T = [];
   for (let i = 0; i < rows.length; i++) for (let j = 0; j < n; j++) { P.push(rows[i][j]); C.push(Array.isArray(colors[0]) ? colors[i][j] : colors); if (uvs) U.push(uvs[i][j]); }

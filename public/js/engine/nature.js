@@ -398,12 +398,13 @@ vec3 gBase = (modelMatrix * vec4(aOffset.x, 0.0, aOffset.y, 1.0)).xyz;
 float gDist = distance(uRingC, gBase.xz);
 float fadeEnd = aVert.z * uRingR;
 bool gCull = gDist > fadeEnd;
-for (int i = 0; i < 6; i++) gCull = gCull || (dot(uFrust[i].xyz, vec3(gBase.x, uRingY, gBase.z)) + uFrust[i].w < -4.0);
+float cullY = aOffset.z > -9000.0 ? gBase.y + aOffset.z : uRingY;   // V9 (P2b): planta com altura própria é testada nela
+for (int i = 0; i < 6; i++) gCull = gCull || (dot(uFrust[i].xyz, vec3(gBase.x, cullY, gBase.z)) + uFrust[i].w < -4.0);
 if (gCull) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 float kind = aVert.w, part = aVert.y, t = aVert.x;
 float spec = floor(aTint.a * 255.0 + 0.5);
 float vis = 1.0;
-if (aVert2.z > -0.5 && abs(aVert2.z - spec) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // parte de outra espécie/variante: descarta já (antes só colapsava; mesmo resultado, menos trabalho no vértice)
+if ((aVert2.z > -0.5 && abs(aVert2.z - spec) > 0.5) || (aVert2.z < -1.5 && spec > 2.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // parte de outra espécie/variante: descarta já (antes só colapsava; mesmo resultado, menos trabalho no vértice)
 if (kind < 0.5 && aVert2.w > floor(3.0 + aRand.w * 2.999) - 0.5) vis = 0.0;            // tufo: 3 a 5 lâminas
 if (kind > 0.5 && kind < 1.5) vis *= uFlowerK;                                         // flores seguem a estação
 vec2 suv = (gBase.xz - uTMin) / uTSize;
@@ -413,7 +414,7 @@ float gw = sp.r / max(sp.r + sp.g + sp.b + sp.a, 0.001);
 bool gEdge = aOffset.w < 0.0;
 bool gWater = aOffset.z > -9000.0;
 if (!gWater) vis *= gEdge ? smoothstep(0.04, 0.3, gw) : smoothstep(0.12, 0.6, gw);
-gBase.y = gWater ? aOffset.z : texture2D(uHeightMap, suv).r * uHRange + uHOffset;
+gBase.y = gWater ? gBase.y + aOffset.z : texture2D(uHeightMap, suv).r * uHRange + uHOffset;
 vis *= 1.0 - smoothstep(fadeEnd * 0.7, fadeEnd, gDist);
 vGBurn = vttBurnAt(gBase.xz);
 if (part != 5.0) {
@@ -459,6 +460,8 @@ float gLy = lp.y + arc.y;
 if (kind > 0.5 && kind < 1.5 && bl > 1e-4) gLy -= dot(off.xz, bend / bl) * sin(bl * t);   // a flor inclina junto com a haste
 gW.y = gBase.y + gLy * (1.0 - 0.45 * push * t);
 vT = t; vVar = aRand.w; vFP = vec4(part, aVert2.x, aVert2.y, kind); vTint = aTint.rgb; vCol = aCol; vWP = gW;
+// V9 (P2b): trevo, musgo e folha caída ainda verde (camada 'cover') tomam a cor da zona; flores e pétalas mantêm a própria
+if (kind > 1.5 && kind < 2.5 && part == 1.0 && vTint.g > vTint.r) vTint = mix(vTint, vZone.rgb * (spec < 0.5 ? 1.35 : 1.1) * (0.85 + 0.3 * aRand.z), vZone.a);
 vSheen = wv.y * min(1.0, Lw * 0.7) * (blade ? 1.0 : 0.5);
 vec3 gn = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
 vec3 objectNormal = blade ? normalize(vec3(bend.x * 0.7 - s * 0.35, 1.0, bend.y * 0.7 + c * 0.35)) : ((part == 5.0 || part == 4.0) ? normalize(gn) : normalize(mix(vec3(0.0, 1.0, 0.0), gn, 0.5)));
@@ -493,7 +496,7 @@ const FLORA_COLOR = /* glsl */`
   else if (part == 5.0) {
     vec3 rk = vCol * (0.75 + 0.5 * n1);
     float moss = smoothstep(0.5, 0.85, vUp) * (0.45 + 0.55 * n2);
-    gc = mix(rk, vec3(0.15, 0.33, 0.12) * (0.8 + 0.4 * n1), moss * 0.85);
+    gc = mix(rk, mix(vec3(0.15, 0.33, 0.12), vZone.rgb, vZone.a) * (0.8 + 0.4 * n1), moss * 0.85);   // V9 (P2b): musgo da pedra segue a zona
   } else {
     if (part == 6.0) gc *= vec3(0.85, 0.95, 0.7);
     gc = mix(gc, vec3(0.5, 0.42, 0.2) * (0.8 + 0.4 * vVar), gdry * 0.85);

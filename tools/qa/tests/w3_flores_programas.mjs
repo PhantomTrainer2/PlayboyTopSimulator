@@ -13,7 +13,7 @@ const HELP = `
   const settle = async () => { let last = -1, same = 0; for (let i = 0; i < 600 && same < 15; i++) { await frames(1); const p = R.info.programs.length; same = p === last ? same + 1 : 0; last = p; } return last; };
   const progs = () => R.info.programs.map(p => ({ key: String(p.cacheKey || p.name || '?'), name: p.name || '?', n: p.usedTimes ?? null }));
   const short = s => s.slice(0, 260);
-  const meshesOf = () => { const o = []; app.engine.scene.traverse(x => { if (x.isMesh && x.name === 'flowerField') o.push(x); }); return o; };
+  const meshesOf = () => { const o = []; app.engine.scene.traverse(x => { if (x.isMesh && x.name === 'flowerFieldBare') o.push(x); }); return o; };
   const waitMesh = async (id, n = 300) => { for (let i = 0; i < n; i++) { if (meshesOf().some(m => m.userData.entityId === id)) break; await frames(3); } await frames(4); };
   const newOf = (before, after) => { const set = new Set(before.map(p => p.key)); return after.filter(p => !set.has(p.key)); };
   const spec = (k) => ({ shape: 'rect', w: 10, d: 6, density: 3, palette: 'rosa', seed: 30 + k, dx: -12 + 12 * k, dz: 20 });

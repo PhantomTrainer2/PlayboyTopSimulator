@@ -66,3 +66,10 @@ AJUSTES DEPOIS DA BATERIA (última revisão; repetidos no navegador: repro, clim
 - 2.1h: banco de dois lados colado na parede: senta de costas para ela (H3b pegou 2 de 72 lugares; agora 0).
 FPS da vila (y9_f2_vila_custo, 3 ângulos, 2 rodadas por versão alternadas): último commit 32 a 46, versão nova 37 a 54; desenhos iguais (~550/1130/740), JS por quadro um pouco menor na nova. Sem perda. Triângulos ~8% a mais na nova (4,8 a 5,0 mi contra 4,3 a 4,6 mi; o antigo também varia ~6% entre rodadas): causa não investigada.
 "Tempo esgotado" ao gerar a vila: a corrida existe no código antigo, mas só apareceu em cargas da versão nova.
+
+## Pausa 30/12 (~14:45): o que foi ao GitHub SEM prova completa no navegador
+Tudo passa em Node; smoke no navegador ok (74 fps, 0 erros). Falta no navegador:
+- F4: `v9/f4_nav.sh` inteiro, `y9_f4_pecas2_p5c_folha`; defeito aberto: "Ctrl+Y refaz" no painel Flora (desfazer funciona).
+- F5: P0 (`y9_f5_espiral`, `y9_f3a_torre`, `w4_torres_subida`, `v7y3_tower`), P7 (`y9_f5_cozinha`), P8 (`y9_f5_masmorra`, `v7y_cave`, `v8y_cavewalk`), `y9_f3p_boxes`.
+- F7: P1 (`y9_f7_spinner`), P2 (`y9_f7_boate` PART=moderna/cyber/fotos/salvo e OLD=1). A 1ª rodada de `y9_f7_boate` PART=moderna parou com TypeError dentro do próprio teste: consertar o teste antes de concluir algo sobre a porta.
+- F3: `v9/f3_final.sh nav 3691`.

@@ -3,6 +3,7 @@
 //
 // Geometria: cada arquétipo é UMA BufferGeometry (em metros, y para cima, altura de referência ~ a do tipo) com os atributos
 //   position, normal, aVert = (t, part, fade, kind), aVert2 = (u, v, variante, extra), aCol = cor fixa (centro, semente, rocha…)
+//   V9: variante -2 = todas menos a 3 (haste comum das miúdas; a centáurea tem a dela)
 //   t = altura normalizada 0..1 (peso do vento e gradiente), part = PART.*, fade = fração do raio do anel onde some,
 //   kind = KIND.*, variante = qual espécie mostra esta parte (-1 = todas; o shader esconde as outras → mesma malha,
 //   várias espécies), extra = índice da lâmina no tufo (3 a 5 lâminas escolhidas por instância).
@@ -15,7 +16,7 @@ export const KIND = { GRASS: 0, FLOWER: 1, UNDER: 2, TALL: 3 };
 export const LAYERS = ['ground', 'tuft', 'tall', 'reed', 'fern', 'bush', 'weed', 'rock', 'cup', 'spike', 'bouquet', 'jp', 'small', 'cover'];
 export const LAYER_INDEX = Object.fromEntries(LAYERS.map((n, i) => [n, i]));
 /** Fração do raio do anel em que cada camada some (fade por distância no shader). */
-export const LAYER_FADE = { ground: 0.42, tuft: 0.72, tall: 0.95, reed: 0.9, fern: 0.8, bush: 0.92, weed: 0.55, rock: 0.62, cup: 0.85, spike: 0.85, bouquet: 0.8, jp: 0.85, small: 0.7, cover: 0.4 };
+export const LAYER_FADE = { ground: 0.55, tuft: 0.9, tall: 0.95, reed: 0.9, fern: 0.8, bush: 0.92, weed: 0.55, rock: 0.62, cup: 0.85, spike: 0.85, bouquet: 0.8, jp: 0.85, small: 0.7, cover: 0.4 };
 
 // ---------------------------------------------------------------- números determinísticos
 export function mulberry(seed) {
@@ -44,18 +45,20 @@ export const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / 
 
 // ---------------------------------------------------------------- construtor de geometria
 class GB {
-  constructor(kind, fade) { this.kind = kind; this.fade = fade; this.P = []; this.V = []; this.V2 = []; this.C = []; this.I = []; this.col = [1, 1, 1]; }
+  constructor(kind, fade) { this.kind = kind; this.fade = fade; this.P = []; this.V = []; this.V2 = []; this.C = []; this.I = []; this.col = [1, 1, 1]; this.R = []; this.ref = 0; }   // V9: ref = altura própria da planta (0 = a da malha)
   v(x, y, z, part, u = 0, vv = 0, variant = -1, aux = 0, col = null) {
     const i = this.P.length / 3;
     this.P.push(x, y, z); this.V.push(0, part, this.fade, this.kind); this.V2.push(u, vv, variant, aux);
     const c = col || this.col; this.C.push(c[0], c[1], c[2]);
+    this.R.push(this.ref);
     return i;
   }
   t(a, b, c) { this.I.push(a, b, c); }
   build() {
     const n = this.P.length / 3;
-    let ymax = 1e-4; for (let i = 0; i < n; i++) ymax = Math.max(ymax, this.P[i * 3 + 1]);
-    const V = this.V.slice(); for (let i = 0; i < n; i++) V[i * 4] = Math.max(0, Math.min(1, this.P[i * 3 + 1] / ymax));
+    // V9: partes com altura própria (espécies novas) não mudam o t (vento e degradê) das antigas
+    let ymax = 1e-4; for (let i = 0; i < n; i++) if (!this.R[i]) ymax = Math.max(ymax, this.P[i * 3 + 1]);
+    const V = this.V.slice(); for (let i = 0; i < n; i++) V[i * 4] = Math.max(0, Math.min(1, this.P[i * 3 + 1] / (this.R[i] || ymax)));
     // normais por vértice (faces acumuladas); folhagem fina vira "para cima" (dupla face), rocha/baga ficam como são
     const N = new Float32Array(n * 3);
     for (let k = 0; k < this.I.length; k += 3) {
@@ -144,6 +147,91 @@ function bead(gb, x, y, z, r, part, variant, col) {
 
 const TAU = Math.PI * 2;
 const hexRGB = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+
+// ---------------------------------------------------------------- V9 (P2b): espécies novas (entram em 'bouquet' e 'small')
+/** Fio fino (pedúnculo, estame): triângulo da base (vértice pronto) até a ponta. */
+function thread(gb, base, x, y, z, w, part, variant, col) {
+  const a = gb.v(x - w, y, z, part, 1, -1, variant, 0, col), b = gb.v(x + w, y, z + w, part, 1, 1, variant, 0, col);
+  gb.t(base, a, b);
+}
+
+/** Lírio (bouquet/1): haste alta com 6 folhas lanceoladas em espiral e 3 trombetas de 6 tépalas recurvadas. */
+function lily(gb) {
+  const r = mulberry(211), V = 1;
+  gb.ref = 0.86;
+  const st = blade(gb, { x: 0, z: 0, yaw: 0.9, h: 0.75, w: 0.016, lean: 0.1, rows: [0], part: PART.STEM, variant: V, taper: 0.3 });
+  for (let i = 0; i < 6; i++) leafQuad(gb, { ox: 0, oy: 0.08 + i * 0.085, oz: 0, a: i * 2.4 + r() * 0.3, el: 0.55, len: 0.19 - i * 0.012, wid: 0.035, part: PART.LEAF, curl: 0.3, mid: 0.45, variant: V });
+  const anther = hexRGB('#b5561e');
+  for (let k = 0; k < 3; k++) {
+    const az = k * 2.09 + 0.4, hx = st.x + Math.cos(az) * 0.075, hz = st.z + Math.sin(az) * 0.075, hy = st.y + 0.015 + k * 0.022;
+    const b = gb.v(hx, hy, hz, PART.PETAL, 0, 0, V);   // base única das 6 tépalas e dos 6 estames (paga os 3 estames a mais)
+    for (let i = 0; i < 6; i++) {
+      // tépala: sai quase em pé (trombeta) e a ponta curva para fora e para baixo
+      const a = (i / 6) * TAU + az, ca = Math.cos(a), sa = Math.sin(a), w = i % 2 ? 0.02 : 0.026;
+      const l = gb.v(hx + ca * 0.038 + sa * w, hy + 0.05, hz + sa * 0.038 - ca * w, PART.PETAL, 0.55, -1, V);
+      const rr = gb.v(hx + ca * 0.038 - sa * w, hy + 0.05, hz + sa * 0.038 + ca * w, PART.PETAL, 0.55, 1, V);
+      const tp = gb.v(hx + ca * 0.092, hy + 0.048, hz + sa * 0.092, PART.PETAL, 1, 0, V);
+      gb.t(b, l, rr); gb.t(l, tp, rr);
+    }
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + k, sp = i % 2 ? 0.02 : 0.032; thread(gb, b, hx + Math.cos(a) * sp, hy + (i % 2 ? 0.098 : 0.086), hz + Math.sin(a) * sp, 0.004, PART.CENTER, V, anther); }
+  }
+  gb.ref = 0;
+}
+
+/** Milefólio (bouquet/2): haste média, folhas plumosas estreitas e umbela plana de 8 cachos de florzinhas. */
+function yarrow(gb) {
+  const r = mulberry(223), V = 2;
+  gb.ref = 0.54;
+  const st = blade(gb, { x: 0, z: 0, yaw: 3.4, h: 0.5, w: 0.012, lean: 0.1, rows: [0, 0.5], part: PART.STEM, variant: V, taper: 0.3 });
+  for (let i = 0; i < 3; i++) leafQuad(gb, { ox: 0, oy: 0.04 + i * 0.1, oz: 0, a: i * 2.3 + r(), el: 0.6, len: 0.15, wid: 0.028, part: PART.LEAF, curl: 0.35, mid: 0.6, variant: V });
+  const fork = gb.v(st.x, st.y - 0.06, st.z, PART.STEM, 0, 0, V);
+  for (let i = 0; i < 8; i++) {
+    const a = i * 2.4, rad = i === 0 ? 0 : 0.028 + (i % 3) * 0.022 + r() * 0.008, x = st.x + Math.cos(a) * rad, z = st.z + Math.sin(a) * rad, y = st.y + 0.014 + r() * 0.012;
+    if (i % 3 === 1) thread(gb, fork, x, y - 0.004, z, 0.003, PART.STEM, V, null);
+    // cacho = estrela de seis pontas (dois triângulos cruzados, um um pouco mais claro): lê como florzinhas
+    const s = 0.027, q = a + r();
+    for (let t = 0; t < 2; t++) {
+      const e = [0, 1, 2].map(k => gb.v(x + Math.cos(q + t * TAU / 6 + k * TAU / 3) * s, y + t * 0.003, z + Math.sin(q + t * TAU / 6 + k * TAU / 3) * s, PART.PETAL, t ? 0.9 : 0.25, 0, V));
+      gb.t(e[0], e[1], e[2]);
+    }
+  }
+  gb.ref = 0;
+}
+
+/** Tulipa (bouquet/3): 2 folhas largas azuladas e cálice ovado de 6 tépalas sobrepostas, com as pontas um pouco abertas. */
+function tulip(gb) {
+  const V = 3, leaf = hexRGB('#5f8f6a');
+  gb.ref = 0.43;
+  const st = blade(gb, { x: 0, z: 0, yaw: 1.3, h: 0.37, w: 0.016, lean: 0.08, rows: [0], part: PART.STEM, variant: V, taper: 0.1 });
+  for (let i = 0; i < 2; i++) blade(gb, { x: 0, z: 0, yaw: 0.4 + i * 2.9, h: 0.27 - i * 0.04, w: 0.075, lean: 0.55, rows: [0, 0.55], part: PART.CENTER, variant: V, taper: 0.55, col: leaf });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU, ca = Math.cos(a), sa = Math.sin(a), out = i % 2 ? 0.019 : 0.023, w = 0.019, shade = i % 2 ? 0.12 : 0.55;
+    const b = gb.v(st.x, st.y - 0.004, st.z, PART.PETAL, 0, 0, V);
+    const l = gb.v(st.x + ca * out + sa * w, st.y + 0.036, st.z + sa * out - ca * w, PART.PETAL, shade, -1, V);
+    const r = gb.v(st.x + ca * out - sa * w, st.y + 0.036, st.z + sa * out + ca * w, PART.PETAL, shade, 1, V);
+    const open = i % 2 ? 1.15 : 1.6;   // as de fora abrem mais que as de dentro
+    const t = gb.v(st.x + ca * out * open, st.y + (i % 2 ? 0.066 : 0.076), st.z + sa * out * open, PART.PETAL, i % 2 ? 0.5 : 1, 0, V);
+    gb.t(b, l, r); gb.t(l, t, r);
+  }
+  gb.ref = 0;
+}
+
+/** Centáurea (small/3): haste própria, botão escamado e 8 florzinhas em funil dentado. */
+function cornflower(gb) {
+  const r = mulberry(227), V = 3;
+  gb.ref = 0.49;
+  const st = blade(gb, { x: 0, z: 0, yaw: 2.6, h: 0.45, w: 0.01, lean: 0.14, rows: [0, 0.5], part: PART.STEM, variant: V, taper: 0.3 });
+  leafQuad(gb, { ox: 0, oy: 0.14, oz: 0, a: 4.1, el: 0.8, len: 0.11, wid: 0.016, part: PART.LEAF, curl: 0.2, mid: 0.5, variant: V });
+  bead(gb, st.x, st.y + 0.006, st.z, 0.015, PART.STEM, V);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + r() * 0.3, el = i % 2 ? 0.95 : 0.45, ca = Math.cos(a), sa = Math.sin(a), len = 0.036 + r() * 0.006;
+    const at = (d, turn) => [st.x + Math.cos(a + turn) * d * Math.cos(el), st.y + 0.012 + d * Math.sin(el), st.z + Math.sin(a + turn) * d * Math.cos(el)];
+    const p0 = [st.x + ca * 0.006, st.y + 0.014, st.z + sa * 0.006], p1 = at(len, -0.36), p2 = at(len * 0.66, 0), p3 = at(len, 0.36);
+    const b = gb.v(...p0, PART.PETAL, 0, 0, V), l = gb.v(...p1, PART.PETAL, 1, -1, V), m = gb.v(...p2, PART.PETAL, 0.6, 0, V), rt = gb.v(...p3, PART.PETAL, 1, 1, V);
+    gb.t(b, l, m); gb.t(b, m, rt);
+  }
+  gb.ref = 0;
+}
 
 // ---------------------------------------------------------------- arquétipos
 const BUILD = {
@@ -299,8 +387,8 @@ const BUILD = {
   // 3) buquê/cacho: hortênsia (domo de ~36 florzinhas em quadrados virados para fora)
   bouquet() {
     const gb = new GB(KIND.FLOWER, LAYER_FADE.bouquet), r = mulberry(101);
-    const H = 0.3, st = blade(gb, { x: 0, z: 0, yaw: 2.2, h: H, w: 0.02, lean: 0.12, rows: [0, 0.4, 0.8], part: PART.STEM, taper: 0.1 });
-    for (let i = 0; i < 6; i++) leafQuad(gb, { ox: 0, oy: 0.04 + (i % 3) * 0.08, oz: 0, a: i * 1.05 + r() * 0.3, el: 0.3, len: 0.17, wid: 0.1, part: PART.LEAF, curl: 0.3, mid: 0.5 });
+    const H = 0.3, st = blade(gb, { x: 0, z: 0, yaw: 2.2, h: H, w: 0.02, lean: 0.12, rows: [0, 0.4, 0.8], part: PART.STEM, taper: 0.1, variant: 0 });
+    for (let i = 0; i < 6; i++) leafQuad(gb, { ox: 0, oy: 0.04 + (i % 3) * 0.08, oz: 0, a: i * 1.05 + r() * 0.3, el: 0.3, len: 0.17, wid: 0.1, part: PART.LEAF, curl: 0.3, mid: 0.5, variant: 0 });
     const cx = st.x, cy = st.y + 0.06, cz = st.z, R = 0.14, N = 38, ga = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < N; i++) {
       const y = 1 - (i / (N - 1)) * 0.85, rad = Math.sqrt(Math.max(0, 1 - y * y)), th = i * ga;
@@ -311,6 +399,7 @@ const BUILD = {
       const c = gb.v(px + (ux / ul) * s * 0.5 + sx * s * 0.5, py + (uy / ul) * s, pz + (uz / ul) * s * 0.5 + sz * s * 0.5, PART.PETAL, 1, 0, 0), d = gb.v(px + (ux / ul) * s * 0.5 - sx * s * 0.5, py + (uy / ul) * s, pz + (uz / ul) * s * 0.5 - sz * s * 0.5, PART.PETAL, 1, 0, 0);
       gb.t(a, b, c); gb.t(a, c, d);
     }
+    lily(gb); yarrow(gb); tulip(gb);   // V9: variantes 1, 2 e 3
     return gb.build();
   },
   // 4) japonesas: variante 0 higanbana (lírio-aranha), 1 nanohana (canola), 2 íris, 3 lótus (na água)
@@ -363,7 +452,7 @@ const BUILD = {
   small() {
     const gb = new GB(KIND.FLOWER, LAYER_FADE.small), r = mulberry(107);
     for (let i = 0; i < 5; i++) leafQuad(gb, { ox: 0, oy: 0.01, oz: 0, a: (i / 5) * TAU + r(), el: 0.3, len: 0.11, wid: 0.035, part: PART.LEAF, curl: 0.3, mid: 0.5, variant: i < 5 ? -1 : -1 });
-    const st = blade(gb, { x: 0, z: 0, yaw: 0.8, h: 0.24, w: 0.008, lean: 0.35, rows: [0, 0.4, 0.75], part: PART.STEM, taper: 0.2 });
+    const st = blade(gb, { x: 0, z: 0, yaw: 0.8, h: 0.24, w: 0.008, lean: 0.35, rows: [0, 0.4, 0.75], part: PART.STEM, taper: 0.2, variant: -2 });
     // flor: disco de 12 agulhas amarelas
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU, dx = Math.cos(a), dz = Math.sin(a);
@@ -387,6 +476,7 @@ const BUILD = {
         gb.t(A, B, M); gb.t(B, C, M); gb.t(C, D, M); gb.t(D, A, M);
       }
     }
+    cornflower(gb);   // V9: variante 3
     return gb.build();
   },
 
@@ -456,6 +546,11 @@ export const SPECIES = [
   { id: 'forgetmenot', label: 'Miosótis', arch: 'small', variant: 2, colors: ['#7aa9ee', '#9bbcf2', '#6c9be6'], h: [0.8, 1.2], scatter: true },
   { id: 'cosmos', label: 'Cosmos', arch: 'cup', variant: 0, colors: ['#f06aa2', '#f58bb8', '#ee5a98'], h: [1.0, 1.4] },
   { id: 'wildwhite', label: 'Florzinha branca', arch: 'small', variant: 2, colors: ['#f7f7f2', '#fbfbf6'], h: [0.8, 1.1], scatter: true },
+  // V9 (P2b): novas, sempre no fim (o índice é o código salvo/sorteado; BIOMES.zones não muda)
+  { id: 'lily', label: 'Lírio', arch: 'bouquet', variant: 1, colors: ['#fbf3ea', '#f4b8c8', '#f08a3c'], h: [0.85, 1.15] },
+  { id: 'yarrow', label: 'Milefólio', arch: 'bouquet', variant: 2, colors: ['#f5f1e4', '#e9c7d0'], h: [0.85, 1.2] },
+  { id: 'tulip', label: 'Tulipa', arch: 'bouquet', variant: 3, colors: ['#d8262c', '#f2c230', '#e77fb0', '#6a2a6e'], h: [0.85, 1.15] },
+  { id: 'cornflower', label: 'Centáurea', arch: 'small', variant: 3, colors: ['#3f63d8', '#5a7be6'], h: [0.85, 1.2] },
 ];
 export const SPECIES_INDEX = Object.fromEntries(SPECIES.map((s, i) => [s.id, i]));
 const SI = SPECIES_INDEX;
@@ -505,6 +600,53 @@ export const BIOMES = {
 };
 export function biomeOf(id) { return BIOMES[id] || BIOMES.medieval; }
 
+// ---------------------------------------------------------------- V9 (P2b): catálogo do painel "Flora"
+/** Flores (todas as SPECIES, na mesma ordem) + folhagens (leaf: true, fora de SPECIES). O lótus segue com water: true (só na água). */
+export const FLORA_CATALOG = [
+  ...SPECIES.map(s => ({ id: s.id, label: s.label, arch: s.arch, variant: s.variant, colors: s.colors, h: s.h, ...(s.water ? { water: true } : {}) })),
+  { id: 'clover', label: 'Trevo em manta', arch: 'cover', variant: 0, colors: COVER_MEDIEVAL.clover, h: [1.1, 2.0], leaf: true },
+  { id: 'fern', label: 'Samambaia', arch: 'fern', variant: 0, colors: ['#4c7a31'], h: [0.7, 1.3], leaf: true },
+  { id: 'broadleaf', label: 'Erva de folha larga', arch: 'weed', variant: 0, colors: ['#4c7a31'], h: [0.7, 1.4], leaf: true },
+  { id: 'sorrel', label: 'Trevo de três folhas', arch: 'weed', variant: 1, colors: ['#4c7a31'], h: [0.7, 1.4], leaf: true },
+];
+export const CATALOG_BY_ID = Object.fromEntries(FLORA_CATALOG.map(e => [e.id, e]));
+
+const toSRGB = v => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
+/** Ícone da espécie desenhado da própria geometria (projeção ortográfica, de trás para a frente) num canvas 2D, em [0, size]². */
+export function drawSpeciesIcon(ctx2d, id, size) {
+  const e = CATALOG_BY_ID[id];
+  if (!e) return false;
+  const out = { pos: [], col: [], nor: [], idx: [] };
+  bakeFlower(out, e, hexRGB(e.colors[0]), 0, 0, 0, 0.6, 1);
+  const cp = Math.cos(0.62), sp = Math.sin(0.62), n = out.pos.length / 3, P = out.pos, sx = [], sy = [], sd = [];
+  let ymax = 0;
+  for (let i = 0; i < n; i++) { const y = P[i * 3 + 1], z = P[i * 3 + 2]; if (y > ymax) ymax = y; sx.push(P[i * 3]); sy.push(z * sp - y * cp); sd.push(y * sp + z * cp); }
+  // enquadramento: na flor, a cabeça (parte de cima); na folhagem, a planta inteira
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (!e.leaf && P[i * 3 + 1] < ymax * 0.62) continue;
+    x0 = Math.min(x0, sx[i]); x1 = Math.max(x1, sx[i]); y0 = Math.min(y0, sy[i]); y1 = Math.max(y1, sy[i]);
+  }
+  const span = Math.max(x1 - x0, y1 - y0, 0.02) * (e.leaf ? 1.08 : 1.3), k = size / span, ox = size / 2 - (x0 + x1) / 2 * k, oy = size / 2 - (y0 + y1) / 2 * k;
+  const tris = [];
+  for (let t = 0; t < out.idx.length; t += 6) { const a = out.idx[t], b = out.idx[t + 1], c = out.idx[t + 2]; tris.push([sd[a] + sd[b] + sd[c], a, b, c]); } // bakeFlower repete o triângulo invertido: um de cada par
+  tris.sort((p, q) => p[0] - q[0]);
+  ctx2d.save();
+  ctx2d.beginPath(); ctx2d.rect(0, 0, size, size); ctx2d.clip();
+  ctx2d.clearRect(0, 0, size, size);
+  ctx2d.lineWidth = Math.max(0.5, size / 96); ctx2d.lineJoin = 'round';
+  for (const [, a, b, c] of tris) {
+    const light = 0.82 + 0.3 * Math.abs(out.nor[a * 3 + 1] * 0.8 + out.nor[a * 3 + 2] * 0.45);
+    const rgb = [0, 1, 2].map(j => toSRGB((out.col[a * 3 + j] + out.col[b * 3 + j] + out.col[c * 3 + j]) / 3 * light));
+    ctx2d.fillStyle = ctx2d.strokeStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    ctx2d.beginPath();
+    ctx2d.moveTo(ox + sx[a] * k, oy + sy[a] * k); ctx2d.lineTo(ox + sx[b] * k, oy + sy[b] * k); ctx2d.lineTo(ox + sx[c] * k, oy + sy[c] * k);
+    ctx2d.closePath(); ctx2d.fill(); ctx2d.stroke();
+  }
+  ctx2d.restore();
+  return true;
+}
+
 /**
  * Zona cromática no ponto: tapetes/faixas por espécie que se fundem nas bordas (a fronteira sorteia a vizinha por flor).
  * Devolve o índice da espécie (SPECIES). u = número 0..1 determinístico da instância.
@@ -522,6 +664,41 @@ export function zoneSpeciesAt(biome, x, z, seed, u) {
 export function carpetAt(x, z, seed) {
   const wx = x + (noise2(x * 0.05 + 1.7, z * 0.05, seed + 15) - 0.5) * 14, wz = z + (noise2(x * 0.05, z * 0.05 + 4.1, seed + 16) - 0.5) * 14;
   return sstep(0.5, 0.74, fbm2(wx * 0.07 + 17, wz * 0.07 - 9, seed + 12));
+}
+
+// ---------------------------------------------------------------- V9 (P2b): regras dos campos (anel e malha sem anel)
+export const fieldDepth = f => (f.shape === 'round' ? f.w : f.d);
+export const fieldArea = f => (f.shape === 'round' ? Math.PI * f.w * f.w / 4 : f.shape === 'oval' ? Math.PI * f.w * f.d / 4 : f.w * f.d);
+/** Largura da borda que se esfuma (m). */
+export const fieldSoft = f => f.soft ?? Math.min(2, 0.12 * Math.min(f.w, fieldDepth(f)));
+/** Distância com sinal (m) da borda do campo, negativa dentro (coordenadas locais). */
+export function fieldSDF(f, lx, lz) {
+  if (f.shape === 'round') return Math.hypot(lx, lz) - f.w / 2;
+  if (f.shape === 'oval') return (Math.hypot(lx / (f.w / 2), lz / (f.d / 2)) - 1) * Math.min(f.w, f.d) / 2;
+  return Math.max(Math.abs(lx) - f.w / 2, Math.abs(lz) - f.d / 2);
+}
+/** Borda irregular e rala. Decidida pela posição (não gasta sorteio): mudar a borda não mexe nas flores do miolo. */
+export function fieldKeep(f, sdf, x, z) {
+  const soft = fieldSoft(f);
+  if (soft <= 0) return true;
+  const d = sdf + (fbm2(x * 0.6, z * 0.6, 61) - 0.5) * soft;
+  return hash3(Math.floor(x * 16), Math.floor(z * 16), (f.seed | 0) + 57) < 1 - sstep(-soft, 0, d);
+}
+/** Espécies (do catálogo), cores e distribuição de um campo: a mistura dele (f.mix) ou, sem ela, a paleta em faixas. */
+export function fieldSpecies(f) {
+  const m = f.mix && f.mix.mode !== 'auto' ? f.mix : null;
+  const pal = () => (FIELD_PALETTES[f.palette] || FIELD_PALETTES.mix).map(i => CATALOG_BY_ID[SPECIES[i].id]);
+  if (!m) return { list: pal(), hex: [], mono: false, even: false, carpet: false };
+  if (m.mode === 'none') return { list: [], hex: [], mono: false, even: false, carpet: false };
+  let list = (m.sp || []).map(id => CATALOG_BY_ID[id]).filter(e => e && !e.water);
+  if (!list.length) list = pal();
+  return { list, hex: m.mode === 'species' ? [] : m.cols || [], mono: m.mode === 'mono', even: m.spread === 'even', carpet: m.spread === 'carpet' };
+}
+/** Qual espécie da lista nasce em (x, z): faixas que se fundem (ou sorteio por planta, 'even'). r = gerador da varredura. */
+export function fieldIndex(plan, f, x, z, seed, r) {
+  const K = plan.list.length;
+  const zn = plan.even ? r() : Math.max(0, Math.min(0.999, (fbm2(x * 0.16 + (f.seed || 1) * 3.1, z * 0.16, seed + 11) - 0.22) / 0.56 + (r() - 0.5) * 0.1)); // estica o ruído para usar a lista toda
+  return Math.max(0, Math.min(K - 1, Math.floor(zn * K)));
 }
 
 // ---------------------------------------------------------------- flores "assadas" (prop flowerfield sem terreno)
@@ -549,7 +726,7 @@ export function bakeFlower(out, sp, tint, x, y, z, yaw, scale) {
   const jitter = 0.92 + 0.16 * (sh - Math.floor(sh));
   for (let k = 0; k < I.length; k += 3) {
     const a = I[k], b = I[k + 1], c = I[k + 2];
-    const show = q => { const v = B[q * 4 + 2]; return v < 0 || v === sp.variant; };
+    const show = q => { const v = B[q * 4 + 2]; return v === -2 ? sp.variant < 3 : v < 0 || v === sp.variant; };
     if (!(show(a) && show(b) && show(c))) continue;
     for (const q of [a, b, c]) {
       if (map[q] >= 0) continue;

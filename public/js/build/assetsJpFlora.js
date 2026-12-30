@@ -1,5 +1,5 @@
 // V8 (J-B, A3/Fase 7) — vegetação japonesa viva: bambuzais que balançam com o vento (WIND_U/WIND_GLSL de engine/wind.js),
-// campos de flores orgânicos animados (InstancedMesh, 1 desenho por forma de flor) e o "alias" das árvores japonesas antigas
+// campos de flores japoneses (V9 P2b: passam pelo anel da flora, build/flowerField.js) e o "alias" das árvores japonesas antigas
 // (pack:sakura/momiji/niwaki/ginkgo/sugi/matsu) para a árvore orgânica de engine/nature.js (primitiva 'tree').
 // build/assetsAsia.js chama installJpFlora(DEFS, FLOWER_KINDS) depois de definir os objetos: aqui só se troca o `build` dos ids
 // antigos (os ids continuam os mesmos, então mapas salvos ganham o visual novo) e se acrescenta 'bamboo-grove'.
@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { getPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
 import { WIND_U, WIND_GLSL, WAVE_GLSL, SWAY, SWAY_GLSL } from '../engine/wind.js';
-import { PI, geo, mat, grp, M, colored, rng, std } from './kit3d.js';
+import { PI, mat, grp, M, colored, rng } from './kit3d.js';
 
 registerFootprints({ 'bamboo-grove': [6, 4, 0, 'Bambuzal denso (balança)', 'none'] });
 
@@ -91,7 +91,6 @@ function swayMaterial(key, params, H, kind) {
   });
 }
 const bambooMat = () => swayMaterial('bamboo', { vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }, 6.5, 'bamboo');
-const flowerMat = () => swayMaterial('flower', { vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }, 1, 'flower');
 
 // ------------------------------------------------------------------ bambu
 /** Haste afunilada entre dois pontos (como k.rod, mas com raios diferentes). */
@@ -172,126 +171,6 @@ function buildBamboo(seed, n, rx, rz, h0, h1) {
   return g;
 }
 
-// ------------------------------------------------------------------ flores (InstancedMesh)
-const FORM_OF = { cosmos: 'star', higanbana: 'lily', nanohana: 'star', yuri: 'star6', lavanda: 'spike', ajisai: 'ball', hortensia: 'ball' };
-const STEM = '#4f8a2e', STEM2 = '#3f7424', LEAFG = '#5a9a34', CENTER = '#e8b22a';
-
-/** Mini-malha não indexada (posição, normal plana, cor, aPart). */
-class Mesh3 {
-  constructor() { this.p = []; this.n = []; this.c = []; this.t = []; this._ab = new THREE.Vector3(); this._ac = new THREE.Vector3(); this._n = new THREE.Vector3(); }
-  tri(A, B, C, cA, cB = cA, cC = cA, part = 0) {
-    this._ab.set(B[0] - A[0], B[1] - A[1], B[2] - A[2]); this._ac.set(C[0] - A[0], C[1] - A[1], C[2] - A[2]);
-    this._n.crossVectors(this._ab, this._ac).normalize();
-    for (const [P, c] of [[A, cA], [B, cB], [C, cC]]) { this.p.push(P[0], P[1], P[2]); this.n.push(this._n.x, this._n.y, this._n.z); this.c.push(c[0], c[1], c[2]); this.t.push(part); }
-  }
-  quad(A, B, C, D, cA, cB = cA, cC = cA, cD = cA, part = 0) { this.tri(A, B, C, cA, cB, cC, part); this.tri(A, C, D, cA, cC, cD, part); }
-  build() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.setAttribute('aPart', new THREE.Float32BufferAttribute(this.t, 1));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-const rgb = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-const mulc = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-/** Caule de 3 lados em 3 trechos (curva leve), folhas baixas. Altura unitária (a instância escala em y). */
-function stem(M3, lean, leaves) {
-  const sT = rgb(STEM), sB = rgb(STEM2);
-  const N = 3, P = [];
-  for (let i = 0; i <= N; i++) { const t = i / N; P.push([Math.sin(lean) * 0.07 * t * t, t, Math.cos(lean) * 0.07 * t * t]); }
-  for (let i = 0; i < N; i++) {
-    const r0 = 0.012 * (1 - 0.35 * i / N), r1 = 0.012 * (1 - 0.35 * (i + 1) / N);
-    const ring = (p, r) => [0, 1, 2].map(k => { const a = k * 2.094 + lean; return [p[0] + Math.cos(a) * r, p[1], p[2] + Math.sin(a) * r]; });
-    const A = ring(P[i], r0), B = ring(P[i + 1], r1), cA = mulc(sB, 1 - 0.1 * i), cB = mulc(sT, 1);
-    for (let k = 0; k < 3; k++) { const k2 = (k + 1) % 3; M3.quad(A[k], A[k2], B[k2], B[k], cA, cA, cB, cB, 0); }
-  }
-  const lg = rgb(LEAFG);
-  for (let l = 0; l < leaves; l++) {
-    const a = lean + l * (PI * 2 / leaves) + 0.7, ca = Math.cos(a), sa = Math.sin(a), y = 0.1 + l * 0.08;
-    const tip = [ca * 0.2, y + 0.1, sa * 0.2], mid1 = [ca * 0.09 - sa * 0.03, y + 0.06, sa * 0.09 + ca * 0.03], mid2 = [ca * 0.09 + sa * 0.03, y + 0.06, sa * 0.09 - ca * 0.03];
-    M3.tri([0, y, 0], mid1, tip, mulc(lg, 0.8), lg, mulc(lg, 1.1), 0); M3.tri([0, y, 0], tip, mid2, mulc(lg, 0.8), mulc(lg, 1.1), lg, 0);
-  }
-}
-/** Flor em estrela (cosmos/higanbana/nanohana/yuri): `np` pétalas de pipa, levemente em concha, miolo âmbar. */
-function starFlower(np, len, wid, cup) {
-  const M3 = new Mesh3(); stem(M3, 0.6, 2);
-  const base = [0, 1, 0], pc = [1, 1, 1], pcb = [0.78, 0.78, 0.78], cc = rgb(CENTER);
-  for (let i = 0; i < np; i++) {
-    const a = (i / np) * PI * 2, ca = Math.cos(a), sa = Math.sin(a), pa = Math.cos(a + PI / 2), pb = Math.sin(a + PI / 2);
-    const mid = [ca * len * 0.5 + pa * wid, 1 + cup * 0.5, sa * len * 0.5 + pb * wid], mid2 = [ca * len * 0.5 - pa * wid, 1 + cup * 0.5, sa * len * 0.5 - pb * wid];
-    const tip = [ca * len, 1 + cup, sa * len];
-    M3.tri(base, mid, tip, pcb, pc, pc, 1); M3.tri(base, tip, mid2, pcb, pc, pc, 1);
-  }
-  for (let i = 0; i < 5; i++) { const a0 = (i / 5) * PI * 2, a1 = ((i + 1) / 5) * PI * 2; M3.tri([0, 1.028, 0], [Math.cos(a0) * 0.028, 1.006, Math.sin(a0) * 0.028], [Math.cos(a1) * 0.028, 1.006, Math.sin(a1) * 0.028], cc, mulc(cc, 0.8), mulc(cc, 0.8), 0); }
-  return M3.build();
-}
-/** Bola (ajisai/hortênsia): icosaedro amassado de 20 faces com cachos de pétalas. */
-function ballFlower() {
-  const M3 = new Mesh3(); stem(M3, 1.9, 3);
-  const ico = new THREE.IcosahedronGeometry(0.1, 0), pa = ico.attributes.position, c = 1, r = rng(31);
-  const idx = ico.index ? ico.index.array : null, V = i => [pa.getX(i), pa.getY(i) * 0.82 + 1.07, pa.getZ(i)];
-  const n = idx ? idx.length : pa.count;
-  for (let i = 0; i < n; i += 3) {
-    const A = idx ? idx[i] : i, B = idx ? idx[i + 1] : i + 1, C = idx ? idx[i + 2] : i + 2, sh = 0.82 + r() * 0.28;
-    M3.tri(V(A), V(B), V(C), [sh * c, sh * c, sh * c], [(sh + 0.1) * c, (sh + 0.1) * c, (sh + 0.1) * c], [sh * c, sh * c, sh * c], 1);
-  }
-  ico.dispose();
-  return M3.build();
-}
-/** Espiga (lavanda): botões em pares ao longo do topo do caule. */
-function spikeFlower() {
-  const M3 = new Mesh3(); stem(M3, 0.3, 2);
-  const w = [1, 1, 1];
-  for (let i = 0; i < 8; i++) {
-    const y = 0.76 + i * 0.045, s = 0.034 * (1 - i * 0.075), a = i * 2.4, ca = Math.cos(a), sa = Math.sin(a);
-    for (const sg of [-1, 1]) {
-      const cx = ca * s * sg, cz = sa * s * sg;
-      M3.tri([cx, y, cz], [cx + sa * 0.02, y + 0.05, cz - ca * 0.02], [cx - sa * 0.02, y + 0.05, cz + ca * 0.02], mulc(w, 0.8), w, w, 1);
-      M3.tri([cx, y, cz], [cx - sa * 0.02, y + 0.05, cz + ca * 0.02], [cx + ca * s * sg * 0.9, y + 0.03, cz + sa * s * sg * 0.9], mulc(w, 0.8), w, mulc(w, 0.9), 1);
-    }
-  }
-  M3.tri([0, 1.12, 0], [0.02, 1.0, 0], [-0.02, 1.0, 0.01], w, w, w, 1);
-  return M3.build();
-}
-const formGeo = form => geo('jb-flower:' + form, () => (form === 'ball' ? ballFlower() : form === 'spike' ? spikeFlower() : form === 'lily' ? starFlower(6, 0.18, 0.012, 0.09) : form === 'star6' ? starFlower(6, 0.13, 0.05, 0.07) : starFlower(8, 0.115, 0.034, 0.045)));
-
-/** Campo de flores: clareira (~11 m) com ~5 flores por m² em InstancedMesh (1 desenho por forma), balançando com o vento. */
-function buildFlowerField(p, KINDS) {
-  const g = grp();
-  const seed = ((p.seed | 0) || 1) % 8;
-  const R0 = clamp(+p.r || 5.5, 4, 7.5);
-  const names = Object.keys(KINDS);
-  const kinds = KINDS[p.kind] ? [p.kind] : names.filter((_, i) => (i + seed) % 5 !== 0);
-  const r = rng(seed * 31 + 7), n = Math.min(620, Math.round(R0 * R0 * PI * 4.4));
-  const by = {};
-  for (let i = 0; i < n; i++) {
-    const a = r() * PI * 2, d = Math.sqrt(r()) * R0 * (0.97 + 0.03 * Math.sin(a * 5 + seed)), kind = kinds[i % kinds.length], list = KINDS[kind];
-    const form = FORM_OF[kind] || 'star';
-    (by[form] ||= []).push({ x: Math.cos(a) * d, z: Math.sin(a) * d, h: (kind === 'lavanda' ? 0.55 : 0.5) + r() * 0.4, w: 0.8 + r() * 0.45, ry: r() * PI * 2, c: list[Math.floor(r() * list.length)], k: 0.88 + r() * 0.2 });
-  }
-  // clareira: base de terra clara um pouco acima da grama do terreno
-  const disc = M(g, geo('jb-flower-disc' + R0.toFixed(2), () => new THREE.CircleGeometry(R0 + 0.3, 26).rotateX(-PI / 2)), std('#74893a', 0.95), 0, 0.062, 0);
-  disc.castShadow = false;
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  for (const [form, list] of Object.entries(by)) {
-    const im = new THREE.InstancedMesh(formGeo(form), flowerMat(), list.length);
-    list.forEach((f, i) => {
-      q.setFromAxisAngle(up, f.ry); pos.set(f.x, 0.06, f.z); sc.set(f.w, f.h, f.w);
-      im.setMatrixAt(i, m4.compose(pos, q, sc));
-      col.set(f.c).multiplyScalar(f.k); im.setColorAt(i, col);
-    });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = false; im.receiveShadow = false; im.userData.noAO = true; im.userData.packId = 'flower-field';
-    im.computeBoundingSphere();
-    if (im.boundingSphere) im.boundingSphere.radius += 0.6;
-    g.add(im);
-  }
-  return g;
-}
-
 // ------------------------------------------------------------------ alias das árvores antigas → árvore orgânica
 const SAK_H = { jovem: 4.2, velha: 6, chorao: 5 };
 const ALIAS = {
@@ -318,7 +197,10 @@ export function installJpFlora(DEFS, FLOWER_KINDS) {
   }
   DEFS.bamboo.build = p => buildBamboo((p.seed | 0) || 1, 10, 0.75, 0.75, 4.2, 7);
   DEFS['bamboo-clump'].build = p => buildBamboo(((p.seed | 0) % 5) + 3, 15, 0.75, 0.75, 4.4, 7.6);
-  DEFS['flower-field'].build = p => buildFlowerField(p, FLOWER_KINDS);
+  // V9 (P2b): o campo japonês usa a flora do jogo (anel do terreno, ou malha própria sobre piso). A primitiva é pega pelo
+  // registro (como o 'tree' do aliasTree): sem ela (testes de Node dos geradores) fica o desenho antigo
+  const oldField = DEFS['flower-field'].build;
+  DEFS['flower-field'].build = (p, ctx) => getPrimitive('flowerfield')?.buildPack?.(p, ctx, FLOWER_KINDS) || oldField(p, ctx);
   DEFS['bamboo-grove'] = {
     label: 'Bambuzal denso (balança ao vento)', category: 'Japão', icon: '🎋', collider: 'none', defaults: { seed: 1, w: 6, d: 4, h: 6.5 },
     build: p => {
@@ -328,4 +210,4 @@ export function installJpFlora(DEFS, FLOWER_KINDS) {
     },
   };
 }
-export { buildBamboo, buildFlowerField, bambooMat, flowerMat };
+export { buildBamboo, bambooMat };

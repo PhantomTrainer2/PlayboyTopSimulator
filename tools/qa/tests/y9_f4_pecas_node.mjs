@@ -50,8 +50,8 @@ const PIECES = [
   ['reeds', 1500, all, all],
   ['cactus-pot', 900, (m, c) => has(['#3f7d3a', '#ff006e'].map(lin), c), (m, c, v) => v > 99.5],
   ['bonsai', 1500, (m, c) => has(['#5a3d26', '#2d6a4f', '#40916c'].map(lin), c), (m, c, v) => v > 99.5],
-  // castleAssets (P5a): sebe (700/m), canteiros e as duas tendas com planta (nelas o teto vale para as plantas, não para a tenda)
-  ...[1, 4, 20].map(length => ['hedge ' + length, 700 * length, (m, c) => has(['#2f5a2a', '#3a6b30', '#355f2c'].map(lin), c), novo, 'hedge', { length }]),
+  // castleAssets (P5a): sebe (V9 F4-P5c: teto 1100/m; 1250 até 1,5 m), canteiros e as duas tendas com planta (nelas o teto vale para as plantas, não para a tenda)
+  ...[1, 4, 20].map(length => ['hedge ' + length, (length <= 1.5 ? 1250 : 1100) * length, (m, c) => has(['#2f5a2a', '#3a6b30', '#355f2c'].map(lin), c), novo, 'hedge', { length }]),
   ...[0, 1, 2, 3].map(seed => ['flower-bed ' + seed, 1500, (m, c) => has(['#3f7a2a', '#e63946', '#f4a261', '#e9c46a', '#c77dff', '#ffffff', '#ff8fab', '#ffd166', '#ef476f', '#4cc9f0', '#f72585', '#ffd60a'].map(lin), c), novo, 'flower-bed', { seed }]),
   ['tent fruit', 1500, (m, c) => has(['#6fa04a', '#c8d040', '#a8c050'].map(lin), c), novo, 'market-tent', { goods: 'fruit', tiers: 1 }, true],
   ['tent apoth', 1500, (m, c) => has(['#4f8a3a', '#7a6aa8', '#8aa850'].map(lin), c), novo, 'market-tent', { goods: 'apoth', tiers: 1 }, true],
