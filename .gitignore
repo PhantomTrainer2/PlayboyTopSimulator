@@ -1,3 +1,5 @@
 node_modules/
 data/
+# V9: medidas dos monstros (public/js) são código, não dados de sala
+!public/js/**/data/
 *.log
