@@ -1,6 +1,6 @@
 # Limita TODO o uso de CPU dos testes (servidores de teste e Edge dos testes) a um teto do computador.
 # Uso: powershell -ExecutionPolicy Bypass -File tools/qa/governor.ps1 [-Pct 25] [-Once]
-# Como funciona: cria um Job Object do Windows com teto rígido de CPU (soma de todos os processos dentro dele)
+# Como funciona: cria Job Objects do Windows que só enxergam uma parte dos processadores (o teto)
 # e coloca lá dentro:
 #   - node.exe que escuta numa porta de teste (3300-3999) ou que roda tools/qa/run.mjs;
 #   - msedge.exe (e filhos) lançados por esses node (os testes no navegador);
@@ -19,15 +19,15 @@ public static class QaJob {
   [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [StructLayout(LayoutKind.Sequential)] struct CPURATE { public uint ControlFlags; public uint CpuRate; }
-  public static IntPtr Make(uint pct) {
+  [StructLayout(LayoutKind.Sequential)] struct BASIC { public long T1, T2; public uint Flags; public UIntPtr Min, Max; public uint Active; public UIntPtr Affinity; public uint Prio, Sched; }
+  public static IntPtr Make(long mask) {
     IntPtr h = CreateJobObject(IntPtr.Zero, null);
-    return Rate(h, pct) ? h : IntPtr.Zero;
+    return Cores(h, mask) ? h : IntPtr.Zero;
   }
-  public static bool Rate(IntPtr h, uint pct) {
-    CPURATE c; c.ControlFlags = 0x1 | 0x4; c.CpuRate = pct * 100; // ENABLE | HARD_CAP, em centésimos de %
-    IntPtr p = Marshal.AllocHGlobal(8); Marshal.StructureToPtr(c, p, false);
-    bool ok = SetInformationJobObject(h, 15, p, 8); Marshal.FreeHGlobal(p);
+  public static bool Cores(IntPtr h, long mask) {
+    BASIC b = new BASIC(); b.Flags = 0x10; b.Affinity = (UIntPtr)(ulong)mask; // LIMIT_AFFINITY
+    int n = Marshal.SizeOf(b); IntPtr p = Marshal.AllocHGlobal(n); Marshal.StructureToPtr(b, p, false);
+    bool ok = SetInformationJobObject(h, 2, p, n); Marshal.FreeHGlobal(p);
     return ok;
   }
   public static bool Add(IntPtr job, int pid) {
@@ -36,7 +36,11 @@ public static class QaJob {
   }
 }
 "@
-$job = [QaJob]::Make([uint32]$Pct); $jobNode = [QaJob]::Make([uint32]$Pct)
+# V9: o teto é por NÚCLEOS (afinidade do job), não por tempo de CPU. O teto por tempo (CpuRate HARD_CAP) congelava os processos:
+# medido em 30/12, um laço simples caía de 1400 para 3 voltas/s, com pausas de 3 s, mesmo com a cota livre.
+$N = [Environment]::ProcessorCount
+function Mask([int]$from, [int]$count) { $m = [long]0; for ($k = $from; $k -lt $from + $count; $k++) { $m = $m -bor ([long]1 -shl $k) }; $m }
+$job = [QaJob]::Make((Mask 0 $N)); $jobNode = [QaJob]::Make((Mask 0 $N))
 if ($job -eq [IntPtr]::Zero) { Write-Host 'Falhou ao criar o limite de CPU'; exit 1 }
 Write-Host "Limite de CPU dos testes: $Pct% do computador (job object). Ctrl+C para parar."
 $inJob = New-Object 'System.Collections.Generic.HashSet[int]'
@@ -55,9 +59,7 @@ function Step {
   $queue = New-Object System.Collections.Queue
   $script:browser = $false
   foreach ($r in $roots) {
-    # servidor de teste: só prioridade baixa. Dentro do teto ele congelava junto com o navegador e as páginas não abriam
-    if ($testPorts.ContainsKey([int]$r.ProcessId)) { try { (Get-Process -Id $r.ProcessId -ErrorAction Stop).PriorityClass = 'BelowNormal' } catch {}; continue }
-    $web = [string]$r.CommandLine -match 'run\.mjs'
+    $web = $testPorts.ContainsKey([int]$r.ProcessId) -or [string]$r.CommandLine -match 'run\.mjs'
     if ([string]$r.CommandLine -match 'run\.mjs' -and ($byParent[[int]$r.ProcessId] | Where-Object { $_.Name -eq 'msedge.exe' })) { $script:browser = $true }
     $queue.Enqueue(@($r, $(if ($web) { $job } else { $jobNode })))
   }
@@ -73,8 +75,9 @@ $cur = ''
 do {
   try { Step } catch { Write-Host "aviso: $_" }
   $all = if (Get-Process -Name 'cs2', 'RaymanLegends*', 'League of Legends', 'VALORANT-Win64-Shipping' -ErrorAction SilentlyContinue) { [Math]::Min($Jogo, $Pct) } else { $Pct }
-  $web = if ($browser) { [int]($all * 0.7) } else { [int]($all * 0.3) }
-  $want = "$web+$($all - $web)"
-  if ($want -ne $cur -and [QaJob]::Rate($job, [uint32]$web) -and [QaJob]::Rate($jobNode, [uint32]($all - $web))) { $cur = $want; Write-Host "$(Get-Date -Format HH:mm:ss) teto agora (navegador+Node): $want%" }
+  # processadores do teto (arredonda para baixo, mínimo 2), sempre os últimos (os de eficiência, longe do jogo); navegador + servidores ficam com 70% deles
+  $tot = [Math]::Max(2, [Math]::Floor($N * $all / 100)); $w = [Math]::Max(1, [Math]::Min($tot - 1, [int]($tot * $(if ($browser) { 0.7 } else { 0.3 }))))
+  $want = "$w+$($tot - $w)"
+  if ($want -ne $cur -and [QaJob]::Cores($job, (Mask ($N - $tot) $w)) -and [QaJob]::Cores($jobNode, (Mask ($N - $tot + $w) ($tot - $w)))) { $cur = $want; Write-Host "$(Get-Date -Format HH:mm:ss) processadores agora (navegador+Node): $want de $N (teto $all%)" }
   if (-not $Once) { Start-Sleep 3 }
 } while (-not $Once)
