@@ -47,8 +47,8 @@ export function installControls(app, mgr) {
   K.register('veh.siren', { label: 'Sirene (viatura): longa → curta → desliga', group: G });
   K.register('veh.engine', { label: 'Ligar/desligar o motor (precisa da chave)', group: G });
   K.register('veh.handbrake', { label: 'Freio de mão / pular (montaria, skate)', group: G });
-  K.register('veh.up', { label: 'Subir (helicóptero, elefante psíquico) / cabrar (avião)', group: G });
-  K.register('veh.down', { label: 'Descer (helicóptero) / picar (avião)', group: G });
+  K.register('veh.up', { label: 'Subir (helicóptero, spinner, elefante psíquico) / cabrar (avião)', group: G });
+  K.register('veh.down', { label: 'Descer (helicóptero, spinner) / picar (avião)', group: G });
   K.register('veh.tip', { label: 'Bascular a caçamba (caminhão)', group: G });
 
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
@@ -72,7 +72,9 @@ export function installControls(app, mgr) {
   };
   const tokenPos = t => app.scenes.view(t.id)?.displayPos || new THREE.Vector3(...t.position);
   const vehPos = id => app.scenes.view(id)?.root.position || new THREE.Vector3(...(st.entity(id)?.position || [0, 0, 0]));
-  const reach = id => { const m = mgr.metaOf(id); return m ? Math.max(m.size[0], m.size[2]) / 2 + 2.2 : 4; };
+  const reach = id => { const m = mgr.metaOf(id); return m ? (m.type === 'spinner' ? 4 : Math.max(m.size[0], m.size[2]) / 2 + 2.2) : 4; };
+  // V9 (F7): no spinner é preciso estar perto também na altura (o servidor confere o mesmo: 3D ≤ 4 m e |dy| ≤ 1,5 m)
+  const spinnerOff = (t, id) => { if (mgr.metaOf(id)?.type !== 'spinner') return false; const p = tokenPos(t), v = vehPos(id); return p.distanceTo(v) > 4 || Math.abs(p.y - v.y) > 1.5; };
   // V5 (36): veículo destruído continua "entrável" (não anda até reparar); montaria morta não se monta
   const wreckedV = e => !!(e?.vehicle?.wreck || e?.wreck?.s === 'exploded' || e?.wreck?.s === 'burnt');
   const mountDead = e => /^mount:/.test(e?.primitive || '') && (wreckedV(e) || !!e.vehicle?.dead || !!e.dead || (typeof e.interact?.hp === 'number' && e.interact.hp <= 0 && (e.interact.maxHp ?? 1) > 0));
@@ -80,7 +82,7 @@ export function installControls(app, mgr) {
   const nearestVehicle = (t, max = null) => {
     let best = null, bd = Infinity;
     const p = tokenPos(t);
-    for (const id of mgr.ids) { if (mountDead(st.entity(id))) continue; const d = vehPos(id).distanceTo(p); const r = max ?? reach(id); if (d < r && d < bd) { bd = d; best = id; } }
+    for (const id of mgr.ids) { if (mountDead(st.entity(id)) || (max === null && spinnerOff(t, id))) continue; const d = vehPos(id).distanceTo(p); const r = max ?? reach(id); if (d < r && d < bd) { bd = d; best = id; } }
     return best;
   };
   const tokenHasKey = (t, vid) => !!t && (t.inventory?.items || []).some(it => it?.kind === 'key' && (it.data?.vehicleId === vid || it.data?.master));
@@ -97,7 +99,7 @@ export function installControls(app, mgr) {
     const meta = mgr.metaOf(vehicleId);
     if (!meta) throw new Error('Veículo ainda carregando');
     if (mountDead(v)) { app.toast('💀 Este animal está morto — não dá para montar.', 'info'); return null; }
-    if (!st.isGM && tokenPos(t).distanceTo(vehPos(vehicleId)) > reach(vehicleId) + 1) { app.toast('🚶 Chegue mais perto do veículo.', 'info'); return null; }
+    if (!st.isGM && (meta.type === 'spinner' ? t.vehicleId !== vehicleId && spinnerOff(t, vehicleId) : tokenPos(t).distanceTo(vehPos(vehicleId)) > reach(vehicleId) + 1)) { app.toast('🚶 Chegue mais perto do veículo.', 'info'); return null; }
     // V9 (3.2f): carro do trânsito com motorista NPC — sem escolher o lugar, o pedido vai para o banco do motorista
     const jackable = () => !!v.vehicle?.traffic && !!mgr.driverOf(vehicleId)?.npc;
     if (seat === null) seat = t.vehicleId !== vehicleId && jackable() ? 0 : mgr.freeSeat(vehicleId, 0);
@@ -119,14 +121,15 @@ export function installControls(app, mgr) {
       r = await request();
     }
     app.resetInputState?.('vehicle', { keepLook: true }); // V8 (1.6a): entrar não herda arrasto/teclas presas
-    const msg = { occupied: '🚫 Esse lugar está ocupado.', locked: '🔒 Está trancado.', dead: '💀 Este animal está morto — não dá para montar.' }[r?.result];
+    const msg = { far: '🚶 Chegue mais perto do veículo.', occupied: '🚫 Esse lugar está ocupado.', locked: '🔒 Está trancado.', dead: '💀 Este animal está morto — não dá para montar.' }[r?.result];
     if (msg || r?.result === 'dead') { app.toast(msg || '☠️ Morto não interage com nada até ser revivido.', 'info'); return r; }
     if (r?.result === 'wreck') app.toast('💥 Veículo destruído: dá para entrar, mas ele não anda nem liga até o mestre reparar.', 'info', 4500);
     if (seat === 0 && app.interaction.canControl(t)) {
       const tv = app.scenes.view(tokenId);
       if (tv && (app.cameras.mode !== 'follow' || app.cameras.followTarget !== tv)) { app.cameras.setMode('follow', { view: tv }); app._refreshCamButtons?.(); }
       const m = meta.type;
-      const tips = m === 'heli' ? `W/S frente/trás · A/D girar · ${K.label('veh.up')} sobe · ${K.label('veh.down')} desce`
+      const tips = m === 'spinner' ? `W/S frente/ré · A/D girar · ${K.label('veh.up')} sobe · ${K.label('veh.down')} desce · sem comando ele fica parado no ar`
+        : m === 'heli' ? `W/S frente/trás · A/D girar · ${K.label('veh.up')} sobe · ${K.label('veh.down')} desce`
         : m === 'plane' ? `W/S acelerador · A/D inclinar · ${K.label('veh.up')} cabrar · ${K.label('veh.down')} picar`
           : m === 'boat' && meta.sail ? 'W iça as velas · S recolhe · A/D leme — o vento empurra'
             : meta.psychic ? `W anda · Shift corre · A/D vira · ${K.label('veh.up')} sobe · ${K.label('move.crouch')} desce · ${K.label('veh.fire')} LASER`
@@ -147,17 +150,23 @@ export function installControls(app, mgr) {
     const view = app.scenes.view(vid);
     const meta = mgr.metaOf(vid);
     const seat = meta?.seats[t.seat ?? 0] || {};
+    // V9 (F7): spinner no ar — pouse antes (o mestre passa, e quem está num veículo em chamas/destruído também)
+    const flying = meta?.type === 'spinner';
+    const V = st.entity(vid)?.vehicle || {};
+    if (flying && !st.isGM && !V.wreck && !V.doom && (mgr.rt.get(vid)?.sim?.alt ?? mgr.rt.get(vid)?.extra.alt ?? 0) > 1.2) { app.toast('🛸 Pouse antes de sair.', 'info'); return null; }
     let pos = t.position;
     if (view && meta) {
       const ex = seat.exit || [(seat.pos?.[0] ?? 0) >= 0 ? meta.size[0] / 2 + 0.8 : -meta.size[0] / 2 - 0.8, 0, seat.pos?.[2] ?? 0];
       const w = view.root.localToWorld(new THREE.Vector3(ex[0], 0, ex[2]));
-      w.y = app.scenes.surfaceHeightAt(w.x, w.z, view.root.position.y + 2.5, vid);
+      w.y = flying ? mgr.airGround(vid, w.x, w.z, view.root.position.y + 1.2) : app.scenes.surfaceHeightAt(w.x, w.z, view.root.position.y + 2.5, vid);
       pos = app.physics.depenetrate(t, [w.x, w.y, w.z]).map(n => Math.round(n * 1000) / 1000);
     }
     const tv = app.scenes.view(tokenId);
     const from = tv ? tv.displayPos.toArray().map(n => Math.round(n * 1000) / 1000) : null;
     app.resetInputState?.('vehicle', { keepLook: true }); // V8 (1.6a): sair do veículo zera arrasto/teclas presas
-    return st.interact(vid, 'exit', { tokenId, position: pos, door: seat.door ?? (t.seat ? 1 : 0), from, dur: meta?.type === 'board' ? 0.3 : Math.max(0.6, (meta?.boardTime || 1) * 0.85), anim: meta?.exitAnim ?? 'exit_car' });
+    const r = await st.interact(vid, 'exit', { tokenId, position: pos, door: seat.door ?? (t.seat ? 1 : 0), from, dur: meta?.type === 'board' ? 0.3 : Math.max(0.6, (meta?.boardTime || 1) * 0.85), anim: meta?.exitAnim ?? 'exit_car' });
+    if (r?.result === 'midair') app.toast('🛸 Pouse antes de sair.', 'info');
+    return r;
   }
 
   async function enterOrExit(t = myToken(), vid = null) {
@@ -317,7 +326,7 @@ export function installControls(app, mgr) {
       r.oninput = () => { out.textContent = r.value; auto.checked = false; };
       return { key, auto, r, row: h('div.form-row', h('span.form-label', label), r, out, h('label', auto, ' usar a ficha')) };
     };
-    const rows = [mk('driving', '🚗 Direção (carros, motos, caminhões)'), mk('piloting', '🛩️ Pilotagem (avião, helicóptero, barco)')];
+    const rows = [mk('driving', '🚗 Direção (carros, motos, caminhões)'), mk('piloting', '🛩️ Pilotagem (avião, helicóptero, spinner, barco)')];
     modal({ title: `Perícia ao volante — ${t.name || 'token'}`, content: h('div', h('p.hint', '0 = nunca dirigiu (derrapa e rabeia; o avião puxa para os lados) · 5 = mediano · 10 = piloto profissional. Com "usar a ficha", vale a perícia do sistema (pacote de regras).'), rows.map(x => x.row)), buttons: [{ label: 'Cancelar', value: false }, { label: 'Salvar', value: true, primary: true }] })
       .then(ok => {
         if (!ok) return;
@@ -474,10 +483,10 @@ export function installControls(app, mgr) {
       const kmh = Math.abs(rt.speed || 0) * 3.6;
       $('.spd').textContent = String(Math.round(kmh));
       const alt = rt.extra?.alt;
-      $('.unit').textContent = meta.type === 'heli' || meta.type === 'plane' ? `km/h · ${Math.round(alt || 0)} m` : meta.type === 'boat' ? (meta.sail ? `km/h · velas ${Math.round((rt.extra?.sails || 0) * 100)}%` : 'km/h · nós ' + Math.round(kmh / 1.852)) : meta.hover ? `km/h · ${Math.round(1 + (rt.extra?.lift || 0))} m do chão` : 'km/h';
+      $('.unit').textContent = meta.type === 'heli' || meta.type === 'plane' || meta.type === 'spinner' ? `km/h · ${Math.round(alt || 0)} m` : meta.type === 'boat' ? (meta.sail ? `km/h · velas ${Math.round((rt.extra?.sails || 0) * 100)}%` : 'km/h · nós ' + Math.round(kmh / 1.852)) : meta.hover ? `km/h · ${Math.round(1 + (rt.extra?.lift || 0))} m do chão` : 'km/h';
       const engine = meta.sound && ENGINES[meta.sound];
       const running = engine && mgr.engineOn(e, meta);
-      $('.gear').style.display = engine && meta.type !== 'heli' && meta.type !== 'plane' && meta.type !== 'boat' ? '' : 'none';
+      $('.gear').style.display = engine && meta.type !== 'heli' && meta.type !== 'plane' && meta.type !== 'boat' && meta.type !== 'spinner' ? '' : 'none';
       $('.gear').textContent = !running ? 'P' : (rt.gear ?? 1) < 0 ? 'R' : Math.abs(rt.speed || 0) < 0.2 && !rt.extra?.throttle ? 'N' : String(rt.gear || 1);
       const cap = V.fuelCap || meta.fuel;
       const fuel = cap ? Math.max(0, V.fuel ?? cap * 0.7) : null;

@@ -433,15 +433,16 @@ def('uc-diner-menu', {
 
 // ======================================================================== BOATE (16)
 let _pulse = null;
-const pulseMat = () => (_pulse ||= mat('uc-pulse', () => new THREE.MeshBasicMaterial({ map: ctex('uc-pulsetex', 128, 256, (c, W, H) => { const gr = c.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, H / 2); gr.addColorStop(0, 'rgba(255,60,200,1)'); gr.addColorStop(0.45, 'rgba(190,60,255,0.55)'); gr.addColorStop(1, 'rgba(60,40,200,0)'); c.fillStyle = gr; c.fillRect(0, 0, W, H); }), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
-/** Fachada da boate: painel preto fosco, tubos de neon magenta/ciano/violeta e brilho pulsante sobre a porta. Origem: parede (z = 0), centro; params.doorW = vão da porta. */
+const pulseMat = () => (_pulse ||= mat('uc-pulse', () => new THREE.MeshBasicMaterial({ map: ctex('uc-pulsetex', 128, 256, (c, W, H) => { const gr = c.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, H / 2); gr.addColorStop(0, 'rgba(255,60,200,1)'); gr.addColorStop(0.45, 'rgba(190,60,255,0.55)'); gr.addColorStop(1, 'rgba(60,40,200,0)'); c.fillStyle = gr; c.fillRect(0, 0, W, H); }), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))); // V9 (F7): ≤ 0,25 sobre o vão
+/** Fachada da boate: moldura preta fosca (verga e 2 laterais; o vão da porta fica LIVRE), tubos de neon magenta/ciano/violeta e brilho pulsante. Origem: parede (z = 0), centro; params.doorW = vão da porta. */
 def('uc-club-front', {
   label: 'Fachada da boate (neon)', icon: '🪩', defaults: { w: 13, doorW: 2.4, doorX: 0 },
   build: p => {
     const g = grp(), w = num(p.w, 13, 4, 40), dw = num(p.doorW, 2.4, 1, 5), dx = num(p.doorX, 0, -10, 10);
     CM(g, `uc-clubf${w},${dw},${dx}`, (add, k) => {
-      k.box(w, 0.5, 0.18, '#0b0b0f', 0, 2.5, 0.09); k.box(dw + 1.0, 3.0, 0.1, '#111116', dx, 0, 0.05, 0, 0, 0, [1, 0, 3]);
-      for (const s of [-1, 1]) k.box(0.14, 2.6, 0.14, '#17171d', dx + s * (dw / 2 + 0.55), 0, 0.1);
+      // V9 (F7): antes um painel cheio (dw + 1 × 3 m) tampava a porta e recebia o clique. A faixa abaixo (0,5 m a partir de 2,5 m) é a verga
+      k.box(w, 0.5, 0.18, '#0b0b0f', 0, 2.5, 0.09);
+      for (const s of [-1, 1]) { k.box(0.5, 2.5, 0.1, '#111116', dx + s * (dw / 2 + 0.25), 0, 0.05, 0, 0, 0, [3]); k.box(0.14, 2.6, 0.14, '#17171d', dx + s * (dw / 2 + 0.55), 0, 0.1); }
     }, 0.9);
     GM(g, `uc-clubfg${w},${dw},${dx}`, (add, k) => {
       for (const s of [-1, 1]) k.box(0.06, 2.5, 0.06, '#ff2fb0', dx + s * (dw / 2 + 0.2), 0.0, 0.13);
@@ -450,8 +451,9 @@ def('uc-club-front', {
       for (const s of [-1, 1]) k.box(0.05, 0.5, 0.05, '#00e5ff', dx + s * (dw / 2 + 0.9), 2.0, 0.14);
     }, 5.5);
     const pm = pulseMat(), pl = new THREE.Mesh(plane(dw + 2.6, 3.6), pm); pl.position.set(dx, 1.5, 0.22); noShadow(pl); pl.renderOrder = 3; g.add(pl);
+    pl.userData.noPick = true; pl.raycast = () => { };   // V9 (F7): o brilho não pega o clique destinado à porta
     g.userData.animated = true;
-    return { object: g, tick: (dt, t) => { pm.opacity = 0.5 + 0.35 * Math.sin(t * 3.4); } };
+    return { object: g, tick: (dt, t) => { pm.opacity = 0.17 + 0.08 * Math.sin(t * 3.4); } };
   },
 });
 const BEAMC = new Map();

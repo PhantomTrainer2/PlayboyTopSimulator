@@ -6,6 +6,8 @@
 // env.skill (0..1) = perícia de quem dirige/pilota (0,5 = mediano): baixa → o carro derrapa e rabeia nas
 // curvas/freadas e o avião/helicóptero "puxa" para os lados (tem que corrigir com A/D).
 
+import { stepSpinner } from './spinner.js'; // V9 (F7): voo do spinner
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 /** Ruído suave determinístico em [-1, 1]. */
@@ -31,6 +33,7 @@ export function step(sim, inp, meta, env, dt) {
   sim.crash = Math.max(0, sim.crash - dt);
   const engineOk = !env.wreck && env.fuel !== 0 && env.engine !== false && !env.starting;
   const canDrive = meta.noEngine || meta.type === 'mount' || meta.type === 'board' ? !env.wreck : engineOk;
+  if (meta.type === 'spinner') return stepSpinner(sim, inp, meta, P, env, dt, canDrive); // V9 (F7)
   if (meta.type === 'heli') return stepHeli(sim, inp, meta, P, env, dt, canDrive);
   if (meta.type === 'plane') return stepPlane(sim, inp, meta, P, env, dt, canDrive);
   if (meta.type === 'boat') return stepBoat(sim, inp, meta, P, env, dt, canDrive);

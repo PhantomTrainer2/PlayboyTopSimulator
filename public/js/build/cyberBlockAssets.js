@@ -8,6 +8,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PI, glow, M, grp, CM, box, cyl, sph, geo, mat, rng, std, part, finishStatic } from './kit3d.js';
 import { leafStrip, stem, ovalLeaf, prng, shade } from './plantKit.js';
 import { addPlants, swayMat, fitPlants } from './stallGoods3d.js';
+import { GM } from './glowKit.js';
+import { thickSheet, span } from './assetsCyber.js';
 
 const def = (id, d) => registerPrimitive('pack:' + id, { category: 'Cyberpunk', collider: 'box', ...d, label: d.label, icon: d.icon });
 const GLOW = (c, i = 2) => glow(c, i, '#111111');
@@ -128,14 +130,79 @@ def('cy-shack', {
     return g;
   },
 });
+// V9 (F7): a "lona de barraca" (4 paus e uma tábua inclinada) virou tenda dobrável: armação metálica telescópica com
+// tesouras, lona impermeável com barriga, remendos, tiras refletivas, barrado, cortina enrolada atrás e 2 lâmpadas de LED.
+// Mesma área (x ±1,5; z ±0,99; topo 2,84), sem colisão, `params.c` = cor da lona. 2 desenhos: corpo + emissivo.
+const LONA_RIBS = [-1.5, -0.5, 0.5, 1.5], LONA_Z = 0.9892;
+const lonaY = (x, z) => 2.66 - 0.18 * (z / LONA_Z) - 0.075 * Math.abs(Math.sin(PI * (x + 1.5))) * (1 - 0.45 * (z / LONA_Z) ** 2) - 0.03 * Math.sin(PI * (z / LONA_Z + 1) / 2);
+/** Cor mais escura (k < 1) ou mais clara (k > 1) em #rrggbb. */
+const tone = (hex, k) => { const c = new THREE.Color(hex).getHex(); return '#' + [16, 8, 0].map(b => Math.min(255, Math.round(((c >> b) & 255) * k)).toString(16).padStart(2, '0')).join(''); };
+/** Barrado de tecido ao longo de x local: faixa sem espessura (as duas faces), com pregas em z e borda de baixo ondulada.
+ *  top(u) = altura da costura; v0..v1 = trecho da altura (0 = barra de baixo, 1 = costura). */
+function skirtBand(u0, u1, n, top, v0, v1) {
+  const P = [], at = (i, v) => { const u = u0 + (u1 - u0) * i / n, h = 0.15 + 0.07 * Math.abs(Math.sin(PI * i / 4)); return [u, top(u) - (1 - v) * h, (i % 2 ? 0.014 : -0.008) * (1 - v)]; };
+  for (let i = 0; i < n; i++) { const a = at(i, v0), b = at(i + 1, v0), c = at(i + 1, v1), d = at(i, v1); P.push(...a, ...b, ...c, ...a, ...c, ...d, ...a, ...c, ...b, ...a, ...d, ...c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals(); g.userData.temp = true;
+  return g;
+}
+function lonaBody(c) {
+  return (add, k) => {
+    const STEEL = '#8d97a5', JOINT = '#2b313b', BAND = '#dfe8ee', Z = span(-LONA_Z, LONA_Z, 6);
+    for (let i = 0; i < 3; i++) add(thickSheet(span(LONA_RIBS[i], LONA_RIBS[i + 1], 4), Z, lonaY, 0.025), i === 1 ? tone(c, 0.82) : c);
+    for (const x of LONA_RIBS) add(thickSheet([Math.max(-1.5, x - 0.028), Math.min(1.5, x + 0.028)], Z, (u, z) => lonaY(x, z) + 0.004, 0.008), tone(c, 0.6));   // bainhas
+    // remendos costurados
+    for (const [x0, x1, z0, z1, cor] of [[-1.28, -0.82, -0.25, 0.22, '#54707c'], [0.72, 1.18, -0.72, -0.34, '#8f887a'], [-0.18, 0.3, 0.3, 0.66, tone(c, 0.55)]]) {
+      add(thickSheet(span(x0, x1, 2), span(z0, z1, 2), (x, z) => lonaY(x, z) + 0.008, 0.01), cor);
+      for (let t = 0; t <= 3; t++) for (const [x, z] of [[x0 + (x1 - x0) * t / 3, z0], [x0 + (x1 - x0) * t / 3, z1]]) k.box(0.03, 0.012, 0.012, '#1b1d22', x, lonaY(x, z) + 0.004, z);
+    }
+    for (const z of [-0.8, 0.8]) add(thickSheet(span(-1.5, 1.5, 9), [z - 0.035, z + 0.035], (x, u) => lonaY(x, u) + 0.009, 0.01), BAND);      // tiras refletivas
+    // barrado ondulado nas 4 bordas, com faixa refletiva no meio
+    for (const [v0, v1, cor] of [[0, 0.42, tone(c, 0.7)], [0.42, 0.56, BAND], [0.56, 1, tone(c, 0.88)]]) {
+      for (const z of [-LONA_Z + 0.016, LONA_Z - 0.016]) add(skirtBand(-1.5, 1.5, 24, x => lonaY(x, z) - 0.015, v0, v1), cor, 0, 0, z);
+      for (const x of [-1.486, 1.486]) add(skirtBand(-0.976, 0.976, 16, u => lonaY(x, -u) - 0.015, v0, v1), cor, x, 0, 0, 0, PI / 2);
+    }
+    // armação: 4 pernas telescópicas com sapata e saco de areia
+    for (const x of [-1.42, 1.42]) for (const z of [-0.9, 0.9]) {
+      const top = lonaY(x, z) - 0.03;
+      k.box(0.16, 0.022, 0.14, JOINT, x, 0, z);
+      k.cyl(0.028, 0.028, 1.32, STEEL, x, 0.02, z, 6); k.cyl(0.042, 0.042, top - 1.24, '#aeb7c4', x, 1.24, z, 6);
+      k.cyl(0.055, 0.055, 0.09, JOINT, x, 1.22, z, 6); k.cyl(0.06, 0.06, 0.07, JOINT, x, top - 0.33, z, 6);
+      k.sph(0.11, '#2f3833', x * 0.965, 0.066, z * 0.93, 1.15, 0.55, 0.85, 7, 4); k.box(0.05, 0.02, 0.21, '#e0a020', x * 0.965, 0.12, z * 0.93);   // saco de areia com cinta
+    }
+    // travessas do topo e tesouras (X) nas 4 faces
+    const P = (x, z, d) => [x, lonaY(x, z) - d, z];
+    for (const z of [-0.9, 0.9]) for (const [a, b] of [[-1.42, -0.47], [-0.47, 0.47], [0.47, 1.42]]) {
+      k.rod(P(a, z, 0.09), P(b, z, 0.36), 0.014, STEEL, 4); k.rod(P(a, z, 0.36), P(b, z, 0.09), 0.014, STEEL, 4);
+      k.sph(0.03, JOINT, (a + b) / 2, lonaY((a + b) / 2, z) - 0.225, z, 1, 1, 1, 6, 4);
+    }
+    for (const x of [-1.42, 1.42]) for (const [a, b] of [[-0.9, 0], [0, 0.9]]) { k.rod(P(x, a, 0.09), P(x, b, 0.36), 0.014, STEEL, 4); k.rod(P(x, a, 0.36), P(x, b, 0.09), 0.014, STEEL, 4); }
+    for (const x of [-1.42, -0.47, 0.47, 1.42]) k.rod(P(x, -0.9, 0.06), P(x, 0.9, 0.06), 0.016, JOINT, 4);
+    // cortina enrolada atrás, presa por 3 correias
+    const yr = lonaY(0, -0.93) - 0.45;
+    k.cyl(0.075, 0.075, 2.7, tone(c, 0.68), 0, yr - 1.35, -0.9, 8, 0, PI / 2);
+    for (const x of [-0.95, 0, 0.95]) { k.cyl(0.085, 0.085, 0.07, JOINT, x, yr - 0.035, -0.9, 8, 0, PI / 2); k.rod([x, yr + 0.07, -0.9], [x, lonaY(x, -0.9) - 0.04, -0.9], 0.012, JOINT, 4); }
+    // luminárias e fiação até a bateria no chão
+    for (const x of [-0.6, 0.6]) {
+      k.box(0.08, 0.05, 0.66, '#3a424e', x, 2.33, 0);
+      for (const z of [-0.26, 0.26]) k.rod([x, 2.38, z], [x, lonaY(x, z) - 0.03, z], 0.006, JOINT, 3);
+    }
+    const cab = [[-0.6, 2.38, -0.3], [-1.0, 2.3, -0.88], [-1.38, 2.2, -0.93], [-1.36, 1.3, -0.95], [-1.34, 0.42, -0.93], [-1.14, 0.2, -0.82]];
+    for (let i = 0; i + 1 < cab.length; i++) k.rod(cab[i], cab[i + 1], 0.012, '#0d0f13', 3);
+    k.rod([-0.6, 2.38, -0.3], [0.6, 2.38, -0.3], 0.008, '#0d0f13', 3);
+    k.box(0.3, 0.22, 0.2, '#38424f', -1.08, 0, -0.78); k.box(0.2, 0.025, 0.12, '#e0a020', -1.08, 0.22, -0.78);
+  };
+}
 def('cy-lona', {
   label: 'Lona de barraca', icon: '⛺', collider: 'none', defaults: { c: '#d24a1e' },
   build: p => {
-    const g = grp(); const c = p.c || '#d24a1e';
-    CM(g, 'cylona' + c, (add, k) => {
-      for (const [x, z] of [[-1.4, -0.9], [1.4, -0.9], [-1.4, 0.9], [1.4, 0.9]]) k.box(0.08, 2.6, 0.08, '#4a4d55', x, 0, z);
-      k.box(3.0, 0.06, 2.0, c, 0, 2.6, 0, 0, 0.18);
-    }, 0.95, 0);
+    const g = grp(); const c = /^#[0-9a-f]{6}$/i.test(p.c || '') ? p.c : '#d24a1e';
+    CM(g, 'cylona2' + c, lonaBody(c), 0.62, 0.15);
+    GM(g, 'cylona2g', (add, k) => {
+      for (const x of [-0.6, 0.6]) k.box(0.05, 0.016, 0.6, '#dff6ff', x, 2.314, 0);
+      k.box(0.02, 0.02, 0.008, '#46ff8a', -1.0, 0.13, -0.676);
+    }, 2.6);
     return g;
   },
 });

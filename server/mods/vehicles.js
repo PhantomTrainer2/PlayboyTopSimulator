@@ -12,12 +12,22 @@ const CAN = { name: 'Galão de gasolina', icon: '⛽', vttItem: 'jerrycan', capa
 // veículos sem chave/motor (montarias, bicicleta, skate, carruagem, carroça, navio a vela)
 const KEYLESS = /^(mount:|veh:(bicycle|skate|carriage|cart|ship|ramp|gas-station|fuel-pump|jerrycan))/;
 const ENGINELESS = /^(mount:|veh:(bicycle|skate|carriage|cart|ship))/;
+// V9 (F7): entrar de longe. Spinner: 3D ≤ 4 m e |dy| ≤ 1,5 m. Veículos pequenos (o cliente nunca pede de mais de 6 m: maior
+// lado ≤ 5,6 m): ≤ 6 m em x/z e |dy| ≤ 3 m. Os grandes (caminhões, aeronaves, barcos, elefantes) ficam como estavam
+const SPINNER = /^veh:spinner/;
+const SMALL = /^(veh:(sedan|hatch|sports|suv|pickup|police|taxi|van|motorcycle|bicycle|skate)|mount:(horse|warhorse|horse-modern|pinto|donkey|camel|wolf|bear))$/;
+function tooFar(e, p) {
+  const dx = p[0] - e.position[0], dy = p[1] - e.position[1], dz = p[2] - e.position[2];
+  if (SPINNER.test(e.primitive || '')) return Math.hypot(dx, dy, dz) > 4 || Math.abs(dy) > 1.5;
+  return SMALL.test(e.primitive || '') && (Math.hypot(dx, dz) > 6 || Math.abs(dy) > 3);
+}
 const HORN_IDS = new Set(['car', 'car-hi', 'car-lo', 'compact', 'moto', 'truck', 'air', 'train', 'ship', 'ship-small', 'bell', 'ahooga', 'cucaracha', 'clown']);
 /** Contêiner (porta-malas/caçamba/alforje) por tipo — usado quando o veículo ainda não tem `inventory`. */
 const TRUNK = {
   'veh:truck': [40, 'Baú'], 'veh:dump-truck': [30, 'Caçamba', true], 'veh:flatbed': [30, 'Carroceria'], 'veh:firetruck': [20, 'Compartimentos', true], 'veh:pickup': [16, 'Caçamba'], 'veh:van': [24, 'Bagageiro'],
   'veh:suv': [16, 'Porta-malas'], 'veh:hatch': [8, 'Porta-malas'], 'veh:motorcycle': [2, 'Baú da moto', true], 'veh:bicycle': [2, 'Cestinha', true], 'veh:skate': [0],
   'veh:helicopter': [6, 'Bagageiro', true], 'veh:plane': [6, 'Bagageiro', true], 'veh:speedboat': [8, 'Paiol', true], 'veh:ship': [40, 'Porão', true],
+  'veh:spinner': [6, 'Porta-malas'], 'veh:spinner-taxi': [6, 'Porta-malas'], 'veh:spinner-police': [6, 'Porta-malas'], // V9 (F7)
   'veh:carriage': [10, 'Bagageiro', true], 'veh:cart': [16, 'Carroça', true], 'mount:elephant': [12, 'Alforje', true], 'mount:psychic-elephant': [12, 'Alforje', true],
 };
 
@@ -215,6 +225,9 @@ export function register(api) {
     const drv = driverOf(scene, e.id);
     if (!isGM(client) && !(drv && ownsEntity(client, room, drv))) return;
     if (!isGM(client) && e.vehicle?.driverCid && e.vehicle.driverCid !== client.cid) return;
+    // V9 (F7): spinner — sem piloto ele desce sozinho (sync ignorado); jogador não teleporta, não passa do teto nem da borda
+    const spin = SPINNER.test(e.primitive || '') && !!api.airDrop;
+    if (spin && (api.airDrop.ignore(client, room, sid, scene, e) || !api.airDrop.validate(client, room, sid, scene, e, msg))) return;
     // V7 (X2): distância rodada desde a última parada (o desgaste das peças é cobrado na parada, msg.final)
     const prev = e.position;
     e.position = msg.p;
@@ -229,6 +242,7 @@ export function register(api) {
       if (t?.kind === 'token' && t.vehicleId === e.id && finite(pos)) { t.position = pos; moved.push(t); }
     }
     scheduleSave(room);
+    if (spin) api.airDrop.note(client, room, sid, e, msg); // V9 (F7)
     if (msg.final) {
       const ch = { position: e.position, rotation: e.rotation };
       if (typeof e.vehicle.fuel === 'number') ch['vehicle.fuel'] = e.vehicle.fuel;
@@ -262,6 +276,8 @@ export function register(api) {
         if (mountDead(e)) return { changes: null, result: 'dead' };
         // V8 (B2): veículo em chamas (prestes a explodir) ou destruído não aceita quem ainda está fora (quem já está dentro pode trocar de lugar)
         if ((V.doom || V.wreck) && t.vehicleId !== e.id) throw new Error('Veículo em chamas/destruído');
+        // V9 (F7): quem está de fora precisa estar perto (no spinner, também na mesma altura)
+        if (!gm && t.vehicleId !== e.id && tooFar(e, api.livePos?.(room, sceneId, t) || t.position)) return { changes: null, result: 'far' };
         if (V.locked && !gm && t.vehicleId !== e.id && !driverHasKey(room, sceneId, scene, e, t)) return { changes: null, result: 'locked' };
         const other = ridersOf(scene, e.id).find(x => (x.seat ?? 0) === seat && x.id !== t.id);
         if (other) return { changes: null, result: 'occupied' };
@@ -293,9 +309,13 @@ export function register(api) {
         const seat = t.seat ?? 0;
         // V8 (2.3c): veículo prestes a explodir → desvincula NA HORA (sem animação de desembarque bloqueando; a posição de saída vale neste mesmo tick)
         const doom = !!V.doom && !V.wreck;
+        // V9 (F7): spinner no ar — não se sai (mestre e veículo em chamas/destruído passam, e saem na altura em que ele está)
+        const air = SPINNER.test(e.primitive || '') && (api.airDrop?.altOf(room, sceneId, e) || 0) > 1.2;
+        if (air && !gm && !V.doom && !V.wreck) return { changes: null, result: 'midair' };
         const ch = { vehicleId: null, seat: null, pose: null, board: doom ? null : boardOf('out', value, e, seat) };
         const a = doom ? null : animOf(value?.anim); if (a) ch.anim = a;
-        if (finite(value?.position)) ch.position = value.position;
+        if (air) ch.position = [e.position[0], e.position[1], e.position[2]];
+        else if (finite(value?.position)) ch.position = value.position;
         applyEntityChanges(client, room, sceneId, t, ch);
         const vc = doom ? {} : { 'vehicle.doorPulse': { i: Math.floor(Number(value?.door ?? 0)) || 0, t: Date.now(), d: clamp(Number(value?.dur) || 1, 0.2, 3) } };
         if (seat === 0) { vc['vehicle.driverCid'] = null; if (hasEngine(e) && V.engine) vc['vehicle.engine'] = false; vc['vehicle.signal'] = null; }
@@ -311,7 +331,7 @@ export function register(api) {
         if (!V.traffic || !d?.npc || playerOwned(d) || t.id === d.id || t.vehicleId) return { changes: null, result: 'notraffic' };
         const tp = api.livePos?.(room, sceneId, t) || t.position;
         const dx = tp[0] - e.position[0], dz = tp[2] - e.position[2];
-        if (!gm && Math.hypot(dx, dz) > 3) return { changes: null, result: 'far' };
+        if (!gm && (Math.hypot(dx, dz) > 3 || (SPINNER.test(e.primitive || '') && tooFar(e, tp)))) return { changes: null, result: 'far' }; // V9 (F7): de baixo não se rouba um AV
         const sy = lastSync.get(room.state.id + '|' + e.id);
         const speed = api.trafficSim?.speedOf?.(room, sceneId, e.id) ?? (sy && Date.now() - sy.t < 1500 ? sy.s : 0);
         if (Math.abs(speed) >= 1.5) return { changes: null, result: 'moving' };
@@ -326,6 +346,8 @@ export function register(api) {
       case 'claim': {
         const d = driverOf(scene, e.id);
         if (!d || !(gm || ownsEntity(client, room, d))) return { changes: null, result: 'nodriver' };
+        // V9 (F7): AV descendo sem piloto — só o dono vivo do piloto reassume (o mestre não, se o piloto é de um jogador)
+        if (api.airDrop?.isFalling(room, sceneId, e.id) && !api.airDrop.mayClaim(client, room, scene, e)) return { changes: null, result: 'nodriver' };
         return { changes: { 'vehicle.driverCid': client.cid }, result: 'claimed' };
       }
       case 'inspect': {

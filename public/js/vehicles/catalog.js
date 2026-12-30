@@ -10,6 +10,7 @@ import { buildWarTank, buildWarWalker, buildWarColossus, buildWarArtillery, buil
 import { skateboard } from './skate.js';
 import { psychicElephant } from './psychic.js';
 import { buildMount } from './mounts.js';
+import { buildSpinner, SPINNER_COLORS } from './spinner.js'; // V9 (F7)
 import { M } from './kit.js';
 import { mergeStatic } from '../engine/optimize.js';
 
@@ -65,6 +66,10 @@ export function registerAll() {
     ['pickup', 'Picape', '🛻'], ['van', 'Van', '🚐'], ['police', 'Viatura policial', '🚓'], ['taxi', 'Táxi', '🚕'],
   ];
   for (const [k, label, icon] of cars) def('veh:' + k, label, icon, p => buildCar(k, p), { defaults: { color: CAR_SPECS[k].color }, hp: ['suv', 'pickup', 'van'].includes(k) ? 160 : 120, fuse: true });
+  // V9 (F7): spinner (carro voador pilotável)
+  def('veh:spinner', 'Spinner (carro voador)', '🛸', p => buildSpinner({ color: p.color }), { defaults: { color: SPINNER_COLORS[0] }, hp: 130 });
+  def('veh:spinner-taxi', 'Spinner táxi', '🛸', () => buildSpinner({ variant: 'taxi' }), { hp: 130 });
+  def('veh:spinner-police', 'Spinner policial', '🚨', () => buildSpinner({ variant: 'police' }), { hp: 150 });
   def('veh:motorcycle', 'Moto', '🏍️', motorcycle, { defaults: { color: '#b3151d' }, hp: 60 });
   def('veh:truck', 'Caminhão baú', '🚚', p => buildTruck('box', p), { defaults: { color: '#f2f2ee' }, hp: 320 });
   def('veh:dump-truck', 'Caminhão caçamba (basculante)', '🚛', p => buildTruck('dump', p), { defaults: { color: '#e9a21a' }, hp: 340 });

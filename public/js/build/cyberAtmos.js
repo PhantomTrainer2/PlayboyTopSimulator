@@ -1,6 +1,6 @@
 // V7 (U-atmosfera, blocos 1 e 2): hologramas grandes com quadros animados (atlas por UV), telões LED nas fachadas,
-// letreiros suspensos sobre a rua, blimps de propaganda com telão, enxame de drones em órbita (InstancedMesh animado no
-// cliente, 2 malhas por enxame), carros voadores à distância (linhas de rastro + pontos, 2 malhas) e chaminés com fumaça.
+// letreiros suspensos sobre a rua, blimps de propaganda com telão e chaminés com fumaça. V9 (F7): o enxame de drones e os
+// carros voadores ao longe saíram (as primitivas ficam registradas e devolvem grupo vazio).
 // Regras de desempenho: nenhuma luz real (só emissivo/aditivo), nenhum shader novo (MeshBasic/Standard compartilhados
 // por tipo; cada instância só clona o material e a textura para ter o próprio quadro), nada alocado por quadro (um
 // Object3D e um Color de uso geral), e o volume de objetos é fixo por mapa (poucos de cada tipo).
@@ -9,6 +9,7 @@ import { createEntity } from '../shared/entities.js';
 import { registerPrimitive } from '../engine/primitives.js';
 import { PI, mat, geo, rng, std, glow, M, grp, ctex, part, box, sph, plane, cyl, finishStatic } from './kit3d.js';
 import './themeFootprints.js';
+import { drawScanPortrait } from './assetsCyber.js';
 
 const NEON = ['#ff2fb0', '#00e5ff', '#b6ff00', '#ffd23f', '#9b5cff', '#ff4d4d', '#2bffb8'];
 const FONT = '"Yu Gothic", "Segoe UI", "Meiryo", sans-serif';
@@ -16,8 +17,6 @@ const FS = 256; // lado de um quadro de holograma (px)
 const LED_FS = 512; // largura de um quadro de telão LED (px); altura 256
 const LED_N = 4;
 const LED_KINDS = ['ads', 'stock', 'news'];
-const _d = new THREE.Object3D(), _e = new THREE.Object3D(), _col = new THREE.Color();
-const _black = new THREE.Color(0, 0, 0);
 const DEFS = {};
 const def = (id, d) => { DEFS[id] = d; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31,16 +30,12 @@ function strokePts(c, pts, w) {
   c.stroke();
 }
 const HOLO = {
+  // V9 (F7): a chave segue 'dancer' (mapas salvos), mas o desenho é um anúncio com rosto em linhas de varredura
   dancer: { n: 4, fps: 5, col: '#ff5ad6', draw(c, ox, s, ph, col) {
-    const cs = Math.cos(ph), sn = Math.sin(ph);
-    c.fillStyle = col; c.strokeStyle = col; c.lineCap = 'round';
-    c.beginPath(); c.arc(...P(ox, s, 0.5, 0.18), s * 0.055, 0, PI * 2); c.fill();
-    strokePts(c, [P(ox, s, 0.5, 0.25), P(ox, s, 0.5, 0.55)], s * 0.045);
-    strokePts(c, [P(ox, s, 0.5, 0.3), P(ox, s, 0.5 + 0.25 * cs, 0.3 + 0.22 * sn)], s * 0.035);
-    strokePts(c, [P(ox, s, 0.5, 0.3), P(ox, s, 0.5 - 0.25 * cs, 0.3 - 0.22 * sn)], s * 0.035);
-    strokePts(c, [P(ox, s, 0.5, 0.55), P(ox, s, 0.5 + 0.2 * sn, 0.9 - 0.04 * Math.abs(cs))], s * 0.04);
-    strokePts(c, [P(ox, s, 0.5, 0.55), P(ox, s, 0.5 - 0.2 * sn, 0.9 - 0.04 * Math.abs(cs))], s * 0.04);
-    c.beginPath(); c.moveTo(...P(ox, s, 0.5, 0.55)); c.lineTo(...P(ox, s, 0.36, 0.72)); c.lineTo(...P(ox, s, 0.64, 0.72)); c.closePath(); c.globalAlpha = 0.6; c.fill(); c.globalAlpha = 1;
+    drawScanPortrait(c, ox + s * 0.05, 0, s * 0.9, s * 0.86, col, ph);
+    c.fillStyle = col; c.fillRect(ox + s * 0.08, s * 0.865, s * 0.84, s * 0.012);
+    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `bold ${Math.floor(s * 0.085)}px ${FONT}`;
+    c.fillText('PELE NOVA · NEXUS', ox + s / 2, s * 0.94);
   } },
   dragon: { n: 4, fps: 6, col: '#2bffb8', draw(c, ox, s, ph, col) {
     c.fillStyle = col;
@@ -85,7 +80,8 @@ function holoTex(kind) {
     c.clearRect(0, 0, w, h);
     for (let f = 0; f < K.n; f++) K.draw(c, f * FS, FS, (f / K.n) * PI * 2, K.col, f);
     c.shadowBlur = 0; c.globalCompositeOperation = 'destination-out'; c.fillStyle = 'rgba(0,0,0,0.5)';
-    for (let y = 0; y < h; y += 4) c.fillRect(0, y, w, 2); // linhas de varredura: buraco no alfa (o aditivo some ali)
+    // V9 (F7): o retrato já é desenhado em linhas; um 2º passe por cima dele faria faixas (só vale abaixo, no texto)
+    for (let y = kind === 'dancer' ? Math.ceil(h * 0.86 / 4) * 4 : 0; y < h; y += 4) c.fillRect(0, y, w, 2); // linhas de varredura: buraco no alfa (o aditivo some ali)
     c.globalCompositeOperation = 'source-over';
   });
 }
@@ -188,40 +184,12 @@ def('neon-span', {
   },
 });
 
-// ------------------------------------------------------------------ enxame de drones (instanciado, órbitas circulares)
+// ------------------------------------------------------------------ enxame de drones (retirado)
+// V9 (F7): o enxame (caixas com pontos coloridos em órbita) não desenha mais nada. A primitiva continua registrada para
+// os mapas salvos abrirem sem erro.
 def('air-swarm', {
-  label: 'Enxame de drones', category: 'Cyberpunk', icon: '🛸', collider: 'none', defaults: { n: 8, r: 11, y: 22 },
-  build: p => {
-    const n = clamp((p.n | 0) || 8, 3, 16), R = +p.r || 11, Y = +p.y || 22;
-    const g = grp();
-    const body = new THREE.InstancedMesh(box(1, 0.18, 1), std('#1d2129', 0.6, 0.3), n);
-    const led = new THREE.InstancedMesh(sph(0.09, 6, 4), mat('v7ledb', () => new THREE.MeshBasicMaterial({ toneMapped: false })), n);
-    const ph = [], rr = [], sp = [], yy = [], lc = [];
-    for (let i = 0; i < n; i++) {
-      ph.push(i / n * PI * 2 + i * 0.37); rr.push(R * (0.6 + 0.4 * (((i * 7) % 5) / 4))); sp.push(0.35 + ((i * 3) % 4) * 0.08); yy.push(Y + ((i * 5) % 4) * 1.5);
-      lc.push(new THREE.Color(NEON[i % NEON.length])); led.setColorAt(i, lc[i]);
-    }
-    body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Y, 0), R + 4); // o InstancedMesh não sabe o raio da órbita
-    led.boundingSphere = body.boundingSphere;
-    body.castShadow = false; led.castShadow = false;
-    g.add(body, led);
-    const place = t => {
-      for (let i = 0; i < n; i++) {
-        const a = ph[i] + t * sp[i], x = Math.cos(a) * rr[i], z = Math.sin(a) * rr[i], y = yy[i] + Math.sin(t * 1.3 + i) * 0.4;
-        _d.position.set(x, y, z); _d.rotation.set(0, -a, 0); _d.updateMatrix(); body.setMatrixAt(i, _d.matrix);
-        _e.position.set(x, y - 0.14, z); _e.rotation.set(0, -a, 0); _e.updateMatrix(); led.setMatrixAt(i, _e.matrix);
-      }
-      body.instanceMatrix.needsUpdate = true; led.instanceMatrix.needsUpdate = true;
-    };
-    const blink = t => { // poucos com luz piscando (cor ou preto: sem luz real)
-      for (let i = 0; i < Math.min(n, 3); i++) led.setColorAt(i, Math.sin(t * 5 + i * 2) > 0.2 ? lc[i] : _black);
-      led.instanceColor.needsUpdate = true;
-    };
-    let t = Math.random() * 20;
-    place(t); blink(t);
-    g.userData.animated = true;
-    return { object: g, tick: dt => { t += dt; place(t); blink(t); } };
-  },
+  label: 'Enxame de drones (retirado)', category: 'Cyberpunk', icon: '🛸', collider: 'none', defaults: { n: 8, r: 11, y: 22 },
+  build: () => ({ object: grp() }),
 });
 
 // ------------------------------------------------------------------ blimp de propaganda com telão nas laterais
@@ -251,39 +219,12 @@ def('air-blimp', {
   },
 });
 
-// ------------------------------------------------------------------ carros voadores distantes (rastro + ponto)
+// ------------------------------------------------------------------ carros voadores distantes (retirado)
+// V9 (F7): eram THREE.Points sem textura (o WebGL desenha quadrados coloridos) com um rastro de linha. Grupo vazio; a
+// primitiva continua registrada para os mapas salvos.
 def('air-flyers', {
-  label: 'Carros voadores (ao longe)', category: 'Cyberpunk', icon: '🚗', collider: 'none', defaults: { n: 18, r: 90, y: 34 },
-  build: p => {
-    const n = clamp((p.n | 0) || 18, 4, 40), R = +p.r || 90, Y = +p.y || 34;
-    const g = grp();
-    const pos = new Float32Array(n * 6), col = new Float32Array(n * 6);
-    const ph = [], rr = [], sp = [], yy = [];
-    for (let i = 0; i < n; i++) {
-      ph.push(Math.random() * PI * 2); rr.push(R * (0.55 + 0.45 * Math.random())); sp.push((0.02 + 0.03 * Math.random()) * (Math.random() < 0.5 ? 1 : -1)); yy.push(Y + Math.random() * 14);
-      _col.set(NEON[i % NEON.length]);
-      col.set([_col.r * 0.12, _col.g * 0.12, _col.b * 0.12, _col.r, _col.g, _col.b], i * 6); // rastro escuro, cabeça acesa
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Y, 0), R + 20);
-    const lines = new THREE.LineSegments(geo, mat('v7flyl', () => new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
-    const dots = new THREE.Points(geo, mat('v7flyp', () => new THREE.PointsMaterial({ size: 1.6, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
-    lines.castShadow = false; dots.castShadow = false;
-    g.add(lines, dots);
-    const upd = t => {
-      for (let i = 0; i < n; i++) {
-        const a = ph[i] + t * sp[i], rv = rr[i], back = a - Math.sign(sp[i]) * 6 / rv, o = i * 6;
-        pos[o] = Math.cos(back) * rv; pos[o + 1] = yy[i]; pos[o + 2] = Math.sin(back) * rv;
-        pos[o + 3] = Math.cos(a) * rv; pos[o + 4] = yy[i]; pos[o + 5] = Math.sin(a) * rv;
-      }
-      geo.attributes.position.needsUpdate = true;
-    };
-    let t = Math.random() * 10; upd(t);
-    g.userData.animated = true;
-    return { object: g, tick: dt => { t += dt; upd(t); } };
-  },
+  label: 'Carros voadores ao longe (retirado)', category: 'Cyberpunk', icon: '🚗', collider: 'none', defaults: { n: 18, r: 90, y: 34 },
+  build: () => ({ object: grp() }),
 });
 
 // ------------------------------------------------------------------ V7 (U-atmosfera2, bloco 1): brilho de poluição no horizonte

@@ -3,7 +3,7 @@
 // ficha pelo pacote K (app.rules.skill → { mod } equivalente a d20) → padrão 0,6.
 const cache = new Map(); // tokenId:kind → { t, v }
 
-export const skillKind = meta => (meta.skill || (['heli', 'plane', 'boat'].includes(meta.type) ? 'piloting' : 'driving'));
+export const skillKind = meta => (meta.skill || (['heli', 'plane', 'boat', 'spinner'].includes(meta.type) ? 'piloting' : 'driving'));
 
 /** { c (0..1), label, src } da perícia do token para este tipo de veículo. */
 export function skillOf(app, token, meta) {

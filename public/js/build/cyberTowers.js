@@ -230,7 +230,7 @@ function facadeSigns(w, h) {
   return out;
 }
 
-/** W4 (cyber, item 2): para os moradores 3D (mods/cyberResidents.js): janelas da pele 'cyber-facade' de largura pw e altura ph.
+/** W4 (cyber, item 2; V9 (F7): os moradores de janela saíram, a conta segue valendo para a pele): janelas da pele 'cyber-facade' de largura pw e altura ph.
  *  Retorna { w, floorH, nc, nr, y0, cells:[{ u, y, lit, fig }], rects:[{u,y,hw,hh}] }. u/y locais ao centro da fachada, no nível da rua
  *  (y = base do andar); lit = vidro aceso sem morador pintado; rects = letreiro/LED a evitar. null se a fachada não tem pele. */
 export function skinLayout(pw, ph) {
@@ -351,6 +351,8 @@ registerPrimitive('neon-glow', {
  *  Origem = meio da fachada no nível da rua; +z local aponta para fora do prédio (mesmo FACE de themeCity.js). */
 registerPrimitive('cyber-facade', {
   label: 'Fachada cyberpunk', category: 'Cyberpunk', icon: '🌆', collider: 'none', hidden: true,
+  // V9 (F7): mapa salvo antigo pode ter a fachada com collider 'box' (bloqueava calçada e porta): contorno próprio vazio
+  ownBox: true, segments: () => [],
   defaults: { w: 10, h: 7, base: 0, neon: '#ff2fb0', sign: 'NEON', glow: 4 },
   build: p => {
     const g = grp();

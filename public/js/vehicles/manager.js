@@ -22,6 +22,7 @@ import { interferenceAt, lightFactor } from './flicker.js';
 import { getPrimitive } from '../engine/primitives.js';
 import { logLimited } from '../core/util.js';
 import { FAR_IN, FAR_OUT, farKey, farReady, prepareFar, farInstance, farLamps } from './farRep.js'; // V9 (3.2f): modelo de longe
+import { walkRect } from '../shared/mapEdge.js'; // V9 (F7): borda do mapa (spinner)
 
 const SYNC_MS = 80;
 // V7 (X2-fix): faróis dos carros usam um pool FIXO de spots (criado com a cena, intensidade 0 quando livre).
@@ -35,6 +36,11 @@ const angLerp = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * 
 const now = () => performance.now() / 1000;
 const ease = t => t * t * (3 - 2 * t);
 const EMPTY = [];
+/** V9 (F7): peça que conta como piso/teto para o spinner — telhado escondido da vista (níveis, lote) continua lá. */
+function solidObject(o) {
+  for (; o && !o.userData.airRoot; o = o.parent) if (!o.visible && !o.userData.lotHidden && !o.userData._so?.vis) return false;
+  return true;
+}
 
 const isWrecked = e => !!e.vehicle?.wreck || e.wreck?.s === 'exploded' || e.wreck?.s === 'burnt';
 // V5 (35): montaria morta = destruída, PV zerado ou marcada morta (mesma regra do pacote B em controls.js/servidor)
@@ -65,6 +71,7 @@ export class VehicleManager {
     sc.addWarmer?.('veiculos', () => this._warmTemplatesNow());
     sc.on('entity.changed', (e, changes, msg) => this._changed(e, changes, msg));
     app.socket.on('veh.sync', m => this._onSync(m));
+    app.socket.on('veh.fix', m => this._onFix(m)); // V9 (F7): posição recusada pelo servidor
     app.store.on('interact', m => this._onInteract(m));
     app.engine.onUpdate((dt, t) => this.update(dt, t), 11);
     // V9 (3.2f): corpos dentro de carros desenhados de longe; a visão (20) liga root.visible de novo, por isso escondem depois dela
@@ -153,6 +160,13 @@ export class VehicleManager {
   _changed(e, changes, msg) {
     if (!changes) return;
     if (e.kind === 'token') {
+      // V9 (F7): saiu de um spinner (mestre tirou, explosão): se ficou sem chão, cai (a lista de ocupantes ainda é a antiga)
+      if ('vehicleId' in changes && !e.vehicleId) {
+        const out = e.board?.k === 'out' ? e.board : null;
+        let vid = out?.vid || null;
+        if (!vid) for (const [id, list] of this.riders) if (list.some(t => t.id === e.id)) { vid = id; break; }
+        if (vid && this.metaOf(vid)?.type === 'spinner') this._fallIfAloft(e.id, out ? (out.d || 1) * 1000 + 250 : 250);
+      }
       if ('vehicleId' in changes || 'seat' in changes) {
         this._ridersDirty = true;
         if (!e.vehicleId) { const tv = this.app.scenes.view(e.id); if (tv && !this.boarding.has(e.id) && !(e.board && e.board.k === 'out')) this._restoreToken(tv); }
@@ -181,6 +195,17 @@ export class VehicleManager {
     }
   }
 
+  /** V9 (F7): queda com gravidade de quem ficou no ar (mesma regra do dropUnsupported das ações: o dono cuida do seu; o mestre, do resto). */
+  _fallIfAloft(id, wait) {
+    setTimeout(async () => {
+      const app = this.app, st = app.store, v = app.scenes.view(id), e = v?.e;
+      if (!e || e.vehicleId || !app.interaction.canControl(e)) return;
+      if (st.isGM && !st.ownsEntityStrict?.(e) && (e.ownerIds || []).some(u => st.state?.users?.[u]?.role === 'player' && st.state.users[u].online)) return;
+      const p = v.displayPos;
+      if (p.y - app.scenes.surfaceHeightAt(p.x, p.z, p.y + 0.3, e.id) > 0.3) (await import('../actions/movement.js')).startFall(app, v);
+    }, wait);
+  }
+
   _onSync(m) {
     if (m.sceneId !== this.app.store.viewSceneId) return;
     this.feed(m);
@@ -202,6 +227,74 @@ export class VehicleManager {
     e.position[0] = m.p[0]; e.position[1] = m.p[1]; e.position[2] = m.p[2];
     if (e.rotation) { e.rotation[0] = m.r[0]; e.rotation[1] = m.r[1]; e.rotation[2] = m.r[2]; }
     if (typeof m.f === 'number') { e.vehicle ||= {}; e.vehicle.fuel = m.f; }
+  }
+
+  /** V9 (F7): o servidor recusou o movimento (borda, teto, salto): volta para a posição dele, parado. */
+  _onFix(m) {
+    if (m.sceneId !== this.app.store.viewSceneId) return;
+    const e = this.entity(m.id);
+    if (!e) return;
+    e.position[0] = m.p[0]; e.position[1] = m.p[1]; e.position[2] = m.p[2];
+    if (e.rotation) { e.rotation[0] = m.r[0]; e.rotation[1] = m.r[1]; e.rotation[2] = m.r[2]; }
+    const sim = this.rt.get(m.id)?.sim;
+    if (sim) { sim.x = m.p[0]; sim.y = m.p[1]; sim.z = m.p[2]; sim.yaw = m.r[1]; sim.vx = 0; sim.vy = 0; sim.vz = 0; }
+    this.app.scenes.view(m.id)?.root.position.set(m.p[0], m.p[1], m.p[2]);
+  }
+
+  /** V9 (F7): o ambiente de voo do spinner — piso, teto (inclusive telhado escondido) e a borda do mapa. */
+  _airEnv(rt, env, sim, meta) {
+    if (!env.solidGround) {
+      env.solidGround = (x, z, fromY) => this._solidRay(rt, x, z, fromY, -1, fromY + 60);
+      env.solidCeil = (x, z, fromY, max) => this._solidRay(rt, x, z, fromY, 1, max);
+    }
+    this._solids(rt, sim.x, sim.y, sim.z, Math.max(meta.size?.[2] || 5, 5) + Math.abs(sim.speed) * 0.6 + 4);
+    const t = this.app.engine.elapsed, scene = this.app.store.scene;
+    if (this._boundsScene !== scene || t - this._boundsAt > 2) {
+      this._boundsScene = scene; this._boundsAt = t;
+      this._bounds = scene ? walkRect(scene, Object.values(scene.entities || {}).filter(x => x.kind === 'terrain')) : null;
+    }
+    env.bounds = this._bounds;
+  }
+  /** Lista própria do spinner: como _surfaces, sem filtrar por visibilidade; refeita também quando a altura muda > 3 m. */
+  _solids(rt, x, y, z, reach) {
+    const t = this.app.engine.elapsed;
+    if (rt.solidList && t - rt.solidAt < 0.5 && Math.abs(x - rt.solidX) + Math.abs(z - rt.solidZ) < 4 && Math.abs(y - rt.solidY) < 3) return;
+    const sc = this.app.scenes;
+    const list = rt.solidList || (rt.solidList = []);
+    list.length = 0;
+    list.push(sc.ground);
+    if (sc.mapPlane?.visible) list.push(sc.mapPlane);
+    for (const v of sc.views.values()) {
+      const k = v.e?.kind;
+      if (!v.content || (k !== 'terrain' && k !== 'model' && k !== 'prop') || v.e.hidden) continue;
+      if (v.e.interact?.type === 'destructible' && v.e.interact.state === 'destroyed') continue;
+      if (k === 'prop') {
+        if (this.ids.has(v.e.id) || v.e.primitive === 'stairs' || v.e.stairs) continue;
+        const r = this._propRadius(v);
+        const dx = v.root.position.x - x, dz = v.root.position.z - z;
+        if (dx * dx + dz * dz > (reach + r) * (reach + r)) continue;
+      }
+      v.content.userData.airRoot = true;
+      list.push(v.content);
+    }
+    rt.solidAt = t; rt.solidX = x; rt.solidY = y; rt.solidZ = z;
+  }
+  /** V9 (F7): piso sob (x, z) visto pelo spinner `vid` (conta telhado escondido): a saída em cima de um prédio. */
+  airGround(vid, x, z, fromY) {
+    const rt = this._rt(vid), p = this.app.scenes.view(vid).root.position;
+    this._solids(rt, p.x, p.y, p.z, 8);
+    return this._solidRay(rt, x, z, fromY, -1, fromY + 60);
+  }
+  _solidRay(rt, x, z, fromY, dir, far) {
+    const sc = this.app.scenes, rc = this._rc, hits = this._hits;
+    rc.ray.origin.set(x, fromY, z); rc.ray.direction.set(0, dir, 0);
+    rc.near = 0; rc.far = far;
+    hits.length = 0;
+    rc.intersectObjects(rt.solidList, true, hits);
+    let y = dir > 0 ? Infinity : 0;
+    for (let i = 0; i < hits.length; i++) if (hits[i].object === sc.ground || solidObject(hits[i].object)) { y = hits[i].point.y; break; }
+    hits.length = 0;
+    return y;
   }
 
   hornKind(e, meta) {
@@ -283,6 +376,11 @@ export class VehicleManager {
         await this.app.scenes.warmObject(root);
       } catch (err) { logLimited('warn', '[veículos] modelo de aquecimento', err); }
     }
+    // V9 (F7): spinner — o modelo de longe e as chamas ficam escondidos até o voo: compilar já
+    try {
+      const root = getPrimitive('veh:spinner')?.build({}, null);
+      if (root) { root.traverse(o => { o.visible = true; }); root.updateMatrixWorld(true); await this.app.scenes.warmObject(root); }
+    } catch (err) { logLimited('warn', '[veículos] aquecimento do spinner', err); }
     // V9 (3.2f): modelos de longe dos veículos que estão na cena
     const seen = new Set();
     for (const e of Object.values(this.app.store.scene?.entities || {})) {
@@ -553,6 +651,7 @@ export class VehicleManager {
   // ---------------------------------------------------------------- quadro
   update(dt, t) {
     if (this._ridersDirty) this._rebuildRiders();
+    if (this.app.vision && !this._ranged) this._hookRange(this.app.vision);
     const cam = this.app.engine.camera;
     const mine = this.myDriving();
     const lp = cam.position;
@@ -605,6 +704,19 @@ export class VehicleManager {
     this._placeBoarding();
   }
 
+  /** V9 (F7): quem voa num spinner a mais de 8 m enxerga até 90 m (o raio global do mestre continua mandando). */
+  _hookRange(vision) {
+    this._ranged = true;
+    const prev = vision.rangeHook;
+    vision.rangeHook = (tokenId, range) => {
+      const base = prev ? prev(tokenId, range) : range;
+      const vid = this.entity(tokenId)?.vehicleId;
+      if (!vid || this.metaOf(vid)?.type !== 'spinner') return base;
+      const rt = this.rt.get(vid);
+      return (rt?.sim?.alt ?? rt?.extra.alt ?? 0) > 8 ? Math.max(base, 90) : base;
+    };
+  }
+
   // ---------------------------------------------------------------- V9 (3.2f): modelo de longe (vehicles/farRep.js)
   _farRestore(rt) {
     const L = rt.farHid;
@@ -627,6 +739,7 @@ export class VehicleManager {
     return true;
   }
   _farUpdate(rt, e, view, h, cam) {
+    if (h.parts.far) { this._ownFar(rt, e, view, h, cam); return; } // V9 (F7)
     const tpl = farReady(rt.farKey);
     const lim = rt.farOn ? FAR_OUT : FAR_IN;
     const want = !!tpl && cam.position.distanceToSquared(view.root.position) > lim * lim && this._farCan(rt, e, h);
@@ -637,6 +750,18 @@ export class VehicleManager {
       for (let i = 0; i < kids.length; i++) { const c = kids[i]; if (c !== rt.far.g && c.visible) { c.visible = false; rt.farHid.push(c); } }
     }
     if (rt.far) rt.far.g.visible = want;
+    rt.farOn = want;
+  }
+
+  /** V9 (F7): veículo com a própria malha de longe (parts.far, uma só): mesmas regras e distâncias do modelo de longe. */
+  _ownFar(rt, e, view, h, cam) {
+    const far = h.parts.far, lim = rt.farOn ? FAR_OUT : FAR_IN;
+    const want = cam.position.distanceToSquared(view.root.position) > lim * lim && this._farCan(rt, e, h);
+    if (want) {
+      const kids = view.content.children;
+      for (let i = 0; i < kids.length; i++) { const c = kids[i]; if (c !== far && c.visible) { c.visible = false; rt.farHid.push(c); } }
+    }
+    far.visible = want;
     rt.farOn = want;
   }
 
@@ -726,6 +851,7 @@ export class VehicleManager {
     }
     env.starting = (rt.startUntil || 0) > now();
     env.t = this.app.engine.elapsed;
+    if (meta.type === 'spinner') this._airEnv(rt, env, sim, meta); // V9 (F7)
     const drv = this.driverOf(e.id);
     env.skill = skillOf(this.app, drv, meta).c;
     const sub = dt > 0.034 ? 2 : 1;
@@ -733,6 +859,8 @@ export class VehicleManager {
     const x0 = sim.x, z0 = sim.z; // V8 (2.3a): posição antes do passo (anti-atravessar: a colisão anda em passos curtos)
     for (let i = 0; i < sub; i++) res = step(sim, inp, mEff, env, dt / sub) || res;
     this.app.water?.vehStep?.(rt, e, view, meta, sim, dt); // V8 (C3): carro na água afunda até o leito e o motor morre
+    // V9 (F7): o spinner para na borda do mapa (aviso no máximo a cada 3 s)
+    if (sim.edge && this.app.engine.elapsed - (this._edgeT ?? -9) > 3) { this._edgeT = this.app.engine.elapsed; this.app.toast('🛸 Limite do mapa', 'info'); }
     // colisões (paredes próximas, outros veículos, tokens a pé)
     if (meta.type !== 'plane' || !sim.air) {
       const others = rt.others;
@@ -741,12 +869,19 @@ export class VehicleManager {
       for (const oid of this.ids) {
         if (oid === e.id) continue;
         const ov = this.app.scenes.view(oid); const om = ov?.content?.userData.veh?.meta;
-        if (!om || Math.abs(ov.root.position.y - sim.y) > 3) continue;
+        if (!om) continue;
+        // V9 (F7): quando um dos dois voa (spinner), só conta se as caixas se tocam na altura
+        if (meta.type === 'spinner' || om.type === 'spinner') {
+          const hA = meta.size?.[1] || 1.5, hB = om.size?.[1] || 1.5;
+          if (Math.abs(ov.root.position.y + hB / 2 - (sim.y + hA / 2)) > (hA + hB) / 2 + 0.2) continue;
+        } else if (Math.abs(ov.root.position.y - sim.y) > 3) continue;
         const dx = ov.root.position.x - sim.x, dz = ov.root.position.z - sim.z;
         if (dx * dx + dz * dz > 400) continue;
         const s = Math.sin(ov.root.rotation.y), c = Math.cos(ov.root.rotation.y);
         for (const [lx, lz, r] of (om._circles ||= hullCircles(om))) put(ov.root.position.x + lx * c + lz * s, ov.root.position.z - lx * s + lz * c, r, oid, true, false, false);
       }
+      // V9 (F7): vagões do metrô na altura do spinner são obstáculo
+      if (meta.type === 'spinner') { const cars = this.app.metro?.carsNear?.(sim.x, sim.z, sim.y, meta.size?.[1]); if (cars) for (let i = 0; i < cars.length; i++) put(cars[i][0], cars[i][1], cars[i][2], 'metro', false, false, false); }
       // V7 (item 26): carros do tráfego do cyberpunk (só desenho, sem entidade): obstáculo sólido, sem dano aos dois lados
       this.app.trafficCyber?.forNear?.(sim.x, sim.z, 25, (x, z, id) => put(x, z, 1.25, id, false, false, false));
       for (const tv of this.app.scenes.tokens()) {
@@ -788,6 +923,7 @@ export class VehicleManager {
     const x = rt.extra;
     x.sails = sim.sails; x.alt = sim.alt; x.air = sim.air; x.slip = sim.slip; x.windRel = sim.windRel; x.aground = sim.aground;
     x.throttle = sim.throttle; x.gear = sim.gear; x.donut = sim.donut ? 1 : 0; x.wheelie = Math.round(sim.wheelie * 100) / 100; x.lift = sim.lift; x.pitchIn = sim.pitchIn || 0;
+    if (meta.type === 'spinner') x.tilt = Math.round(sim.tilt * 100) / 100; // V9 (F7): inclinação dos dutos
     if (sim.shifted) { sim.shifted = false; if (meta.truck) this.audio.clip('gear', view.root.position, { volume: 0.5 }); }
     if (sim.jumped) { sim.jumped = false; this.jumpQ = 0; if (meta.type === 'board') this.audio.clip('clack', view.root.position, { volume: 0.6 }); }
     if (sim.landed) { sim.landed = false; if (meta.type === 'board') this.audio.clip('clack', view.root.position, { volume: 0.9 }); }
@@ -803,7 +939,7 @@ export class VehicleManager {
     }
     // envio (~12 Hz enquanto se move; um final ao parar)
     const tms = performance.now();
-    const moving = Math.abs(sim.speed) > 0.05 || Math.abs(sim.vy) > 0.05 || (meta.type === 'heli' && sim.alt > 0.2) || meta.type === 'boat' || !!meta.hover;
+    const moving = Math.abs(sim.speed) > 0.05 || Math.abs(sim.vy) > 0.05 || (meta.type === 'heli' && sim.alt > 0.2) || (meta.type === 'spinner' && sim.alt > 0.05) || meta.type === 'boat' || !!meta.hover;
     if (moving) {
       rt.stillT = 0;
       if (tms - rt.lastSend > SYNC_MS) this._send(rt, e, false);
@@ -824,7 +960,7 @@ export class VehicleManager {
       sceneId: this.app.store.viewSceneId, id: e.id, ts: Math.round(performance.now()),
       p: [r3(sim.x), r3(sim.y), r3(sim.z)], r: [r3(sim.pitch), r3(sim.yaw), r3(sim.roll)],
       s: r3(sim.speed), st: r3(sim.steer), rpm: r3(sim.rpm), b: rt.brake ? 1 : 0,
-      x: { sails: sim.sails, alt: sim.alt, slip: Math.round((sim.slip || 0) * 10) / 10, throttle: sim.throttle, rev: rt.reverse ? 1 : 0, gear: sim.gear, donut: sim.donut ? 1 : 0, wheelie: rt.extra.wheelie, lift: Math.round((sim.lift || 0) * 100) / 100, pitchIn: sim.pitchIn || 0, air: sim.air ? 1 : 0 },
+      x: { sails: sim.sails, alt: sim.alt, slip: Math.round((sim.slip || 0) * 10) / 10, throttle: sim.throttle, rev: rt.reverse ? 1 : 0, gear: sim.gear, donut: sim.donut ? 1 : 0, wheelie: rt.extra.wheelie, lift: Math.round((sim.lift || 0) * 100) / 100, pitchIn: sim.pitchIn || 0, air: sim.air ? 1 : 0, ...(sim.sp ? { tilt: rt.extra.tilt } : {}) },
     };
     if (typeof e.vehicle?.fuel === 'number') msg.f = Math.round(e.vehicle.fuel * 100) / 100;
     if (final || (rt.ridersT = (rt.ridersT || 0) + 1) % 6 === 0) {
@@ -1068,6 +1204,8 @@ export class VehicleManager {
     if (L.beaconR && meta.siren) { const ph = (t * 3) % 1; setM(L.beaconR, V.siren && ph < 0.5 ? 'red1' : 'red0'); setM(L.beaconB, V.siren && ph >= 0.5 ? 'blue1' : 'blue0'); }
     // V7 (X2-fix): o pool de faróis lê isto no próximo quadro (_assignHeadlights); só quem tem âncora acende
     if (rt.hlA) { rt.hlI = on ? (meta.lightPower || 90) * lf : 0; rt.hlOn = rt.hlI > 0.05; }
+    // V9 (F7): AV de NPC (ou vazio) não ocupa um farol de verdade do pool; só o pilotado por jogador disputa
+    if (rt.hlOn && meta.type === 'spinner') { const d = this.driverOf(e.id); if (!d || d.npc) rt.hlOn = false; }
     // tique do pisca para quem está dentro
     if (V.signal && meta.signals !== false && this.myDriving()?.vehicleId === e.id) { const b = blink ? 1 : 0; if (b !== rt._blk) { rt._blk = b; this.app.audio.playOneShot('lever', { volume: 0.12 }); } }
     // peças específicas (rotores, hélices, velas, galope, levitação...)

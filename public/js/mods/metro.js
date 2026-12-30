@@ -748,6 +748,27 @@ export function install(app) {
       for (const F of S.fleets.values()) F.trains.forEach((tr, i) => out.push({ line: F.id, i, ...tr.T, cars: tr.cars.map(c => ({ ...c.pose, d: c.d })) }));
       return out;
     },
+    /** V9 (F7): vagões na altura de um veículo que voa (de y a y + hgt), perto de (x, z): 3 círculos [x, z, r] por vagão. Lista reaproveitada. */
+    carsNear(x, z, y, hgt = 1.75) {
+      const out = this._cars || (this._cars = []), pool = this._pool || (this._pool = []);
+      out.length = 0;
+      let n = 0;
+      for (const F of S.fleets.values()) {
+        const floor = F.line.floor;
+        if (F.closed || y + hgt < floor - 0.6 || y > floor + 2.9) continue;
+        for (const tr of F.trains) for (const car of tr.cars) {
+          const P = car.pose, dx = P.x - x, dz = P.z - z;
+          if (dx * dx + dz * dz > 900) continue;
+          const c = Math.cos(P.yaw), s = Math.sin(P.yaw);
+          for (let k = -1; k <= 1; k++) {
+            const q = pool[n] || (pool[n] = [0, 0, 1.35]);
+            q[0] = P.x + c * 2.85 * k; q[1] = P.z - s * 2.85 * k;
+            out.push(q); n++;
+          }
+        }
+      }
+      return out;
+    },
     board, leave, sit,
   };
 }
