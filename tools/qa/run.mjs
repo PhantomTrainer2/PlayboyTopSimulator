@@ -46,7 +46,7 @@ async function takeLock() {
 // V9: com um jogo do dono aberto nenhum teste roda. Antes de entrar na fila, espera; se o jogo abre no meio, o teste para na hora
 // (código 75, sem resultado) para ser repetido depois. QA_JOGO=1 desliga.
 import { execFile as _ef } from 'node:child_process';
-const gameOpen = () => new Promise(r => (process.env.QA_JOGO === '1' ? r(false) : _ef('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 1 << 24 }, (e, o) => r(!e && /^"(cs2|RaymanLegends[^"]*)\.exe"/im.test(o)))));
+const gameOpen = () => new Promise(r => (process.env.QA_JOGO === '1' ? r(false) : _ef('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 1 << 24 }, (e, o) => r(!e && /^"(cs2|RaymanLegends[^"]*|League of Legends|VALORANT-Win64-Shipping)\.exe"/im.test(o)))));
 for (;;) {
   for (let warned = false; await gameOpen(); await new Promise(r => setTimeout(r, 30000))) if (!warned) { console.error('[run] jogo aberto: esperando fechar...'); warned = true; }
   await takeLock();

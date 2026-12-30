@@ -6,9 +6,10 @@
 #   - msedge.exe (e filhos) lançados por esses node (os testes no navegador);
 # Tudo com prioridade abaixo do normal. NÃO toca no servidor da sua mesa real (porta 3000), no Brave, Discord, WhatsApp etc.
 # Mantém-se rodando e repete a cada 3 s (novos processos entram sozinhos). Para parar: feche a janela/processo.
-# V9: com um jogo do dono aberto (cs2, Rayman Legends) o teto cai sozinho para -Jogo e volta a -Pct quando fecha.
+# V9: com um jogo do dono aberto (cs2, Rayman Legends, League of Legends, Valorant) o teto cai sozinho para -Jogo e volta a -Pct quando fecha.
 # V9: dois tetos que somam -Pct: navegador + servidores de teste (70% dele) e testes em Node (30%). Sem teste de navegador
 # rodando, os testes em Node ficam com 70%. Assim um não tira a CPU do outro (telas de teste estouravam o tempo).
+# Ao reiniciar este script, reinicie também o que já estava limitado: tetos antigos continuam valendo por dentro do novo.
 param([int]$Pct = 25, [int]$Jogo = 20, [switch]$Once)
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
@@ -54,7 +55,9 @@ function Step {
   $queue = New-Object System.Collections.Queue
   $script:browser = $false
   foreach ($r in $roots) {
-    $web = ([string]$r.CommandLine -match 'run\.mjs') -or $testPorts.ContainsKey([int]$r.ProcessId)
+    # servidor de teste: só prioridade baixa. Dentro do teto ele congelava junto com o navegador e as páginas não abriam
+    if ($testPorts.ContainsKey([int]$r.ProcessId)) { try { (Get-Process -Id $r.ProcessId -ErrorAction Stop).PriorityClass = 'BelowNormal' } catch {}; continue }
+    $web = [string]$r.CommandLine -match 'run\.mjs'
     if ([string]$r.CommandLine -match 'run\.mjs' -and ($byParent[[int]$r.ProcessId] | Where-Object { $_.Name -eq 'msedge.exe' })) { $script:browser = $true }
     $queue.Enqueue(@($r, $(if ($web) { $job } else { $jobNode })))
   }
@@ -69,7 +72,7 @@ function Step {
 $cur = ''
 do {
   try { Step } catch { Write-Host "aviso: $_" }
-  $all = if (Get-Process -Name 'cs2', 'RaymanLegends*' -ErrorAction SilentlyContinue) { [Math]::Min($Jogo, $Pct) } else { $Pct }
+  $all = if (Get-Process -Name 'cs2', 'RaymanLegends*', 'League of Legends', 'VALORANT-Win64-Shipping' -ErrorAction SilentlyContinue) { [Math]::Min($Jogo, $Pct) } else { $Pct }
   $web = if ($browser) { [int]($all * 0.7) } else { [int]($all * 0.3) }
   $want = "$web+$($all - $web)"
   if ($want -ne $cur -and [QaJob]::Rate($job, [uint32]$web) -and [QaJob]::Rate($jobNode, [uint32]($all - $web))) { $cur = $want; Write-Host "$(Get-Date -Format HH:mm:ss) teto agora (navegador+Node): $want%" }
