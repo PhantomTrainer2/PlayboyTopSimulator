@@ -511,3 +511,8 @@ Quem estourar a cota para e reporta; primeira saída é P2c, segunda é tirar so
 - Folhas de imagem: qualidade no nível das folhas aprovadas da Fase 3 (monstros e metrô). Peça que pareça caixa, cano ou cone liso volta.
 - Teste de navegador é o gargalo (um por vez): cada pacote junta suas checagens em no máximo 2 arquivos de navegador e deixa o resto em Node.
 - Rasterizador e arnês em Node do arquiteto: copiar da pasta temporária da sessão para `tools/qa/tests` só com caminhos relativos (P0).
+
+## Andamento e pendências achadas na execução (30/12)
+- P0: portão ok em Node (torre de 12 m pelo menu e pelas teclas, 0 quedas) e `x5_d3b_medcity_node` 9/9. A "trava" relatada na cidade era o limitador de CPU antigo, não o código. Falta navegador: `y9_f5_espiral`, `y9_f3a_torre`, `w4_torres_subida`, `v7y3_tower`.
+- P8: ok em Node; falta navegador (`y9_f5_masmorra`, `v7y_cave`, `v8y_cavewalk`, `y9_f3p_boxes`).
+- P10 decide: (a) em combate, subir a espiral pelo menu custa ~0 m, porque `server/handlers.js:364-380` só soma o horizontal; (b) degrau de tempo em 20 m (3,5 s para 9,6 s) atinge escadas de adarve já salvas; suavizar; (c) quem para no meio da escada a mais de 3,5 m das pontas não tem Subir/Descer; (d) no corte de andar a espiral inteira continua visível; (e) masmorra grande: 7 salas sem caminho a r 0,45 (preexistente).

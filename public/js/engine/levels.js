@@ -62,9 +62,12 @@ export function stairEnds(e) {
 }
 
 /** V8: pontos de mundo ao longo da espiral (de baixo para cima) para o token SUBIR andando pelos degraus; null = escada reta. */
-export function stairPath(e, steps = 14) {
+export function stairPath(e, steps) {
   const hx = e.stairs?.helix;
   if (!hx) return null;
+  // V9 (5.1): passos proporcionais ao giro (14 por 270°): com 14 fixos, a espiral de várias voltas cortaria o miolo da torre. A folga
+  // absorve o arredondamento (3 casas) do `sweep` gravado; em 270° continua dando 14.
+  steps ??= Math.max(14, Math.ceil(Math.abs(hx.sweep) / (1.5 * Math.PI) * 14 - 0.01));
   const p = e.position || [0, 0, 0], ry = e.rotation?.[1] || 0, c = Math.cos(ry), s = Math.sin(ry), out = [];
   for (let q = 0; q <= steps; q++) {
     const k = q / steps, a = hx.a0 + hx.sweep * k, x = hx.rm * Math.sin(a), z = hx.rm * Math.cos(a);
@@ -303,7 +306,8 @@ export class LevelManager {
     let total = 0;
     for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i]; const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); if (len > 0.05) { segs.push({ a, b, len }); total += len; } }
     if (!total) return Promise.resolve();
-    const dur = Math.min(3.5, Math.max(0.6, total / 2.1));
+    // V9 (5.1): caminho longo (espiral de torre) não se espreme em 3,5 s: acima de 20 m vai no passo normal, com teto de 10 s
+    const dur = total > 20 ? Math.min(10, total / 2.1) : Math.min(3.5, Math.max(0.6, total / 2.1));
     return new Promise(resolve => {
       const t0 = performance.now();
       v.dragging = true;

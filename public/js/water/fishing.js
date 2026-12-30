@@ -15,7 +15,7 @@ import { registerPrimitive } from '../engine/primitives.js';
 import { sharedGeometry, sharedMaterial } from '../engine/optimize.js';
 import { iconSprite } from '../engine/entities/miscViews.js';
 import { h } from '../ui/dom.js';
-import { FISH, RARITY, ROD_ITEM, isRodItem, kindOfWater, fmtKg } from './fishData.js';
+import { FISH, RARITY, ROD_ITEM, isRodItem, bestBait, kindOfWater, fmtKg } from './fishData.js';
 import { playWaterSound } from './sounds.js';
 
 const r2 = n => Math.round(n * 100) / 100;
@@ -264,7 +264,9 @@ export function installFishing(app, world, fx) {
     const rain = w.type === 'rain' ? 0.25 : 0;
     const hr = st.scene?.environment?.timeOfDay ?? 12;
     const tw = (hr >= 5.5 && hr <= 8) || (hr >= 17 && hr <= 19.5) ? 0.2 : 0;
-    S.biteAt = (3.5 + Math.random() * 9) * (1 - rain - tw) + (S.kind === 'pool' ? 4 : 0);
+    const bait = bestBait(app.inventory?.get?.(S.tokenId)?.items); // V9: com isca morde mais rápido
+    const fast = !bait ? 1 : bait.data.bait >= 2 ? 0.5 : 0.65;
+    S.biteAt = (3.5 + Math.random() * 9) * (1 - rain - tw) * fast + (S.kind === 'pool' ? 4 : 0);
     S.nibbleAt = 1.2 + Math.random() * 2;
   }
 
@@ -278,7 +280,7 @@ export function installFishing(app, world, fx) {
       setState('bite');
       showBite(true);
       capture(true);
-      statusText(`Algo ${r.hint || ''} mordeu! Aperte ESPAÇO ou clique AGORA!`);
+      statusText(`Algo ${r.hint || ''} mordeu! Aperte ESPAÇO ou clique AGORA!${r.bait ? ` (${r.bait.name}: restam ${r.bait.left})` : ''}`);
       const v = app.scenes.view(S.tokenId);
       playWaterSound(app, 'bite', S.at, 0.9);
       fx.splash(S.at[0], S.at[1], S.at[2], 0.35);

@@ -35,6 +35,8 @@ export const SURFACES = [
   { id: 'roof-tiles', label: 'Telhas', scale: 1.5, roughness: 0.75, metalness: 0, footstep: 'tile' },
   { id: 'roof-kawara', label: 'Telhas japonesas (kawara)', scale: 1.5, roughness: 0.55, metalness: 0.1, footstep: 'tile' }, // V6 (25)
   { id: 'thatch', label: 'Palha', scale: 1.5, roughness: 1, metalness: 0, footstep: 'grass' },
+  // V9 (5.10): pedra talhada úmida (masmorras); relevo mais fundo que o da 'stone' (normal 3,0 e normalScale 1,4)
+  { id: 'stone-wet', label: 'Pedra úmida (masmorra)', scale: 2, roughness: 0.85, metalness: 0, footstep: 'stone', normalStrength: 3, normalScale: 1.4 },
 ];
 
 const SIZE = 512;
@@ -46,6 +48,7 @@ const POST = {
   brick: { bevel: 3, ao: 0.32 }, stone: { bevel: 4, ao: 0.4 }, tiles: { bevel: 2, ao: 0.12 }, cobblestone: { bevel: 2, ao: 0.35 },
   wood: { bevel: 1, ao: 0.22 }, planks: { bevel: 1, ao: 0.22 }, parquet: { bevel: 1, ao: 0.18 }, 'roof-tiles': { bevel: 2, ao: 0.3 }, 'roof-kawara': { bevel: 2, ao: 0.3 },
   metal: { bevel: 1, ao: 0.1 }, 'rusty-metal': { bevel: 1, ao: 0.1 }, thatch: { bevel: 1, ao: 0.25 }, rock: { bevel: 1, ao: 0.15 },
+  'stone-wet': { bevel: 2, ao: 0.38 }, // V9 (5.10)
 };
 
 // ---------------------------------------------------------------- utilidades de desenho
@@ -166,6 +169,16 @@ function roughFromHeight(h, base, varAmt = 0.15, invert = false) {
   return c;
 }
 
+/** V9 (5.10): mapa de rugosidade direto de um campo 0..1. */
+function roughFromField(f) {
+  const c = canvas();
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(SIZE, SIZE);
+  for (let i = 0; i < f.length; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = f[i] * 255; img.data[i * 4 + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 /** Blocos em fileiras (tijolo, pedra, azulejo, telhas). Desenha cor e altura. */
 function blocks(color, height, { rows, cols, mortar, offset = 0.5, jitter = 0, seed = 1, hue, sat, lit, litVar = 8, round = 2, mortarColor }) {
   const r = rng(seed);
@@ -235,8 +248,78 @@ function planks(color, height, { rows, hue, sat, lit, seed, stagger = true, grai
   color.putImageData(ci, 0, 0);
 }
 
+// ---------------------------------------------------------------- V9 (5.10): pedra talhada úmida
+/**
+ * Campos da superfície 'stone-wet' (função pura, sem canvas): cor RGBA, altura 0..1 e rugosidade 0..1, repetíveis nas
+ * quatro bordas. Blocos irregulares em fiadas, juntas fundas de 2–3 cm, 3 rachaduras, musgo só na junta de baixo de cada
+ * bloco (discreto: o ladrilho repete a cada 2 m) e manchas molhadas (rugosidade 0,25–0,45; o resto 0,85).
+ */
+export function stoneWetFields(seed = 1) {
+  const N = SIZE, r = rng(seed), color = new Uint8ClampedArray(N * N * 4), height = new Float32Array(N * N), rough = new Float32Array(N * N);
+  const split = (n, jit) => { const w = Array.from({ length: n }, () => 1 + (r() - 0.5) * jit), t = w.reduce((a, b) => a + b, 0); let acc = 0; return [0, ...w.map(v => (acc += v / t * N))]; };
+  const rows = split(5, 0.55).map((v, i, a) => (i === a.length - 1 ? N : v));
+  const R = rows.slice(0, -1).map((y0, j) => {
+    const n = 3 + (r() < 0.45 ? 1 : 0);
+    return { y0, y1: rows[j + 1], cols: split(n, 0.7), off: r() * N, tone: Array.from({ length: n }, () => [r(), r(), r()]) };
+  });
+  // rachaduras: passeio aleatório carimbado numa máscara que dá a volta nas bordas
+  const crack = new Uint8Array(N * N);
+  for (let c = 0; c < 3; c++) {
+    let x = r() * N, y = r() * N, a = r() * Math.PI * 2;
+    for (let s = 0; s < 120; s++) {
+      a += (r() - 0.5) * 0.7; x += Math.cos(a) * 1.4; y += Math.sin(a) * 1.4;
+      const w = s < 90 ? 1 : 0;
+      for (let dy = -w; dy <= w; dy++) for (let dx = -w; dx <= w; dx++) crack[(((Math.round(y) + dy) % N + N) % N) * N + (((Math.round(x) + dx) % N) + N) % N] = 1;
+    }
+  }
+  const warpX = fbmFn(seed + 41, 3, 6), warpY = fbmFn(seed + 57, 3, 6), grainF = fbmFn(seed + 73, 4, 16), tint = fbmFn(seed + 89, 2, 4), wetF = fbmFn(seed + 101, 3, 3), mossF = fbmFn(seed + 131, 3, 12), jointF = fbmFn(seed + 151, 2, 24);
+  const mixc = (a, b, k) => a + (b - a) * k, clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / N, v = y / N, i = y * N + x;
+    const wx = ((x + (warpX(u, v) - 0.5) * 17) % N + N) % N, wy = ((y + (warpY(u, v) - 0.5) * 17) % N + N) % N;
+    let row = R[0];
+    for (const q of R) if (wy >= q.y0 && wy < q.y1) { row = q; break; }
+    const bx = ((wx - row.off) % N + N) % N;
+    let b = 0; while (b < row.cols.length - 2 && bx >= row.cols[b + 1]) b++;
+    const dx = Math.min(bx - row.cols[b], row.cols[b + 1] - bx), dTop = wy - row.y0, dBot = row.y1 - wy, dy = Math.min(dTop, dBot), RC = 13;
+    const d = dx < RC && dy < RC ? RC - Math.hypot(RC - dx, RC - dy) : Math.min(dx, dy);
+    const half = 2.6 + jointF(u, v) * 1.6, joint = d < half;
+    const t = row.tone[b], g = grainF(u, v), wet = clamp01((wetF(u, v) - 0.56) * 7);
+    let cr, cg, cb, h;
+    if (joint) {
+      h = 0.04 + g * 0.08;
+      cr = 46 + g * 18; cg = 43 + g * 17; cb = 39 + g * 16;
+    } else {
+      const bev = clamp01((d - half) / 15);
+      h = 0.46 + 0.34 * Math.sqrt(bev) + (t[0] - 0.5) * 0.14 + (g - 0.5) * 0.3;
+      const l = 108 + (t[1] - 0.5) * 34 + (g - 0.5) * 56 + (tint(u, v) - 0.5) * 24, warm = (t[2] - 0.5) * 10;
+      cr = l * 1.02 + warm; cg = l; cb = l * 0.93 - warm;
+    }
+    if (crack[i] && !joint) { h -= 0.34; cr *= 0.5; cg *= 0.5; cb *= 0.5; }
+    // musgo: só na junta de baixo do bloco (e um pouco acima dela)
+    if (dBot < dTop && dBot <= half + 3 && d <= half + 3) {
+      const k = clamp01((mossF(u, v) - 0.5) * 5) * (joint ? 0.85 : 0.45);
+      cr = mixc(cr, 58 + g * 30, k); cg = mixc(cg, 76 + g * 36, k); cb = mixc(cb, 40 + g * 18, k);
+    }
+    const dark = 1 - 0.3 * wet;
+    color[i * 4] = cr * dark; color[i * 4 + 1] = cg * dark; color[i * 4 + 2] = cb * (dark + 0.04 * wet); color[i * 4 + 3] = 255;
+    height[i] = clamp01(h);
+    rough[i] = wet > 0 ? 0.45 - 0.2 * wet : 0.85 + (g - 0.5) * 0.04;
+  }
+  return { color, height, rough, size: N };
+}
+
 // ---------------------------------------------------------------- geradores
 const GEN = {
+  /** V9 (5.10): devolve a rugosidade própria (getSurfaceTextures usa no lugar da derivada da altura). */
+  'stone-wet'(c, h, s) {
+    const f = stoneWetFields(s);
+    const ci = c.createImageData(SIZE, SIZE), hi = h.createImageData(SIZE, SIZE);
+    ci.data.set(f.color);
+    for (let i = 0; i < f.height.length; i++) { hi.data[i * 4] = hi.data[i * 4 + 1] = hi.data[i * 4 + 2] = f.height[i] * 255; hi.data[i * 4 + 3] = 255; }
+    c.putImageData(ci, 0, 0); h.putImageData(hi, 0, 0);
+    return { rough: f.rough };
+  },
   plaster(c, h, s) { noisePaint(c, s, (x, y, n) => { const v = 205 + n * 40; return [v, v * 0.97, v * 0.92, n]; }, 5, 3); h.drawImage(heightCanvasFrom(c), 0, 0); },
   brick(c, h, s) { blocks(c, h, { rows: 8, cols: 4, mortar: 6, hue: 10, sat: 52, lit: 38, seed: s, mortarColor: hsl(30, 10, 62) }); grain(c, h, s, 22, 0.18); },
   stone(c, h, s) { blocks(c, h, { rows: 5, cols: 3, mortar: 7, jitter: 14, hue: 30, sat: 6, lit: 46, litVar: 10, seed: s, round: 10, mortarColor: hsl(30, 6, 28) }); grain(c, h, s, 30, 0.3); },
@@ -440,7 +523,8 @@ export function getSurfaceTextures(id) {
   const cc = canvas(), hc = canvas();
   const c = cc.getContext('2d', { willReadFrequently: true }), h = hc.getContext('2d', { willReadFrequently: true });
   const seed = [...def.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
-  try { (GEN[def.id] || GEN.plaster)(c, h, seed); } catch (e) { console.warn('[texturas]', def.id, e); }
+  let own = null; // V9 (5.10): campo de rugosidade próprio de alguns geradores
+  try { own = (GEN[def.id] || GEN.plaster)(c, h, seed)?.rough || null; } catch (e) { console.warn('[texturas]', def.id, e); }
   let heights = heightFromCanvas(hc);
   const post = POST[def.id];
   if (post) {
@@ -458,8 +542,8 @@ export function getSurfaceTextures(id) {
   const out = {
     id: def.id,
     map: mk(cc, true),
-    normalMap: mk(normalFromHeight(heights, def.id === 'metal' ? 3 : 2.2), false),
-    roughnessMap: mk(roughFromHeight(heights, def.roughness, 0.12), false),
+    normalMap: mk(normalFromHeight(heights, def.normalStrength ?? (def.id === 'metal' ? 3 : 2.2)), false),
+    roughnessMap: mk(own ? roughFromField(own) : roughFromHeight(heights, def.roughness, 0.12), false),
     scale: def.scale, roughness: def.roughness, metalness: def.metalness, footstep: def.footstep,
   };
   // V8 (V2, 3.3c): o terreno reaproveita o campo de altura das 4 camadas (altura real no blend, relevo mais fundo, rugosidade por camada)
@@ -469,15 +553,16 @@ export function getSurfaceTextures(id) {
 }
 
 /** Material novo com as texturas da superfície; repeat em repetições (use tamanho/escala). */
-export function surfaceMaterial(id, { repeat = [1, 1], color = null, side = THREE.FrontSide, normalScale = 1 } = {}) {
+export function surfaceMaterial(id, { repeat = [1, 1], color = null, side = THREE.FrontSide, normalScale = null } = {}) {
   const t = getSurfaceTextures(id);
+  const ns = normalScale ?? surfaceInfo(id)?.normalScale ?? 1; // V9 (5.10): a superfície pode pedir o seu relevo
   const rep = tex => { const c = tex.clone(); c.repeat.set(repeat[0], repeat[1]); c.needsUpdate = true; c.userData.shared = false; return c; };
   const m = new THREE.MeshStandardMaterial({
     map: rep(t.map), normalMap: rep(t.normalMap), roughnessMap: rep(t.roughnessMap),
     roughness: 1, metalness: t.metalness, side,
     color: color ? new THREE.Color(color) : 0xffffff,
   });
-  m.normalScale.set(normalScale, normalScale);
+  m.normalScale.set(ns, ns);
   m.userData.surface = t.footstep;
   return m;
 }

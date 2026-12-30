@@ -1788,6 +1788,8 @@ function genCave(o, R) {
   B.push(createEntity('reverb', { name: 'Eco da caverna', position: [0, 0, 0], size: [N * cs, 5, N * cs], preset: 'cave', wet: 0.7, groupId: B.groupId }));
   const start = C(R.pick(floorCells));
   B.push(createEntity('note', { name: 'Entrada', title: 'Entrada da caverna', text: 'Gotas ecoam na escuridão.', icon: '🚩', position: [r3(start[0]), 0, r3(start[1])], hidden: true, groupId: B.groupId }));
+  // V9 (5.10): teto, formações e poças (build/caveDress.js, se carregado). Depois de todo uso de R: a caverna é a mesma.
+  EXTRA_BUILDINGS.caveDress?.(o, { B, g, N, X, start });
   return {
     entities: B.ents,
     scene: {

@@ -15,7 +15,7 @@ import { makeRng, r3, Builder, registerMapType, Occupancy, itemBox, bySize, clam
 import { createEntity } from '../shared/entities.js';
 import { uid } from '../core/util.js';
 import { archRise } from './dungeonAssets.js';
-import './dungeonProps.js';
+import { DUNGEON_SOLID } from './dungeonProps.js';
 import { sealWalls } from './dungeonShell.js';
 
 const PI = Math.PI;
@@ -25,6 +25,7 @@ const DOOR_H = 2.4;        // altura das portas (acima delas há verga de parede
 const ARCH_H = 2.7;        // altura dos vãos abertos (arcos sem porta)
 const COLD = '#6f9fd0';    // luz real fria dos fachos (a cor-base da atmosfera #1a2b3c é quase preta: vai na névoa)
 const FOG = '#1a2b3c';
+const WET = 'stone-wet';       // V9 (5.10): pedra úmida em paredes, pisos e teto (mapas novos)
 
 /** Gera a masmorra modular. o.size small|medium|large; o.layout 'normal' (reservado). */
 export function genDungeonModular(o, R) {
@@ -125,7 +126,7 @@ export function genDungeonModular(o, R) {
   const wallEnt = (o2, c, lo, hi, h, bottom = 0, name = 'Parede da masmorra') => {
     if (hi - lo < 0.02 || h <= 0.02) return;
     const a = o2 === 'h' ? [lo, c] : [c, lo], b = o2 === 'h' ? [hi, c] : [c, hi];
-    B.wall(a, b, { height: r3(h), bottom, thickness: WT, material: 'stone', color: '#a39f97', name, extra: wallExtra });
+    B.wall(a, b, { height: r3(h), bottom, thickness: WT, material: WET, color: '#a39f97', name, extra: wallExtra });
   };
   const subtract = (ivs, cut) => { let out = ivs; for (const [lo, hi] of cut) { const n = []; for (const [a, b] of out) { if (hi <= a || lo >= b) { n.push([a, b]); continue; } if (lo > a) n.push([a, lo]); if (hi < b) n.push([hi, b]); } out = n; } return out; };
   for (const l of lines.values()) {
@@ -145,7 +146,7 @@ export function genDungeonModular(o, R) {
   // portas e soleiras
   for (const d of doors) {
     const x = d.o === 'v' ? d.c : d.t, z = d.o === 'v' ? d.t : d.c;
-    B.prop('floor', x, 0.0215, z, 0, { name: 'Piso (soleira)', collider: 'none', surface: 'stone', params: { w: d.o === 'v' ? WT + 0.02 : d.half * 2, d: d.o === 'v' ? d.half * 2 : WT + 0.02, thickness: 0.1, material: 'stone' } });
+    B.prop('floor', x, 0.0215, z, 0, { name: 'Piso (soleira)', collider: 'none', surface: 'stone', params: { w: d.o === 'v' ? WT + 0.02 : d.half * 2, d: d.o === 'v' ? d.half * 2 : WT + 0.02, thickness: 0.1, material: WET } });
     if (d.kind !== 'door') continue;
     const dd = d.od.door, hf = d.half;
     const a = d.o === 'v' ? [d.c, d.t - hf] : [d.t - hf, d.c], b = d.o === 'v' ? [d.c, d.t + hf] : [d.t + hf, d.c];
@@ -155,14 +156,15 @@ export function genDungeonModular(o, R) {
   }
 
   // ---------------------------------------------------------------- pisos e tetos (abóbadas)
-  const floorMat = v => (v.type === 'cell' ? 'cobblestone' : v.type === 'chamber' ? (R.chance(0.5) ? 'cobblestone' : 'stone') : 'stone');
+  // V9: o sorteio antigo das câmaras continua sendo consumido (o resto do mapa sai igual pela mesma semente)
+  const floorMat = v => { if (v.type === 'chamber') R.chance(0.5); return WET; };
   for (const v of vols) {
     B.prop('floor', v.cx, 0.02, v.cz, 0, { name: `Piso (${v.label || v.id})`, collider: 'none', surface: 'stone', params: { w: r3(v.w), d: r3(v.d), thickness: 0.1, material: floorMat(v) } });
     if (v.type === 'corridor') {
       const len = v.vertical ? v.d : v.w;
-      B.prop('dng-vault', v.cx, 0, v.cz, v.vertical ? PI / 2 : 0, { name: 'Abóbada (teto)', collider: 'none', surface: 'stone', params: { len: r3(len), w: 3, spring: 2.0, crown: v.h, step: 4 }, extra: { climb: false, castShadow: false } });
+      B.prop('dng-vault', v.cx, 0, v.cz, v.vertical ? PI / 2 : 0, { name: 'Abóbada (teto)', collider: 'none', surface: 'stone', params: { len: r3(len), w: 3, spring: 2.0, crown: v.h, step: 4, mat: WET }, extra: { climb: false, castShadow: false } });
     } else {
-      B.prop('dng-chamber-vault', v.cx, 0, v.cz, 0, { name: 'Abóbada (teto)', collider: 'none', surface: 'stone', params: { w: r3(v.w), d: r3(v.d), rise: v.rise, h: v.h, step: 4 }, extra: { climb: false, castShadow: false } });
+      B.prop('dng-chamber-vault', v.cx, 0, v.cz, 0, { name: 'Abóbada (teto)', collider: 'none', surface: 'stone', params: { w: r3(v.w), d: r3(v.d), rise: v.rise, h: v.h, step: 4, mat: WET }, extra: { climb: false, castShadow: false } });
     }
   }
 
@@ -192,7 +194,7 @@ export function genDungeonModular(o, R) {
   const nPillar = (v, x, z, seed) => {
     const top = r3(ceilY(v, z) - 0.04);
     if (!v.occ.take('dng-pillar', x, z, 0, 0.1)) return null;
-    return B.item('dng-pillar', x, 0, z, 0, { params: { h: top, broken: false, seed }, collider: 'box' });
+    return B.item('dng-pillar', x, 0, z, 0, { params: { h: top, broken: false, seed, mat: WET }, collider: 'box' });
   };
   const free = (v, m = 1.3) => { // ponto livre aleatório dentro do volume
     for (let k = 0; k < 30; k++) {
@@ -237,7 +239,7 @@ export function genDungeonModular(o, R) {
     } else {
       for (const sx of [-1, 1]) if (R.chance(0.6)) dec.webs.push([v.vertical ? 0 : sx * (hw - 0.05), 1.95, v.vertical ? sx * (hd - 0.05) : -1.45, v.vertical ? PI / 2 : sx > 0 ? PI : 0, R.range(0.4, 0.7)]);
     }
-    const dp = { seed: R.int(1, 9999), moss: dec.moss, flags: dec.flags, drains: dec.drains, webs: dec.webs, puddles: dec.puddles };
+    const dp = { seed: R.int(1, 9999), mat: WET, moss: dec.moss, flags: dec.flags, drains: dec.drains, webs: dec.webs, puddles: dec.puddles };
     B.prop('dng-dressing', v.cx, 0, v.cz, 0, { name: 'Musgo, canaletas e teias', collider: 'none', surface: 'stone', params: dp, extra: { castShadow: false } });
   };
 
@@ -261,7 +263,7 @@ export function genDungeonModular(o, R) {
     lore(v, 0.9, -1.9, 'Diário do carcereiro', 'A chave da galeria fica no caixote junto à parede norte. A segunda chave, a do corredor, ficou com o último prisioneiro: não consegui voltar para buscá-la. O portão do poço só abre pela alavanca da sala de interrogatório.', '📖');
     rats(v, 1, 1.0);
     // escada de pedra (cenário) no corredor curto a oeste, com tochas e portão lacrado
-    B.item('dng-stairs', -4.5, 0, 0, 0, {});
+    B.item('dng-stairs', -4.5, 0, 0, 0, { params: { mat: 'stone-wet' } });
     B.item('dng-bars', -8.25, 1.6, 0, PI / 2, { params: { w: 2.9, h: 1.85 }, name: 'Portão lacrado da superfície', collider: 'box' });
     for (const s of ['N', 'S']) torch(Alc, s, -5.3 - Alc.cx, { real: s === 'N', intensity: 3.4, distance: 8 }); // tochas da escada (1 luz real na escada)
     lore(v, -7.7, 0.0, 'Portão lacrado', 'O portão no alto da escada foi lacrado com ferro e chumbo pelo lado de fora. Ninguém sai por aqui.', '🚪');
@@ -274,7 +276,7 @@ export function genDungeonModular(o, R) {
     const v = C1;
     torch(v, 'N', -1.0, { real: true, intensity: 3.2, distance: 8 }); torch(v, 'S', 1.0);
     drip(v, v.cx + 1.2, -0.5); rats(v, 1, 0.8);
-    put(v, 'dng-rubble', v.cx - 1.5, 0.4, 0, { params: { seed: 3, r: 0.7 }, free: true });
+    put(v, 'dng-rubble', v.cx - 1.5, 0.4, 0, { params: { seed: 3, r: 0.7, mat: 'stone-wet' }, free: true });
     dressingOf(v);
   }
 
@@ -309,7 +311,7 @@ export function genDungeonModular(o, R) {
     }
     dressingOf(v);
   }
-  { const v = C2; torch(v, 'N', 0, { real: true, intensity: 3.2, distance: 8 }); drip(v, v.cx, 0.5); put(v, 'dng-rubble', v.cx + 1.1, -0.5, 0, { params: { seed: 7, r: 0.6 }, free: true }); dressingOf(v); }
+  { const v = C2; torch(v, 'N', 0, { real: true, intensity: 3.2, distance: 8 }); drip(v, v.cx, 0.5); put(v, 'dng-rubble', v.cx + 1.1, -0.5, 0, { params: { seed: 7, r: 0.6, mat: 'stone-wet' }, free: true }); dressingOf(v); }
 
   // ================================================================ ZONA C — interrogatório e alquimia
   {
@@ -341,7 +343,7 @@ export function genDungeonModular(o, R) {
     dressingOf(v);
   }
   // corredor da cripta
-  { const v = C3; torch(v, 'W', 0, { real: false }); torch(v, 'E', 1.2); drip(v, v.cx + 0.5, v.cz); put(v, 'dng-rubble', v.cx - 0.6, v.cz + 1.3, 0, { params: { seed: 9, r: 0.6 }, free: true }); dressingOf(v); }
+  { const v = C3; torch(v, 'W', 0, { real: false }); torch(v, 'E', 1.2); drip(v, v.cx + 0.5, v.cz); put(v, 'dng-rubble', v.cx - 0.6, v.cz + 1.3, 0, { params: { seed: 9, r: 0.6, mat: 'stone-wet' }, free: true }); dressingOf(v); }
 
   // ================================================================ ZONA D — cripta com poço
   {
@@ -359,7 +361,7 @@ export function genDungeonModular(o, R) {
     put(v, 'skull-pile', v.x0 + 1.2, v.z1 - 1.1, 0, {}); put(v, 'candelabra', v.x1 - 1.2, v.z0 + 1.2, 0, {});
     put(v, 'dng-skeleton', v.cx + 0.5, v.cz - 2.4, R.range(0, 6), { params: { pose: 'lie' }, name: 'Ossada junto ao poço', free: true });
     put(v, 'dng-crate-moldy', v.x0 + 0.8, v.z0 + 0.8, 0.3, {});
-    put(v, 'dng-rubble', v.x1 - 1.2, v.z1 - 1.5, 0, { params: { seed: 12, r: 0.9 }, free: true });
+    put(v, 'dng-rubble', v.x1 - 1.2, v.z1 - 1.5, 0, { params: { seed: 12, r: 0.9, mat: 'stone-wet' }, free: true });
     for (let i = 0; i < 2; i++) { const p = free(v, 2.0); if (p) B.item('dng-root', p[0], r3(ceilY(v, p[1]) - 0.02), p[1], 0, { params: { len: r3(Math.min(3.4, ceilY(v, p[1]) - 0.5)), seed: i + 5 }, free: true }); }
     drip(v, v.cx + 2.2, v.cz + 1.2); drip(v, v.cx - 2.4, v.cz - 0.8);
     rats(v, 2, 1.4);
@@ -367,6 +369,48 @@ export function genDungeonModular(o, R) {
     B.prop('chest', v.cx, 0.02, v.z1 - 0.8, PI, { name: 'Baú da cripta', extra: { id: chestId, interact: { type: 'chest', state: 'closed', items: [{ id: uid('it'), name: 'Moedas de ouro', icon: '🪙', qty: R.int(120, 420), description: '' }, { id: uid('it'), name: 'Poção de cura maior', icon: '🧪', qty: 2, description: 'Cura 4d4 + 4 PV.' }, { id: uid('it'), name: 'Relicário do carcereiro', icon: '🏺', qty: 1, description: 'Pesa mais do que parece.' }] } } });
     lore(v, v.cx + 1.3, v.cz + 2.0, 'Inscrição no poço', 'Aqui terminam os que desceram. Quem chegou até aqui merece o que o carcereiro guardou.', '🕳️');
     dressingOf(v);
+  }
+
+  // ---------------------------------------------------------------- V9 (5.10): um item a cada 4–6 m nos corredores
+  // RNG próprio e no fim: não muda o que veio antes. Lados alternados; nada onde já há porta ou móvel (v.occ).
+  {
+    const R5 = makeRng(`${o.seed}-f5-modular`);
+    const KINDS = ['root', 'chain', 'rubble', 'bones', 'barrel', 'crate', 'bucket', 'drip'];
+    let bag = [];
+    const next = () => { if (!bag.length) bag = R5.shuffle(KINDS); return bag.pop(); };
+    let turn = 0;
+    for (const v of [Alc, C1, G, C2, C3]) {
+      const len = v.vertical ? v.d : v.w, n = Math.max(1, Math.round(len / 5));
+      const items = [], solid = [];
+      for (let k = 0; k < n; k++) {
+        const kind = next(), mid = -len / 2 + (k + 0.5) * (len / n);
+        let done = false;
+        for (let tries = 0; tries < 10 && !done; tries++) {
+          const side = (v.vertical ? ['W', 'E'] : ['N', 'S'])[(turn + (tries > 6 ? 1 : 0)) % 2];
+          const t = clamp(mid + (tries ? R5.range(-1.8, 1.8) : 0), -len / 2 + 0.7, len / 2 - 0.7);
+          const half = kind === 'rubble' || kind === 'bones' ? 0.5 : 0.35;
+          const off = kind === 'root' || kind === 'chain' || kind === 'drip' ? 0.9 : half + 0.08;
+          const [x, z] = wp(v, side, t, off);
+          const rot = v.vertical ? PI / 2 : 0;
+          const box = { x0: x - half, x1: x + half, z0: z - half, z1: z + half };
+          if (kind !== 'root' && kind !== 'chain' && !v.occ.free(box)) continue;
+          const at = (id, y, r, params) => items.push([id, r3(x - v.cx), r3(y), r3(z - v.cz), r3(r), params]);
+          const block = id => { const [hw, hd, h] = DUNGEON_SOLID[id]; solid.push([r3(x - v.cx), r3(z - v.cz), hw, hd, 0, h]); v.occ.add(box); };
+          if (kind === 'root') at('pack:dng-root', v.h - 0.55, R5.range(0, 6.28), { len: 1.2, seed: R5.int(1, 9) });
+          else if (kind === 'chain') at('pack:dng-chain', v.h - 0.4, rot, { len: 1.1, hook: true });
+          else if (kind === 'rubble') at('pack:dng-rubble', 0, R5.range(0, 6.28), { r: 0.45, seed: R5.int(1, 9), mat: WET });
+          else if (kind === 'bones') at('pack:dng-skeleton', 0.01, rot + (R5.chance(0.5) ? PI : 0), { pose: 'lie' });
+          else if (kind === 'barrel') { at('pack:dng-barrel-broken', 0, R5.range(0, 6.28), {}); block('pack:dng-barrel-broken'); }
+          else if (kind === 'crate') { at('pack:dng-crate-moldy', 0, rot, {}); block('pack:dng-crate-moldy'); }
+          else if (kind === 'bucket') at('pack:dng-bucket', 0, R5.range(0, 6.28), { tipped: R5.chance(0.4) });
+          else B.item('dng-drip', x, 0, z, 0, { params: { y: r3(v.h - 0.2), every: r3(R5.range(3, 6)) } });
+          if (kind === 'rubble' || kind === 'bones' || kind === 'bucket') v.occ.add(box);
+          done = true;
+        }
+        turn++;
+      }
+      if (items.length) B.prop('pack:dng-fill', v.cx, 0, v.cz, 0, { name: 'Enchimento do corredor', collider: 'none', surface: 'stone', params: { items, solid }, extra: { castShadow: false, climb: false, liftable: false, indestructible: true } });
+    }
   }
 
   // ---------------------------------------------------------------- anti-burla, reverb, cena

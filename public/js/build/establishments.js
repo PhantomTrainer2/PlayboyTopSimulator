@@ -332,8 +332,10 @@ T('store-clothes', { label: 'Loja de roupas', vitrine: true, floor: { modern: 'p
 } });
 T('store-weapons', { label: 'Loja de armas', vitrine: true, floor: { modern: 'concrete', medieval: 'stone' }, furnish(ctx) {
   const { F, modern } = ctx;
-  const cc = counterWithClerk(ctx, modern ? 'weapon-display' : 'shop-counter', 'weapons', { role: 'gunsmith' });
-  wallMany(F, modern ? ['weapon-rack', 'locker', 'weapon-rack', 'filing-cabinet'] : ['weapon-rack', 'armor-stand', 'weapon-rack', 'anvil', 'armor-stand']);
+  const armor = ctx.plan.shopKind === 'armor'; // V9 (F5-P7): loja de armaduras = mesma frente, com manequins no lugar das armas
+  const cc = counterWithClerk(ctx, modern && !armor ? 'weapon-display' : 'shop-counter', armor ? 'armor' : 'weapons', { role: 'gunsmith' });
+  wallMany(F, armor ? (modern ? ['mannequin', 'locker', 'mannequin', 'fitting-room'] : ['armor-stand', 'mannequin', 'armor-stand', 'anvil'])
+    : modern ? ['weapon-rack', 'locker', 'weapon-rack', 'filing-cabinet'] : ['weapon-rack', 'armor-stand', 'weapon-rack', 'anvil', 'armor-stand']);
   // W5 (lojas): o centro ficava vazio (só balcão + paredes). Dois blocos de expositores (como a loja de roupas), um de cada lado do
   // corredor central de 1,5 m (porta → balcão): fileira do fundo = vitrines (moderno) ou suportes de armas (medieval); fileira da
   // frente = suportes de armas (moderno) ou armaduras em pedestal (medieval). Cada F.grid só põe o que cabe (balcão, paredes e portas já reservados).
@@ -344,8 +346,8 @@ T('store-weapons', { label: 'Loja de armas', vitrine: true, floor: { modern: 'co
     : cc.rot === -Math.PI / 2 ? { x0: Math.min(cb.x0 - 1.2, cx + 0.75), x1: cb.x0, z0: cb.z0 - 0.3, z1: cb.z1 + 0.3 }
     : { x0: Math.min(cb.x0, cx - 0.75), x1: Math.max(cb.x1, cx + 0.75), z0: cb.z1, z1: cb.z1 + 1.2 });
   for (const [x0, x1] of [[i.x0 + 0.9, cx - 0.75], [cx + 0.75, i.x1 - 0.9]]) {
-    F.grid(modern ? 'weapon-display' : 'weapon-rack', { x0, x1, z0: za, z1: two ? za + 1.1 : zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: modern ? 1 : 2 });
-    if (two) F.grid(modern ? 'weapon-rack' : 'armor-stand', { x0, x1, z0: zb - 1.1, z1: zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: 2 }); // W5: medieval 3→2 por lado (armadura tem muitas malhas: +31% draw calls com 6)
+    F.grid(armor ? (modern ? 'mannequin' : 'armor-stand') : modern ? 'weapon-display' : 'weapon-rack', { x0, x1, z0: za, z1: two ? za + 1.1 : zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: modern || armor ? 1 : 2 });
+    if (two) F.grid(armor ? 'mannequin' : modern ? 'weapon-rack' : 'armor-stand', { x0, x1, z0: zb - 1.1, z1: zb, rot: 0, gapX: 0.5, gapZ: 0.6, max: armor ? 1 : 2 }); // W5: medieval 3→2 por lado (armadura tem muitas malhas: +31% draw calls com 6)
   }
 } });
 T('store-accessories', { label: 'Joalheria', vitrine: true, floor: { modern: 'marble', medieval: 'planks' }, furnish(ctx) {
@@ -370,10 +372,17 @@ T('store-barber', { label: 'Cabeleireiro', vitrine: true, floor: { modern: 'tile
   wallMany(F, modern ? ['hair-wash', 'waiting-chairs', 'potted-plant'] : ['bench-wood', 'barrel-wine'], 2);
   const s = F.wallSpot(0.3, 0.2, false, ['front', 'left', 'right']); if (s) F.deco('barber-pole', s.x, s.z, s.rot, {});
 } });
+// V9 (F5-P7): prateleiras de poções, armadilhas e pesca (mesma frente do armazém) — [moderno, medieval]
+const SPECIAL_SHELVES = {
+  potions: [['bookshelf-modern', 'medical-cabinet', 'bookshelf-modern', 'medical-cabinet'], ['shelf-potions', 'shelf-potions', 'cauldron', 'shelf-potions', 'bookshelf-old']],
+  traps: [['bookshelf-modern', 'locker', 'bookshelf-modern', 'plastic-crate'], ['bookshelf-old', 'crate-wood', 'bookshelf-old', 'anvil', 'sack']],
+  fishing: [['bookshelf-modern', 'freezer-chest', 'bookshelf-modern', 'plastic-crate'], ['bookshelf-old', 'barrel-wine', 'bookshelf-old', 'crate-wood', 'sack']],
+};
 T('store-general', { label: 'Armazém', vitrine: true, floor: { modern: 'parquet', medieval: 'planks' }, furnish(ctx) {
   const { F, modern } = ctx;
-  counterWithClerk(ctx, 'shop-counter', 'general', { role: 'vendor' });
-  wallMany(F, modern ? ['bookshelf-modern', 'grocery-shelf', 'bookshelf-modern', 'plastic-crate'] : ['bookshelf-old', 'crate-wood', 'barrel-wine', 'sack', 'shelf-potions']);
+  const kind = SPECIAL_SHELVES[ctx.plan.shopKind] ? ctx.plan.shopKind : 'general';
+  counterWithClerk(ctx, 'shop-counter', kind, { role: 'vendor' });
+  wallMany(F, kind !== 'general' ? SPECIAL_SHELVES[kind][modern ? 0 : 1] : modern ? ['bookshelf-modern', 'grocery-shelf', 'bookshelf-modern', 'plastic-crate'] : ['bookshelf-old', 'crate-wood', 'barrel-wine', 'sack', 'shelf-potions']);
 } });
 const DECOR = {
   italian: { table: 'restaurant-table', seat: 'chair-wood', wall: ['wine-rack', 'potted-plant', 'wine-rack'], counter: 'bar-counter', kitchen: ['pizza-oven', 'commercial-stove', 'prep-table', 'commercial-sink', 'fridge'], floor: 'tiles', light: 'chandelier' },
@@ -1087,15 +1096,26 @@ function genRestaurantRaw(o, R) {
   for (const r of rooms) if (r.type === 'dining') r.floor = DECOR[c].floor;
   return assemble({ ...o, style: medieval ? 'medieval' : 'modern' }, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, culture: c, facade: medieval ? null : 'restaurant', ...(medieval ? {} : { decorate: decorRestaurant(), window: { width: 1.8, height: 2.3, sill: 0.3, spacing: 3.4 } }), signColor: { italian: '#3ad15a', japanese: '#ff4d6d', chinese: '#ffcc33', mexican: '#ff2fb0', brazilian: '#33dd66', arab: '#ffb347' }[c] || '#ffd166' }, { title, night: R.chance(0.5) });
 }
+// V9 (F5-P7): [frente, título medieval, título moderno, cor do letreiro, fachada moderna]. Os 4 tipos novos só vêm por o.shopKind
+// (o sorteio de quem não escolhe continua com os 5 antigos: mesmas sementes, mesmas lojas).
+const SHOP_PLAN = {
+  clothes: ['store-clothes', 'Alfaiataria Fio de Ouro', 'Boutique Estilo', '#ff006e', 'clothes'],
+  weapons: ['store-weapons', 'Ferraria do Anão', 'Armas & Munições Falcão', '#e63946', 'weapons'],
+  accessories: ['store-accessories', 'Ourivesaria Real', 'Joalheria Brilhante', '#c9a227', 'accessories'],
+  barber: ['store-barber', 'Barbeiro do Burgo', 'Barbearia Navalha', '#3a86ff', 'barber'],
+  general: ['store-general', 'Armazém do Viajante', 'Armazém Tudo Tem', '#90be6d', 'general'],
+  armor: ['store-weapons', 'Armadureiro do Escudo de Ferro', 'Proteção Tática', '#8d99ae', 'weapons'],
+  potions: ['store-general', 'Boticário da Lua Verde', 'Ervas & Elixires', '#7bd88f', 'general'],
+  traps: ['store-general', 'Armadilhas do Velho Caçador', 'Caça & Trilha', '#b08968', 'general'],
+  fishing: ['store-general', 'O Anzol de Prata', 'Casa do Pescador', '#4ea8de', 'general'],
+};
 function genShop(o, R) {
   const kind = o.shopKind || R.pick(['clothes', 'weapons', 'accessories', 'barber', 'general']);
   const W = SZ(o, [9, 10.5, 12]), D = SZ(o, [9, 10.5, 12]);
-  const front = { clothes: 'store-clothes', weapons: 'store-weapons', accessories: 'store-accessories', barber: 'store-barber', general: 'store-general' }[kind] || 'store-general';
+  const [front, medieval, modern, signColor, facade] = SHOP_PLAN[kind] || SHOP_PLAN.general;
   const rooms = frontBack(W, D, 3.75, ['stockroom', 'restroom'], front, R);
-  const title = STYLE(o) === 'medieval'
-    ? { clothes: 'Alfaiataria Fio de Ouro', weapons: 'Ferraria do Anão', accessories: 'Ourivesaria Real', barber: 'Barbeiro do Burgo', general: 'Armazém do Viajante' }[kind]
-    : { clothes: 'Boutique Estilo', weapons: 'Armas & Munições Falcão', accessories: 'Joalheria Brilhante', barber: 'Barbearia Navalha', general: 'Armazém Tudo Tem' }[kind];
-  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, signColor: { clothes: '#ff006e', weapons: '#e63946', accessories: '#c9a227', barber: '#3a86ff', general: '#90be6d' }[kind], facade: STYLE(o) === 'modern' ? 'shop-' + kind : null }, { title }); // V8 (W2 D6): fachada fundida por tipo de loja
+  const title = STYLE(o) === 'medieval' ? medieval : modern;
+  return assemble(o, R, { W, D, floors: [{ rooms }], entrance: { x: W / 2, width: 1.4 }, title, signColor, shopKind: kind, facade: STYLE(o) === 'modern' ? 'shop-' + facade : null }, { title }); // V8 (W2 D6): fachada fundida por tipo de loja
 }
 
 const MOD_MED = [['modern', 'Moderno'], ['medieval', 'Medieval']];

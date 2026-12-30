@@ -7,7 +7,7 @@ import { installGear } from '../items/gear.js';
 import { installEffects } from '../items/effects.js';
 import { installKinds, COLORS } from '../items/kinds.js';
 import { installCooking } from '../items/cooking.js';
-import { isCookStation } from '../items/recipes.js';
+import { isCookStation, isLit, UNLIT_MSG } from '../items/recipes.js';
 import { chargeNow, durabilityHint } from '../inventory/model.js';
 
 const DRUNK_LABEL = d => (d >= 0.95 ? 'caindo de bêbado(a)' : d >= 0.75 ? 'muito bêbado(a)' : d >= 0.5 ? 'bêbado(a)' : d >= 0.25 ? 'alegrinho(a)' : d > 0 ? 'quase sóbrio(a)' : 'sóbrio(a)');
@@ -108,7 +108,7 @@ export function install(app) {
     if (st.ownsEntity(e) && !panel) {
       any = true;
       const station = cooking.stationNear(e);
-      box.append(h('div.panel-toolbar', h('button.mini', { title: station ? `Cozinhar em ${station.name || 'fogo'}` : 'Abra perto de uma fogueira/fogão', onclick: () => openCooking({ tokenId: e.id, stationId: station?.id }) }, '🍳 Cozinhar'), h('button.mini', { onclick: () => cooking.openBook() }, '📖 Receitas')));
+      box.append(h('div.panel-toolbar', h('button.mini', { title: station && !isLit(station) ? UNLIT_MSG : station ? `Cozinhar em ${station.name || 'fogo'}` : 'Abra perto de uma fogueira/fogão', onclick: () => openCooking({ tokenId: e.id, stationId: station?.id }) }, '🍳 Cozinhar'), h('button.mini', { onclick: () => cooking.openBook() }, '📖 Receitas')));
     }
     return any ? box : null;
   });
@@ -119,7 +119,8 @@ export function install(app) {
     const out = [];
     if (isCookStation(e)) {
       const me = inv.actingToken(e.id);
-      if (me || st.isGM) out.push({ icon: '🍳', label: 'Cozinhar aqui…', action: () => openCooking({ tokenId: me?.id, stationId: e.id }) });
+      const cold = !isLit(e) && !st.isGM; // V9: apagada aparece desabilitada com o motivo
+      if (me || st.isGM) out.push({ icon: '🍳', label: cold ? UNLIT_MSG : 'Cozinhar aqui…', disabled: cold, action: () => openCooking({ tokenId: me?.id, stationId: e.id }) });
     }
     if (e.kind === 'token' && (st.ownsEntity(e) || st.isGM) && !(app.scenes.isDead?.(e) && !st.isGM)) {
       if (e.gear?.flashlight) out.push({ icon: '🔦', label: e.gear.flashlight.on ? 'Desligar lanterna' : 'Ligar lanterna', action: () => gearSet(e.id, 'flashlight', { on: !e.gear.flashlight.on }) });

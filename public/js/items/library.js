@@ -5,7 +5,7 @@
 import { PRESETS } from './catalog.js';
 import { DEFAULT_RECIPES } from './recipes.js';
 import { LOOT_TABLES } from '../build/loot.js';
-import { FISH, RARITY as FISH_RARITY, catchItem, ROD_ITEM } from '../water/fishData.js';
+import { FISH, RARITY as FISH_RARITY, catchItem, ROD_ITEM, BAIT_ITEMS } from '../water/fishData.js';
 import { COINS, coinItem, setPriceRef, registerPresetNames } from './values.js';
 import { libraryEntries as dndLibraryEntries } from '../dnd/equipment.js';
 import { SPARE_PARTS } from '../shared/vehicleParts.js'; // V8 (E): peças de reposição de veículo
@@ -259,6 +259,7 @@ function staticEntries() {
   }
   // pesca: vara + cada peixe/achado com o peso médio
   push({ id: 'f:rod', cat: 'Pesca', item: { ...ROD_ITEM }, src: 'fish' });
+  for (const { id, ...bait } of BAIT_ITEMS) push({ id: 'f:' + id, cat: 'Pesca', item: { ...bait, data: { ...bait.data } }, src: 'fish' }); // V9: iscas
   for (const [id, f] of Object.entries(FISH)) {
     const kg = Math.round(((f.kg?.[0] || 0.5) + (f.kg?.[1] || 1)) / 2 * 100) / 100;
     const it = catchItem({ id, name: f.name, icon: f.icon, rarity: f.rarity, kg, junk: !!f.junk });

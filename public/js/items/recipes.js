@@ -111,6 +111,9 @@ function scaleHeal(heal, q) {
 
 export const stars = q => { const n = Math.max(1, Math.min(5, Math.round(q || 1))); return '★'.repeat(n) + ` (${n}/5)`; };
 
+/** V9: false só para fogo apagado ou destruído (fogão sem `state` continua valendo). */
+export const isLit = e => !((e?.interact?.type === 'fire' && e.interact.state === 'off') || e?.interact?.state === 'destroyed' || (e?.kind === 'emitter' && e.off === true));
+export const UNLIT_MSG = 'A fogueira está apagada. Acenda primeiro.';
 /** Estações de cozinha: fogueira, fogão, forno, panela, caldeirão, churrasqueira… ou prop com `cook: true`. */
 export const COOK_RX = /fogueira|campfire|bonfire|fire-?pit|fogo\b|fog[aã]o|stove|oven|forno|panela|\bpot\b|cauldron|caldeir|grill|churrasq|bbq|braseiro|lareira|fireplace|cozinha|kitchen|chapa\b|brasa/i;
 export const isCookStation = e => !!(e && (e.cook === true || e.interact?.cook === true || (e.kind === 'prop' && COOK_RX.test(`${e.primitive || ''} ${e.name || ''}`)) || (e.kind === 'emitter' && e.effect === 'fire' && !e.off)));

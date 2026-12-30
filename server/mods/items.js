@@ -5,7 +5,7 @@
 //   cook.make  { sceneId, tokenId, stationId?, items:[{ id, qty }] } · cook.recipes · cook.save/delete/reset (mestre)
 // Ajustes do mestre em room.settings.items: { flashlightLife, nvgLife, range, drunkDecay, showRecipes }.
 import { invOf, normItem, chargeNow, tagsOf, norm } from '../../public/js/inventory/model.js';
-import { DEFAULT_RECIPES, cook, isCookStation, stars } from '../../public/js/items/recipes.js';
+import { DEFAULT_RECIPES, cook, isCookStation, isLit, UNLIT_MSG, stars } from '../../public/js/items/recipes.js';
 import { defaultVolume } from '../../public/js/items/catalog.js';
 import { DECAL } from '../../public/js/destruction/rules.js';
 import { allLiveRooms, BUILTIN_SYSTEMS } from '../rooms.js';
@@ -541,13 +541,14 @@ export function register(api) {
   }
 
   function nearestStation(sc, tok, maxD = 2.6) {
-    let best = null, bd = maxD;
+    let best = null, bd = maxD, cold = null, cd = maxD; // V9: a apagada só vale (para recusar com o motivo) se não houver acesa
     for (const e of Object.values(sc.entities)) {
       if (!isCookStation(e) || e.hidden) continue;
       const d = Math.hypot(e.position[0] - tok.position[0], e.position[2] - tok.position[2]) + (e.kind === 'emitter' ? 0.4 : 0); // prefere o objeto (fogueira) ao efeito de fogo
-      if (d <= bd) { bd = d; best = e; }
+      if (!isLit(e)) { if (d <= cd) { cd = d; cold = e; } }
+      else if (d <= bd) { bd = d; best = e; }
     }
-    return best;
+    return best || cold;
   }
   handlers['cook.make'] = (client, room, msg) => {
     const sc = room.state.scenes[msg.sceneId];
@@ -558,6 +559,7 @@ export function register(api) {
     if (st && (!isCookStation(st) || (!isGM(client) && Math.hypot(st.position[0] - tok.position[0], st.position[2] - tok.position[2]) > 2.9))) st = null;
     st ||= nearestStation(sc, tok);
     if (!st && !isGM(client)) throw new Error('🍳 Chegue perto (até 2 m) de uma fogueira, fogão, forno ou panela.');
+    if (st && !isLit(st) && !isGM(client)) throw new Error(UNLIT_MSG); // V9: antes de tirar os ingredientes (o mestre cozinha sem fogo)
     const c = I().resolve(room, msg.sceneId, tok.id);
     const have = I().read(c).items;
     const want = (Array.isArray(msg.items) ? msg.items : []).slice(0, 5);

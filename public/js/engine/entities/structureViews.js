@@ -13,12 +13,13 @@ export const WALL_MATERIALS = [
   { id: 'wood', label: 'Madeira' }, { id: 'planks', label: 'Tábuas' }, { id: 'metal', label: 'Metal' },
   { id: 'rusty-metal', label: 'Metal enferrujado' }, { id: 'concrete', label: 'Concreto' }, { id: 'tiles', label: 'Azulejo' },
   { id: 'wallpaper', label: 'Papel de parede' }, { id: 'rock', label: 'Rocha / caverna' }, { id: 'marble', label: 'Mármore' },
+  { id: 'stone-wet', label: 'Pedra úmida (masmorra)' }, // V9 (5.10)
 ];
 /** Como cada material reage a dano/destruição. */
 const MATERIAL_FX = {
   wood: 'wood', planks: 'wood', parquet: 'wood',
   metal: 'metal', 'rusty-metal': 'metal',
-  brick: 'masonry', stone: 'masonry', rock: 'masonry', concrete: 'masonry', marble: 'masonry', tiles: 'masonry',
+  brick: 'masonry', stone: 'masonry', 'stone-wet': 'masonry', rock: 'masonry', concrete: 'masonry', marble: 'masonry', tiles: 'masonry',
   plaster: 'masonry', wallpaper: 'masonry',
 };
 const DEBRIS_COLOR = { wood: '#6b4a2b', metal: '#8a9097', masonry: '#8b8178' };

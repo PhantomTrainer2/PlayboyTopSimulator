@@ -4,10 +4,12 @@
 // metal/osso com cor por vértice, líquidos emissivos), cache e materiais compartilhados — nenhuma caixa placeholder.
 // Estruturas (abóbadas, pilares, vestuário do piso) ficam em build/dungeonAssets.js.
 import * as THREE from 'three';
-import { registerPrimitive } from '../engine/primitives.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { registerPrimitive, buildPrimitive } from '../engine/primitives.js';
 import { registerFootprints } from '../engine/generators.js';
+import { rectSegments } from '../shared/geometry.js';
 import { geo, mat, rng, liveEntity } from './kit3d.js';
-import { G, PI, gcache, texV, plainV, glowMat, mixColor as mix } from './dungeonAssets.js';
+import { G, PI, gcache, texV, plainV, glowMat, stoneIn, mixColor as mix } from './dungeonAssets.js';
 
 const WOOD = ['#6b4a2e', '#5a3d26', '#7a5636', '#4d3422'];
 const IRON = '#3a3d42', RUST = '#6e4a36', BONE = '#d6cdb6', LEATHER = '#4a3326', CLAY = '#a2573a';
@@ -340,7 +342,7 @@ registerPrimitive('pack:dng-rubble', {
       for (let i = 0; i < 9; i++) { const a = R() * PI * 2, d = R() * r, s = 0.07 + R() * 0.16; g.add(new THREE.IcosahedronGeometry(s, 0), mix('#85817a', '#4a4741', R() * 0.7), Math.cos(a) * d, s * 0.5, Math.sin(a) * d, R() * 3, R() * 3, R() * 3, 1, 0.65 + R() * 0.3, 1, 0.2); }
       for (let i = 0; i < 5; i++) { const a = R() * PI * 2, d = R() * r * 1.1; g.add(new THREE.IcosahedronGeometry(0.035 + R() * 0.03, 0), '#6a665f', Math.cos(a) * d, 0.02, Math.sin(a) * d); }
     });
-    const m = new THREE.Mesh(gm, texV('stone')); m.castShadow = true; m.receiveShadow = true;
+    const m = new THREE.Mesh(gm, stoneIn(p.mat)); m.castShadow = true; m.receiveShadow = true;
     return m;
   },
 });
@@ -445,7 +447,7 @@ registerPrimitive('pack:dng-stairs', {
       }
       g.box(0.1, 0.1, 0, 0.4, 0.2, w + 0.6, '#6f6b64'); // soleira
     });
-    const m = new THREE.Mesh(gm, texV('stone')); m.castShadow = true; m.receiveShadow = true;
+    const m = new THREE.Mesh(gm, stoneIn(p.mat)); m.castShadow = true; m.receiveShadow = true;
     return m;
   },
 });
@@ -485,3 +487,83 @@ registerPrimitive('pack:dng-rat', {
 });
 
 registerFootprints({ 'dng-stairs': [3.7, 2.9, 0, 'Escada de pedra', 'box'], 'dng-rat': [0.35, 0.2, 0, 'Rato', 'none'] });
+
+// ------------------------------------------------------------------ V9 (5.10): ENCHIMENTO FUNDIDO (corredores e salas)
+// params.items = [[id, x, y, z, rot, params]] (locais à entidade): as peças são montadas pelas próprias primitivas e
+// fundidas por material (uma malha por material e por célula do mapa, sem sombra projetada). params.solid =
+// [[x, z, meiaLargura, meiaProf, rot, altura]]: só esses retângulos bloqueiam (a entidade é collider 'none').
+// Peças com animação/som (goteira, rato) não entram aqui: continuam como entidade própria.
+/** Peças que bloqueiam quando vão no enchimento: id → [meiaLargura, meiaProf, altura]. */
+export const DUNGEON_SOLID = {
+  'pack:dng-barrel-broken': [0.35, 0.35, 0.8], 'pack:dng-crate-moldy': [0.48, 0.48, 0.85], 'pack:dng-bars': [0.6, 0.08, 1.9],
+  'pack:dng-cage-hang': [0.56, 0.56, 2.4], 'pack:dng-pillar': [0.65, 0.65, 2], 'pack:crate-wood': [0.45, 0.45, 0.9],
+  'pack:barrel-wine': [0.38, 0.38, 1], 'pack:brazier': [0.3, 0.3, 1], 'pack:altar': [0.9, 0.45, 1.1], 'pack:pillar-broken': [0.4, 0.4, 1.4],
+  'pack:cage': [0.6, 0.6, 1.8], 'pack:prison-bars': [0.75, 0.08, 2.2], 'pack:candelabra': [0.22, 0.22, 1.5], 'pack:skull-pile': [0.42, 0.42, 0.7],
+};
+const _wrap = new THREE.Object3D();
+/** grupo de desenho de um material: cor lisa/por vértice sem textura vira um só 'plain' (cor gravada no vértice). */
+function fillSlot(m) {
+  if (!m.map && !m.transparent && !m.normalMap && (!m.emissive || m.emissive.getHex() === 0) && m.roughness > 0.12) return 'plain';
+  return m.uuid;
+}
+const fillCache = new Map();
+function fillParts(items) {
+  const key = JSON.stringify(items);
+  let parts = fillCache.get(key);
+  if (parts) return parts;
+  const slots = new Map();
+  for (const [id, x, y, z, rot, params] of items) {
+    const res = buildPrimitive(id, params || {});
+    if (!res?.object || res.tick) continue; // animadas ficam de fora (o gerador não as põe aqui)
+    _wrap.position.set(x, y, z); _wrap.rotation.set(0, rot, 0); _wrap.clear(); _wrap.add(res.object); _wrap.updateMatrixWorld(true);
+    res.object.traverse(o => {
+      if (!o.isMesh || Array.isArray(o.material) || !o.geometry.attributes.position.count) return;
+      const m = o.material, slot = fillSlot(m), src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      const n = src.attributes.position.count;
+      if (!src.attributes.normal) src.computeVertexNormals();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', src.attributes.position.clone());
+      g.setAttribute('normal', src.attributes.normal.clone());
+      g.setAttribute('uv', src.attributes.uv ? src.attributes.uv.clone() : new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      const col = new Float32Array(n * 3), vc = m.vertexColors && src.attributes.color, base = slot === 'plain' ? m.color : null;
+      for (let i = 0; i < n; i++) {
+        col[i * 3] = (vc ? vc.getX(i) : 1) * (base ? base.r : 1);
+        col[i * 3 + 1] = (vc ? vc.getY(i) : 1) * (base ? base.g : 1);
+        col[i * 3 + 2] = (vc ? vc.getZ(i) : 1) * (base ? base.b : 1);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.applyMatrix4(o.matrixWorld);
+      src.dispose();
+      let s = slots.get(slot);
+      if (!s) slots.set(slot, s = { material: slot === 'plain' ? plainV(0.85, 0.12) : m, list: [] });
+      s.list.push(g);
+    });
+    _wrap.clear();
+  }
+  parts = [...slots.values()].map((s, i) => {
+    const gm = geo(`dngfill${i}:${key}`, () => mergeGeometries(s.list, false));
+    for (const g of s.list) g.dispose();
+    return { geometry: gm, material: s.material };
+  });
+  fillCache.set(key, parts);
+  return parts;
+}
+registerPrimitive('pack:dng-fill', {
+  label: 'Enchimento de masmorra (fundido)', category: 'Masmorra', icon: '🕸️', collider: 'none', surface: 'stone', hidden: true,
+  defaults: { items: [], solid: [] },
+  build: p => {
+    const grp = new THREE.Group();
+    for (const { geometry, material } of fillParts(Array.isArray(p.items) ? p.items : [])) {
+      const m = new THREE.Mesh(geometry, material); m.castShadow = false; m.receiveShadow = true;
+      grp.add(m);
+    }
+    return grp;
+  },
+  segments: e => {
+    const [px, py, pz] = e.position, ry = e.rotation?.[1] || 0, c = Math.cos(ry), s = Math.sin(ry), out = [];
+    for (const [x, z, hw, hd, rot, h] of e.params?.solid || []) {
+      out.push(...rectSegments(px + x * c + z * s, pz - x * s + z * c, hw, hd, ry + rot, { id: e.id, bottom: py, top: py + h, move: true, vision: false, light: false, sound: false }));
+    }
+    return out;
+  },
+});

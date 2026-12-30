@@ -2,7 +2,7 @@
 // escolhe o prato pelo livro de receitas (combinação, categorias e qualidade — "Frango + Maçã = espetinho de
 // maçã, Frango + Sapo = gororoba podre"). Livro editável pelo mestre; jogadores veem as receitas que já fizeram.
 import { h, clear, openWindow, closeWindow, isWindowOpen, modal, confirm } from '../ui/dom.js';
-import { isCookStation, stars, inedible } from './recipes.js';
+import { isCookStation, isLit, UNLIT_MSG, stars, inedible } from './recipes.js';
 import { tagsOf } from '../inventory/model.js';
 import { EFFECT_TYPES } from './catalog.js';
 
@@ -20,14 +20,15 @@ export function installCooking(app) {
 
   function stationNear(tok) {
     if (!tok) return null;
-    let best = null, bd = 2.6;
+    let best = null, bd = 2.6, cold = null, cd = 2.6; // V9: prefere a estação acesa
     for (const e of Object.values(st.scene?.entities || {})) {
       if (e.hidden && !st.isGM) continue;
       if (!isCookStation(e)) continue;
       const d = Math.hypot(e.position[0] - tok.position[0], e.position[2] - tok.position[2]) + (e.kind === 'emitter' ? 0.4 : 0);
-      if (d <= bd) { bd = d; best = e; }
+      if (!isLit(e)) { if (d <= cd) { cd = d; cold = e; } }
+      else if (d <= bd) { bd = d; best = e; }
     }
-    return best;
+    return best || cold;
   }
 
   // V8 (2.4e): ajustes do mestre para a cozinha explosiva (room.settings.cooking)
@@ -61,7 +62,8 @@ export function installCooking(app) {
       clear(body);
       const station = (stationId && st.entity(stationId)) || stationNear(t);
       const near = station && Math.hypot(station.position[0] - t.position[0], station.position[2] - t.position[2]) <= 2.6;
-      body.append(h('div.hint', near ? `🔥 Cozinhando em: ${station.name || 'fogo'}` : st.isGM ? '🔥 Sem fogo por perto (o mestre pode cozinhar mesmo assim).' : '⚠️ Chegue a até 2 m de uma fogueira, fogão, forno ou panela.'));
+      const off = !!near && !isLit(station);
+      body.append(h('div.hint', off ? `💨 ${UNLIT_MSG}${st.isGM ? ' (o mestre pode cozinhar mesmo assim)' : ''}` : near ? `🔥 Cozinhando em: ${station.name || 'fogo'}` : st.isGM ? '🔥 Sem fogo por perto (o mestre pode cozinhar mesmo assim).' : '⚠️ Chegue a até 2 m de uma fogueira, fogão, forno ou panela.'));
       const items = inv.get(t.id)?.items || [];
       for (const id of [...pot.keys()]) { const it = items.find(x => x.id === id); if (!it) pot.delete(id); else if (pot.get(id) > it.qty) pot.set(id, it.qty); }
       // panela
@@ -72,7 +74,7 @@ export function installCooking(app) {
         potEl.append(h('div.inv-slot.filled', { title: `${it.name} — clique para tirar 1`, onclick: () => { if (q > 1) pot.set(id, q - 1); else pot.delete(id); render(); } }, h('span.inv-icon', it.icon || '📦'), q > 1 ? h('span.inv-qty', String(q)) : null));
       }
       body.append(h('div.form-section', `🍲 Panela (${units()}/5)`), potEl);
-      const btn = h('button.primary', { disabled: !pot.size || (!near && !st.isGM), onclick: () => doCook(t, station) }, '🍳 Cozinhar');
+      const btn = h('button.primary', { disabled: !pot.size || ((!near || off) && !st.isGM), title: off ? UNLIT_MSG : '', onclick: () => doCook(t, station) }, '🍳 Cozinhar');
       body.append(h('div.panel-toolbar', btn, h('button.mini', { onclick: () => { pot.clear(); render(); } }, 'Esvaziar'), h('span.grow'), h('button.mini', { onclick: () => openBook() }, '📖 Receitas')));
       // ingredientes da mochila
       const cand = items.slice().sort((a, b) => (COOKABLE.has(b.kind) ? 1 : 0) - (COOKABLE.has(a.kind) ? 1 : 0)); // V8 (2.4e): qualquer item cabe na panela (os não comestíveis explodem)
@@ -105,7 +107,7 @@ export function installCooking(app) {
       } catch (err) { toastErr(err); }
       render();
     }
-    const onE = (sid, e) => { if (e?.id === tok.id) render(); };
+    const onE = (sid, e) => { if (e?.id === tok.id || e?.interact?.type === 'fire' || isCookStation(e)) render(); }; // V9: acender/apagar redesenha
     if (isWindowOpen(wid)) { openWindow(wid, {}); return; }
     openWindow(wid, { title: `🍳 Cozinhar — ${tok.name || ''}`, content: body, width: 380, onClose: () => { st.off('entity.updated', onE); listeners.delete(render); } });
     st.on('entity.updated', onE);

@@ -64,10 +64,10 @@ export function kindOfWater(e) {
 }
 
 /**
- * Sorteia o que vem no anzol. rnd() → [0,1). opts: { hour (0..24), rain (0..1), depth (m) }
+ * Sorteia o que vem no anzol. rnd() → [0,1). opts: { hour (0..24), rain (0..1), depth (m), bait (0 | 1 | 2) }
  * @returns {{ id, name, icon, rarity, kg, power, speed, junk }}
  */
-export function rollFish(kind, rnd = Math.random, { hour = 12, rain = 0, depth = 2 } = {}) {
+export function rollFish(kind, rnd = Math.random, { hour = 12, rain = 0, depth = 2, bait = 0 } = {}) {
   const night = hour < 5.5 || hour > 19.5;
   const twilight = (hour >= 5.5 && hour <= 8) || (hour >= 17 && hour <= 19.5);
   const pool = Object.entries(FISH).filter(([, f]) => f.waters.includes(kind));
@@ -76,6 +76,7 @@ export function rollFish(kind, rnd = Math.random, { hour = 12, rain = 0, depth =
   const weights = pool.map(([id, f]) => {
     let w = RARITY[f.rarity].weight;
     if (f.junk) w *= kind === 'pool' ? 3 : 0.35;
+    if (f.junk && bait > 0) w *= 0.5; // V9: com isca vem menos lixo
     if (!f.junk && f.rarity !== 'comum') w *= 1 + (twilight ? 0.4 : 0) + rain * 0.5;
     if (f.night) w *= night ? 2 : 0.6;
     if (f.rain) w *= 1 + rain;
@@ -83,8 +84,17 @@ export function rollFish(kind, rnd = Math.random, { hour = 12, rain = 0, depth =
     total += w;
     return w;
   });
-  let x = rnd() * total, pick = pool[0];
-  for (let i = 0; i < pool.length; i++) { x -= weights[i]; if (x <= 0) { pick = pool[i]; break; } }
+  const draw = () => {
+    let x = rnd() * total;
+    for (let i = 0; i < pool.length; i++) { x -= weights[i]; if (x <= 0) return pool[i]; }
+    return pool[0];
+  };
+  let pick = draw();
+  // V9: isca — às vezes puxa duas vezes e fica com o mais raro (empate: peixe no lugar do lixo). Sem isca, rnd() não muda.
+  if (bait > 0 && rnd() < (bait >= 2 ? 0.7 : 0.35)) {
+    const other = draw(), a = RARITY[other[1].rarity].weight, b = RARITY[pick[1].rarity].weight;
+    if (a < b || (a === b && pick[1].junk && !other[1].junk)) pick = other;
+  }
   const [id, f] = pick;
   // peso com cauda: peixes grandes são raros mesmo dentro da espécie
   const u = Math.pow(rnd(), 1.8);
@@ -111,5 +121,12 @@ export function catchItem(c) {
 
 /** Vara de pesca (item). */
 export const ROD_ITEM = { kind: 'fishing_rod', name: 'Vara de pesca', icon: '🎣', qty: 1, weight: 1.2, desc: 'Lance a linha perto de rio, lago, mar ou pântano.', data: { tool: 'fishing_rod' } };
+/** V9: iscas (itens comuns de mochila; data.bait = força). */
+export const BAIT_ITEMS = [
+  { id: 'worm', kind: 'generic', name: 'Isca de minhoca', icon: '🪱', qty: 1, weight: 0.02, desc: 'Peixe morde mais rápido, vem menos lixo. Gasta 1 por mordida.', data: { tool: 'bait', bait: 1 } },
+  { id: 'live', kind: 'generic', name: 'Isca viva', icon: '🦐', qty: 1, weight: 0.05, desc: 'Morde bem mais rápido e atrai peixe raro. Gasta 1 por mordida.', data: { tool: 'bait', bait: 2 } },
+];
+/** A melhor isca da lista de itens (maior data.bait) ou null. */
+export const bestBait = items => (items || []).filter(i => i?.data?.tool === 'bait' && (i.qty ?? 1) > 0).sort((a, b) => (b.data.bait || 1) - (a.data.bait || 1))[0] || null;
 /** O item é uma vara de pesca? */
 export const isRodItem = it => !!it && (it.kind === 'fishing_rod' || it.data?.tool === 'fishing_rod' || /vara de pesca|fishing ?rod/i.test(it.name || ''));

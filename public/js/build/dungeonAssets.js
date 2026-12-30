@@ -99,8 +99,9 @@ export const gcache = (key, sc, make) => geo('dng:' + key, () => { const g = new
 
 // ------------------------------------------------------------------ materiais compartilhados
 export const texV = id => mat('dngv:' + id, () => { const m = surfaceMaterial(id, { repeat: [1, 1] }); m.vertexColors = true; return m; });
-/** pedra voltada para dentro do vão: lado só da frente (de cima o teto some) */
-export const stoneIn = () => texV('stone');
+/** pedra voltada para dentro do vão: lado só da frente (de cima o teto some)
+ *  V9 (5.10): params.mat = 'stone-wet' nos mapas novos; sem ele (mapas salvos) continua a 'stone' de sempre (mesma escala). */
+export const stoneIn = surf => texV(surf === 'stone-wet' ? 'stone-wet' : 'stone');
 export const plainV = (rough = 0.8, metal = 0) => mat(`dngp${rough},${metal}`, () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal }));
 export const glowMat = (color, k = 2.2) => mat(`dngg${color},${k}`, () => new THREE.MeshStandardMaterial({ color: '#0c0c0c', emissive: new THREE.Color(color), emissiveIntensity: k, roughness: 0.6 }));
 const scaleOf = id => surfaceInfo(id)?.scale || 2;
@@ -166,8 +167,8 @@ registerPrimitive('dng-vault', {
   build: p => {
     const { shell, ribs } = buildVaultCorridor(p);
     const g = new THREE.Group();
-    const a = new THREE.Mesh(shell, stoneIn()); a.receiveShadow = true; a.castShadow = false; a.userData.vault = true;
-    const b = new THREE.Mesh(ribs, stoneIn()); b.receiveShadow = true; b.castShadow = false;
+    const a = new THREE.Mesh(shell, stoneIn(p.mat)); a.receiveShadow = true; a.castShadow = false; a.userData.vault = true;
+    const b = new THREE.Mesh(ribs, stoneIn(p.mat)); b.receiveShadow = true; b.castShadow = false;
     g.add(a, b);
     return g;
   },
@@ -223,8 +224,8 @@ registerPrimitive('dng-chamber-vault', {
   build: p => {
     const { shell, ribs } = buildVaultChamber(p);
     const g = new THREE.Group();
-    const a = new THREE.Mesh(shell, stoneIn()); a.receiveShadow = true; a.castShadow = false;
-    const b = new THREE.Mesh(ribs, stoneIn()); b.receiveShadow = true; b.castShadow = false;
+    const a = new THREE.Mesh(shell, stoneIn(p.mat)); a.receiveShadow = true; a.castShadow = false;
+    const b = new THREE.Mesh(ribs, stoneIn(p.mat)); b.receiveShadow = true; b.castShadow = false;
     g.add(a, b);
     return g;
   },
@@ -255,7 +256,7 @@ function pillarGeo(h, broken, seed) {
 registerPrimitive('pack:dng-pillar', {
   label: 'Pilar de pedra com capitel', category: 'Masmorra', icon: '🏛️', collider: 'box', surface: 'stone',
   defaults: { h: 4.2, broken: false, seed: 1 },
-  build: p => { const m = new THREE.Mesh(pillarGeo(Number(p.h) || 4.2, !!p.broken, p.seed | 0), stoneIn()); m.castShadow = true; m.receiveShadow = true; return m; },
+  build: p => { const m = new THREE.Mesh(pillarGeo(Number(p.h) || 4.2, !!p.broken, p.seed | 0), stoneIn(p.mat)); m.castShadow = true; m.receiveShadow = true; return m; },
 });
 
 // ------------------------------------------------------------------ vestuário da zona: piso desnivelado, canaletas, musgo, teias, poças
@@ -324,7 +325,7 @@ registerPrimitive('dng-dressing', {
   build: p => {
     const { stone, webs, pud } = dressingGeos(p);
     const g = new THREE.Group();
-    if (stone.attributes.position.count) { const m = new THREE.Mesh(stone, stoneIn()); m.receiveShadow = true; m.castShadow = false; g.add(m); }
+    if (stone.attributes.position.count) { const m = new THREE.Mesh(stone, stoneIn(p.mat)); m.receiveShadow = true; m.castShadow = false; g.add(m); }
     if (webs.attributes.position.count) { const m = new THREE.Mesh(webs, webMat()); m.castShadow = false; m.receiveShadow = false; g.add(m); }
     if (pud.attributes.position.count) { const m = new THREE.Mesh(pud, puddleMat()); m.castShadow = false; m.receiveShadow = true; g.add(m); }
     return g;

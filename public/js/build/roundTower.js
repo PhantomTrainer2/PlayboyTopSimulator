@@ -17,7 +17,7 @@ import { uid } from '../core/util.js';
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const STONE = '#d2c8b6', STONE2 = '#b8ad98', STONE3 = '#a39a88', INNER = '#cdc4b2', WOODC = '#5e3c22', WOOD2C = '#4e331d';
 const M_STEPS = 20, RISE = FLOOR_H / M_STEPS, SLAB = 0.25, STEP_ARC = 270 * DEG / M_STEPS;
-const SLOT_FROM = 67.5 * DEG, SLOT_TO = 270 * DEG;
+export const SLOT_FROM = 67.5 * DEG, SLOT_TO = 270 * DEG;
 const DOOR_W = 1.3, DOOR_H = 2.35;
 
 /** mesmo material de pedra do castelo (chave idêntica: compartilha o programa e a textura procedural em cache) */
@@ -41,7 +41,7 @@ function flipWinding(g) {
   for (let i = 0; i < nr.count; i++) nr.setXYZ(i, -nr.getX(i), -nr.getY(i), -nr.getZ(i));
 }
 /** Faixa de cilindro (aberta) de y0 a y1, arco [th0, th0+len]; UV em metros/2 (a textura de pedra não estica). */
-function tube(r, y0, y1, th0, len, inward) {
+export function tube(r, y0, y1, th0, len, inward) {
   const seg = Math.max(2, Math.ceil(len / TAU * 40));
   const g = new THREE.CylinderGeometry(r, r, y1 - y0, seg, 1, true, th0, len);
   g.translate(0, (y0 + y1) / 2, 0);
@@ -52,7 +52,7 @@ function tube(r, y0, y1, th0, len, inward) {
 }
 const phi = th => th - PI / 2;
 /** Setor de anel (r0..r1, θ a..b) extrudado para cima: topo em yTop, espessura depth. */
-function sector(r0, r1, a, b, yTop, depth) {
+export function sector(r0, r1, a, b, yTop, depth) {
   const s = new THREE.Shape(), pa = phi(a), pb = phi(b);
   s.moveTo(r0 * Math.cos(pa), r0 * Math.sin(pa));
   s.absarc(0, 0, r1, pa, pb, false);
@@ -60,13 +60,13 @@ function sector(r0, r1, a, b, yTop, depth) {
   s.absarc(0, 0, r0, pb, pa, true);
   return lay(s, yTop, depth, Math.max(2, Math.ceil((b - a) / (PI / 12))));
 }
-function lay(shape, yTop, depth, curve = 24) {
+export function lay(shape, yTop, depth, curve = 24) {
   const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: curve });
   g.rotateX(-PI / 2); g.translate(0, yTop - depth, 0);
   return tmp(g);
 }
 /** Laje: disco de raio R1 menos o vão anular (rs0..R1, de a0 a a1). slot=null = disco inteiro. */
-function slab(R1, rs0, slot, yTop, depth) {
+export function slab(R1, rs0, slot, yTop, depth) {
   const s = new THREE.Shape();
   if (!slot) { s.absarc(0, 0, R1, 0, TAU, false); return lay(s, yTop, depth, 40); }
   const [a0, a1] = slot, p0 = phi(a0), p1 = phi(a1);
@@ -135,7 +135,7 @@ function fillStone(add, k, D, seed) {
   // (as ameias agora são do coroamento: primitiva 'pack:round-tower-roof', a entidade `roof` da torre)
 }
 /** V8: degraus de pedra (setores) de UM lance — primitiva própria ('pack:round-tower-flight') para o lance ser uma entidade `stairs`. */
-function fillFlight(add, D, f, seed) {
+export function fillFlight(add, D, f, seed) {
   const { rIn, rs0 } = D, Rn = rng(seed * 7919 + f * 131 + 5);
   for (let q = 0; q < M_STEPS; q++) {
     const a = flightStart(f) + q * STEP_ARC, top = f * FLOOR_H + (q + 1) * RISE;

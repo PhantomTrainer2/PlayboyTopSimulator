@@ -5,9 +5,10 @@
 //  - Vara de pesca: item `fishing_rod` (data.tool = 'fishing_rod'); o mestre dá (water.rod.give) ou o jogador
 //    pega a vara do chão/catálogo (water.rod.take, a até 2,5 m).
 // Mensagens: water.fish.bite { sceneId, tokenId, waterId } → { power, speed, hint }
+//            (V9: a melhor isca da mochila é gasta, 1 por mordida → a resposta traz { bait: { name, left } })
 //            water.fish.land { sceneId, tokenId } → { catch, item, placed }
 //            water.fish.lost { sceneId, tokenId } · water.rod.give { sceneId, tokenId } · water.rod.take { sceneId, tokenId, propId }
-import { rollFish, catchItem, kindOfWater, ROD_ITEM, RARITY, fmtKg } from '../../public/js/water/fishData.js';
+import { rollFish, catchItem, kindOfWater, bestBait, ROD_ITEM, RARITY, fmtKg } from '../../public/js/water/fishData.js';
 
 const STATES = new Set(['cast', 'wait', 'bite', 'reel']);
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -73,11 +74,15 @@ export async function register(api) {
     const env = sc.environment || {};
     const weather = sc.weather || {};
     const rain = weather.type === 'rain' ? num(weather.intensity, 0.5) : Math.max(0, ...(weather.layers || []).filter(l => l.type === 'rain').map(l => num(l.intensity, 0.5)));
-    const c = rollFish(kind, Math.random, { hour: num(env.timeOfDay, 12), rain, depth: num(w.depth, 1) || (w.infinite ? 12 : 1) });
+    // V9: isca (melhor da mochila); só é gasta depois que algo mordeu
+    const bait = bestBait(api.inventory?.get?.(room, sceneId, tok.id)?.items);
+    const c = rollFish(kind, Math.random, { hour: num(env.timeOfDay, 12), rain, depth: num(w.depth, 1) || (w.infinite ? 12 : 1), bait: num(bait?.data.bait, 0) });
     if (!c) throw new Error('Nada morde aqui');
+    let used = null;
+    if (bait && api.inventory.remove(room, sceneId, tok.id, bait.id, 1)) used = { name: bait.name, left: api.inventory.count(room, sceneId, tok.id, x => x.data?.tool === 'bait' && x.name === bait.name) };
     pending.set(keyOf(room, tok.id), { c, at: Date.now(), sceneId });
     const hint = c.power > 0.85 ? 'enorme' : c.power > 0.6 ? 'grande' : c.power > 0.3 ? 'médio' : 'pequeno';
-    return { power: c.power, speed: c.speed, hint, junk: c.junk && c.power < 0.3 };
+    return { power: c.power, speed: c.speed, hint, junk: c.junk && c.power < 0.3, ...(used ? { bait: used } : {}) };
   };
 
   handlers['water.fish.lost'] = (client, room, msg) => {

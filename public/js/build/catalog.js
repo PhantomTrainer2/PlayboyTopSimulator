@@ -1,8 +1,11 @@
 // Catálogos das lojas (dados puros: gerador, cliente e servidor). Preço na moeda do sistema da mesa
 // (D&D: po · Tormenta20: T$ · sem campo de dinheiro: o mestre aprova a compra).
-// Item: { id, name, icon, price, cat, desc?, service?: 'hair'|'dye'|'beard'|'outfit'|'room', style?, color?, outfit?, spawn?: 'food-…' }
+// Item: { id, name, icon, price, cat, desc?, service?: 'hair'|'dye'|'beard'|'outfit'|'room', style?, color?, outfit?, spawn?: 'food-…', item? }
+import { stockItems, THEME_FALLBACK } from '../places/shopStock.js'; // V9 (F5-P7): `item` = item completo da biblioteca
 
 const it = (id, name, icon, price, cat, extra = {}) => ({ id, name, icon, price, cat, ...extra });
+/** V9 (F5-P7): tipo cuja mercadoria vem da biblioteca de itens (places/shopStock.js), montada quando alguém pede. */
+const fromStock = (label, icon, npc, kind) => ({ label, icon, npc, get modern() { return stockItems(kind, 'modern'); }, get medieval() { return stockItems(kind, 'medieval'); } });
 
 export const SHOPS = {
   clothes: {
@@ -31,11 +34,7 @@ export const SHOPS = {
       it('rifle', 'Rifle de caça', '🎯', 7500, 'Armas de fogo'), it('municao', 'Caixa de munição (50)', '📦', 250, 'Munição'), it('faca', 'Faca tática', '🔪', 300, 'Armas brancas'),
       it('taco', 'Taco de beisebol', '🏏', 150, 'Armas brancas'), it('colete', 'Colete à prova de balas', '🦺', 4000, 'Proteção'), it('spray', 'Spray de pimenta', '🧴', 80, 'Defesa'),
     ],
-    medieval: [
-      it('espada', 'Espada longa', '🗡️', 15, 'Armas'), it('adaga', 'Adaga', '🔪', 2, 'Armas'), it('machado', 'Machado de batalha', '🪓', 10, 'Armas'),
-      it('lanca', 'Lança', '🔱', 1, 'Armas'), it('arco', 'Arco curto', '🏹', 25, 'Armas'), it('besta', 'Besta leve', '🏹', 25, 'Armas'), it('flechas', 'Flechas (20)', '➶', 1, 'Munição'),
-      it('escudo', 'Escudo', '🛡️', 10, 'Proteção'), it('cota', 'Cota de malha', '⛓️', 50, 'Proteção'), it('couro', 'Armadura de couro', '🦺', 10, 'Proteção'),
-    ],
+    get medieval() { return stockItems('weapons', 'medieval'); }, // V9 (F5-P7): itens de verdade da biblioteca
   },
   accessories: {
     label: 'Acessórios e joias', icon: '💍', npc: 'Joalheiro(a)',
@@ -98,8 +97,13 @@ export const SHOPS = {
   general: {
     label: 'Armazém', icon: '🏪', npc: 'Comerciante',
     modern: [it('lanterna-g', 'Lanterna', '🔦', 60, 'Utilidades'), it('corda-g', 'Corda (15 m)', '🪢', 40, 'Utilidades'), it('canivete', 'Canivete', '🔪', 80, 'Ferramentas'), it('radio', 'Rádio comunicador', '📻', 300, 'Eletrônicos'), it('mapa', 'Mapa da cidade', '🗺️', 15, 'Utilidades')],
-    medieval: [it('corda-mg', 'Corda (15 m)', '🪢', 1, 'Utilidades'), it('tocha-g', 'Tochas (5)', '🔥', 1, 'Utilidades'), it('saco-dormir', 'Saco de dormir', '🛏️', 1, 'Acampamento'), it('panela', 'Panela de ferro', '🍳', 1, 'Acampamento'), it('mapa-m', 'Mapa da região', '🗺️', 5, 'Utilidades')],
+    get medieval() { return stockItems('general', 'medieval'); }, // V9 (F5-P7)
   },
+  // V9 (F5-P7): lojas novas (frente e títulos em build/establishments.js genShop)
+  armor: fromStock('Loja de armaduras', '🛡️', 'Armoreiro(a)', 'armor'),
+  potions: fromStock('Loja de poções', '🧪', 'Alquimista', 'potions'),
+  traps: fromStock('Loja de armadilhas', '🪤', 'Armadilheiro(a)', 'traps'),
+  fishing: fromStock('Loja de pesca', '🎣', 'Pescador(a)', 'fishing'),
 };
 
 /** Cardápios dos restaurantes por cultura (os pratos aparecem na mesa quando comprados). */
@@ -114,14 +118,24 @@ export const MENUS = {
   medieval: [it('ensop', 'Ensopado do dia', '🍲', 1, 'Pratos', { spawn: 'food-stew' }), it('frango-t', 'Frango assado', '🍗', 3, 'Pratos', { spawn: 'food-roast-chicken' }), it('leitao', 'Leitão inteiro (banquete)', '🐖', 20, 'Pratos', { spawn: 'food-feast' }), it('pao-t', 'Pão rústico', '🍞', 1, 'Pratos', { spawn: 'food-bread' }), it('cerv', 'Caneca de cerveja', '🍺', 1, 'Bebidas', { spawn: 'food-beer' }), it('vinho-t', 'Jarra de vinho', '🍷', 2, 'Bebidas', { spawn: 'food-wine' }), it('quarto', 'Quarto por uma noite', '🛏️', 5, 'Hospedagem', { service: 'room' })],
 };
 
-/** Dados de loja para um prop/NPC: { kind, name, items } (o mestre pode editar depois). */
-export function shopData(kind, style = 'modern', { name = null, culture = null } = {}) {
+/**
+ * Dados de loja para um prop/NPC: { kind, name, items, style, theme? } (o mestre pode editar depois).
+ * `style` ('modern'|'medieval') é a base do câmbio; `theme` (V9, opcional: medieval/japanese/modern/cyber/fantasy) só
+ * escolhe a mercadoria — tema sem lista própria cai no reserva (places/shopStock.js THEME_FALLBACK).
+ */
+export function shopData(kind, style = 'modern', { name = null, culture = null, theme = null } = {}) {
+  const extra = theme ? { theme } : {};
   if (kind === 'restaurant') {
     const items = (MENUS[culture] || MENUS[style === 'medieval' ? 'medieval' : 'modern']).map(x => ({ ...x }));
-    return { kind, name: name || 'Restaurante', items, style };
+    return { kind, name: name || 'Restaurante', items, style, ...extra };
   }
-  const def = SHOPS[kind] || SHOPS.general;
-  return { kind, name: name || def.label, items: (def[style === 'medieval' ? 'medieval' : 'modern'] || def.modern).map(x => ({ ...x })), style };
+  const key = SHOPS[kind] ? kind : 'general';
+  const def = SHOPS[key];
+  const base = style === 'medieval' ? 'medieval' : 'modern';
+  let items = stockItems(key, theme || base);
+  for (let t = theme || base; !items && t; t = THEME_FALLBACK[t]) if (def[t]) items = def[t].map(x => ({ ...x }));
+  items ||= (def[base] || def.modern).map(x => ({ ...x }));
+  return { kind, name: name || def.label, items, style, ...extra };
 }
 
 /** Dinheiro por sistema embutido (D&D: moedas com troco; Tormenta20: tibares). Outros: procura um campo. */
