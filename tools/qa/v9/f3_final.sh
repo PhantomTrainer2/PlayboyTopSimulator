@@ -11,6 +11,6 @@ if [ "$1" = srv ]; then
   n y9_f3a_react_srv 3510
   for t in y9_f3b_explosao_srv y9_f3b_fogo_srv y9_f3b_hidrante_srv y9_f3b_livepos_srv y9_f3b_transito_srv y9_f3b_metro_srv; do n $t $P; done; echo FIM; exit 0
 fi
-r() { local n=$1 t=$2; shift 2; local a=$(date +%s); env GPU=1 "$@" node run.mjs http://localhost:$P tests/$t.mjs $O/$n > $O/$n.json 2> $O/$n.err; echo "$n $(( $(date +%s)-a ))s"; }
+r() { local n=$1 t=$2; shift 2; local a=$(date +%s); local rc=75; while [ $rc = 75 ]; do env GPU=1 "$@" node run.mjs http://localhost:$P tests/$t.mjs $O/$n > $O/$n.json 2> $O/$n.err; rc=$?; done; echo "$n $(( $(date +%s)-a ))s"; }
 for t in smoke y9_f3a_react y9_f3a_walk y9_f3a_seat y9_f3a_torre y9_f3b_fogo_segue y9_f3b_hidrante_vis y9_f3b_transito_vis y9_f3b_transito_hitch y9_f3b_carro_cidade y9_f3b_metrocli_e2e \
   y9_f3c_nucleo_cena y9_f3c_vivos_pool y9_f3p_push y9_f3p_walls y9_f3p_rolldeath y9_f2_vila_custo; do r $t $t; done; echo FIM

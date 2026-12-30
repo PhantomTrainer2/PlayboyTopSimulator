@@ -43,7 +43,16 @@ async function takeLock() {
   const free = () => { try { if (_rf(path.join(lockDir, 'pid'), 'utf8') === String(process.pid)) _rm(lockDir, { recursive: true, force: true }); } catch { } };
   process.on('exit', free); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { free(); process.exit(1); });
 }
-await takeLock();
+// V9: com um jogo do dono aberto nenhum teste roda. Antes de entrar na fila, espera; se o jogo abre no meio, o teste para na hora
+// (código 75, sem resultado) para ser repetido depois. QA_JOGO=1 desliga.
+import { execFile as _ef } from 'node:child_process';
+const gameOpen = () => new Promise(r => (process.env.QA_JOGO === '1' ? r(false) : _ef('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 1 << 24 }, (e, o) => r(!e && /^"(cs2|RaymanLegends[^"]*)\.exe"/im.test(o)))));
+for (;;) {
+  for (let warned = false; await gameOpen(); await new Promise(r => setTimeout(r, 30000))) if (!warned) { console.error('[run] jogo aberto: esperando fechar...'); warned = true; }
+  await takeLock();
+  if (!await gameOpen()) break;
+  _rm(lockDir, { recursive: true, force: true });   // abriu enquanto esperava na fila: devolve a vez
+}
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -51,6 +60,12 @@ const browser = await chromium.launch({
     // sem isso o Edge bloqueia ws://localhost em páginas headless
     '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,LocalNetworkAccessChecksWebSockets'],
 });
+const gameWatch = setInterval(async () => {
+  if (!await gameOpen()) return;
+  clearInterval(gameWatch); console.error('[run] jogo aberto no meio do teste: parei; repita depois (código 75)');
+  setTimeout(() => process.exit(75), 4000); await browser.close().catch(() => { }); process.exit(75);
+}, 8000);
+gameWatch.unref();
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
 const page = await ctx.newPage();
 // K3: GLPROBE=1 liga a sonda de WebGL (engine/glProbe.js) pelo localStorage antes de qualquer página

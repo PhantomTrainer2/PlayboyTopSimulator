@@ -6,7 +6,10 @@
 #   - msedge.exe (e filhos) lançados por esses node (os testes no navegador);
 # Tudo com prioridade abaixo do normal. NÃO toca no servidor da sua mesa real (porta 3000), no Brave, Discord, WhatsApp etc.
 # Mantém-se rodando e repete a cada 3 s (novos processos entram sozinhos). Para parar: feche a janela/processo.
-param([int]$Pct = 25, [switch]$Once)
+# V9: com um jogo do dono aberto (cs2, Rayman Legends) o teto cai sozinho para -Jogo e volta a -Pct quando fecha.
+# V9: dois tetos que somam -Pct: navegador + servidores de teste (70% dele) e testes em Node (30%). Sem teste de navegador
+# rodando, os testes em Node ficam com 70%. Assim um não tira a CPU do outro (telas de teste estouravam o tempo).
+param([int]$Pct = 25, [int]$Jogo = 20, [switch]$Once)
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
 public static class QaJob {
@@ -18,10 +21,13 @@ public static class QaJob {
   [StructLayout(LayoutKind.Sequential)] struct CPURATE { public uint ControlFlags; public uint CpuRate; }
   public static IntPtr Make(uint pct) {
     IntPtr h = CreateJobObject(IntPtr.Zero, null);
+    return Rate(h, pct) ? h : IntPtr.Zero;
+  }
+  public static bool Rate(IntPtr h, uint pct) {
     CPURATE c; c.ControlFlags = 0x1 | 0x4; c.CpuRate = pct * 100; // ENABLE | HARD_CAP, em centésimos de %
     IntPtr p = Marshal.AllocHGlobal(8); Marshal.StructureToPtr(c, p, false);
     bool ok = SetInformationJobObject(h, 15, p, 8); Marshal.FreeHGlobal(p);
-    return ok ? h : IntPtr.Zero;
+    return ok;
   }
   public static bool Add(IntPtr job, int pid) {
     IntPtr h = OpenProcess(0x0101, false, pid); if (h == IntPtr.Zero) return false; // SET_QUOTA | TERMINATE
@@ -29,7 +35,7 @@ public static class QaJob {
   }
 }
 "@
-$job = [QaJob]::Make([uint32]$Pct)
+$job = [QaJob]::Make([uint32]$Pct); $jobNode = [QaJob]::Make([uint32]$Pct)
 if ($job -eq [IntPtr]::Zero) { Write-Host 'Falhou ao criar o limite de CPU'; exit 1 }
 Write-Host "Limite de CPU dos testes: $Pct% do computador (job object). Ctrl+C para parar."
 $inJob = New-Object 'System.Collections.Generic.HashSet[int]'
@@ -46,13 +52,26 @@ function Step {
     if ($testPorts.ContainsKey([int]$p.ProcessId) -or $cl -match 'run\.mjs' -or $cl -match 'tools[\\/]qa') { $roots += $p }
   }
   $queue = New-Object System.Collections.Queue
-  foreach ($r in $roots) { $queue.Enqueue($r) }
+  $script:browser = $false
+  foreach ($r in $roots) {
+    $web = ([string]$r.CommandLine -match 'run\.mjs') -or $testPorts.ContainsKey([int]$r.ProcessId)
+    if ([string]$r.CommandLine -match 'run\.mjs' -and ($byParent[[int]$r.ProcessId] | Where-Object { $_.Name -eq 'msedge.exe' })) { $script:browser = $true }
+    $queue.Enqueue(@($r, $(if ($web) { $job } else { $jobNode })))
+  }
   while ($queue.Count -gt 0) {
-    $p = $queue.Dequeue(); $id = [int]$p.ProcessId
+    $q = $queue.Dequeue(); $p = $q[0]; $dest = $q[1]; $id = [int]$p.ProcessId
     if (-not $inJob.Contains($id)) {
-      if ([QaJob]::Add($job, $id)) { [void]$inJob.Add($id); try { (Get-Process -Id $id -ErrorAction Stop).PriorityClass = 'BelowNormal' } catch {} }
+      if ([QaJob]::Add($dest, $id)) { [void]$inJob.Add($id); try { (Get-Process -Id $id -ErrorAction Stop).PriorityClass = 'BelowNormal' } catch {} }
     }
-    if ($byParent.ContainsKey($id)) { foreach ($c in $byParent[$id]) { if ($c.Name -ne 'conhost.exe') { $queue.Enqueue($c) } } }
+    if ($byParent.ContainsKey($id)) { foreach ($c in $byParent[$id]) { if ($c.Name -ne 'conhost.exe') { $queue.Enqueue(@($c, $dest)) } } }
   }
 }
-do { try { Step } catch { Write-Host "aviso: $_" }; if (-not $Once) { Start-Sleep 3 } } while (-not $Once)
+$cur = ''
+do {
+  try { Step } catch { Write-Host "aviso: $_" }
+  $all = if (Get-Process -Name 'cs2', 'RaymanLegends*' -ErrorAction SilentlyContinue) { [Math]::Min($Jogo, $Pct) } else { $Pct }
+  $web = if ($browser) { [int]($all * 0.7) } else { [int]($all * 0.3) }
+  $want = "$web+$($all - $web)"
+  if ($want -ne $cur -and [QaJob]::Rate($job, [uint32]$web) -and [QaJob]::Rate($jobNode, [uint32]($all - $web))) { $cur = $want; Write-Host "$(Get-Date -Format HH:mm:ss) teto agora (navegador+Node): $want%" }
+  if (-not $Once) { Start-Sleep 3 }
+} while (-not $Once)
